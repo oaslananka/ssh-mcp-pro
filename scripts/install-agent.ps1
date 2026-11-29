@@ -53,6 +53,16 @@ function Die($message) {
   exit 1
 }
 
+if ($Token -and $Browser) { Die "-Browser and -Token cannot be combined" }
+$agentConfig = if ($env:SSHAUTOMATOR_AGENT_CONFIG) {
+  $env:SSHAUTOMATOR_AGENT_CONFIG
+} else {
+  Join-Path $HOME ".sshautomator\agent.json"
+}
+if (-not $Token -and (Test-Path -LiteralPath $agentConfig)) {
+  Die "This device is already enrolled. Use Recover connection in the dashboard to start the existing agent; do not re-enroll."
+}
+
 $nodeBin = (Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
 if (-not $nodeBin) {
   # WinGet installs the official Node.js Active LTS package. It can require
@@ -98,11 +108,9 @@ if (-not $agentCmd) { Die "ssh-mcp-pro-agent.cmd not found on PATH after install
 Write-Host "install-agent: checking enrollment as alias '$Alias'"
 if ($Token) {
   & $agentCmd enroll --server $Server --token $Token --alias $Alias
-} elseif ($Browser -or -not (Test-Path -Path "$HOME\.config\ssh-mcp-pro\agent.json")) {
+} else {
   Write-Host "install-agent: starting browser enrollment approval"
   & $agentCmd enroll --server $Server --browser --alias $Alias
-} else {
-  Write-Host "install-agent: device already enrolled, keeping verified configuration"
 }
 if ($LASTEXITCODE -ne 0) { Die "enrollment failed" }
 

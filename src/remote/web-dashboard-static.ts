@@ -7,7 +7,7 @@ export function serveAgentScript(
   res: ServerResponse,
   relativePath: string,
   contentType: string,
-  options?: { publicBaseUrl?: string },
+  options?: { publicBaseUrl?: string; browserDefault?: boolean },
 ): void {
   const fullPath = path.resolve(relativePath);
   if (!existsSync(fullPath)) {
@@ -26,7 +26,7 @@ export function serveAgentScript(
     } else if (relativePath.endsWith(".sh")) {
       content = content.replace(
         'SERVER=""\nTOKEN=""\nBROWSER_ENROLL=false',
-        `SERVER="${url}"\nTOKEN=""\nBROWSER_ENROLL=true`,
+        `SERVER="${url}"\nTOKEN=""\nBROWSER_ENROLL=${options.browserDefault === true}`,
       );
     }
   }

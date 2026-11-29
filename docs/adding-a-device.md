@@ -34,10 +34,21 @@ later (see [Changing a policy later](#changing-a-policy-later)).
 
 On a deployed control plane with HTTPS and OAuth configured:
 
+For a new Windows, Linux or macOS device with a browser, choose its OS on
+**Add Device**, copy the recommended setup command, and run it on that
+device. Open the printed approval URL in a browser on the same device,
+choose the initial profile, approve, and wait for the device to appear
+Online. The advanced Node CLI requires Node 22.22.2 or newer and runs in
+the foreground. For an already enrolled device, use **Recover connection**
+on the Devices page instead; the browser installer refuses to replace an
+existing identity.
+
+For another device without a local browser:
+
 1. Open its HTTPS URL and choose **Sign in with GitHub** or **Sign in with Google**.
-2. Select **Add Device**, enter the device alias, and choose a capability profile.
+2. Select **Add Device**, open **Custom enrollment & approvals**, enter the device alias, and choose a capability profile.
    Start with `read-only` unless you need additional permissions.
-3. Choose **Generate Install Command**. The dashboard creates a short-lived,
+3. Choose **Generate setup commands**. The dashboard creates a short-lived,
    one-time token and displays **Linux**, **Windows**, and **npm** commands.
 4. Copy the command for the target device and run it there. The Linux and
    Windows installer commands install the agent, enroll it, and configure

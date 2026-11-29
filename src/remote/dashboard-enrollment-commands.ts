@@ -21,3 +21,16 @@ export function buildDashboardBrowserEnrollmentCommand(serverUrl: string): strin
   const run = 'curl -fsSL "$1" | bash -s -- --server "$2" --browser';
   return `bash -o pipefail -c ${quotePosix(run)} _ ${quotePosix(source)} ${quotePosix(serverUrl)}`;
 }
+
+/** Token-free commands for new devices; enrollment is approved in their local browser. */
+export function buildDashboardBrowserSetupCommands(serverUrl: string) {
+  const quotePosix = (value: string): string => "'" + value.replaceAll("'", String.raw`'\''`) + "'";
+  const quotePowerShell = (value: string): string => "'" + value.replaceAll("'", "''") + "'";
+  const source = new URL("/install-agent.ps1", serverUrl).href;
+  return {
+    windows: `& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop -Uri ${quotePowerShell(source)}))) -Server ${quotePowerShell(serverUrl)} -Browser`,
+    unix: buildDashboardBrowserEnrollmentCommand(serverUrl),
+    windowsNpx: `npx.cmd --yes ssh-mcp-pro@latest remote --server ${quotePowerShell(serverUrl)}`,
+    unixNpx: `npx --yes ssh-mcp-pro@latest remote --server ${quotePosix(serverUrl)}`,
+  };
+}

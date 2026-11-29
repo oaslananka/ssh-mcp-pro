@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -86,6 +86,38 @@ describe("Windows agent Scheduled Task launcher", () => {
 });
 
 describe.skipIf(process.platform !== "win32")("Windows restricted-policy enrollment smoke", () => {
+  test("refuses browser enrollment before package setup when the device already has an identity", () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "ssh-agent-existing-win-"));
+    try {
+      const config = path.join(root, "agent.json");
+      writeFileSync(config, "existing fixture identity");
+      const wrapper = [
+        '$ErrorActionPreference = "Stop"',
+        'function Get-Command { throw "Unexpected package setup" }',
+        "$source = [System.IO.File]::ReadAllText($env:TEST_INSTALL_SCRIPT)",
+        '& ([scriptblock]::Create($source)) -Server "https://example.invalid" -Browser',
+      ].join("; ");
+      const result = spawnSync(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Restricted", "-Command", wrapper],
+        {
+          encoding: "utf8",
+          timeout: 15_000,
+          env: {
+            ...process.env,
+            SSHAUTOMATOR_AGENT_CONFIG: config,
+            TEST_INSTALL_SCRIPT: windowsScript,
+          },
+        },
+      );
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("already enrolled");
+      expect(readFileSync(config, "utf8")).toBe("existing fixture identity");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test("installs, enrolls and registers a task using CMD wrappers without executing PS1 shims", () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "ssh-agent-win-smoke-"));
     const shim = path.join(root, "shims");
@@ -201,6 +233,7 @@ describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
           path.delimiter,
         ),
         HOME: home,
+        SSHAUTOMATOR_AGENT_CONFIG: path.join(home, ".sshautomator", "agent.json"),
         USER: process.env.USER ?? "test-user",
         MOCK_NPM_PREFIX: prefix,
         MOCK_ENROLL_LOG: enrollLog,
@@ -302,6 +335,31 @@ describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
       }
     });
 
+    test("refuses browser enrollment of an existing identity before installing or restarting", () => {
+      const mock = setupInstaller(true);
+      try {
+        const config = path.join(mock.home, ".sshautomator", "agent.json");
+        mkdirSync(path.dirname(config), { recursive: true });
+        writeFileSync(config, "existing fixture identity");
+        const result = spawnSync(
+          "bash",
+          [script, "--server", "https://example.invalid", "--browser"],
+          {
+            encoding: "utf8",
+            env: { ...mock.env, SSHAUTOMATOR_AGENT_CONFIG: config },
+            timeout: 5_000,
+          },
+        );
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain("already enrolled");
+        expect(existsSync(mock.installLog)).toBe(false);
+        expect(existsSync(mock.enrollLog)).toBe(false);
+        expect(existsSync(mock.serviceLog)).toBe(false);
+        expect(readFileSync(config, "utf8")).toBe("existing fixture identity");
+      } finally {
+        mock.cleanup();
+      }
+    });
     test("supports same-device browser enrollment without placing a token on the agent command line", () => {
       const mock = setupInstaller(true);
       try {
