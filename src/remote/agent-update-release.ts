@@ -10,7 +10,6 @@ import { compareAgentVersion } from "./package-version.js";
 const repository = "oaslananka/ssh-mcp-pro";
 const api = "https://api.github.com/repos/oaslananka/ssh-mcp-pro";
 const registry = "https://registry.npmjs.org/ssh-mcp-pro";
-const stableVersion = /^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/u;
 const tagPrefix = "ssh-mcp-pro-v";
 const maxMetadata = 2 * 1024 * 1024;
 const maxPackage = 32 * 1024 * 1024;
@@ -82,19 +81,8 @@ async function fetchMetadata(url: string, fetcher: typeof fetch): Promise<unknow
   return JSON.parse((await fetchBounded(url, maxMetadata, fetcher)).toString("utf8")) as unknown;
 }
 
-export async function checkAgentUpdate(installedVersion: string, fetcher: typeof fetch = fetch) {
-  if (!stableVersion.test(installedVersion))
-    throw new Error("Unknown or non-stable installed agent version");
-  const release = releaseSchema.safeParse(await fetchMetadata(api + "/releases/latest", fetcher));
-  if (!release.success || !release.data.tag_name.startsWith(tagPrefix))
-    throw new Error("Expected a published stable release");
-  const tag = release.data.tag_name;
-  const offeredVersion = tag.slice(tagPrefix.length);
-  if (!stableVersion.test(offeredVersion)) throw new Error("Expected a published stable release");
-  const comparison = compareAgentVersion(installedVersion, offeredVersion);
-  if (comparison === "newer_than_server") throw new Error("Refusing an agent downgrade");
-  const filename = "ssh-mcp-pro-" + offeredVersion + ".tgz";
-  const matchingAssets = release.data.assets.filter((asset) => asset.name === filename);
+function selectReleaseAsset(assets: z.infer<typeof releaseSchema>["assets"], filename: string) {
+  const matchingAssets = assets.filter((asset) => asset.name === filename);
   const asset = matchingAssets[0];
   if (
     matchingAssets.length !== 1 ||
@@ -104,6 +92,23 @@ export async function checkAgentUpdate(installedVersion: string, fetcher: typeof
   ) {
     throw new Error("Missing or invalid release asset digest/size");
   }
+  return { size: asset.size, sha256: asset.digest.slice("sha256:".length) };
+}
+
+export async function checkAgentUpdate(installedVersion: string, fetcher: typeof fetch = fetch) {
+  if (compareAgentVersion(installedVersion, installedVersion) !== "same_as_server")
+    throw new Error("Unknown or non-stable installed agent version");
+  const release = releaseSchema.safeParse(await fetchMetadata(api + "/releases/latest", fetcher));
+  if (!release.success || !release.data.tag_name.startsWith(tagPrefix))
+    throw new Error("Expected a published stable release");
+  const tag = release.data.tag_name;
+  const offeredVersion = tag.slice(tagPrefix.length);
+  if (compareAgentVersion(offeredVersion, offeredVersion) !== "same_as_server")
+    throw new Error("Expected a published stable release");
+  const comparison = compareAgentVersion(installedVersion, offeredVersion);
+  if (comparison === "newer_than_server") throw new Error("Refusing an agent downgrade");
+  const filename = "ssh-mcp-pro-" + offeredVersion + ".tgz";
+  const asset = selectReleaseAsset(release.data.assets, filename);
   const source = tagSchema.safeParse(await fetchMetadata(api + "/git/ref/tags/" + tag, fetcher));
   if (!source.success || source.data.ref !== "refs/tags/" + tag)
     throw new Error("Invalid release source commit");
@@ -118,8 +123,7 @@ export async function checkAgentUpdate(installedVersion: string, fetcher: typeof
     status: comparison === "same_as_server" ? ("current" as const) : ("available" as const),
     sourceSha: source.data.object.sha,
     filename,
-    size: asset.size,
-    sha256: asset.digest.slice("sha256:".length),
+    ...asset,
     integrity: npm.data.dist.integrity,
     tarballUrl,
     packageProvenance: "not_verified" as const,
