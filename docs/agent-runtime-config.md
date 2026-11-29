@@ -74,3 +74,9 @@ ssh-mcp-pro-agent update stage
 This downloads a newer stable standalone runtime and verifies it before publishing a complete version directory under the local agent configuration directory, in `updates/<version>/`. The command leaves the existing agent, service, identity and policy untouched. It refuses an already installed version, a missing runtime asset, a conflicting staged version and incomplete or redirected update directories. The runtime is not executed.
 
 The update directory must be controlled by the enrolled OS user. POSIX directories and files are restricted to that user; Windows inherits the configuration directory's ACL, which must be private to the intended user and trusted system administrators. Staging is local and manual. No automatic activation, service migration, rollback or automatic cleanup is enabled yet.
+
+### Update transition safety
+
+The update journal records the last confirmed runtime separately from a pending trial. A trial cannot replace the confirmed selection until the supervisor accepts an authenticated readiness proof for that exact attempt and runtime identity. A failed or interrupted trial leaves the previous confirmed selection intact. The SQLite journal uses transactional writes; it does not itself start, stop or restart processes.
+
+The control plane now sends an optional signed `agent.ready.proof` inside its existing ready message. New agents bind it to their device ID, fresh hello nonce and reported version using the enrolled control-plane public key. Legacy agents and servers remain compatible, but unsigned legacy acknowledgements cannot confirm an update. The supervisor and service migration must be validated separately before activation is enabled.

@@ -23,6 +23,11 @@ import {
 import { installedPackageVersion } from "./package-version.js";
 import { runAgentUpdateCommand } from "./agent-update-release.js";
 import {
+  AgentReadyTracker,
+  handleAgentControlMessage,
+  type AgentReadyProof,
+} from "./agent-ready-proof.js";
+import {
   rememberAcceptedPolicyUpdate,
   validatePolicyUpdate,
   type PolicyUpdateRejectionReason,
@@ -209,26 +214,6 @@ async function enroll(argv: string[]): Promise<void> {
   }
 }
 
-/** A server-side ready acknowledgement is distinct from an open WebSocket. */
-function handleAgentControlMessage(
-  payload: Record<string, unknown>,
-  config: AgentConfigFile,
-  activity: AgentActivityLog,
-): boolean {
-  if (payload.type === "agent.ready") {
-    if (payload.agent_id === config.agentId) {
-      activity.event("ok", "agent_ready", "Identity confirmed. Agent ready for requests.");
-      output(`Agent connected: ${config.agentId}`);
-    }
-    return true;
-  }
-  if (payload.type === "error") {
-    activity.event("error", "control_plane_error", "Server rejected an agent message.");
-    return true;
-  }
-  return false;
-}
-
 function applyAgentPolicyUpdate(
   update: PolicyUpdateEnvelope,
   config: AgentConfigFile,
@@ -275,6 +260,7 @@ function acceptAgentAction(
 }
 
 export interface AgentRuntimeState {
+  onVerifiedReady?: (proof: AgentReadyProof) => void;
   seenActions?: Map<string, number>;
   seenPolicyUpdateNonces?: Map<string, number>;
 }
@@ -318,6 +304,10 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
     const ws = new WebSocketCtor(
       validateAgentWebSocketDestination(config.server, config.websocketUrl),
     );
+    const readyTracker = new AgentReadyTracker(
+      config.controlPlanePublicKeyPem,
+      state?.onVerifiedReady,
+    );
     ws.onopen = () => {
       const hello: AgentHelloEnvelope = {
         type: "agent.hello",
@@ -335,6 +325,7 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
         hello as unknown as Record<string, unknown>,
         config.privateKeyPem,
       );
+      readyTracker.recordHello(hello);
       ws.send(JSON.stringify(hello));
       activity.event("info", "transport_open", "Transport open. Validating agent identity.");
       // An open socket is not an authenticated agent; wait for agent.ready.
@@ -350,7 +341,14 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
           activity.event("warn", "message_rejected", "Malformed control-plane message ignored.");
           return;
         }
-        if (handleAgentControlMessage(payload as Record<string, unknown>, config, activity)) {
+        if (
+          handleAgentControlMessage(
+            payload as Record<string, unknown>,
+            config.agentId,
+            activity,
+            readyTracker,
+          )
+        ) {
           return;
         }
         let envelope: ReturnType<typeof parseControlPlaneEnvelope>;

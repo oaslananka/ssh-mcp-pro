@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, mkdtemp, open, rename, rm } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, open, rename, rm, type FileHandle } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { compareAgentVersion } from "./package-version.js";
@@ -76,39 +76,47 @@ function checkBytes(manifest: Manifest, bytes: Buffer): void {
     throw new Error("Staged runtime integrity mismatch");
 }
 
+async function validateOpenedFile(
+  handle: FileHandle,
+  file: string,
+  limit: number,
+): Promise<number> {
+  const opened = await handle.stat();
+  if (!opened.isFile() || opened.size > limit) throw new Error("Invalid staged runtime file");
+  // Open first, validate the opened descriptor, then compare the directory entry.
+  // No second pathname-based open occurs after this validation.
+  const entry = await lstat(file);
+  if (!entry.isFile() || entry.dev !== opened.dev || entry.ino !== opened.ino)
+    throw new Error("Staged runtime file changed while opening");
+  if (
+    process.platform !== "win32" &&
+    (opened.uid !== process.getuid?.() || (opened.mode & 0o077) !== 0)
+  )
+    throw new Error("Staged runtime file must be private to the device user");
+  return opened.size;
+}
+
+async function readBoundedHandle(handle: FileHandle, size: number, limit: number): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let total = 0;
+  for await (const chunk of handle.createReadStream({ autoClose: false, start: 0, end: limit })) {
+    const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
+    total += bytes.length;
+    if (total > limit) throw new Error("Staged runtime file exceeds permitted size");
+    chunks.push(bytes);
+  }
+  if (total !== size) throw new Error("Staged runtime file changed while reading");
+  return Buffer.concat(chunks, total);
+}
+
 async function readRegularFile(file: string, limit: number): Promise<Buffer> {
-  const info = await lstat(file);
-  if (!info.isFile() || info.isSymbolicLink() || info.size > limit)
-    throw new Error("Invalid staged runtime file");
-  const handle = await open(
-    file,
-    constants.O_RDONLY | (process.platform === "win32" ? 0 : (constants.O_NOFOLLOW ?? 0)),
-  );
+  const flags =
+    process.platform === "win32"
+      ? constants.O_RDONLY
+      : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+  const handle = await open(file, flags);
   try {
-    const opened = await handle.stat();
-    if (
-      !opened.isFile() ||
-      opened.dev !== info.dev ||
-      opened.ino !== info.ino ||
-      opened.size !== info.size
-    )
-      throw new Error("Staged runtime file changed while opening");
-    if (
-      process.platform !== "win32" &&
-      (opened.uid !== process.getuid?.() || (opened.mode & 0o077) !== 0)
-    )
-      throw new Error("Staged runtime file must be private to the device user");
-    // At most limit+1 bytes are read even if the file grows after stat.
-    const chunks: Buffer[] = [];
-    let size = 0;
-    for await (const chunk of handle.createReadStream({ autoClose: false, start: 0, end: limit })) {
-      const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk as Uint8Array);
-      size += bytes.length;
-      if (size > limit) throw new Error("Staged runtime file exceeds permitted size");
-      chunks.push(bytes);
-    }
-    if (size !== opened.size) throw new Error("Staged runtime file changed while reading");
-    return Buffer.concat(chunks, size);
+    return await readBoundedHandle(handle, await validateOpenedFile(handle, file, limit), limit);
   } finally {
     await handle.close();
   }

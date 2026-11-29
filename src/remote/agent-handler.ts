@@ -1,6 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { AgentConnectionLifecycle } from "./agent-connection-lifecycle.js";
+import { createAgentReadyProof } from "./agent-ready-proof.js";
 import { nowIso, randomToken, signEnvelope, verifyEnvelope } from "./crypto.js";
 import {
   AGENT_NONCE_TTL_MS,
@@ -237,7 +238,12 @@ export class AgentWebSocketHandler {
     if (agent.policyVersion > 1) {
       this.sendPolicyUpdate(agent, connection);
     }
-    connection.sendJson({ type: "agent.ready", agent_id: agent.id, policy: agent.policy });
+    connection.sendJson({
+      type: "agent.ready",
+      agent_id: agent.id,
+      policy: agent.policy,
+      ready_proof: createAgentReadyProof(hello, this.controlPlaneSigningKey),
+    });
   }
 
   /** Deliver an authoritative signed policy, using the existing wire format. */

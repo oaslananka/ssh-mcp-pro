@@ -196,3 +196,25 @@ test("rejects concurrent conflicting stages without replacing the successful sta
     f.cleanup();
   }
 });
+
+test("rejects a redirected runtime file before invoking provenance verification", async () => {
+  const f = fixture();
+  try {
+    const verify = vi.fn(async () => {});
+    const staged = await retainVerifiedRuntime(f.config, candidate, bytes, verify);
+    const target = join(f.root, "elsewhere.mjs");
+    writeFileSync(target, bytes, { mode: 0o600 });
+    rmSync(staged.runtimePath);
+    if (process.platform === "win32") {
+      mkdirSync(target + ".dir");
+      symlinkSync(target + ".dir", staged.runtimePath, "junction");
+    } else {
+      symlinkSync(target, staged.runtimePath);
+    }
+    await expect(readStagedRuntime(f.config, candidate.offeredVersion, verify)).rejects.toThrow();
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(readFileSync(target)).toEqual(bytes);
+  } finally {
+    f.cleanup();
+  }
+});

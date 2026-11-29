@@ -589,10 +589,11 @@ describe("remote agent CLI", () => {
     }
     (globalThis as { WebSocket?: unknown }).WebSocket = FakeWebSocket;
     const stdout = captureStdout();
+    const onVerifiedReady = vi.fn();
     let runPromise: Promise<void> | undefined;
     let socket: FakeWebSocket | undefined;
     try {
-      runPromise = runAgentCli(["run"]);
+      runPromise = runAgentCli(["run"], { onVerifiedReady });
       socket = FakeWebSocket.instances[0];
       expect(socket).toBeDefined();
       expect(socket?.url).toBe("wss://sshautomator.example/api/agents/connect");
@@ -621,6 +622,33 @@ describe("remote agent CLI", () => {
         data: JSON.stringify({ type: "agent.ready", agent_id: "agt_online" }),
       });
       await waitFor(() => stdout.read().includes("Agent connected: agt_online"));
+      expect(onVerifiedReady).not.toHaveBeenCalled();
+      const proof = {
+        type: "agent.ready.proof",
+        agent_id: "agt_online",
+        hello_nonce: hello.nonce,
+        agent_version: hello.agent_version,
+        issued_at: nowIso(),
+        signature: "",
+      };
+      proof.signature = signEnvelope(proof, controlPlaneKeys.privateKeyPem);
+      const stale = { ...proof, hello_nonce: "stale-hello-nonce-000" };
+      stale.signature = signEnvelope(stale, controlPlaneKeys.privateKeyPem);
+      const wrongVersion = { ...proof, agent_version: "999.0.0" };
+      wrongVersion.signature = signEnvelope(wrongVersion, controlPlaneKeys.privateKeyPem);
+      const forged = { ...proof, signature: "forged" };
+      for (const ready_proof of [stale, wrongVersion, forged]) {
+        socket?.onmessage?.({
+          data: JSON.stringify({ type: "agent.ready", agent_id: "agt_online", ready_proof }),
+        });
+      }
+      expect(onVerifiedReady).not.toHaveBeenCalled();
+      for (let index = 0; index < 2; index++) {
+        socket?.onmessage?.({
+          data: JSON.stringify({ type: "agent.ready", agent_id: "agt_online", ready_proof: proof }),
+        });
+      }
+      expect(onVerifiedReady).toHaveBeenCalledExactlyOnceWith(proof);
 
       const action: ActionRequestEnvelope = {
         type: "action.request",
