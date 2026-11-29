@@ -63,6 +63,33 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
       \`;
     }
 
+    function renderDeviceRecovery(dev) {
+      if (dev.isLiveConnected || dev.status !== 'offline') return '';
+      const platform = dev.host_metadata?.platform;
+      const commands = platform === 'win32'
+        ? [['Windows Scheduled Task (PowerShell)', 'Start-ScheduledTask -TaskName ssh-mcp-pro-agent']]
+        : platform === 'linux'
+          ? [['Linux user service', 'systemctl --user start ssh-mcp-pro-agent.service'],
+             ['Linux system service (only if installed system-wide)', 'sudo systemctl start ssh-mcp-pro-agent.service']]
+          : platform === 'darwin'
+            ? [['macOS LaunchAgent (Terminal)', 'launchctl kickstart gui/$(id -u)/io.github.oaslananka.ssh-mcp-pro-agent']]
+            : [];
+      commands.push(['Check local agent configuration', 'ssh-mcp-pro-agent status'],
+        ['Read recent agent diagnostics', 'ssh-mcp-pro-agent logs --tail 80']);
+      const snippets = commands.map(([label, command], index) => {
+        const id = escapeHtml('recovery-' + dev.id + '-' + index);
+        return '<p>' + escapeHtml(label) + '</p><div class="code-box">' +
+          '<button type="button" class="copy-btn" aria-live="polite" aria-label="Copy recovery command: ' +
+          escapeHtml(label) + '" data-snippet-id="' + id + '" onclick="copySnippet(this.dataset.snippetId)">Copy</button>' +
+          '<code id="' + id + '">' + escapeHtml(command) + '</code></div>';
+      }).join('');
+      return '<details class="device-offline-tip"><summary>Recover connection</summary>' +
+        '<p>An offline agent cannot receive commands from this dashboard. Make sure the computer is awake and online. Run the command on that computer using the existing operating-system account that installed the agent.</p>' +
+        (platform === 'linux' ? '<p>Choose only the service type you originally installed.</p>' : '') +
+        (!['win32', 'linux', 'darwin'].includes(platform) ? '<p>Platform not reported. Use the diagnostics below and follow the installation guide for your system.</p>' : '') +
+        snippets + '<p>These commands do not re-enroll your device. After starting the existing agent, select Refresh to check the live connection. If the service is missing or a command fails, see <a href="https://github.com/oaslananka/ssh-mcp-pro/blob/main/docs/adding-a-device.md" target="_blank" rel="noopener noreferrer">connection help</a>.</p>' +
+        '<button type="button" class="btn btn-outline btn-sm" onclick="loadDevices()">Refresh device status</button></details>';
+    }
     function renderTabContent() {
       if (activeTab === 'usage') return renderUsagePanel();
 
@@ -112,7 +139,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                       <button class="btn btn-danger btn-sm" type="button" onclick="removeDevice(this.dataset.deviceId)" data-device-id="\${escapeHtml(dev.id)}">Remove device</button></div>
                     </div>
               </details>
-              \${!dev.isLiveConnected && dev.status === 'offline' ? '<div class="device-offline-tip">Agent offline — start ssh-mcp-pro Agent on this computer to reconnect. <a href="https://github.com/oaslananka/ssh-mcp-pro/blob/main/docs/adding-a-device.md" target="_blank" rel="noopener noreferrer">Connection help</a></div>' : ''}
+              \${renderDeviceRecovery(dev)}
             </article>
           \`).join('')}
           </div>

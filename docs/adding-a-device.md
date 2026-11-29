@@ -337,9 +337,15 @@ agent rather than increasing permissions to make an action work.
   intentionally cannot run shell commands. Prefer the narrowest policy and
   connection grant that supports the intended task; do not switch to Full
   Admin just to resolve a denied request.
-- **Agent shows offline**: check the service
-  (`systemctl --user status ssh-mcp-pro-agent` on Linux, the Scheduled Task on
-  Windows) and that the device can reach the control plane URL over HTTPS.
+- **Agent shows offline**: open **Recover connection** on the device card and
+  copy the command for its existing service. Run it on the target computer as
+  the account that installed the agent. Choose the user or system service on
+  Linux according to your original installation. The dashboard cannot send
+  commands to an offline agent. Check that the computer is awake, that it can
+  reach the control plane over HTTPS, and then refresh the device list. Use
+  `ssh-mcp-pro-agent status` and `ssh-mcp-pro-agent logs --tail 80` locally if
+  the connection does not return. Do not delete or re-enroll an existing
+  device just to restart its service.
 - **Enrollment fails with an expired token**: tokens are single-use and
   short-lived. An unused, never-connected pending device is removed after its
   token expires, by the control plane's existing periodic cleanup (once per
