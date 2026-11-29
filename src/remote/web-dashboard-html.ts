@@ -2,7 +2,7 @@ import { DASHBOARD_DEVICE_MANAGEMENT_SCRIPT } from "./web-dashboard-device-manag
 import { DASHBOARD_PAGE_RENDER_SCRIPT } from "./web-dashboard-page-render-script.js";
 import { DASHBOARD_AI_REMOVAL_SCRIPT } from "./web-dashboard-ai-removal-script.js";
 import { DASHBOARD_AI_CLIENT_SCRIPT } from "./web-dashboard-ai-client-script.js";
-import { buildDashboardBrowserEnrollmentCommand } from "./dashboard-enrollment-commands.js";
+import { buildDashboardBrowserSetupCommands } from "./dashboard-enrollment-commands.js";
 import { DASHBOARD_STYLES } from "./web-dashboard-styles.js";
 import { BRAND_STYLES } from "./web-dashboard-brand-styles.js";
 import { DASHBOARD_BRAND_FINGERPRINT } from "./web-dashboard-brand.js";
@@ -70,7 +70,8 @@ ${AI_CLIENT_STYLES}</style>
     const MCP_URL = ${mcpUrlJson};
     const AUTH_PROVIDERS = ${authProvidersJson};
     const PUBLIC_URL = ${publicUrlJson};
-    const BROWSER_LINUX_COMMAND = ${JSON.stringify(buildDashboardBrowserEnrollmentCommand(JSON.parse(publicUrlJson) as string))};
+    const BROWSER_SETUP_COMMANDS = ${JSON.stringify(buildDashboardBrowserSetupCommands(JSON.parse(publicUrlJson) as string))};
+    const BROWSER_LINUX_COMMAND = BROWSER_SETUP_COMMANDS.unix;
 
     let currentUser = INITIAL_USER;
     let activeTab = 'devices';

@@ -106,6 +106,14 @@ else
   [[ "$(id -u)" -ne 0 ]] || die "user service must not be installed as root; run without sudo or pass --system"
 fi
 
+# Browser setup is for a new device. Preserve an existing identity and service.
+if [[ "$BROWSER_ENROLL" == "true" ]]; then
+  AGENT_CONFIG="${SSHAUTOMATOR_AGENT_CONFIG:-$HOME/.sshautomator/agent.json}"
+  if [[ -e "$AGENT_CONFIG" || -L "$AGENT_CONFIG" ]]; then
+    die "This device is already enrolled. Use Recover connection in the dashboard to start the existing agent; do not re-enroll."
+  fi
+fi
+
 # User-mode Linux/WSL onboarding must work without a preinstalled Node.
 # Never auto-install a user-owned runtime in a root / system scope.
 if [[ "$SCOPE" == "user" ]] &&

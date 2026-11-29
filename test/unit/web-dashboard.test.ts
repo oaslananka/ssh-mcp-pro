@@ -283,6 +283,19 @@ describe("Web Dashboard and Multi-provider OAuth", () => {
       expect(handledSh).toBe(true);
       expect(resSh.statusCode).toBe(200);
       expect(resSh.body).toContain("#!/usr/bin/env bash");
+      expect(resSh.body).toContain("BROWSER_ENROLL=false");
+      for (const legacy of ["/install/remote-linux.sh", "/install/remote-macos.sh"]) {
+        const response = captureResponse();
+        expect(
+          await cp.handleHttp(
+            request("GET", legacy),
+            response as unknown as ServerResponse,
+            legacy,
+          ),
+        ).toBe(true);
+        expect(response.statusCode).toBe(200);
+        expect(response.body).toContain("BROWSER_ENROLL=true");
+      }
 
       const resPs = captureResponse();
       const handledPs = await cp.handleHttp(

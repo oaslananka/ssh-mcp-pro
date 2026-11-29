@@ -1,4 +1,6 @@
 import { createContext, runInContext } from "node:vm";
+import { parseFragment } from "parse5";
+import type { DefaultTreeAdapterMap } from "parse5";
 import { describe, expect, test, vi } from "vitest";
 import { renderDashboardHtml } from "../../src/remote/web-dashboard-html.js";
 
@@ -17,6 +19,7 @@ interface TestElement {
   hidden: boolean;
   style: { display: string };
   focus: () => void;
+  parentElement?: { querySelector: (selector: string) => unknown };
 }
 
 function browserHarness(
@@ -84,6 +87,7 @@ function browserHarness(
     ? "?local_enroll_port=42712&local_enroll_state=" + localState + "&local_enroll_alias=local-wsl"
     : "";
   const stored = new Map<string, string>();
+  const clipboard = vi.fn(async (_text: string) => {});
   const context = createContext({
     window: {
       location: { search: locationSearch, pathname: "/dashboard" },
@@ -173,6 +177,7 @@ function browserHarness(
       throw new Error("Unexpected alert: " + message);
     },
     navigator: {
+      clipboard: { writeText: clipboard },
       permissions: {
         query: async ({ name }: { name: string }) => {
           expect(name).toBe("loopback-network");
@@ -187,6 +192,7 @@ function browserHarness(
     data,
     node,
     intervals,
+    clipboard,
     run: (code: string) => runInContext(code, context, { timeout: 1_000 }) as Promise<void>,
   };
 }
@@ -330,5 +336,76 @@ describe("Dashboard first-run live connection feedback", () => {
     expect(page.node("enrollError").textContent).toContain("already exists");
     expect(page.node("enrollOutput").style.display).toBe("none");
     expect(page.intervals.size).toBe(0);
+  });
+});
+
+type EnrollmentHtmlNode = DefaultTreeAdapterMap["node"];
+
+function descendants(node: EnrollmentHtmlNode): EnrollmentHtmlNode[] {
+  return [node, ...("childNodes" in node ? node.childNodes.flatMap(descendants) : [])];
+}
+
+function attribute(node: EnrollmentHtmlNode, name: string): string | undefined {
+  return "attrs" in node ? node.attrs.find((entry) => entry.name === name)?.value : undefined;
+}
+
+describe("guided setup clipboard actions", () => {
+  test.each([
+    ["cmdWinOneLiner", "-Browser"],
+    ["cmdWinNpx", "remote --server"],
+    ["cmdMacOneLiner", "bash -o pipefail"],
+    ["cmdMacNpx", "remote --server"],
+    ["cmdLinuxOneLiner", "bash -o pipefail"],
+    ["cmdLinuxNpx", "remote --server"],
+  ])("copies the actual rendered command %s", async (id, expected) => {
+    const page = browserHarness();
+    const html = String(page.run("activeTab = 'add-device'; renderTabContent()"));
+    const nodes = descendants(parseFragment(html));
+    const source = nodes.find((item) => attribute(item, "id") === id);
+    expect(source).toBeDefined();
+    const command = descendants(source!)
+      .filter((item) => item.nodeName === "#text")
+      .map((item) => ("value" in item ? item.value : ""))
+      .join("");
+    expect(command).toContain(expected);
+    expect(command).toContain("https://example.test");
+    expect(command).not.toMatch(/^\s*\$/u);
+    expect(command).not.toContain("--token");
+    const action = nodes.find((item) => attribute(item, "onclick") === "copySnippet('" + id + "')");
+    expect(action).toBeDefined();
+    const button = {
+      dataset: {},
+      textContent: "Copy",
+      isConnected: false,
+      getAttribute: () => attribute(action!, "aria-label") ?? null,
+      setAttribute: vi.fn(),
+    };
+    const element = page.node(id);
+    element.textContent = command;
+    element.parentElement = {
+      querySelector: (selector) =>
+        action &&
+        source &&
+        "parentNode" in action &&
+        "parentNode" in source &&
+        action.parentNode === source.parentNode &&
+        (attribute(action, "class") ?? "").split(" ").includes(selector.slice(1))
+          ? button
+          : null,
+    };
+    await page.run(attribute(action!, "onclick")!);
+    expect(page.clipboard).toHaveBeenCalledWith(command);
+    expect(button.textContent).toBe("Copied");
+  });
+
+  test("distinguishes new device setup, existing recovery and remote enrollment", () => {
+    const page = browserHarness();
+    const html = String(page.run("activeTab = 'add-device'; renderTabContent()"));
+    expect(html).not.toContain("Download and run");
+    expect(html).not.toContain("22.12");
+    expect(html).toContain("22.22.2");
+    expect(html).toContain("Recover connection");
+    expect(html).toContain("same device");
+    expect(html).toContain("another device");
   });
 });

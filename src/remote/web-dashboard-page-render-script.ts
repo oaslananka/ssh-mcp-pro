@@ -167,8 +167,8 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
               </div>
             </div>
 
-            <h2 class="wizard-title">Connect this device</h2>
-            <p class="wizard-subtitle">ssh-mcp-pro Agent runs on this device so your AI chat can work with your files. Choose how to connect.</p>
+            <h2 class="wizard-title">Connect a new device</h2>
+            <p class="wizard-subtitle">Install the agent on the computer you want to connect. If it is already enrolled, use Recover connection on the Devices page instead.</p>
 
             <div class="platform-segmented" role="tablist">
               <button type="button" class="platform-tab-btn \${selectedInstallOs === 'windows' ? 'active' : ''}" data-install-os="windows" onclick="chooseInstallOS('windows')">Windows</button>
@@ -176,39 +176,32 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
               <button type="button" class="platform-tab-btn \${selectedInstallOs === 'linux' ? 'active' : ''}" data-install-os="linux" onclick="chooseInstallOS('linux')">Linux</button>
             </div>
 
-            <p class="wizard-note">Choose one method. You can change it anytime.</p>
+            <p class="wizard-note">Choose the target computer's operating system. Run one command on that computer, then open its approval URL in a browser on the same device. For another device without a local browser, use Custom enrollment below.</p>
 
             <!-- Windows methods -->
             <div data-os-section="windows" \${selectedInstallOs === 'windows' ? '' : 'hidden'}>
               <div class="wizard-method-card">
                 <div class="wizard-method-header">
-                  <div class="wizard-method-title">Download and run <span class="badge-recommended">Recommended</span></div>
+                  <div class="wizard-method-title">PowerShell setup script <span class="badge-recommended">Recommended</span></div>
                 </div>
-                <p class="wizard-method-desc">Easiest option. No commands to type.</p>
-              </div>
-
-              <div class="wizard-method-card">
-                <div class="wizard-method-header">
-                  <div class="wizard-method-title">PowerShell setup script</div>
+                <p class="wizard-method-desc">Open PowerShell on the new device and paste this command. Installs Node.js if needed; Windows may ask for approval.</p>
+                <div class="code-box">
+                  <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy Windows setup command" onclick="copySnippet('cmdWinOneLiner')">Copy</button>
+                  <span id="cmdWinOneLiner">\${escapeHtml(BROWSER_SETUP_COMMANDS.windows)}</span>
                 </div>
-                <p class="wizard-method-desc">One command. Installs Node.js if needed.</p>
-                <div class="wizard-codebox">
-                  <code id="cmdWinOneLiner">irm -ErrorAction Stop \${PUBLIC_URL.replace(/\\/+$/, '')}/install/remote-windows.ps1 | iex</code>
-                  <button type="button" class="wizard-copy-btn" onclick="copySnippet('cmdWinOneLiner')">Copy</button>
-                </div>
-                <p style="font-size:11px; color:#647083; margin-top:8px;">After copying, we'll show you how to open PowerShell and run the command.</p>
+                <p style="font-size:11px; color:#647083; margin-top:8px;">Paste into PowerShell on the target computer, approve the browser request, then verify the device is Online.</p>
               </div>
 
               <div class="wizard-method-card">
                 <div class="wizard-method-header">
                   <div class="wizard-method-title">npx (advanced)</div>
                 </div>
-                <p class="wizard-method-desc">Requires Node.js 22.12+ already installed.</p>
-                <div class="wizard-codebox">
-                  <code id="cmdWinNpx">npx.cmd ssh-mcp-pro@latest remote</code>
-                  <button type="button" class="wizard-copy-btn" onclick="copySnippet('cmdWinNpx')">Copy</button>
+                <p class="wizard-method-desc">Requires Node.js 22.22.2 or newer. Foreground mode: keep the terminal open.</p>
+                <div class="code-box">
+                  <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy Windows foreground command" onclick="copySnippet('cmdWinNpx')">Copy</button>
+                  <span id="cmdWinNpx">\${escapeHtml(BROWSER_SETUP_COMMANDS.windowsNpx)}</span>
                 </div>
-                <p style="font-size:11px; color:#647083; margin-top:8px;">After copying, we'll show you how to open PowerShell and run the command.</p>
+                <p style="font-size:11px; color:#647083; margin-top:8px;">Paste into PowerShell on the target computer, approve the browser request, then verify the device is Online.</p>
               </div>
             </div>
 
@@ -218,11 +211,11 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 <div class="wizard-method-header">
                   <div class="wizard-method-title">Quick setup <span class="badge-recommended">Recommended</span></div>
                 </div>
-                <p class="wizard-method-desc">Starts ssh-mcp-pro. If Node.js can't be found, you'll be asked before installing it.</p>
-                <div class="wizard-codebox">
-                  <code id="cmdMacOneLiner">$ curl -fsSL \${PUBLIC_URL.replace(/\\/+$/, '')}/install/remote-macos.sh | sh</code>
+                <p class="wizard-method-desc">Open Terminal on the new device and paste this command. Installs the agent and its background service.</p>
+                <div class="code-box">
+                  <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy macOS setup command" onclick="copySnippet('cmdMacOneLiner')">Copy</button>
+                  <span id="cmdMacOneLiner">\${escapeHtml(BROWSER_SETUP_COMMANDS.unix)}</span>
                 </div>
-                <button type="button" class="wizard-btn-primary" onclick="copySnippet('cmdMacOneLiner')">Copy setup command</button>
                 <p style="text-align:center; font-size:11px; color:#647083; margin-top:10px;"><a href="https://github.com/oaslananka/ssh-mcp-pro" target="_blank" rel="noopener noreferrer" style="color:#647083;">All these scripts are open source. You can view them on GitHub ↗</a></p>
               </div>
 
@@ -230,11 +223,11 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 <div class="wizard-method-header">
                   <div class="wizard-method-title">Other ways to connect</div>
                 </div>
-                <p class="wizard-method-desc">Use your own Node.js installation (Requires Node.js 22.12 or newer)</p>
-                <div class="wizard-codebox">
-                  <code id="cmdMacNpx">npx ssh-mcp-pro@latest remote</code>
+                <p class="wizard-method-desc">Requires Node.js 22.22.2 or newer. Foreground mode: keep the terminal open.</p>
+                <div class="code-box">
+                  <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy macOS foreground command" onclick="copySnippet('cmdMacNpx')">Copy</button>
+                  <span id="cmdMacNpx">\${escapeHtml(BROWSER_SETUP_COMMANDS.unixNpx)}</span>
                 </div>
-                <button type="button" class="btn btn-outline" style="width:100%; margin-top:8px;" onclick="copySnippet('cmdMacNpx')">Copy npx command</button>
               </div>
             </div>
 
@@ -244,11 +237,11 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 <div class="wizard-method-header">
                   <div class="wizard-method-title">Quick setup <span class="badge-recommended">Recommended</span></div>
                 </div>
-                <p class="wizard-method-desc">Starts ssh-mcp-pro. If Node.js can't be found, you'll be asked before installing it.</p>
-                <div class="wizard-codebox">
-                  <code id="cmdLinuxOneLiner">$ curl -fsSL \${PUBLIC_URL.replace(/\\/+$/, '')}/install/remote-linux.sh | sh</code>
+                <p class="wizard-method-desc">Open Terminal on the new device and paste this command. Installs the agent and its background service.</p>
+                <div class="code-box">
+                  <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy Linux setup command" onclick="copySnippet('cmdLinuxOneLiner')">Copy</button>
+                  <span id="cmdLinuxOneLiner">\${escapeHtml(BROWSER_SETUP_COMMANDS.unix)}</span>
                 </div>
-                <button type="button" class="wizard-btn-primary" onclick="copySnippet('cmdLinuxOneLiner')">Copy setup command</button>
                 <p style="text-align:center; font-size:11px; color:#647083; margin-top:10px;"><a href="https://github.com/oaslananka/ssh-mcp-pro" target="_blank" rel="noopener noreferrer" style="color:#647083;">All these scripts are open source. You can view them on GitHub ↗</a></p>
               </div>
 
@@ -256,11 +249,11 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 <div class="wizard-method-header">
                   <div class="wizard-method-title">Other ways to connect</div>
                 </div>
-                <p class="wizard-method-desc">Use your own Node.js installation (Requires Node.js 22.12 or newer)</p>
-                <div class="wizard-codebox">
-                  <code id="cmdLinuxNpx">npx ssh-mcp-pro@latest remote</code>
+                <p class="wizard-method-desc">Requires Node.js 22.22.2 or newer. Foreground mode: keep the terminal open.</p>
+                <div class="code-box">
+                  <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy Linux foreground command" onclick="copySnippet('cmdLinuxNpx')">Copy</button>
+                  <span id="cmdLinuxNpx">\${escapeHtml(BROWSER_SETUP_COMMANDS.unixNpx)}</span>
                 </div>
-                <button type="button" class="btn btn-outline" style="width:100%; margin-top:8px;" onclick="copySnippet('cmdLinuxNpx')">Copy npx command</button>
               </div>
             </div>
 
@@ -271,7 +264,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
 
           <div class="card" style="max-width:620px; margin:0 auto 30px;">
             <h2 style="margin-bottom:12px; font-size:17px;">Custom enrollment & approvals</h2>
-            <p style="color:var(--text-muted); font-size:13px; margin-bottom:20px;">\${localBrowserLink ? 'Approve the local agent waiting in your terminal. The one-time credential stays inside your browser and device; do not copy it into chat.' : 'Optionally generate custom named tokens or approve waiting terminals.'}</p>
+            <p style="color:var(--text-muted); font-size:13px; margin-bottom:20px;">\${localBrowserLink ? 'Approve the local agent waiting in your terminal. The one-time credential stays inside your browser and device; do not copy it into chat.' : 'For another device without a local browser, generate a short-lived setup token and run the matching command there. Do not share tokens in chat.'}</p>
             \${localBrowserLink ? '<p style="color:var(--text-muted); font-size:13px; margin-bottom:16px;">Chrome may ask to access other apps and services on this device. Bring this browser window to the front and choose Allow for this trusted site. If the prompt is hidden, check Chrome’s address bar; the connection check stops after one minute so you can retry.</p>' : ''}
             <div class="os-chooser" aria-label="Choose device operating system" role="group">
               <span>Which operating system?</span>

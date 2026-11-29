@@ -97,6 +97,7 @@ export class WebDashboardHandler {
       req.method === "GET"
     ) {
       serveAgentScript(res, "scripts/install-agent.sh", "text/x-shellscript; charset=utf-8", {
+        browserDefault: pathname !== "/install-agent.sh",
         publicBaseUrl: this.deps.config.publicBaseUrl,
       });
       return true;
