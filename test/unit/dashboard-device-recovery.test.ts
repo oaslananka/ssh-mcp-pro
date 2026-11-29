@@ -1,5 +1,6 @@
 import { createContext, Script } from "node:vm";
 import { describe, expect, test } from "vitest";
+import { escape as escapeHtml } from "html-escaper";
 import { DASHBOARD_PAGE_RENDER_SCRIPT } from "../../src/remote/web-dashboard-page-render-script.js";
 
 function render(platform: string, status = "offline", isLiveConnected = false) {
@@ -17,13 +18,7 @@ function render(platform: string, status = "offline", isLiveConnected = false) {
         host_metadata: { platform },
       },
     ],
-    escapeHtml: (value: unknown) =>
-      String(value ?? "")
-        .replaceAll("&", "&amp;")
-        .replaceAll("<", "&lt;")
-        .replaceAll(">", "&gt;")
-        .replaceAll('"', "&quot;")
-        .replaceAll("'", "&#39;"),
+    escapeHtml: (value: unknown) => escapeHtml(String(value ?? "")),
   });
   new Script(DASHBOARD_PAGE_RENDER_SCRIPT).runInContext(context);
   return new Script("renderTabContent()").runInContext(context) as string;
