@@ -39,6 +39,11 @@ test("builds a reproducible standalone agent with embedded version and dependenc
     const artifact = join(first, filename);
     const content = readFileSync(artifact);
     expect(content.equals(readFileSync(join(second, filename)))).toBe(true);
+    expect(
+      content
+        .toString("utf8")
+        .startsWith("#!/usr/bin/env node\n// ssh-mcp-pro-agent-runtime-version: " + version + "\n"),
+    ).toBe(true);
     expect(content.toString("utf8")).toContain("GNU AFFERO GENERAL PUBLIC LICENSE");
     expect(content.toString("utf8")).toContain("zod");
     writeFileSync(join(root, "package.json"), JSON.stringify({ version: "99.99.99" }));

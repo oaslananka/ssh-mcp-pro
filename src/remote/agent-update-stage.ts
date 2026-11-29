@@ -144,25 +144,47 @@ async function syncDirectory(directory: string): Promise<void> {
   }
 }
 
-async function inspectStaged(directory: string, version: string) {
+function checkEmbeddedVersion(bytes: Buffer, version: string): void {
+  const expected = Buffer.from(
+    "#!/usr/bin/env node\n// ssh-mcp-pro-agent-runtime-version: " + version + "\n",
+    "utf8",
+  );
+  if (!bytes.subarray(0, expected.length).equals(expected))
+    throw new Error("Runtime embedded version does not match selected version");
+}
+
+async function inspectStaged(directory: string, version: string, requireEmbeddedVersion = false) {
   await checkDirectory(directory, true);
   const manifest = manifestSchema.parse(
     JSON.parse((await readRegularFile(join(directory, "manifest.json"), 4096)).toString("utf8")),
   );
   if (manifest.version !== version) throw new Error("Staged runtime version mismatch");
   const runtimePath = join(directory, "agent.mjs");
-  checkBytes(manifest, await readRegularFile(runtimePath, maxRuntimeBytes));
+  const bytes = await readRegularFile(runtimePath, maxRuntimeBytes);
+  checkBytes(manifest, bytes);
+  if (requireEmbeddedVersion) checkEmbeddedVersion(bytes, version);
   return { ...manifest, runtimePath, activation: "not_performed" as const };
+}
+
+/** Local identity and byte check, not provenance verification. Only use as a
+ * final pre-launch check after independently verifying the exact reference. */
+export async function inspectStagedRuntime(
+  configPath: string,
+  version: string,
+  requireEmbeddedVersion = false,
+) {
+  validateVersion(version);
+  const root = await updateRoot(configPath, false);
+  return inspectStaged(join(root, version), version, requireEmbeddedVersion);
 }
 
 export async function readStagedRuntime(
   configPath: string,
   version: string,
   verify: Verifier = verifyPublicReleaseAttestation,
+  requireEmbeddedVersion = false,
 ) {
-  validateVersion(version);
-  const root = await updateRoot(configPath, false);
-  const staged = await inspectStaged(join(root, version), version);
+  const staged = await inspectStagedRuntime(configPath, version, requireEmbeddedVersion);
   // A local manifest is not a signature. Recheck provenance whenever the stage is used.
   await verify(staged.runtimePath, staged.sha256, staged.sourceSha);
   checkBytes(staged, await readRegularFile(staged.runtimePath, maxRuntimeBytes));

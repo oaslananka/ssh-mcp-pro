@@ -1,0 +1,98 @@
+import { fork, type ChildProcess } from "node:child_process";
+import { dirname, resolve } from "node:path";
+import { openSupervisorStore, verifyStagedReference } from "./agent-supervisor-store.js";
+import { inspectStagedRuntime } from "./agent-update-stage.js";
+import { verifyPublicReleaseAttestation } from "./agent-update-attestation.js";
+import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
+import { IpcRuntimeProcess } from "./agent-supervised-process.js";
+import type { RuntimeDriver } from "./agent-update-supervisor.js";
+import type { RuntimeUpdateJournal } from "./agent-update-journal.js";
+import type { StagedReference } from "./agent-update-journal.js";
+
+function hasNotExited(child: ChildProcess | undefined): boolean {
+  return !!child && child.exitCode === null && child.signalCode === null;
+}
+
+function runtimeEnvironment(configPath: string, nonce: string): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  delete env.NODE_OPTIONS;
+  delete env.NODE_PATH;
+  return { ...env, SSHAUTOMATOR_AGENT_CONFIG: configPath, SSHAUTOMATOR_SUPERVISOR_NONCE: nonce };
+}
+
+/** Concrete local child driver. Only staged references are accepted: migration
+ * from an existing npm service and native orphan containment are separate.
+ * The durable lease remains after a crash until explicit native recovery.
+ */
+export async function openLocalRuntimeDriver(
+  configPath: string,
+  deviceId: string,
+  baseline: StagedReference,
+  verify: typeof verifyPublicReleaseAttestation = verifyPublicReleaseAttestation,
+): Promise<RuntimeDriver & { journal: RuntimeUpdateJournal; close(): void }> {
+  const config = resolve(configPath);
+  const store = await openSupervisorStore(config, deviceId, baseline, verify);
+  let child: ChildProcess | undefined;
+  let launching = false;
+  let closed = false;
+  function assertIdle(): void {
+    if (closed) throw new Error("Local supervisor is closed");
+    store.assertOwned();
+    if (launching || hasNotExited(child)) throw new Error("A local runtime is still running");
+  }
+  const driver: RuntimeDriver = {
+    async ensureExclusive() {
+      assertIdle();
+    },
+    async prepare(reference) {
+      if (closed) throw new Error("Local supervisor is closed");
+      store.assertOwned();
+      if (reference.kind !== "staged")
+        throw new Error("Legacy runtime requires an explicit native migration");
+      const stage = await verifyStagedReference(config, reference, verify);
+      return {
+        reference,
+        async launch(nonce) {
+          assertIdle();
+          launching = true;
+          try {
+            if (!/^[A-Za-z0-9_-]{43}$/u.test(nonce))
+              throw new Error("Invalid supervisor challenge");
+            assertPrivateSupervisorPaths([
+              { path: dirname(stage.runtimePath), kind: "directory" },
+              { path: stage.runtimePath, kind: "file" },
+            ]);
+            const actual = await inspectStagedRuntime(config, reference.version, true);
+            if (
+              actual.sha256 !== reference.sha256 ||
+              actual.sourceSha !== reference.sourceSha ||
+              actual.runtimePath !== stage.runtimePath
+            )
+              throw new Error("Prepared runtime integrity or identity changed");
+            store.assertOwned();
+            child = fork(stage.runtimePath, ["run"], {
+              execPath: process.execPath,
+              execArgv: [],
+              cwd: dirname(config),
+              env: runtimeEnvironment(config, nonce),
+              stdio: ["ignore", "inherit", "inherit", "ipc"],
+              windowsHide: true,
+            });
+            return new IpcRuntimeProcess(child);
+          } finally {
+            launching = false;
+          }
+        },
+      };
+    },
+  };
+  return {
+    ...driver,
+    journal: store.journal,
+    close() {
+      assertIdle();
+      store.close();
+      closed = true;
+    },
+  };
+}

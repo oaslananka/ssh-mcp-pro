@@ -16,7 +16,7 @@ export interface RuntimeProcess {
 interface PreparedRuntime {
   reference: RuntimeReference;
   /** Must return a handle to every launched process, or throw before spawning. */
-  launch(helloNonce: string): RuntimeProcess;
+  launch(helloNonce: string): RuntimeProcess | Promise<RuntimeProcess>;
 }
 
 export interface RuntimeDriver {
@@ -67,7 +67,7 @@ export class RuntimeSupervisor {
   private async launch(prepared: PreparedRuntime): Promise<void> {
     if (this.current) throw new Error("Previous runtime has not exited");
     const nonce = randomToken(32);
-    this.current = prepared.launch(nonce);
+    this.current = await prepared.launch(nonce);
     const tracker = new AgentReadyTracker(this.controlPlaneKey);
     tracker.recordHello({
       type: "agent.hello",

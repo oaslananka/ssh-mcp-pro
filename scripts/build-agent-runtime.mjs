@@ -73,7 +73,12 @@ if (!(await lstat("artifacts")).isDirectory())
   throw new Error("Runtime output must be a real directory");
 await writeFile(
   "artifacts/ssh-mcp-pro-agent.mjs",
-  "#!/usr/bin/env node\n" + comment + "\n" + code,
+  "#!/usr/bin/env node\n// ssh-mcp-pro-agent-runtime-version: " +
+    version +
+    "\n" +
+    comment +
+    "\n" +
+    code,
   {
     flag: "wx",
     mode: 0o600,

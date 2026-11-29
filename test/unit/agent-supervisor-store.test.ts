@@ -1,0 +1,115 @@
+import {
+  chmodSync,
+  mkdtempSync,
+  realpathSync,
+  mkdirSync,
+  rmSync,
+  writeFileSync,
+  existsSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { expect, test, vi } from "vitest";
+import { assertPrivateSupervisorPaths } from "../../src/remote/agent-supervisor-permissions.js";
+import { openSupervisorStore } from "../../src/remote/agent-supervisor-store.js";
+import { retainVerifiedRuntime } from "../../src/remote/agent-update-stage.js";
+
+const bytes = Buffer.from(
+  "#!/usr/bin/env node\n// ssh-mcp-pro-agent-runtime-version: 1.19.3\nfixture runtime",
+);
+const baseline = {
+  kind: "staged" as const,
+  version: "1.19.3",
+  sourceSha: "a".repeat(40),
+  sha256: createHash("sha256").update(bytes).digest("hex"),
+};
+async function fixture() {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "ssh-supervisor-store-"));
+  const config = join(root, "agent.json");
+  writeFileSync(config, "fixture", { mode: 0o600 });
+  const verify = vi.fn(async () => {});
+  await retainVerifiedRuntime(
+    config,
+    { ...baseline, offeredVersion: baseline.version, size: bytes.length },
+    bytes,
+    verify,
+  );
+  return { root, config, verify, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+}
+
+test("opens a verified staged baseline, binds journal to device and prevents another owner", async () => {
+  const f = await fixture();
+  try {
+    const store = await openSupervisorStore(f.config, "agt_fixture", baseline, f.verify);
+    try {
+      expect(store.journal.read().active).toEqual(baseline);
+      await expect(
+        openSupervisorStore(f.config, "agt_fixture", baseline, f.verify),
+      ).rejects.toThrow(/lease/i);
+    } finally {
+      store.close();
+    }
+    const reopened = await openSupervisorStore(f.config, "agt_fixture", baseline, f.verify);
+    reopened.close();
+    await expect(openSupervisorStore(f.config, "agt_other", baseline, f.verify)).rejects.toThrow(
+      /device/i,
+    );
+  } finally {
+    f.cleanup();
+  }
+}, 30_000);
+
+test("does not initialize a journal from a mismatched baseline digest", async () => {
+  const f = await fixture();
+  try {
+    await expect(
+      openSupervisorStore(
+        f.config,
+        "agt_fixture",
+        { ...baseline, sha256: "b".repeat(64) },
+        f.verify,
+      ),
+    ).rejects.toThrow(/identity/i);
+    expect(existsSync(join(f.root, "updates", "supervisor", "runtime.db"))).toBe(false);
+  } finally {
+    f.cleanup();
+  }
+}, 30_000);
+
+test("does not reuse a redirected journal directory", async () => {
+  const f = await fixture();
+  try {
+    const target = join(f.root, "redirect");
+    mkdirSync(target, { mode: 0o700 });
+    const { symlinkSync } = await import("node:fs");
+    symlinkSync(target, join(f.root, "updates", "supervisor"), "junction");
+    await expect(openSupervisorStore(f.config, "agt_fixture", baseline, f.verify)).rejects.toThrow(
+      /directory|path/i,
+    );
+    expect(existsSync(join(target, "runtime.db"))).toBe(false);
+  } finally {
+    f.cleanup();
+  }
+}, 30_000);
+
+test("rejects a directory accessible to untrusted local principals", () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "ssh-supervisor-public-"));
+  try {
+    if (process.platform === "win32") {
+      execFileSync(
+        join(process.env.SystemRoot!, "System32", "icacls.exe"),
+        [root, "/grant", "*S-1-1-0:(R)"],
+        { stdio: "pipe", timeout: 10_000 },
+      );
+    } else {
+      chmodSync(root, 0o755);
+    }
+    expect(() => assertPrivateSupervisorPaths([{ path: root, kind: "directory" }])).toThrow(
+      /private/i,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 30_000);
