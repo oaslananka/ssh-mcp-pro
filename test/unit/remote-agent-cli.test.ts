@@ -11,6 +11,7 @@ import {
   verifyEnvelope,
 } from "../../src/remote/crypto.js";
 import { createAgentPolicy } from "../../src/remote/policy.js";
+import { installedPackageVersion } from "../../src/remote/package-version.js";
 import type {
   ActionRequestEnvelope,
   AgentPolicy,
@@ -924,4 +925,61 @@ describe("remote agent CLI", () => {
       stderr.restore();
     }
   });
+});
+
+describe("local agent update commands", () => {
+  test("reports stable release discovery without reading enrollment or activating an update", async () => {
+    const current = installedPackageVersion();
+    const version = "999.0.0";
+    const filename = "ssh-mcp-pro-" + version + ".tgz";
+    const original = captureStdout();
+    const fetcher = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/releases/latest"))
+        return Response.json({
+          tag_name: "ssh-mcp-pro-v" + version,
+          draft: false,
+          prerelease: false,
+          published_at: "2026-11-29T00:00:00Z",
+          assets: [{ name: filename, digest: "sha256:" + "a".repeat(64), size: 1024 }],
+        });
+      if (url.endsWith("/git/ref/tags/ssh-mcp-pro-v" + version))
+        return Response.json({
+          ref: "refs/tags/ssh-mcp-pro-v" + version,
+          object: { type: "commit", sha: "a".repeat(40) },
+        });
+      return Response.json({
+        name: "ssh-mcp-pro",
+        version,
+        dist: {
+          integrity: "sha512-" + "A".repeat(86) + "==",
+          tarball: "https://registry.npmjs.org/ssh-mcp-pro/-/" + filename,
+        },
+      });
+    });
+    globalThis.fetch = fetcher;
+    try {
+      await runAgentCli(["update", "check"]);
+      expect(JSON.parse(original.read())).toMatchObject({
+        installedVersion: current,
+        offeredVersion: version,
+        status: "available",
+        packageProvenance: "not_verified",
+        activation: "not_performed",
+      });
+      expect(fetcher).toHaveBeenCalledTimes(3);
+    } finally {
+      original.restore();
+    }
+  });
+
+  test.each([["update"], ["update", "apply"], ["update", "check", "--force"]])(
+    "rejects unsupported update invocation without networking: %j",
+    async (...args) => {
+      const fetcher = vi.fn();
+      globalThis.fetch = fetcher;
+      await expect(runAgentCli(args)).rejects.toThrow(/Usage: ssh-mcp-pro-agent update/);
+      expect(fetcher).not.toHaveBeenCalled();
+    },
+  );
 });
