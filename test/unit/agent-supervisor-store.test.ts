@@ -1,5 +1,6 @@
 import {
   chmodSync,
+  readFileSync,
   mkdtempSync,
   realpathSync,
   mkdirSync,
@@ -12,6 +13,8 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { expect, test, vi } from "vitest";
+import { generateEd25519PemKeyPair, nowIso } from "../../src/remote/crypto.js";
+import { createAgentPolicy } from "../../src/remote/policy.js";
 import { assertPrivateSupervisorPaths } from "../../src/remote/agent-supervisor-permissions.js";
 import { openSupervisorStore } from "../../src/remote/agent-supervisor-store.js";
 import { retainVerifiedRuntime } from "../../src/remote/agent-update-stage.js";
@@ -28,7 +31,17 @@ const baseline = {
 async function fixture() {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "ssh-supervisor-store-"));
   const config = join(root, "agent.json");
-  writeFileSync(config, "fixture", { mode: 0o600 });
+  const enrollment = JSON.stringify({
+    agentId: "agt_fixture",
+    alias: "Fixture",
+    server: "https://example.invalid",
+    websocketUrl: "wss://example.invalid/api/agents/connect",
+    ...generateEd25519PemKeyPair(),
+    controlPlanePublicKeyPem: generateEd25519PemKeyPair().publicKeyPem,
+    enrolledAt: nowIso(),
+    policy: createAgentPolicy("operations"),
+  });
+  writeFileSync(config, enrollment, { mode: 0o600 });
   const verify = vi.fn(async () => {});
   await retainVerifiedRuntime(
     config,
@@ -111,5 +124,49 @@ test("rejects a directory accessible to untrusted local principals", () => {
     );
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("rejects an enrollment that does not belong to the requested device before initializing the journal", async () => {
+  const f = await fixture();
+  try {
+    await expect(openSupervisorStore(f.config, "agt_other", baseline, f.verify)).rejects.toThrow(
+      /device/i,
+    );
+    expect(existsSync(join(f.root, "updates", "supervisor", "runtime.db"))).toBe(false);
+  } finally {
+    f.cleanup();
+  }
+}, 30_000);
+
+test("rejects malformed enrollment before initializing the journal", async () => {
+  const f = await fixture();
+  try {
+    writeFileSync(f.config, "{}");
+    await expect(openSupervisorStore(f.config, "agt_fixture", baseline, f.verify)).rejects.toThrow(
+      /enrollment/i,
+    );
+    expect(existsSync(join(f.root, "updates", "supervisor", "runtime.db"))).toBe(false);
+  } finally {
+    f.cleanup();
+  }
+}, 30_000);
+
+test("rejects a mismatched private key or cross-origin enrollment destination", async () => {
+  const f = await fixture();
+  try {
+    const original = JSON.parse(readFileSync(f.config, "utf8"));
+    for (const change of [
+      { privateKeyPem: generateEd25519PemKeyPair().privateKeyPem },
+      { websocketUrl: "wss://other.example.invalid/api/agents/connect" },
+    ]) {
+      writeFileSync(f.config, JSON.stringify({ ...original, ...change }));
+      await expect(
+        openSupervisorStore(f.config, "agt_fixture", baseline, f.verify),
+      ).rejects.toThrow(/signing identity or destination/i);
+      expect(existsSync(join(f.root, "updates", "supervisor", "runtime.db"))).toBe(false);
+    }
+  } finally {
+    f.cleanup();
   }
 }, 30_000);

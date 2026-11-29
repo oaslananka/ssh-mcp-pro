@@ -22,6 +22,10 @@ const reasonSchema = z.enum(["interrupted", "failed", "busy"]);
 const stateSchema = z.strictObject({
   schema: z.literal(1),
   deviceId: z.string().min(1).max(256),
+  enrollmentFingerprint: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/u)
+    .optional(),
   active: runtimeSchema,
   previous: runtimeSchema.nullable(),
   pending: attemptSchema.nullable(),
@@ -55,10 +59,12 @@ export class RuntimeUpdateJournal {
     private readonly db: DatabaseSync,
     private readonly deviceId: string,
     baseline: RuntimeReference,
+    private readonly enrollmentFingerprint?: string,
   ) {
     const initial = stateSchema.parse({
       schema: 1,
       deviceId,
+      enrollmentFingerprint,
       active: baseline,
       previous: null,
       pending: null,
@@ -80,6 +86,8 @@ export class RuntimeUpdateJournal {
     const state = stateSchema.parse(JSON.parse(row.state));
     if (state.deviceId !== this.deviceId)
       throw new Error("Update journal belongs to another device");
+    if (state.enrollmentFingerprint !== this.enrollmentFingerprint)
+      throw new Error("Update journal enrollment identity changed");
     return state;
   }
 

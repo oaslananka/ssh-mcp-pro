@@ -1,6 +1,7 @@
 import { closeSync, mkdirSync, openSync, lstatSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
 import { acquireSupervisorLease } from "./agent-supervisor-lease.js";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
 import { RuntimeUpdateJournal, type StagedReference } from "./agent-update-journal.js";
@@ -70,6 +71,7 @@ export async function openSupervisorStore(
     { path: configPath, kind: "file" },
     { path: updates, kind: "directory" },
   ]);
+  const enrollment = readSupervisorEnrollment(configPath, deviceId);
   const directory = join(updates, "supervisor");
   ensureDirectory(directory);
   const lease = acquireSupervisorLease(directory);
@@ -79,10 +81,11 @@ export async function openSupervisorStore(
     const path = join(directory, "runtime.db");
     protectDatabase(path);
     db = new DatabaseSync(path);
-    const journal = new RuntimeUpdateJournal(db, deviceId, baseline);
+    const journal = new RuntimeUpdateJournal(db, deviceId, baseline, enrollment.fingerprint);
     const connection = db;
     return {
       journal,
+      enrollment,
       assertOwned: lease.assertOwned,
       close() {
         connection.close();

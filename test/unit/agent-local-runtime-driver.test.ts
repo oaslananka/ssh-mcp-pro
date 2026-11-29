@@ -3,6 +3,8 @@ import { mkdtempSync, realpathSync, readFileSync, rmSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
+import { generateEd25519PemKeyPair, nowIso } from "../../src/remote/crypto.js";
+import { createAgentPolicy } from "../../src/remote/policy.js";
 import { openLocalRuntimeDriver } from "../../src/remote/agent-local-runtime-driver.js";
 import { retainVerifiedRuntime } from "../../src/remote/agent-update-stage.js";
 
@@ -18,7 +20,17 @@ const baseline = {
 async function fixture() {
   const root = mkdtempSync(join(realpathSync(tmpdir()), "ssh-native-driver-"));
   const config = join(root, "agent.json");
-  writeFileSync(config, "fixture", { mode: 0o600 });
+  const enrollment = JSON.stringify({
+    agentId: "agt_fixture",
+    alias: "Fixture",
+    server: "https://example.invalid",
+    websocketUrl: "wss://example.invalid/api/agents/connect",
+    ...generateEd25519PemKeyPair(),
+    controlPlanePublicKeyPem: generateEd25519PemKeyPair().publicKeyPem,
+    enrolledAt: nowIso(),
+    policy: createAgentPolicy("operations"),
+  });
+  writeFileSync(config, enrollment, { mode: 0o600 });
   const verify = vi.fn(async () => {});
   const staged = await retainVerifiedRuntime(
     config,
@@ -29,6 +41,7 @@ async function fixture() {
   return {
     root,
     config,
+    enrollment,
     verify,
     staged,
     cleanup: () => rmSync(root, { recursive: true, force: true }),
@@ -53,7 +66,7 @@ test("local driver launches only the prepared verified stage and refuses overlap
     } finally {
       driver.close();
     }
-    expect(readFileSync(f.config, "utf8")).toBe("fixture");
+    expect(readFileSync(f.config, "utf8")).toBe(f.enrollment);
   } finally {
     f.cleanup();
   }
@@ -91,6 +104,40 @@ test("does not prepare an artifact whose signed embedded version differs from it
     } finally {
       driver.close();
     }
+  } finally {
+    f.cleanup();
+  }
+}, 45_000);
+
+test("rejects replaced enrollment signing identity before launching a prepared runtime", async () => {
+  const f = await fixture();
+  try {
+    const driver = await openLocalRuntimeDriver(f.config, "agt_fixture", baseline, f.verify);
+    try {
+      const prepared = await driver.prepare(baseline);
+      const changed = { ...JSON.parse(f.enrollment), ...generateEd25519PemKeyPair() };
+      writeFileSync(f.config, JSON.stringify(changed));
+      await expect(prepared.launch("a".repeat(43))).rejects.toThrow(/enrollment identity changed/i);
+    } finally {
+      driver.close();
+    }
+    await expect(
+      openLocalRuntimeDriver(f.config, "agt_fixture", baseline, f.verify),
+    ).rejects.toThrow(/enrollment identity changed/i);
+  } finally {
+    f.cleanup();
+  }
+}, 45_000);
+
+test("allows policy changes without treating them as enrollment replacement", async () => {
+  const f = await fixture();
+  try {
+    const driver = await openLocalRuntimeDriver(f.config, "agt_fixture", baseline, f.verify);
+    driver.close();
+    const changed = { ...JSON.parse(f.enrollment), policy: createAgentPolicy("full-admin") };
+    writeFileSync(f.config, JSON.stringify(changed));
+    const reopened = await openLocalRuntimeDriver(f.config, "agt_fixture", baseline, f.verify);
+    reopened.close();
   } finally {
     f.cleanup();
   }

@@ -1,3 +1,4 @@
+import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
 import { fork, type ChildProcess } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { openSupervisorStore, verifyStagedReference } from "./agent-supervisor-store.js";
@@ -59,9 +60,16 @@ export async function openLocalRuntimeDriver(
             if (!/^[A-Za-z0-9_-]{43}$/u.test(nonce))
               throw new Error("Invalid supervisor challenge");
             assertPrivateSupervisorPaths([
+              { path: dirname(config), kind: "directory" },
+              { path: config, kind: "file" },
               { path: dirname(stage.runtimePath), kind: "directory" },
               { path: stage.runtimePath, kind: "file" },
             ]);
+            if (
+              readSupervisorEnrollment(config, deviceId).fingerprint !==
+              store.enrollment.fingerprint
+            )
+              throw new Error("Supervisor enrollment identity changed");
             const actual = await inspectStagedRuntime(config, reference.version, true);
             if (
               actual.sha256 !== reference.sha256 ||
