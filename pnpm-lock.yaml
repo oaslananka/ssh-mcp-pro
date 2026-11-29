@@ -131,7 +131,7 @@ importers:
         specifier: ^10.12.0
         version: 10.15.0(jiti@2.7.0)(supports-color@7.2.0)
       fast-check:
-        specifier: ^4.10.3
+        specifier: ^4.11.0
         version: 4.11.0
       knip:
         specifier: ^6.47.0
