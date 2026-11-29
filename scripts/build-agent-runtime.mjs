@@ -1,19 +1,22 @@
 #!/usr/bin/env node
 import { isBuiltin } from "node:module";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { resolve, join } from "node:path";
+import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { build } from "vite";
 
-const destination = resolve(process.argv[2] ?? "artifacts");
-const { version } = JSON.parse(await readFile("package.json", "utf8"));
+if (process.argv.length !== 2)
+  throw new Error("Runtime build does not accept output path arguments");
+const projectRoot = fileURLToPath(new URL("../", import.meta.url));
+const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
 if (
   typeof version !== "string" ||
   !/^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/u.test(version)
 ) {
   throw new Error("Runtime build requires a stable package version");
 }
-const filename = "ssh-mcp-pro-agent-" + version + ".mjs";
+const filename = "ssh-mcp-pro-agent.mjs";
 const result = await build({
+  root: projectRoot,
   configFile: false,
   logLevel: "warn",
   define: { __SSH_MCP_AGENT_BUNDLE_VERSION__: JSON.stringify(version) },
@@ -48,16 +51,23 @@ if (
     "Agent runtime must be a single entry with only Node built-in imports and license notices",
   );
 }
-const notices = (await readFile("LICENSE", "utf8")) + "\n" + String(licenses.source);
+const notices =
+  (await readFile(new URL("../LICENSE", import.meta.url), "utf8")) + "\n" + String(licenses.source);
 const comment = notices
   .replaceAll("\r\n", "\n")
   .split("\n")
   .map((line) => "// " + line)
   .join("\n");
 const code = chunk.code.replace(/^#![^\n]*\n/u, "");
-await mkdir(destination, { recursive: true });
-await writeFile(join(destination, filename), "#!/usr/bin/env node\n" + comment + "\n" + code, {
-  flag: "wx",
-  mode: 0o600,
-});
+await mkdir("artifacts", { recursive: true });
+if (!(await lstat("artifacts")).isDirectory())
+  throw new Error("Runtime output must be a real directory");
+await writeFile(
+  "artifacts/ssh-mcp-pro-agent.mjs",
+  "#!/usr/bin/env node\n" + comment + "\n" + code,
+  {
+    flag: "wx",
+    mode: 0o600,
+  },
+);
 console.log("Built standalone agent runtime " + filename);

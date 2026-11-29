@@ -74,7 +74,7 @@ describe("gated release lifecycle", () => {
 
   test("builds and attests a standalone agent before release and verifies its bytes before upload", () => {
     const preflight = section(release, "  release-preflight:", "  release:\n");
-    expect(preflight).toContain("node scripts/build-agent-runtime.mjs artifacts");
+    expect(preflight).toContain("node scripts/build-agent-runtime.mjs");
     expect(preflight).toContain("Attest standalone agent runtime before release creation");
     expect(preflight).toContain("subject-path: artifacts/ssh-mcp-pro-agent-");
     expect(preflight).toContain("agent_runtime");

@@ -57,24 +57,14 @@ async function fetchBounded(url: string, limit: number, fetcher: typeof fetch): 
     await response.body.cancel();
     throw new Error("Update response exceeds the permitted size");
   }
-  const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      total += value.byteLength;
-      if (total > limit) {
-        await reader.cancel();
-        throw new Error("Update response exceeds the permitted size");
-      }
-      chunks.push(value);
-    }
-    return Buffer.concat(chunks, total);
-  } finally {
-    reader.releaseLock();
+  for await (const value of response.body) {
+    total += value.byteLength;
+    if (total > limit) throw new Error("Update response exceeds the permitted size");
+    chunks.push(value);
   }
+  return Buffer.concat(chunks, total);
 }
 
 async function fetchMetadata(url: string, fetcher: typeof fetch): Promise<unknown> {

@@ -95,8 +95,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts
-          node scripts/build-agent-runtime.mjs artifacts
+          node scripts/build-agent-runtime.mjs
           RUNTIME_FILE="ssh-mcp-pro-agent-$(node -p "require('./package.json').version").mjs"
+          mv artifacts/ssh-mcp-pro-agent.mjs "artifacts/$RUNTIME_FILE"
           (cd artifacts && sha256sum "$RUNTIME_FILE" > "$RUNTIME_FILE.sha256")
           pnpm run sbom
           PACKAGE_FILE="$(pnpm pack --pack-destination artifacts --json | node scripts/extract-pack-filename.mjs)"

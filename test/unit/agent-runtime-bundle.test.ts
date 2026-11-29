@@ -1,9 +1,9 @@
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { expect, test } from "vitest";
 import { WebSocketServer } from "ws";
 import { generateEd25519PemKeyPair, nowIso, verifyEnvelope } from "../../src/remote/crypto.js";
@@ -12,12 +12,14 @@ import { createAgentPolicy } from "../../src/remote/policy.js";
 test("builds a reproducible standalone agent with embedded version and dependency licenses", () => {
   const root = mkdtempSync(join(tmpdir(), "ssh-agent-runtime-fixture-"));
   const version = (JSON.parse(readFileSync("package.json", "utf8")) as { version: string }).version;
-  const filename = "ssh-mcp-pro-agent-" + version + ".mjs";
+  const filename = "artifacts/ssh-mcp-pro-agent.mjs";
   const first = join(root, "first");
   const second = join(root, "second");
   try {
     for (const destination of [first, second]) {
-      execFileSync(process.execPath, ["scripts/build-agent-runtime.mjs", destination], {
+      mkdirSync(destination);
+      execFileSync(process.execPath, [resolve("scripts/build-agent-runtime.mjs")], {
+        cwd: destination,
         timeout: 30_000,
         stdio: "pipe",
       });
@@ -58,8 +60,9 @@ test("the isolated bundle sends a signed hello using the existing fixture identi
     await once(server, "listening", { signal: AbortSignal.timeout(5_000) });
     const version = (JSON.parse(readFileSync("package.json", "utf8")) as { version: string })
       .version;
-    const artifact = join(root, "ssh-mcp-pro-agent-" + version + ".mjs");
-    execFileSync(process.execPath, ["scripts/build-agent-runtime.mjs", root], {
+    const artifact = join(root, "artifacts/ssh-mcp-pro-agent.mjs");
+    execFileSync(process.execPath, [resolve("scripts/build-agent-runtime.mjs")], {
+      cwd: root,
       timeout: 30_000,
       stdio: "pipe",
     });
@@ -106,3 +109,20 @@ test("the isolated bundle sends a signed hello using the existing fixture identi
     rmSync(root, { recursive: true, force: true });
   }
 }, 60_000);
+
+test("rejects arbitrary output directory arguments without creating the directory", () => {
+  const root = mkdtempSync(join(tmpdir(), "ssh-agent-runtime-path-"));
+  try {
+    const target = join(root, "untrusted");
+    expect(() =>
+      execFileSync(process.execPath, [resolve("scripts/build-agent-runtime.mjs"), target], {
+        cwd: root,
+        timeout: 10_000,
+        stdio: "pipe",
+      }),
+    ).toThrow(/does not accept output path arguments/);
+    expect(existsSync(target)).toBe(false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
