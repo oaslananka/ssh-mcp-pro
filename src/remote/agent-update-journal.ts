@@ -18,7 +18,7 @@ const stagedSchema = z.strictObject({
 });
 const runtimeSchema = z.discriminatedUnion("kind", [legacySchema, stagedSchema]);
 const attemptSchema = z.strictObject({ id: z.uuid(), candidate: stagedSchema });
-const reasonSchema = z.enum(["interrupted", "failed"]);
+const reasonSchema = z.enum(["interrupted", "failed", "busy"]);
 const stateSchema = z.strictObject({
   schema: z.literal(1),
   deviceId: z.string().min(1).max(256),
@@ -28,8 +28,8 @@ const stateSchema = z.strictObject({
   failure: z.strictObject({ candidate: stagedSchema, reason: reasonSchema }).nullable(),
 });
 
-type RuntimeReference = z.infer<typeof runtimeSchema>;
-type StagedReference = z.infer<typeof stagedSchema>;
+export type RuntimeReference = z.infer<typeof runtimeSchema>;
+export type StagedReference = z.infer<typeof stagedSchema>;
 type JournalState = z.infer<typeof stateSchema>;
 type Attempt = z.infer<typeof attemptSchema>;
 type FailureReason = z.infer<typeof reasonSchema>;

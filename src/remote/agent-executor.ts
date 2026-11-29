@@ -106,6 +106,10 @@ export class AgentExecutor {
     this.policy = policy;
   }
 
+  hasManagedWork(): boolean {
+    return this.processes.hasLiveProcesses();
+  }
+
   dispose(): void {
     this.processes.dispose();
   }

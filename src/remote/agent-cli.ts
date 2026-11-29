@@ -2,6 +2,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { AgentExecutor, defaultHostMetadata } from "./agent-executor.js";
+import { rememberAgentAction } from "./agent-action-replay.js";
+import type { AgentRuntimeState } from "./agent-supervised-child.js";
+export type { AgentRuntimeState } from "./agent-supervised-child.js";
 import { startLocalBrowserEnrollment } from "./agent-browser-enrollment.js";
 import {
   runtimeWebSocket,
@@ -22,11 +25,7 @@ import {
 } from "./crypto.js";
 import { installedPackageVersion } from "./package-version.js";
 import { runAgentUpdateCommand } from "./agent-update-release.js";
-import {
-  AgentReadyTracker,
-  handleAgentControlMessage,
-  type AgentReadyProof,
-} from "./agent-ready-proof.js";
+import { AgentReadyTracker, handleAgentControlMessage } from "./agent-ready-proof.js";
 import {
   rememberAcceptedPolicyUpdate,
   validatePolicyUpdate,
@@ -259,12 +258,6 @@ function acceptAgentAction(
   return true;
 }
 
-export interface AgentRuntimeState {
-  onVerifiedReady?: (proof: AgentReadyProof) => void;
-  seenActions?: Map<string, number>;
-  seenPolicyUpdateNonces?: Map<string, number>;
-}
-
 async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promise<void> {
   const config = requireConfig();
   const WebSocketCtor = runtimeWebSocket();
@@ -279,27 +272,6 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
   const seenActions = state?.seenActions ?? new Map<string, number>();
   const seenPolicyUpdateNonces = state?.seenPolicyUpdateNonces ?? new Map<string, number>();
 
-  function rememberAction(actionId: string, deadline: string): boolean {
-    const now = Date.now();
-    for (const [seenActionId, expiresAt] of seenActions.entries()) {
-      if (expiresAt <= now) {
-        seenActions.delete(seenActionId);
-      }
-    }
-    if (seenActions.has(actionId)) {
-      return false;
-    }
-    seenActions.set(actionId, new Date(deadline).getTime());
-    while (seenActions.size > 10_000) {
-      const oldest = seenActions.keys().next().value;
-      if (!oldest) {
-        break;
-      }
-      seenActions.delete(oldest);
-    }
-    return true;
-  }
-
   await new Promise<void>((resolve, reject) => {
     const ws = new WebSocketCtor(
       validateAgentWebSocketDestination(config.server, config.websocketUrl),
@@ -308,12 +280,16 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
       config.controlPlanePublicKeyPem,
       state?.onVerifiedReady,
     );
+    state?.supervised?.attach(
+      () => ws.close(),
+      () => executor.hasManagedWork(),
+    );
     ws.onopen = () => {
       const hello: AgentHelloEnvelope = {
         type: "agent.hello",
         agent_id: config.agentId,
         timestamp: nowIso(),
-        nonce: randomToken(16),
+        nonce: state?.initialHelloNonce ?? randomToken(16),
         capabilities: Object.entries(config.policy.capabilities)
           .filter(([, enabled]) => enabled)
           .map(([capability]) => capability as AgentHelloEnvelope["capabilities"][number]),
@@ -378,12 +354,17 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
         if (!acceptAgentAction(action, config, activity, seenActions)) {
           return;
         }
-        rememberAction(action.action_id, action.deadline);
-        const startedAt = Date.now();
-        activity.actionStarted(action);
-        const result = await executor.execute(action);
-        ws.send(JSON.stringify(result));
-        activity.actionFinished(action, result, Date.now() - startedAt);
+        if (state?.supervised && !state.supervised.begin()) return;
+        try {
+          rememberAgentAction(seenActions, action.action_id, action.deadline);
+          const startedAt = Date.now();
+          activity.actionStarted(action);
+          const result = await executor.execute(action);
+          ws.send(JSON.stringify(result));
+          activity.actionFinished(action, result, Date.now() - startedAt);
+        } finally {
+          state?.supervised?.finish();
+        }
       })().catch(() => {
         // Never print command/output/provider error text: it can contain credentials.
         activity.event("error", "action_failed", "Action processing failed; details withheld.");
@@ -414,6 +395,10 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
       if (errorCloseTimer) {
         clearTimeout(errorCloseTimer);
         errorCloseTimer = undefined;
+      }
+      if (state?.supervised?.draining) {
+        resolve();
+        return;
       }
       if (event?.code === 1008) {
         activity.event("error", "connection_denied", "Server rejected the agent connection.");
