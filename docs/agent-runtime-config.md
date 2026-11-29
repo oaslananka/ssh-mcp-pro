@@ -57,8 +57,20 @@ rate limits and unavailable attestations fail closed.
 
 The third command verifies the standalone runtime from the matching GitHub release. It accepts only the expected release asset and GitHub asset-host redirect, checks its exact size and SHA-256 digest, and verifies its public attestation against the independent trust root. It fails clearly if the current release does not yet contain the standalone runtime. The downloaded artifact is removed without executing it.
 
-All three commands are local, opt-in diagnostics. Neither installs a package,
+All three verification commands are local, opt-in diagnostics. None installs a package,
 modifies enrollment or policy, stops the agent service, or activates a new
 version. Package provenance does not verify the installed dependency tree.
 Automatic activation and rollback require a separately validated lifecycle
 and are not enabled by these commands.
+
+### Prepare a verified update
+
+On an already enrolled device, run:
+
+~~~bash
+ssh-mcp-pro-agent update stage
+~~~
+
+This downloads a newer stable standalone runtime and verifies it before publishing a complete version directory under the local agent configuration directory, in `updates/<version>/`. The command leaves the existing agent, service, identity and policy untouched. It refuses an already installed version, a missing runtime asset, a conflicting staged version and incomplete or redirected update directories. The runtime is not executed.
+
+The update directory must be controlled by the enrolled OS user. POSIX directories and files are restricted to that user; Windows inherits the configuration directory's ACL, which must be private to the intended user and trusted system administrators. Staging is local and manual. No automatic activation, service migration, rollback or automatic cleanup is enabled yet.

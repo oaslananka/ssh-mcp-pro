@@ -928,6 +928,26 @@ describe("remote agent CLI", () => {
 });
 
 describe("local agent update commands", () => {
+  test("stage rejects a release without a runtime before touching enrollment", async () => {
+    const config = agentConfigPath();
+    const original = "fixture identity";
+    writeFileSync(config, original);
+    const fetcher = vi.fn(async () =>
+      Response.json({
+        tag_name: "ssh-mcp-pro-v999.0.0",
+        draft: false,
+        prerelease: false,
+        published_at: "2026-11-29T00:00:00Z",
+        assets: [],
+      }),
+    );
+    globalThis.fetch = fetcher;
+    await expect(runAgentCli(["update", "stage"])).rejects.toThrow(/runtime release asset/i);
+    expect(readFileSync(config, "utf8")).toBe(original);
+    expect(existsSync(path.join(path.dirname(config), "updates"))).toBe(false);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
   test("reports stable release discovery without reading enrollment or activating an update", async () => {
     const current = installedPackageVersion();
     const version = "999.0.0";

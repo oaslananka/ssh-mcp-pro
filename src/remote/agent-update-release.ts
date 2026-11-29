@@ -6,6 +6,7 @@ import { z } from "zod";
 import { compareAgentVersion } from "./package-version.js";
 import { fetchBounded, fetchMetadata, fetchGitHubReleaseAsset } from "./agent-update-http.js";
 import { verifyPublicReleaseAttestation } from "./agent-update-attestation.js";
+import { retainVerifiedRuntime } from "./agent-update-stage.js";
 
 const api = "https://api.github.com/repos/oaslananka/ssh-mcp-pro";
 const registry = "https://registry.npmjs.org/ssh-mcp-pro";
@@ -171,9 +172,39 @@ export async function verifyAgentRuntimeUpdate(
   }
 }
 
-export async function runAgentUpdateCommand(argv: string[], installedVersion: string) {
+/** Retain a verified newer runtime alongside the enrolled device, without activation. */
+export async function stageAgentRuntimeUpdate(
+  configPath: string,
+  installedVersion: string,
+  fetcher: typeof fetch = fetch,
+  verify: typeof verifyPublicReleaseAttestation = verifyPublicReleaseAttestation,
+) {
+  const candidate = await discoverRelease(installedVersion, fetcher, true);
+  if (candidate.status === "current") throw new Error("Agent is already current");
+  const bytes = await fetchGitHubReleaseAsset(
+    candidate.tag,
+    candidate.filename,
+    candidate.size,
+    fetcher,
+  );
+  const staged = await retainVerifiedRuntime(
+    configPath,
+    candidate,
+    bytes,
+    (file, sha256, sourceSha) => verify(file, sha256, sourceSha, fetcher),
+  );
+  return { ...staged, runtimeProvenance: "verified" as const };
+}
+
+export async function runAgentUpdateCommand(
+  argv: string[],
+  installedVersion: string,
+  configPath: string,
+) {
   if (argv.length !== 2)
-    throw new Error("Usage: ssh-mcp-pro-agent update check|verify|verify-runtime (no activation)");
+    throw new Error(
+      "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage (no activation)",
+    );
   switch (argv[1]) {
     case "check":
       return checkAgentUpdate(installedVersion);
@@ -181,9 +212,11 @@ export async function runAgentUpdateCommand(argv: string[], installedVersion: st
       return verifyAgentUpdate(installedVersion);
     case "verify-runtime":
       return verifyAgentRuntimeUpdate(installedVersion);
+    case "stage":
+      return stageAgentRuntimeUpdate(configPath, installedVersion);
     default:
       throw new Error(
-        "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime (no activation)",
+        "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage (no activation)",
       );
   }
 }

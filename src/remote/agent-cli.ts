@@ -487,9 +487,8 @@ function printAgentUsage(): void {
   output("  ssh-mcp-pro-agent uninstall-service");
   output("  ssh-mcp-pro-agent update check");
   output("  ssh-mcp-pro-agent update verify (requires trusted GitHub CLI; does not install)");
-  output(
-    "  ssh-mcp-pro-agent update verify-runtime (requires trusted GitHub CLI; does not install)",
-  );
+  output("  ssh-mcp-pro-agent update verify-runtime (no install)");
+  output("  ssh-mcp-pro-agent update stage (no activation)");
   output("  ssh-mcp-pro-agent --version");
 }
 
@@ -518,7 +517,13 @@ export async function runAgentCli(argv: string[], state?: AgentRuntimeState): Pr
       await runAgent(state, argv.slice(1));
       break;
     case "update":
-      output(JSON.stringify(await runAgentUpdateCommand(argv, installedPackageVersion()), null, 2));
+      output(
+        JSON.stringify(
+          await runAgentUpdateCommand(argv, installedPackageVersion(), configPath()),
+          null,
+          2,
+        ),
+      );
       break;
     case "status":
       status();

@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
-import { verifyAgentRuntimeUpdate } from "../../src/remote/agent-update-release.js";
+import {
+  verifyAgentRuntimeUpdate,
+  stageAgentRuntimeUpdate,
+} from "../../src/remote/agent-update-release.js";
 
 const api = "https://api.github.com/repos/oaslananka/ssh-mcp-pro";
 const tag = "ssh-mcp-pro-v1.20.0";
@@ -101,4 +106,39 @@ describe("standalone runtime update preflight", () => {
     );
     expect(verify).not.toHaveBeenCalled();
   });
+});
+
+test("stages the actual verified release bytes without modifying the installed agent", async () => {
+  const f = fixture();
+  const root = mkdtempSync(join(tmpdir(), "ssh-runtime-stage-command-"));
+  const config = join(root, "agent.json");
+  writeFileSync(config, "fixture identity");
+  try {
+    const verify = vi.fn(async (file: string, sha256: string, commit: string) => {
+      expect(readFileSync(file)).toEqual(bytes);
+      expect(sha256).toBe(digest);
+      expect(commit).toBe(source);
+    });
+    const result = await stageAgentRuntimeUpdate(config, "1.19.3", f.fetcher, verify);
+    expect(result).toMatchObject({
+      version: "1.20.0",
+      activation: "not_performed",
+      runtimeProvenance: "verified",
+    });
+    expect(readFileSync(result.runtimePath)).toEqual(bytes);
+    expect(readFileSync(config, "utf8")).toBe("fixture identity");
+    expect(verify).toHaveBeenCalledTimes(1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("does not stage a release that is already installed", async () => {
+  const f = fixture();
+  const verify = vi.fn(async () => {});
+  await expect(stageAgentRuntimeUpdate("unused.json", "1.20.0", f.fetcher, verify)).rejects.toThrow(
+    /already current/i,
+  );
+  expect(verify).not.toHaveBeenCalled();
+  expect(f.fetcher).toHaveBeenCalledTimes(2);
 });
