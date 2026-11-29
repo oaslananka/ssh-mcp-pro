@@ -21,7 +21,7 @@ import {
   type PemKeyPair,
 } from "./crypto.js";
 import { installedPackageVersion } from "./package-version.js";
-import { checkAgentUpdate, verifyAgentUpdate } from "./agent-update-release.js";
+import { runAgentUpdateCommand } from "./agent-update-release.js";
 import {
   rememberAcceptedPolicyUpdate,
   validatePolicyUpdate,
@@ -487,6 +487,9 @@ function printAgentUsage(): void {
   output("  ssh-mcp-pro-agent uninstall-service");
   output("  ssh-mcp-pro-agent update check");
   output("  ssh-mcp-pro-agent update verify (requires trusted GitHub CLI; does not install)");
+  output(
+    "  ssh-mcp-pro-agent update verify-runtime (requires trusted GitHub CLI; does not install)",
+  );
   output("  ssh-mcp-pro-agent --version");
 }
 
@@ -514,14 +517,9 @@ export async function runAgentCli(argv: string[], state?: AgentRuntimeState): Pr
     case "run":
       await runAgent(state, argv.slice(1));
       break;
-    case "update": {
-      if (argv.length !== 2 || (argv[1] !== "check" && argv[1] !== "verify")) {
-        throw new Error("Usage: ssh-mcp-pro-agent update check|verify (no activation)");
-      }
-      const operation = argv[1] === "check" ? checkAgentUpdate : verifyAgentUpdate;
-      output(JSON.stringify(await operation(installedPackageVersion()), null, 2));
+    case "update":
+      output(JSON.stringify(await runAgentUpdateCommand(argv, installedPackageVersion()), null, 2));
       break;
-    }
     case "status":
       status();
       break;

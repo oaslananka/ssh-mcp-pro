@@ -1,0 +1,104 @@
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { describe, expect, test, vi } from "vitest";
+import { verifyAgentRuntimeUpdate } from "../../src/remote/agent-update-release.js";
+
+const api = "https://api.github.com/repos/oaslananka/ssh-mcp-pro";
+const tag = "ssh-mcp-pro-v1.20.0";
+const filename = "ssh-mcp-pro-agent-1.20.0.mjs";
+const url = "https://github.com/oaslananka/ssh-mcp-pro/releases/download/" + tag + "/" + filename;
+const download = "https://release-assets.githubusercontent.com/fixture?signature=fixture";
+const source = "a".repeat(40);
+const bytes = Buffer.from("fixture runtime");
+const digest = createHash("sha256").update(bytes).digest("hex");
+
+function fixture() {
+  const release = {
+    tag_name: tag,
+    draft: false,
+    prerelease: false,
+    published_at: "2026-11-29T00:00:00Z",
+    assets: [{ name: filename, size: bytes.length, digest: "sha256:" + digest }],
+  };
+  let target = download;
+  let payload = Buffer.from(bytes);
+  const fetcher = vi.fn(async (input: string | URL | Request, options?: RequestInit) => {
+    const address = String(input);
+    expect(new Headers(options?.headers).has("authorization")).toBe(false);
+    if (address === api + "/releases/latest") return Response.json(release);
+    if (address === api + "/git/ref/tags/" + tag)
+      return Response.json({ ref: "refs/tags/" + tag, object: { type: "commit", sha: source } });
+    if (address === url) {
+      expect(options?.redirect).toBe("manual");
+      return Response.redirect(target);
+    }
+    if (address === download) {
+      expect(options?.redirect).toBe("error");
+      return new Response(new Uint8Array(payload));
+    }
+    throw new Error("unexpected URL");
+  });
+  return {
+    release,
+    fetcher,
+    setTarget: (value: string) => {
+      target = value;
+    },
+    setPayload: (value: Buffer) => {
+      payload = value;
+    },
+  };
+}
+
+describe("standalone runtime update preflight", () => {
+  test("checks bytes and provenance of an exact runtime release without executing it", async () => {
+    const f = fixture();
+    let file = "";
+    const verify = vi.fn(async (path: string, sha256: string, commit: string) => {
+      file = path;
+      expect(readFileSync(path)).toEqual(bytes);
+      expect(sha256).toBe(digest);
+      expect(commit).toBe(source);
+    });
+    const result = await verifyAgentRuntimeUpdate("1.19.3", f.fetcher, verify);
+    expect(result).toMatchObject({
+      offeredVersion: "1.20.0",
+      runtimeProvenance: "verified",
+      activation: "not_performed",
+    });
+    expect(verify).toHaveBeenCalledTimes(1);
+    expect(existsSync(file)).toBe(false);
+    expect(f.fetcher).toHaveBeenCalledTimes(4);
+  });
+  test("rejects a release missing a standalone runtime, without falling back to npm", async () => {
+    const f = fixture();
+    f.release.assets = [];
+    const verify = vi.fn(async () => {});
+    await expect(verifyAgentRuntimeUpdate("1.19.3", f.fetcher, verify)).rejects.toThrow(
+      /runtime release asset/i,
+    );
+    expect(verify).not.toHaveBeenCalled();
+  });
+  test.each([
+    "http://release-assets.githubusercontent.com/fixture",
+    "https://example.invalid/fixture",
+    "https://user@release-assets.githubusercontent.com/fixture",
+  ])("rejects untrusted asset redirect %s", async (redirect) => {
+    const f = fixture();
+    f.setTarget(redirect);
+    const verify = vi.fn(async () => {});
+    await expect(verifyAgentRuntimeUpdate("1.19.3", f.fetcher, verify)).rejects.toThrow(
+      /redirect/i,
+    );
+    expect(verify).not.toHaveBeenCalled();
+  });
+  test("rejects tampered bytes before checking provenance", async () => {
+    const f = fixture();
+    f.setPayload(Buffer.alloc(bytes.length, 65));
+    const verify = vi.fn(async () => {});
+    await expect(verifyAgentRuntimeUpdate("1.19.3", f.fetcher, verify)).rejects.toThrow(
+      /integrity/i,
+    );
+    expect(verify).not.toHaveBeenCalled();
+  });
+});

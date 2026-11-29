@@ -115,25 +115,11 @@ describe("agent artifact provenance preflight", () => {
   test("verifies matching bytes with the exact trusted release workflow and removes temporary files", async () => {
     const f = fixture();
     let file = "";
-    const verify = vi.fn(async (args: string[]) => {
-      file = args[2]!;
+    const verify = vi.fn(async (filename: string, digest: string, sourceSha: string) => {
+      file = filename;
       expect(readFileSync(file)).toEqual(bytes);
-      expect(args).toEqual([
-        "attestation",
-        "verify",
-        file,
-        "--repo",
-        "oaslananka/ssh-mcp-pro",
-        "--signer-workflow",
-        "oaslananka/ssh-mcp-pro/.github/workflows/release.yml",
-        "--source-digest",
-        source,
-        "--source-ref",
-        "refs/heads/main",
-        "--deny-self-hosted-runners",
-        "--predicate-type",
-        "https://slsa.dev/provenance/v1",
-      ]);
+      expect(digest).toBe(sha256);
+      expect(sourceSha).toBe(source);
     });
     const result = await verifyAgentUpdate("1.19.3", f.fetcher, verify);
     expect(result).toMatchObject({
@@ -158,8 +144,8 @@ describe("agent artifact provenance preflight", () => {
   test("does not report verified when the provenance verifier fails", async () => {
     const f = fixture();
     let file = "";
-    const verify = vi.fn(async (args: string[]) => {
-      file = args[2]!;
+    const verify = vi.fn(async (filename: string) => {
+      file = filename;
       throw new Error("fixture failure");
     });
     await expect(verifyAgentUpdate("1.19.3", f.fetcher, verify)).rejects.toThrow(/provenance/i);

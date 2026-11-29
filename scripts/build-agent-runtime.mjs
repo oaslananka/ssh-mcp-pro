@@ -7,7 +7,17 @@ import { build } from "vite";
 if (process.argv.length !== 2)
   throw new Error("Runtime build does not accept output path arguments");
 const projectRoot = fileURLToPath(new URL("../", import.meta.url));
-const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+const outputRoot = process.cwd();
+let metadata;
+let projectLicense;
+try {
+  process.chdir(projectRoot);
+  metadata = await readFile("package.json", "utf8");
+  projectLicense = await readFile("LICENSE", "utf8");
+} finally {
+  process.chdir(outputRoot);
+}
+const { version } = JSON.parse(metadata);
 if (
   typeof version !== "string" ||
   !/^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/u.test(version)
@@ -51,8 +61,7 @@ if (
     "Agent runtime must be a single entry with only Node built-in imports and license notices",
   );
 }
-const notices =
-  (await readFile(new URL("../LICENSE", import.meta.url), "utf8")) + "\n" + String(licenses.source);
+const notices = projectLicense + "\n" + String(licenses.source);
 const comment = notices
   .replaceAll("\r\n", "\n")
   .split("\n")
