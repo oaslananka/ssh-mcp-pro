@@ -14,6 +14,7 @@ import {
   verifyAgentRuntimeUpdate,
   stageAgentRuntimeUpdate,
   prepareAgentMigration,
+  runAgentUpdateCommand,
 } from "../../src/remote/agent-update-release.js";
 
 import { generateEd25519PemKeyPair, nowIso } from "../../src/remote/crypto.js";
@@ -221,3 +222,12 @@ test("migration preparation refuses invalid enrollment before downloading anythi
     rmSync(root, { recursive: true, force: true });
   }
 }, 30_000);
+
+test.skipIf(process.platform === "linux")(
+  "systemd migration inspection is read-only and rejects unsupported platforms",
+  async () => {
+    await expect(
+      runAgentUpdateCommand(["update", "inspect-systemd"], "1.20.0", "missing-agent.json"),
+    ).rejects.toThrow(/Linux user systemd preflight/i);
+  },
+);

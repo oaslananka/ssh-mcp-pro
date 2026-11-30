@@ -95,6 +95,30 @@ stop a legacy service, or perform migration. Keep the old service definition
 and executable available until native ownership and signed readiness are
 verified. The standalone runtime asset must exist in a published release.
 
+### Inspect the current Linux user service
+
+On an existing Linux device with a systemd user service, run:
+
+~~~bash
+ssh-mcp-pro-agent update inspect-systemd
+~~~
+
+This read-only preflight checks the installer-shaped service definition,
+loaded unit and enablement, absence of drop-ins and an opposite-scope unit,
+private enrollment paths, and current process identity and cgroup membership.
+A stale manager configuration, unsupported unit syntax, unsafe file access,
+or additional processes blocks the inspection. It compares the service
+definition and invocation again before returning. Output contains the
+definition digest, not the original service contents or executable paths.
+The current implementation deliberately accepts a narrow installer layout
+and rejects customized services rather than guessing how to migrate them.
+
+A successful snapshot verifies only the current unit and its cgroup. It
+does not prove absence of unrelated agents, preserve the runnable legacy
+package, verify a new release, or perform a service cutover. No unit,
+permissions or enrollment files are changed by the inspection. The native
+adapter must independently establish these prerequisites before activation.
+
 ### Native migration cutover contract (development-stage)
 
 The internal cutover coordinator requires platform-specific exclusive
