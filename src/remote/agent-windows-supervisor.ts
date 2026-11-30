@@ -1,0 +1,108 @@
+import { lstatSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, win32 } from "node:path";
+import { createWindowsContainment } from "./agent-windows-containment.js";
+import { windowsJobCompile } from "./agent-windows-job-native.js";
+import { runLocalSupervisor } from "./agent-supervisor-service.js";
+import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
+import { parseSupervisorArguments } from "./agent-supervisor-arguments.js";
+
+function localPath(path: string, leaf?: string): string {
+  if (
+    !/^[A-Za-z]:\\/u.test(path) ||
+    /[\u0000-\u001f"%]/u.test(path) ||
+    (leaf && win32.basename(path).toLowerCase() !== leaf)
+  )
+    throw new Error("Expected a trusted absolute local Windows path");
+  return win32.normalize(path);
+}
+function quote(value: string): string {
+  return "'" + value.replaceAll("'", "''") + "'";
+}
+
+/** Internal task action builder. Paths refer to an already trusted installed
+ * Node and supervisor package. Does not register or modify a task. */
+export function buildWindowsTaskHost(
+  nodePath: string,
+  entryPath: string,
+  argv: readonly string[],
+  systemRoot: string,
+) {
+  parseSupervisorArguments(argv, "supervise-windows");
+  const node = localPath(nodePath, "node.exe");
+  const entry = localPath(entryPath, "agent-bin.js");
+  const root = localPath(systemRoot);
+  const command = [
+    windowsJobCompile,
+    '$env:SSHAUTOMATOR_JOB_NAME="Local\\ssh-mcp-pro-"+[guid]::NewGuid().ToString("N")',
+    "[SshMcpNativeJob]::EnterHost($env:SSHAUTOMATOR_JOB_NAME)",
+    "$env:SSHAUTOMATOR_JOB_HOST_PID=[string]$PID",
+    "Remove-Item Env:NODE_OPTIONS,Env:NODE_PATH,Env:SSHAUTOMATOR_SUPERVISOR_NONCE -ErrorAction SilentlyContinue",
+    "& " + [node, entry, "supervise-windows", ...argv].map(quote).join(" "),
+    "exit $LASTEXITCODE",
+  ].join("\n");
+  const args =
+    "-NoLogo -NoProfile -NonInteractive -EncodedCommand " +
+    Buffer.from(command, "utf16le").toString("base64");
+  if (args.length > 30000) throw new Error("Native task action is too long");
+  return {
+    execute: win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+    arguments: args,
+  };
+}
+
+/** A unique per-invocation marker, only within the private enrollment directory.
+ * No file contents are read and redirected or nonempty markers are ignored. */
+export function watchWindowsStop(path: string, controller: AbortController): () => void {
+  const timer = setInterval(() => {
+    try {
+      const entry = lstatSync(path);
+      if (entry.isFile() && entry.nlink === 1 && entry.size === 0) controller.abort();
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && error.code === "ENOENT"))
+        controller.abort();
+    }
+  }, 250);
+  return () => clearInterval(timer);
+}
+
+const defaults = {
+  createContainment: createWindowsContainment,
+  jobName: () => process.env.SSHAUTOMATOR_JOB_NAME,
+  configPath: () =>
+    process.env.SSHAUTOMATOR_AGENT_CONFIG ?? join(homedir(), ".sshautomator", "agent.json"),
+  assertPrivate: assertPrivateSupervisorPaths,
+  watchStop: watchWindowsStop,
+  run: runLocalSupervisor,
+  report: (state: string) => process.stdout.write("Supervisor: " + state + "\n"),
+};
+
+/** Only callable under the dedicated job host. Task migration and exclusion
+ * of externally started agents are separate prerequisites. */
+export async function runWindowsSupervisor(argv: string[], deps = defaults): Promise<void> {
+  const options = parseSupervisorArguments(argv, "supervise-windows");
+  const containment = deps.createContainment();
+  const job = deps.jobName();
+  if (!job || !/^Local\\ssh-mcp-pro-[a-f0-9]{32}$/u.test(job))
+    throw new Error("Invalid native Windows job identity");
+  const configPath = deps.configPath();
+  deps.assertPrivate([
+    { path: dirname(configPath), kind: "directory" },
+    { path: configPath, kind: "file" },
+  ]);
+  const request = join(dirname(configPath), ".supervisor-stop-" + job.slice(-32));
+  const controller = new AbortController();
+  const stopWatching = deps.watchStop(request, controller);
+  try {
+    deps.report("local stop request path: " + request);
+    await deps.run({
+      ...options,
+      configPath,
+      containment,
+      signal: controller.signal,
+      report: deps.report,
+    });
+  } finally {
+    stopWatching();
+  }
+}

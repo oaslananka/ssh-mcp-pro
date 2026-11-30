@@ -103,6 +103,30 @@ function assertContainmentSettings(props: Map<string, string>): void {
     throw new Error("Unsafe native systemd containment settings");
 }
 
+function assertNativeOwner(
+  props: Map<string, string>,
+  group: string,
+  unit: string,
+  evidence: SystemdEvidence,
+  stopping: boolean,
+): void {
+  const member = evidence.membership().trim();
+  if (
+    !evidence.invocation ||
+    !/^[a-f0-9]{32}$/u.test(evidence.invocation) ||
+    props.get("Id") !== unit ||
+    props.get("LoadState") !== "loaded" ||
+    !(stopping ? ["active", "activating", "deactivating"] : ["active", "activating"]).includes(
+      props.get("ActiveState") ?? "",
+    ) ||
+    props.get("MainPID") !== String(evidence.pid) ||
+    props.get("InvocationID") !== evidence.invocation ||
+    !validateGroup(group, unit) ||
+    member !== "0::" + group
+  )
+    throw new Error("Cannot establish native systemd ownership");
+}
+
 /** Refuses to infer process exit from a PID or stale lease. This proves only
  * ownership of the current non-delegated cgroup; migration must separately
  * rule out legacy agents outside it. */
@@ -116,21 +140,7 @@ export function createSystemdContainment(
   function assertIdle(stopping = false): void {
     const props = parseProperties(evidence.show(scope, unit));
     const group = props.get("ControlGroup") ?? "";
-    const member = evidence.membership().trim();
-    if (
-      !evidence.invocation ||
-      !/^[a-f0-9]{32}$/u.test(evidence.invocation) ||
-      props.get("Id") !== unit ||
-      props.get("LoadState") !== "loaded" ||
-      !(stopping ? ["active", "activating", "deactivating"] : ["active", "activating"]).includes(
-        props.get("ActiveState") ?? "",
-      ) ||
-      props.get("MainPID") !== String(evidence.pid) ||
-      props.get("InvocationID") !== evidence.invocation ||
-      !validateGroup(group, unit) ||
-      member !== "0::" + group
-    )
-      throw new Error("Cannot establish native systemd ownership");
+    assertNativeOwner(props, group, unit, evidence, stopping);
     assertContainmentSettings(props);
     const pids = evidence.processes(group).trim().split(/\s+/u);
     if (pids.length !== 1 || pids[0] !== String(evidence.pid))

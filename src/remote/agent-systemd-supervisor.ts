@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { createSystemdContainment } from "./agent-systemd-containment.js";
 import { runLocalSupervisor } from "./agent-supervisor-service.js";
-import { compareAgentVersion } from "./package-version.js";
+import { parseSupervisorArguments } from "./agent-supervisor-arguments.js";
 
 const unit = "ssh-mcp-pro-agent.service";
 
@@ -38,34 +38,11 @@ const defaults = {
   report: (state: string) => process.stdout.write("Supervisor: " + state + "\n"),
 };
 
-function parseArguments(argv: string[]) {
-  const [deviceId, version, sha256, sourceSha, mode] = argv;
-  if (
-    (argv.length !== 4 && argv.length !== 5) ||
-    !deviceId ||
-    deviceId.length > 256 ||
-    !/^[a-zA-Z0-9_-]+$/u.test(deviceId) ||
-    !version ||
-    compareAgentVersion(version, version) !== "same_as_server" ||
-    !sha256 ||
-    !/^[a-f0-9]{64}$/u.test(sha256) ||
-    !sourceSha ||
-    !/^[a-f0-9]{40}$/u.test(sourceSha) ||
-    (mode !== undefined && mode !== "--offline")
-  )
-    throw new Error("Usage: supervise-systemd DEVICE VERSION SHA256 SOURCE_SHA [--offline]");
-  return {
-    deviceId,
-    baseline: { kind: "staged" as const, version, sha256, sourceSha },
-    verification: { mode: mode === "--offline" ? ("offline" as const) : ("online" as const) },
-  };
-}
-
 /** Internal guarded entrypoint, not a service installer. Only an explicitly
  * configured existing Linux user unit can invoke it; legacy migration and
  * external process ownership must be resolved by the operator first. */
 export async function runSystemdSupervisor(argv: string[], deps = defaults): Promise<void> {
-  const options = parseArguments(argv);
+  const options = parseSupervisorArguments(argv, "supervise-systemd");
   const containment = deps.createContainment("user", unit);
   deps.assertNoSystemService();
   const controller = new AbortController();

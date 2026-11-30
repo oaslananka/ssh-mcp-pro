@@ -170,11 +170,27 @@ conhost.exe image, identified by the full native process image path, is
 classified as console infrastructure. Other images, including unidentified
 processes, prevent launch or release.
 
-This guard has been exercised with isolated real Windows processes,
-including host failure and observed exit of child process handles. It
-does not install, register or replace the existing scheduled task.
-The Windows task entrypoint, graceful shutdown integration, native
-migration and explicit stale-lease recovery remain unimplemented.
-Processes created outside the job are not covered; trusted local operating
-system administrators and the enrolled device user remain the trust
-boundary. Do not enable an automatic migration based on this prototype.
+The internal Windows task action builder selects the trusted installed
+Node executable and stable agent-bin.js, encodes the fixed PowerShell
+host command, and enters the job before starting the guarded
+supervise-windows entrypoint. The entrypoint validates the same exact
+device and staged reference arguments as the Linux entrypoint. It reports
+a unique local stop-request path inside the protected enrollment directory;
+creating an empty regular file at that path requests a graceful drain.
+The marker is specific to the current job and is not reused by another
+invocation. Remove old markers only during explicit local maintenance.
+
+The native prototype has been exercised with isolated real Windows
+processes and transient scheduled tasks: signed readiness, graceful drain,
+task exit and lease release, plus forced task stop with actual observed
+child process exits. These pilots use fixture provenance, not a released
+standalone artifact. Direct Task Scheduler Stop is an abrupt termination,
+not the normal graceful shutdown path. It must not be treated as proof
+that a stale journal or lease can safely be reclaimed.
+
+The builder does not register or replace an existing scheduled task.
+Legacy migration, explicit stale-lease recovery and trusted installed
+verifier provisioning are separate prerequisites. Processes created
+outside the job are not covered; trusted local operating system
+administrators and the enrolled device user remain the trust boundary.
+Do not enable automatic migration based on these prototypes.
