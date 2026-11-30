@@ -90,6 +90,19 @@ function validateGroup(group: string, unit: string): boolean {
   );
 }
 
+function assertContainmentSettings(props: Map<string, string>): void {
+  const required = {
+    KillMode: "mixed",
+    Delegate: "no",
+    Restart: "no",
+    ExitType: "main",
+    SendSIGKILL: "yes",
+    KillSignal: "15",
+  };
+  if (Object.entries(required).some(([key, value]) => props.get(key) !== value))
+    throw new Error("Unsafe native systemd containment settings");
+}
+
 /** Refuses to infer process exit from a PID or stale lease. This proves only
  * ownership of the current non-delegated cgroup; migration must separately
  * rule out legacy agents outside it. */
@@ -118,16 +131,7 @@ export function createSystemdContainment(
       member !== "0::" + group
     )
       throw new Error("Cannot establish native systemd ownership");
-    const required = {
-      KillMode: "mixed",
-      Delegate: "no",
-      Restart: "no",
-      ExitType: "main",
-      SendSIGKILL: "yes",
-      KillSignal: "15",
-    };
-    if (Object.entries(required).some(([key, value]) => props.get(key) !== value))
-      throw new Error("Unsafe native systemd containment settings");
+    assertContainmentSettings(props);
     const pids = evidence.processes(group).trim().split(/\s+/u);
     if (pids.length !== 1 || pids[0] !== String(evidence.pid))
       throw new Error("Native service has a remaining process or uncertain cgroup membership");

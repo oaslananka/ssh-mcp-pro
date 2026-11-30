@@ -155,3 +155,26 @@ arbitrary processes outside that unit. Do not switch an existing service
 to this entrypoint until the signed runtime release and migration procedure
 are validated. Windows, macOS and Linux system-scope migration are not
 implemented by this launcher.
+
+### Windows native ownership (development-stage)
+
+The Windows containment prototype uses an explicitly created, uniquely named
+local Win32 Job Object with kill-on-close and no breakaway flags. Its
+dedicated host enters the job before creating child processes and retains a
+noninheritable handle. The supervisor checks the actual named outer job,
+not the immediate nested job created by a process runtime. Native probes
+close their query handles before returning and refuse incomplete membership
+or any remaining non-infrastructure process. Windows may create console
+infrastructure even for hidden processes; only the operating system's
+conhost.exe image, identified by the full native process image path, is
+classified as console infrastructure. Other images, including unidentified
+processes, prevent launch or release.
+
+This guard has been exercised with isolated real Windows processes,
+including host failure and observed exit of child process handles. It
+does not install, register or replace the existing scheduled task.
+The Windows task entrypoint, graceful shutdown integration, native
+migration and explicit stale-lease recovery remain unimplemented.
+Processes created outside the job are not covered; trusted local operating
+system administrators and the enrolled device user remain the trust
+boundary. Do not enable an automatic migration based on this prototype.
