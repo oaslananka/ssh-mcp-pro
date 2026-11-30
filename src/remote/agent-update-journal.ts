@@ -60,6 +60,7 @@ export class RuntimeUpdateJournal {
     private readonly deviceId: string,
     baseline: RuntimeReference,
     private readonly enrollmentFingerprint?: string,
+    existingOnly = false,
   ) {
     const initial = stateSchema.parse({
       schema: 1,
@@ -71,12 +72,14 @@ export class RuntimeUpdateJournal {
       failure: null,
     });
     db.exec("PRAGMA busy_timeout = 5000; PRAGMA synchronous = FULL;");
-    db.exec(
-      "CREATE TABLE IF NOT EXISTS runtime_update_state (id INTEGER PRIMARY KEY CHECK (id = 1), state TEXT NOT NULL)",
-    );
-    db.prepare("INSERT OR IGNORE INTO runtime_update_state (id, state) VALUES (1, ?)").run(
-      JSON.stringify(initial),
-    );
+    if (!existingOnly) {
+      db.exec(
+        "CREATE TABLE IF NOT EXISTS runtime_update_state (id INTEGER PRIMARY KEY CHECK (id = 1), state TEXT NOT NULL)",
+      );
+      db.prepare("INSERT OR IGNORE INTO runtime_update_state (id, state) VALUES (1, ?)").run(
+        JSON.stringify(initial),
+      );
+    }
     this.read();
   }
 

@@ -88,3 +88,26 @@ The local supervisor driver currently accepts only independently verified, stage
 The supervisor journal is stored in the enrolled configuration directory under `updates/supervisor/`. The configuration, update directories and database must be private to the device user. On POSIX, ownership and permission bits are checked. On Windows, native ACL checks reject access granted to principals other than the running user, SYSTEM and Administrators. Redirected paths and hard-linked files are rejected. A stale lease is not automatically removed based on its PID or age; explicit native process containment and recovery are required before reuse. This is a development-stage internal driver, not a public service migration or automatic update command. A trusted OS user and administrators remain outside the adversarial file-access boundary.
 
 Before initializing the local journal, the supervisor validates the enrolled device identifier, Ed25519 key pair, control-plane public key, policy schema and same-origin WebSocket destination. The journal stores a fingerprint of the public signing identities and enrolled connection destination, not the private key. A changed signing identity or endpoint requires explicit recovery rather than silent reuse of an existing journal. Normal policy changes do not replace this enrollment binding.
+
+### Offline recovery and supervisor loss
+
+The internal supervisor now retains the exact verified attestation bundles and
+independently acquired Sigstore trust roots in the protected local SQLite store.
+Online verification always obtains fresh roots and public attestations; it never
+silently falls back to retained evidence when fetching or verification fails.
+
+An explicit offline recovery mode can reopen an existing journal and reverify
+only its recorded active runtime using the retained evidence and the trusted
+local GitHub CLI. It cannot initialize a new journal, import a candidate, or
+replace the recorded selection offline. This verifies historical provenance;
+it cannot determine whether signing trust or an attestation has been revoked
+since the snapshot was acquired. Missing or corrupt evidence is a recovery
+error, not permission to bypass verification. Network availability of the
+control plane and fresh signed readiness remain separate requirements.
+This mode is internal until native service migration and recovery are validated.
+
+If the parent IPC connection is lost, a supervised child immediately refuses
+new actions, allows already accepted work to finish, waits for managed processes
+to exit, then closes its connection. The persistent supervisor lease is not
+automatically reclaimed. Native process containment and stale-lease recovery
+are still required for crash scenarios in which a process does not exit.

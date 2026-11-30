@@ -32,6 +32,20 @@ const verificationResponse = z
   )
   .min(1);
 
+const evidenceSchema = z.strictObject({
+  schema: z.literal(1),
+  sha256: digest,
+  sourceSha: commit,
+  roots: z
+    .string()
+    .min(1)
+    .max(4 * 1024 * 1024),
+  bundles: z
+    .string()
+    .min(1)
+    .max(2 * 1024 * 1024),
+});
+export type ReleaseAttestationEvidence = z.infer<typeof evidenceSchema>;
 export type AttestationCommand = (args: string[], env: NodeJS.ProcessEnv) => Promise<string>;
 
 function isolatedEnvironment(directory: string): NodeJS.ProcessEnv {
@@ -73,17 +87,81 @@ const runCommand: AttestationCommand = async (args, env) => {
   return stdout;
 };
 
-/** Verify bytes with public attestations and gh's independently bootstrapped TUF roots.
+async function inIsolatedDirectory<T>(
+  operation: (directory: string, env: NodeJS.ProcessEnv) => Promise<T>,
+): Promise<T> {
+  const directory = await mkdtemp(join(tmpdir(), "ssh-mcp-attestation-"));
+  try {
+    return await operation(directory, isolatedEnvironment(directory));
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+async function verifyEvidence(
+  filename: string,
+  evidence: ReleaseAttestationEvidence,
+  directory: string,
+  env: NodeJS.ProcessEnv,
+  command: AttestationCommand,
+): Promise<void> {
+  const bundlePath = join(directory, "bundle.jsonl");
+  const rootPath = join(directory, "trusted-root.jsonl");
+  await writeFile(rootPath, evidence.roots, { flag: "wx", mode: 0o600 });
+  await writeFile(bundlePath, evidence.bundles, { flag: "wx", mode: 0o600 });
+  const result = verificationResponse.safeParse(
+    JSON.parse(
+      await command(
+        [
+          "attestation",
+          "verify",
+          filename,
+          "--repo",
+          repository,
+          "--bundle",
+          bundlePath,
+          "--custom-trusted-root",
+          rootPath,
+          "--signer-workflow",
+          repository + "/.github/workflows/release.yml",
+          "--source-digest",
+          evidence.sourceSha,
+          "--source-ref",
+          "refs/heads/main",
+          "--deny-self-hosted-runners",
+          "--predicate-type",
+          "https://slsa.dev/provenance/v1",
+          "--format",
+          "json",
+        ],
+        env,
+      ),
+    ),
+  );
+  if (
+    !result.success ||
+    !result.data.some(({ verificationResult }) => {
+      const cert = verificationResult.signature.certificate;
+      return (
+        cert.sourceRepositoryIdentifier === repositoryId &&
+        cert.sourceRepositoryOwnerIdentifier === ownerId
+      );
+    })
+  )
+    throw new Error("Verified attestation does not match the trusted repository identity");
+}
+
+/** Obtain fresh independent TUF roots and public attestations, then verify.
  * The local OS must already trust its installed GitHub CLI executable.
- * Neither the release artifact nor the release's metadata supplies the trust root.
+ * The returned evidence is for protected local retention, never remote input.
  */
-export async function verifyPublicReleaseAttestation(
+export async function captureVerifiedReleaseAttestation(
   filename: string,
   sha256: string,
   sourceSha: string,
   fetcher: typeof fetch = fetch,
   command: AttestationCommand = runCommand,
-): Promise<void> {
+): Promise<ReleaseAttestationEvidence> {
   const subject = digest.parse(sha256);
   const source = commit.parse(sourceSha);
   const url = "https://api.github.com/repos/" + repository + "/attestations/sha256:" + subject;
@@ -91,60 +169,47 @@ export async function verifyPublicReleaseAttestation(
     JSON.parse((await fetchBounded(url, 2 * 1024 * 1024, fetcher)).toString("utf8")),
   );
   if (!response.success) throw new Error("Missing or invalid public release attestations");
-  const directory = await mkdtemp(join(tmpdir(), "ssh-mcp-attestation-"));
-  try {
-    const env = isolatedEnvironment(directory);
-    const bundlePath = join(directory, "bundle.jsonl");
-    const rootPath = join(directory, "trusted-root.jsonl");
+  return inIsolatedDirectory(async (directory, env) => {
     const roots = await command(["attestation", "trusted-root"], env);
     if (!roots.trim()) throw new Error("Independent trusted root acquisition failed");
-    await writeFile(rootPath, roots, { flag: "wx", mode: 0o600 });
-    await writeFile(
-      bundlePath,
-      response.data.attestations.map((entry) => JSON.stringify(entry.bundle)).join("\n") + "\n",
-      { flag: "wx", mode: 0o600 },
-    );
-    const result = verificationResponse.safeParse(
-      JSON.parse(
-        await command(
-          [
-            "attestation",
-            "verify",
-            filename,
-            "--repo",
-            repository,
-            "--bundle",
-            bundlePath,
-            "--custom-trusted-root",
-            rootPath,
-            "--signer-workflow",
-            repository + "/.github/workflows/release.yml",
-            "--source-digest",
-            source,
-            "--source-ref",
-            "refs/heads/main",
-            "--deny-self-hosted-runners",
-            "--predicate-type",
-            "https://slsa.dev/provenance/v1",
-            "--format",
-            "json",
-          ],
-          env,
-        ),
-      ),
-    );
-    if (
-      !result.success ||
-      !result.data.some(({ verificationResult }) => {
-        const cert = verificationResult.signature.certificate;
-        return (
-          cert.sourceRepositoryIdentifier === repositoryId &&
-          cert.sourceRepositoryOwnerIdentifier === ownerId
-        );
-      })
-    )
-      throw new Error("Verified attestation does not match the trusted repository identity");
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
+    const evidence = evidenceSchema.parse({
+      schema: 1,
+      sha256: subject,
+      sourceSha: source,
+      roots,
+      bundles:
+        response.data.attestations.map((entry) => JSON.stringify(entry.bundle)).join("\n") + "\n",
+    });
+    await verifyEvidence(filename, evidence, directory, env, command);
+    return evidence;
+  });
+}
+
+export async function verifyPublicReleaseAttestation(
+  filename: string,
+  sha256: string,
+  sourceSha: string,
+  fetcher: typeof fetch = fetch,
+  command: AttestationCommand = runCommand,
+): Promise<void> {
+  await captureVerifiedReleaseAttestation(filename, sha256, sourceSha, fetcher, command);
+}
+
+/** Offline replay requires evidence previously acquired and stored by the
+ * trusted local supervisor. Never accept a root supplied with a release.
+ * Historical verification cannot detect revocations since root acquisition.
+ */
+export async function verifyRetainedReleaseAttestation(
+  filename: string,
+  sha256: string,
+  sourceSha: string,
+  retained: unknown,
+  command: AttestationCommand = runCommand,
+): Promise<void> {
+  const evidence = evidenceSchema.parse(retained);
+  if (evidence.sha256 !== digest.parse(sha256) || evidence.sourceSha !== commit.parse(sourceSha))
+    throw new Error("Retained attestation identity does not match the runtime");
+  await inIsolatedDirectory((directory, env) =>
+    verifyEvidence(filename, evidence, directory, env, command),
+  );
 }

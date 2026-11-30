@@ -2,6 +2,8 @@ import { describe, expect, test, vi } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import {
   verifyPublicReleaseAttestation,
+  captureVerifiedReleaseAttestation,
+  verifyRetainedReleaseAttestation,
   type AttestationCommand,
 } from "../../src/remote/agent-update-attestation.js";
 
@@ -100,4 +102,25 @@ describe("credential-free public release attestations", () => {
     ).rejects.toThrow(/fixture failure/i);
     expect(existsSync(f.command.mock.calls[0]![1].GH_CONFIG_DIR!)).toBe(false);
   });
+});
+
+test("retains verified evidence for a later offline cryptographic replay without fetching or reacquiring trust", async () => {
+  const f = fixture();
+  const snapshot = await captureVerifiedReleaseAttestation(
+    "fixture.mjs",
+    sha256,
+    sourceSha,
+    f.fetcher,
+    f.command,
+  );
+  expect(snapshot).toMatchObject({ sha256, sourceSha, schema: 1 });
+  const commandsBefore = f.command.mock.calls.length;
+  await verifyRetainedReleaseAttestation("fixture.mjs", sha256, sourceSha, snapshot, f.command);
+  expect(f.fetcher).toHaveBeenCalledTimes(1);
+  expect(f.command).toHaveBeenCalledTimes(commandsBefore + 1);
+  expect(f.command.mock.calls.at(-1)?.[0][1]).toBe("verify");
+  await expect(
+    verifyRetainedReleaseAttestation("fixture.mjs", "c".repeat(64), sourceSha, snapshot, f.command),
+  ).rejects.toThrow(/identity/i);
+  expect(f.command).toHaveBeenCalledTimes(commandsBefore + 1);
 });

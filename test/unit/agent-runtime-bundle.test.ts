@@ -183,8 +183,12 @@ test("supervised bundled runtime returns the signed proof over private IPC and d
         SSHAUTOMATOR_AGENT_CONFIG: configPath,
         SSHAUTOMATOR_SUPERVISOR_NONCE: nonce,
       },
-      stdio: ["ignore", "ignore", "ignore", "ipc"],
+      stdio: ["ignore", "pipe", "ignore", "ipc"],
       windowsHide: true,
+    });
+    let childOutput = "";
+    child.stdout?.on("data", (data: Buffer) => {
+      childOutput += data.toString("utf8");
     });
     const runtime = new IpcRuntimeProcess(child, 10_000);
     const [socket] = await connected;
@@ -204,7 +208,7 @@ test("supervised bundled runtime returns the signed proof over private IPC and d
       user_id: "fixture",
       tool: "run_shell",
       capability: "shell.exec",
-      args: { command: 'node -e "setTimeout(()=>{},1500)"', timeout_seconds: 10 },
+      args: { command: 'node -e "setTimeout(()=>{},3000)"', timeout_seconds: 10 },
       policy_version: 1,
       issued_at: nowIso(),
       deadline: new Date(Date.now() + 15_000).toISOString(),
@@ -226,14 +230,36 @@ test("supervised bundled runtime returns the signed proof over private IPC and d
       )
       .toBe(true);
     expect(await runtime.drainAndStop()).toBe("busy");
+    const orphanExit = once(child, "exit", { signal: AbortSignal.timeout(10_000) });
+    child.disconnect();
+    await expect
+      .poll(() => childOutput.includes("Supervisor disconnected; draining accepted work."), {
+        timeout: 5_000,
+      })
+      .toBe(true);
+    const second = {
+      ...action,
+      action_id: "act_rejected_after_parent_loss",
+      nonce: randomToken(16),
+      signature: "",
+    };
+    second.signature = signEnvelope(
+      second as unknown as Record<string, unknown>,
+      controller.privateKeyPem,
+    );
+    const laterReplies: string[] = [];
+    socket.on("message", (raw) => laterReplies.push(String(raw)));
+    socket.send(JSON.stringify(second));
     const [reply] = await result;
     expect(JSON.parse(String(reply))).toMatchObject({
       type: "action.result",
       action_id: action.action_id,
       status: "ok",
     });
-    expect(await runtime.drainAndStop()).toBe("stopped");
+    await orphanExit;
     expect(child.exitCode).toBe(0);
+    expect(laterReplies).toHaveLength(1);
+    expect(readFileSync(activity, "utf8")).not.toContain(second.action_id);
     // Exercise the actual coordinator and real IPC children. The deliberately
     // mismatched candidate is a fixture, not a verified release artifact.
     const db = new DatabaseSync(":memory:");

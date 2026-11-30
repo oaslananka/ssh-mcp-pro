@@ -3,7 +3,7 @@ import { fork, type ChildProcess } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { openSupervisorStore, verifyStagedReference } from "./agent-supervisor-store.js";
 import { inspectStagedRuntime } from "./agent-update-stage.js";
-import { verifyPublicReleaseAttestation } from "./agent-update-attestation.js";
+import type { SupervisorVerification } from "./agent-supervisor-attestation-cache.js";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
 import { IpcRuntimeProcess } from "./agent-supervised-process.js";
 import type { RuntimeDriver } from "./agent-update-supervisor.js";
@@ -29,10 +29,10 @@ export async function openLocalRuntimeDriver(
   configPath: string,
   deviceId: string,
   baseline: StagedReference,
-  verify: typeof verifyPublicReleaseAttestation = verifyPublicReleaseAttestation,
+  verification: SupervisorVerification = { mode: "online" },
 ): Promise<RuntimeDriver & { journal: RuntimeUpdateJournal; close(): void }> {
   const config = resolve(configPath);
-  const store = await openSupervisorStore(config, deviceId, baseline, verify);
+  const store = await openSupervisorStore(config, deviceId, baseline, verification);
   let child: ChildProcess | undefined;
   let launching = false;
   let closed = false;
@@ -50,7 +50,17 @@ export async function openLocalRuntimeDriver(
       store.assertOwned();
       if (reference.kind !== "staged")
         throw new Error("Legacy runtime requires an explicit native migration");
-      const stage = await verifyStagedReference(config, reference, verify);
+      if (store.offline) {
+        const active = store.journal.read().active;
+        if (
+          active.kind !== "staged" ||
+          active.version !== reference.version ||
+          active.sha256 !== reference.sha256 ||
+          active.sourceSha !== reference.sourceSha
+        )
+          throw new Error("Offline recovery only permits the recorded active runtime");
+      }
+      const stage = await verifyStagedReference(config, reference, store.verify);
       return {
         reference,
         async launch(nonce) {
