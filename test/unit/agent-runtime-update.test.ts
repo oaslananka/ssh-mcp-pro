@@ -261,3 +261,12 @@ test("native cutover requires an explicit maintenance opt-in and exact staged id
     ),
   ).rejects.toThrow(/usage/i);
 });
+
+test.each([["constructor"], ["__proto__"], ["toString"], ["auto-status", "extra"]])(
+  "update command rejects unlisted commands and unexpected arguments: %j",
+  async (args) => {
+    await expect(
+      runAgentUpdateCommand(["update", ...args], "1.20.0", "missing-agent.json"),
+    ).rejects.toThrow(/usage/i);
+  },
+);
