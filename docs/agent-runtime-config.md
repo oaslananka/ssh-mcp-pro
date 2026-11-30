@@ -130,8 +130,19 @@ ssh-mcp-pro-agent update auto-status
 ~~~
 
 These commands control the local preference; an existing legacy service
-must first migrate to the supervised runtime. A foreground legacy agent
-or bridge is not silently converted to a background service.
+must first migrate to the supervised runtime. A foreground legacy agent or bridge
+is not silently converted. After stopping
+the foreground process, the local owner can keep the enrollment and opt in
+to a native supervisor without re-enrolling (requires a trusted new CLI and
+a published standalone runtime):
+
+- Linux user service: `ssh-mcp-pro-agent update install-systemd`
+- Windows Scheduled Task: `ssh-mcp-pro-agent update install-windows`
+
+These commands refuse an existing service/task or known active agent. The
+Windows command confirms the signed connection in the current task job before
+reporting success. The foreground remote shortcut also retries transient
+transport loss without changing enrollment; it does not self-replace its code.
 
 For an already enrolled Linux user service, with a separately trusted
 new CLI and Node/npm distribution, the owner can explicitly request a

@@ -127,21 +127,9 @@ if ($LASTEXITCODE -ne 0) { Die "enrollment failed" }
 
 if ($AutoUpdate) {
   Write-Host "install-agent: preparing verified automatic update supervisor"
-  $prepared = & $agentCmd update prepare-windows-task
-  if ($LASTEXITCODE -ne 0) { Die "Verified supervisor preparation failed; enrollment is preserved." }
-  $task = ($prepared -join [Environment]::NewLine) | ConvertFrom-Json
-  if (-not $task.execute -or -not $task.arguments -or $task.activation -ne "not_performed") {
-    Die "Invalid prepared native task; enrollment is preserved."
-  }
-  if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
-    Die "An existing task appeared during preparation. Do not overwrite it."
-  }
-  $action = New-ScheduledTaskAction -Execute $task.execute -Argument $task.arguments
-  $trigger = New-ScheduledTaskTrigger -AtLogOn
-  $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -StartWhenAvailable -MultipleInstances IgnoreNew
-  Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Settings $settings -Description "ssh-mcp-pro verified agent supervisor" | Out-Null
-  Start-ScheduledTask -TaskName $TaskName
-  Write-Host "install-agent: verified automatic update task started. Verify that the device becomes Online in the dashboard."
+  & $agentCmd update install-windows
+  if ($LASTEXITCODE -ne 0) { Die "Verified supervisor setup was not confirmed; enrollment is preserved." }
+  Write-Host "install-agent: connected; verified automatic stable updates enabled"
   exit 0
 }
 

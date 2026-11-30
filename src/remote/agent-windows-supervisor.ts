@@ -1,3 +1,4 @@
+import { publishWindowsSupervisorState } from "./agent-windows-status.js";
 import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, win32 } from "node:path";
@@ -87,11 +88,17 @@ const defaults = {
   watchStop: watchWindowsStop,
   run: runLocalSupervisor,
   report: (state: string) => process.stdout.write("Supervisor: " + state + "\n"),
+  publishState: publishWindowsSupervisorState,
 };
 
 /** Only callable under the dedicated job host. Task migration and exclusion
  * of externally started agents are separate prerequisites. */
-export async function runWindowsSupervisor(argv: string[], deps = defaults): Promise<void> {
+export async function runWindowsSupervisor(
+  argv: string[],
+  deps: Omit<typeof defaults, "publishState"> & {
+    publishState?: typeof publishWindowsSupervisorState;
+  } = defaults,
+): Promise<void> {
   const options = parseSupervisorArguments(argv, "supervise-windows");
   const containment = deps.createContainment();
   const job = deps.jobName();
@@ -112,7 +119,18 @@ export async function runWindowsSupervisor(argv: string[], deps = defaults): Pro
       configPath,
       containment,
       signal: controller.signal,
-      report: deps.report,
+      report: (phase) => {
+        deps.publishState?.(configPath, {
+          schema: 1,
+          deviceId: options.deviceId,
+          baseline: options.baseline,
+          jobName: job,
+          pid: process.pid,
+          hostPid: process.ppid,
+          phase,
+        });
+        deps.report(phase);
+      },
     });
   } finally {
     stopWatching();

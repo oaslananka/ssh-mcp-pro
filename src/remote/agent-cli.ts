@@ -470,7 +470,8 @@ function printAgentUsage(): void {
   output("  ssh-mcp-pro-agent uninstall-service");
   output("  ssh-mcp-pro-agent update check");
   output("  ssh-mcp-pro-agent update auto-enable|auto-disable|auto-status (local owner)");
-  output("  ssh-mcp-pro-agent update install-systemd (fresh enrolled Linux device)");
+  output("  ssh-mcp-pro-agent update install-systemd (enrolled Linux device without a service)");
+  output("  ssh-mcp-pro-agent update install-windows (enrolled Windows device without a task)");
   output("  ssh-mcp-pro-agent update upgrade-systemd --maintenance INSTALLED_VERSION");
   output("  ssh-mcp-pro-agent update verify (requires trusted GitHub CLI; does not install)");
   output("  ssh-mcp-pro-agent update verify-runtime (no install)");
@@ -561,7 +562,10 @@ export function runAgentCliWithReconnect(
   // Schedule each attempt independently so long-lived agents do not retain retry stacks.
   return new Promise<void>((resolve, reject) => {
     function handleFailure(error: unknown): void {
-      if (argv[0] !== "run" || !(error instanceof RetryableAgentTransportError)) {
+      if (
+        (argv[0] !== "run" && argv[0] !== "remote") ||
+        !(error instanceof RetryableAgentTransportError)
+      ) {
         reject(error);
         return;
       }

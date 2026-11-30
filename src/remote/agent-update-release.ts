@@ -1,3 +1,7 @@
+import {
+  createWindowsTaskController,
+  installFreshWindowsSupervisor,
+} from "./agent-windows-install.js";
 import { secureExistingSystemdEnrollment } from "./agent-systemd-enrollment-repair.js";
 import { discoverRelease, pathExists, stageAgentRuntimeUpdate } from "./agent-runtime-release.js";
 export { stageAgentRuntimeUpdate };
@@ -344,9 +348,27 @@ async function prepareWindowsTask(configPath: string, installedVersion: string) 
     ...task,
     deviceId: prepared.deviceId,
     version: prepared.baseline.version,
+    baseline: prepared.baseline,
     automaticUpdates: true,
     activation: "not_performed",
   };
+}
+
+async function installWindows(configPath: string, installedVersion: string) {
+  const controller = createWindowsTaskController();
+  if (controller.inspect()) throw new Error("Existing agent task requires maintenance migration");
+  controller.assertNoKnownAgents();
+  const prepared = await prepareWindowsTask(configPath, installedVersion);
+  return installFreshWindowsSupervisor(
+    configPath,
+    prepared.deviceId,
+    prepared.baseline,
+    { execute: prepared.execute, arguments: prepared.arguments },
+    () => {
+      setAutomaticUpdate(configPath, true);
+    },
+    controller,
+  );
 }
 
 async function installSystemd(configPath: string, installedVersion: string) {
@@ -376,34 +398,58 @@ function migrationStatus(configPath: string) {
   };
 }
 
+const simpleUpdateUsage =
+  "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration|migration-status|inspect-systemd|backup-systemd|reconstruction-status|install-systemd|install-windows|prepare-windows-task|auto-enable|auto-disable|auto-status";
+
+function runReleaseCommand(
+  command: string | undefined,
+  installedVersion: string,
+  configPath: string,
+) {
+  switch (command) {
+    case "check":
+      return checkAgentUpdate(installedVersion);
+    case "verify":
+      return verifyAgentUpdate(installedVersion);
+    case "verify-runtime":
+      return verifyAgentRuntimeUpdate(installedVersion);
+    case "stage":
+      return stageAgentRuntimeUpdate(configPath, installedVersion);
+    case "prepare-migration":
+      return prepareAgentMigration(configPath, installedVersion);
+    default:
+      throw new Error(simpleUpdateUsage);
+  }
+}
+
 async function runSimpleUpdateCommand(
   argv: string[],
   installedVersion: string,
   configPath: string,
 ) {
-  const handlers = {
-    "prepare-windows-task": () => prepareWindowsTask(configPath, installedVersion),
-    "install-systemd": () => installSystemd(configPath, installedVersion),
-    "auto-enable": () => setAutomaticUpdate(configPath, true),
-    "auto-disable": () => setAutomaticUpdate(configPath, false),
-    "auto-status": () => ({
-      automaticUpdates: automaticUpdateEnabled(configPath),
-      channel: "stable",
-    }),
-    check: () => checkAgentUpdate(installedVersion),
-    verify: () => verifyAgentUpdate(installedVersion),
-    "verify-runtime": () => verifyAgentRuntimeUpdate(installedVersion),
-    stage: () => stageAgentRuntimeUpdate(configPath, installedVersion),
-    "prepare-migration": () => prepareAgentMigration(configPath, installedVersion),
-    "reconstruction-status": () => verifyReconstructedLegacy(configPath),
-    "backup-systemd": () => backupSystemdMigration(configPath),
-    "inspect-systemd": () => inspectSystemdMigration(configPath),
-    "migration-status": () => migrationStatus(configPath),
-  };
-  const command = argv[1];
-  if (argv.length !== 2 || !command || !Object.hasOwn(handlers, command))
-    throw new Error(
-      "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration|migration-status|inspect-systemd|backup-systemd|reconstruction-status|install-systemd|prepare-windows-task|auto-enable|auto-disable|auto-status",
-    );
-  return handlers[command as keyof typeof handlers]();
+  if (argv.length !== 2) throw new Error(simpleUpdateUsage);
+  switch (argv[1]) {
+    case "install-windows":
+      return installWindows(configPath, installedVersion);
+    case "prepare-windows-task":
+      return prepareWindowsTask(configPath, installedVersion);
+    case "install-systemd":
+      return installSystemd(configPath, installedVersion);
+    case "auto-enable":
+      return setAutomaticUpdate(configPath, true);
+    case "auto-disable":
+      return setAutomaticUpdate(configPath, false);
+    case "auto-status":
+      return { automaticUpdates: automaticUpdateEnabled(configPath), channel: "stable" };
+    case "reconstruction-status":
+      return verifyReconstructedLegacy(configPath);
+    case "backup-systemd":
+      return backupSystemdMigration(configPath);
+    case "inspect-systemd":
+      return inspectSystemdMigration(configPath);
+    case "migration-status":
+      return migrationStatus(configPath);
+    default:
+      return runReleaseCommand(argv[1], installedVersion, configPath);
+  }
 }

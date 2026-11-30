@@ -86,4 +86,27 @@ describe("outbound agent reconnection", () => {
     expect(finalState.seenActions?.has("action-1")).toBe(true);
     expect(finalState.seenActions?.has("action-2")).toBe(true);
   });
+
+  test("foreground remote bridge reconnects with the same enrollment and runtime state", async () => {
+    const states: unknown[] = [];
+    const args = ["remote", "--server", "https://example.invalid"];
+    const pause = vi.fn(async (_ms: number) => {});
+    const stderr = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    try {
+      await runAgentCliWithReconnect(
+        args,
+        async (received, state) => {
+          expect(received).toEqual(args);
+          states.push(state);
+          if (states.length === 1) throw new RetryableAgentTransportError("Connection dropped");
+        },
+        pause,
+      );
+    } finally {
+      stderr.mockRestore();
+    }
+    expect(states).toHaveLength(2);
+    expect(states[0]).toBe(states[1]);
+    expect(pause).toHaveBeenCalledExactlyOnceWith(1000);
+  });
 });
