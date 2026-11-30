@@ -314,43 +314,57 @@ async function upgradeExistingWindows(configPath: string, legacyVersion: string)
   return migrateWindowsLegacyTask(config, legacyVersion, prepared.baseline);
 }
 
+function runHistoricalUpdateCommand(argv: string[], configPath: string) {
+  if (argv.length !== 3 || !argv[2])
+    throw new Error(
+      "Usage: ssh-mcp-pro-agent update verify-legacy|reconstruct-legacy VERSION (no activation)",
+    );
+  return argv[1] === "verify-legacy"
+    ? verifyLegacyRelease(argv[2])
+    : reconstructLegacyRelease(configPath, argv[2]);
+}
+
+function runNativeUpgradeCommand(argv: string[], configPath: string) {
+  if (
+    argv.length !== 4 ||
+    argv[2] !== "--maintenance" ||
+    !argv[3] ||
+    compareAgentVersion(argv[3], argv[3]) !== "same_as_server"
+  )
+    throw new Error(
+      "Usage: ssh-mcp-pro-agent update upgrade-systemd|upgrade-windows --maintenance INSTALLED_VERSION",
+    );
+  return argv[1] === "upgrade-windows"
+    ? upgradeExistingWindows(configPath, argv[3])
+    : upgradeExistingSystemd(configPath, argv[3]);
+}
+
+function runSystemdMaintenanceCommand(argv: string[], configPath: string) {
+  if (argv.length !== 7 || argv[2] !== "--maintenance")
+    throw new Error(
+      "Usage: ssh-mcp-pro-agent update migrate-systemd --maintenance DEVICE VERSION SHA256 SOURCE_SHA",
+    );
+  const { deviceId, baseline } = parseSupervisorArguments(argv.slice(3), "migrate-systemd");
+  return migrateSystemdUserService(configPath, deviceId, baseline);
+}
+
 export async function runAgentUpdateCommand(
   argv: string[],
   installedVersion: string,
   configPath: string,
 ) {
-  if (argv[1] === "verify-legacy" || argv[1] === "reconstruct-legacy") {
-    if (argv.length !== 3 || !argv[2])
-      throw new Error(
-        "Usage: ssh-mcp-pro-agent update verify-legacy|reconstruct-legacy VERSION (no activation)",
-      );
-    return argv[1] === "verify-legacy"
-      ? verifyLegacyRelease(argv[2])
-      : reconstructLegacyRelease(configPath, argv[2]);
+  switch (argv[1]) {
+    case "verify-legacy":
+    case "reconstruct-legacy":
+      return runHistoricalUpdateCommand(argv, configPath);
+    case "upgrade-systemd":
+    case "upgrade-windows":
+      return runNativeUpgradeCommand(argv, configPath);
+    case "migrate-systemd":
+      return runSystemdMaintenanceCommand(argv, configPath);
+    default:
+      return runSimpleUpdateCommand(argv, installedVersion, configPath);
   }
-  if (argv[1] === "upgrade-systemd" || argv[1] === "upgrade-windows") {
-    if (
-      argv.length !== 4 ||
-      argv[2] !== "--maintenance" ||
-      !argv[3] ||
-      compareAgentVersion(argv[3], argv[3]) !== "same_as_server"
-    )
-      throw new Error(
-        "Usage: ssh-mcp-pro-agent update upgrade-systemd|upgrade-windows --maintenance INSTALLED_VERSION",
-      );
-    return argv[1] === "upgrade-windows"
-      ? upgradeExistingWindows(configPath, argv[3])
-      : upgradeExistingSystemd(configPath, argv[3]);
-  }
-  if (argv[1] === "migrate-systemd") {
-    if (argv.length !== 7 || argv[2] !== "--maintenance")
-      throw new Error(
-        "Usage: ssh-mcp-pro-agent update migrate-systemd --maintenance DEVICE VERSION SHA256 SOURCE_SHA",
-      );
-    const { deviceId, baseline } = parseSupervisorArguments(argv.slice(3), "migrate-systemd");
-    return migrateSystemdUserService(configPath, deviceId, baseline);
-  }
-  return runSimpleUpdateCommand(argv, installedVersion, configPath);
 }
 
 async function prepareWindowsTask(configPath: string, installedVersion: string) {

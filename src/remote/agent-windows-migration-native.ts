@@ -116,6 +116,20 @@ const legacyReadySchema = z.strictObject({
   jobName: z.string().regex(/^Local\\ssh-mcp-pro-[a-f0-9]{32}$/u),
 });
 type Controller = ReturnType<typeof createWindowsTaskController>;
+function isRunningLegacyTask(
+  task: ReturnType<Controller["inspect"]>,
+  action: WindowsTaskAction,
+  expectedPid?: number,
+): task is NonNullable<ReturnType<Controller["inspect"]>> {
+  return (
+    !!task &&
+    task.principalMatches &&
+    sameAction(task, action) &&
+    task.state === "Running" &&
+    task.enginePid !== 0 &&
+    (expectedPid === undefined || task.enginePid === expectedPid)
+  );
+}
 function legacyReady(
   config: string,
   deviceId: string,
@@ -123,14 +137,7 @@ function legacyReady(
   controller: Controller,
 ): boolean {
   const task = controller.inspect();
-  if (
-    !task ||
-    !task.principalMatches ||
-    !sameAction(task, action) ||
-    task.state !== "Running" ||
-    task.enginePid === 0
-  )
-    return false;
+  if (!isRunningLegacyTask(task, action)) return false;
   const marker = join(dirname(config), "windows-legacy-ready.json");
   if (!exists(marker)) return false;
   assertPrivateSupervisorPaths([{ path: marker, kind: "file" }]);
@@ -144,15 +151,7 @@ function legacyReady(
   const workers = job.pids.filter(
     (pid) => pid !== task.enginePid && !job.consolePids.includes(pid),
   );
-  const after = controller.inspect();
-  return (
-    workers.length === 1 &&
-    !!after &&
-    after.principalMatches &&
-    sameAction(after, action) &&
-    after.state === "Running" &&
-    after.enginePid === task.enginePid
-  );
+  return workers.length === 1 && isRunningLegacyTask(controller.inspect(), action, task.enginePid);
 }
 interface MigrationOptions {
   name?: string;
