@@ -95,6 +95,27 @@ stop a legacy service, or perform migration. Keep the old service definition
 and executable available until native ownership and signed readiness are
 verified. The standalone runtime asset must exist in a published release.
 
+### Native migration cutover contract (development-stage)
+
+The internal cutover coordinator requires platform-specific exclusive
+ownership, verified preflight and durable preservation of the original
+service definition, runnable executable and enrolled identity before it
+can stop the legacy service. A trial may start only after native evidence
+establishes legacy process exit. The migration may commit only after
+fresh signed readiness for the exact staged runtime. If a trial launch or
+readiness fails, the adapter must stop the entire trial and independently
+prove exit before restoring the preserved service. Restoring the original
+definition alone does not establish readiness.
+
+An uncertain stop, failed restore, uncertain final commit, or failed
+recovery record must not trigger another launch or report a successful
+rollback. These cases require explicit recovery. This coordinator does not
+yet supply the installed-service adapters or their durable recovery
+records. It is not exposed as an activation command. A systemd user
+service fixture exercised the rollback ordering with real isolated
+native services and an intentional trial failure; it did not migrate an
+enrolled production agent or verify an actual signed release.
+
 ### Update transition safety
 
 The update journal records the last confirmed runtime separately from a pending trial. A trial cannot replace the confirmed selection until the supervisor accepts an authenticated readiness proof for that exact attempt and runtime identity. A failed or interrupted trial leaves the previous confirmed selection intact. The SQLite journal uses transactional writes; it does not itself start, stop or restart processes.
