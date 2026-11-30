@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { lstatSync } from "node:fs";
+import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
+import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
 import { z } from "zod";
 import { compareAgentVersion } from "./package-version.js";
 import { fetchBounded, fetchMetadata, fetchGitHubReleaseAsset } from "./agent-update-http.js";
@@ -196,6 +199,76 @@ export async function stageAgentRuntimeUpdate(
   return { ...staged, runtimeProvenance: "verified" as const };
 }
 
+function pathExists(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+/** Stage the first supervised runtime without installing or stopping a service.
+ * A same-version standalone artifact is legitimate during migration, not an update.
+ * Native ownership and the legacy rollback configuration remain prerequisites.
+ */
+export async function prepareAgentMigration(
+  configPath: string,
+  installedVersion: string,
+  fetcher: typeof fetch = fetch,
+  verify: typeof verifyPublicReleaseAttestation = verifyPublicReleaseAttestation,
+) {
+  const config = resolve(configPath);
+  const directory = dirname(config);
+  const paths = [
+    { path: directory, kind: "directory" as const },
+    { path: config, kind: "file" as const },
+  ];
+  assertPrivateSupervisorPaths(paths);
+  const enrollment = readSupervisorEnrollment(config);
+  const updates = join(directory, "updates");
+  if (pathExists(updates)) assertPrivateSupervisorPaths([{ path: updates, kind: "directory" }]);
+  if (pathExists(join(updates, "supervisor")))
+    throw new Error("Existing supervisor state requires explicit recovery, not initial migration");
+  const candidate = await discoverRelease(installedVersion, fetcher, true);
+  const bytes = await fetchGitHubReleaseAsset(
+    candidate.tag,
+    candidate.filename,
+    candidate.size,
+    fetcher,
+  );
+  const stage = await retainVerifiedRuntime(
+    config,
+    candidate,
+    bytes,
+    (file, sha256, sourceSha) => verify(file, sha256, sourceSha, fetcher),
+    true,
+  );
+  assertPrivateSupervisorPaths([
+    ...paths,
+    { path: updates, kind: "directory" },
+    { path: dirname(stage.runtimePath), kind: "directory" },
+    { path: stage.runtimePath, kind: "file" },
+  ]);
+  if (readSupervisorEnrollment(config, enrollment.deviceId).fingerprint !== enrollment.fingerprint)
+    throw new Error("Enrollment identity changed during migration preparation");
+  if (pathExists(join(updates, "supervisor")))
+    throw new Error("Supervisor state appeared during migration preparation");
+  return {
+    deviceId: enrollment.deviceId,
+    baseline: {
+      kind: "staged" as const,
+      version: stage.version,
+      sha256: stage.sha256,
+      sourceSha: stage.sourceSha,
+    },
+    runtimeProvenance: "verified" as const,
+    migration: "not_performed" as const,
+    nativeOwnership: "not_verified" as const,
+  };
+}
+
 export async function runAgentUpdateCommand(
   argv: string[],
   installedVersion: string,
@@ -203,7 +276,7 @@ export async function runAgentUpdateCommand(
 ) {
   if (argv.length !== 2)
     throw new Error(
-      "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage (no activation)",
+      "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration (no activation)",
     );
   switch (argv[1]) {
     case "check":
@@ -214,9 +287,11 @@ export async function runAgentUpdateCommand(
       return verifyAgentRuntimeUpdate(installedVersion);
     case "stage":
       return stageAgentRuntimeUpdate(configPath, installedVersion);
+    case "prepare-migration":
+      return prepareAgentMigration(configPath, installedVersion);
     default:
       throw new Error(
-        "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage (no activation)",
+        "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration (no activation)",
       );
   }
 }

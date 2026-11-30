@@ -37,7 +37,7 @@ function readBoundedConfig(path: string): unknown {
 
 /** Called only after the local private-path checks. Policy can change independently
  * of the enrolled device, transport destination, and signing identities. */
-export function readSupervisorEnrollment(path: string, deviceId: string) {
+export function readSupervisorEnrollment(path: string, deviceId?: string) {
   let config: z.infer<typeof enrollmentSchema>;
   try {
     config = enrollmentSchema.parse(readBoundedConfig(path));
@@ -45,7 +45,7 @@ export function readSupervisorEnrollment(path: string, deviceId: string) {
   } catch {
     throw new Error("Invalid supervisor enrollment configuration");
   }
-  if (config.agentId !== deviceId)
+  if (deviceId !== undefined && config.agentId !== deviceId)
     throw new Error("Supervisor enrollment belongs to another device");
   try {
     const privateKey = createPrivateKey(config.privateKeyPem);

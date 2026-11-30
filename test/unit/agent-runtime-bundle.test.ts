@@ -183,12 +183,8 @@ test("supervised bundled runtime returns the signed proof over private IPC and d
         SSHAUTOMATOR_AGENT_CONFIG: configPath,
         SSHAUTOMATOR_SUPERVISOR_NONCE: nonce,
       },
-      stdio: ["ignore", "pipe", "ignore", "ipc"],
+      stdio: ["ignore", "ignore", "ignore", "ipc"],
       windowsHide: true,
-    });
-    let childOutput = "";
-    child.stdout?.on("data", (data: Buffer) => {
-      childOutput += data.toString("utf8");
     });
     const runtime = new IpcRuntimeProcess(child, 10_000);
     const [socket] = await connected;
@@ -231,15 +227,10 @@ test("supervised bundled runtime returns the signed proof over private IPC and d
       .toBe(true);
     expect(await runtime.drainAndStop()).toBe("busy");
     const orphanExit = once(child, "exit", { signal: AbortSignal.timeout(10_000) });
-    child.disconnect();
-    await expect
-      .poll(() => childOutput.includes("Supervisor disconnected; draining accepted work."), {
-        timeout: 5_000,
-      })
-      .toBe(true);
+    expect(await runtime.drainAndStop("shutdown")).toBe("busy");
     const second = {
       ...action,
-      action_id: "act_rejected_after_parent_loss",
+      action_id: "act_rejected_after_shutdown",
       nonce: randomToken(16),
       signature: "",
     };

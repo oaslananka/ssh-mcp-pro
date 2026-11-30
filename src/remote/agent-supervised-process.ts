@@ -112,7 +112,7 @@ export class IpcRuntimeProcess implements RuntimeProcess {
     });
   }
 
-  async drainAndStop(): Promise<"busy" | "stopped"> {
+  async drainAndStop(mode: "update" | "shutdown" = "update"): Promise<"busy" | "stopped"> {
     if (exited(this.child)) return "stopped";
     if (!this.child.connected) throw new Error("Runtime IPC unavailable; exit is uncertain");
     const result = waitForChild<"busy" | "stopped">(
@@ -122,7 +122,7 @@ export class IpcRuntimeProcess implements RuntimeProcess {
       () => "stopped",
     );
     void result.catch(() => undefined);
-    this.child.send({ type: "supervisor.drain" });
+    this.child.send({ type: mode === "shutdown" ? "supervisor.shutdown" : "supervisor.drain" });
     return result;
   }
 }

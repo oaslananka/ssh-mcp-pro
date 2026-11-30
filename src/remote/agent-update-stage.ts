@@ -196,14 +196,16 @@ export async function retainVerifiedRuntime(
   candidate: Candidate,
   bytes: Buffer,
   verify: Verifier = verifyPublicReleaseAttestation,
+  requireEmbeddedVersion = false,
 ) {
   validateVersion(candidate.offeredVersion);
   const manifest = manifestSchema.parse({ ...candidate, version: candidate.offeredVersion });
   checkBytes(manifest, bytes);
+  if (requireEmbeddedVersion) checkEmbeddedVersion(bytes, manifest.version);
   const root = await updateRoot(configPath, true);
   const finalPath = join(root, manifest.version);
   try {
-    const existing = await inspectStaged(finalPath, manifest.version);
+    const existing = await inspectStaged(finalPath, manifest.version, requireEmbeddedVersion);
     if (existing.sha256 !== manifest.sha256 || existing.sourceSha !== manifest.sourceSha)
       throw new Error("Staged runtime conflict; existing version will not be overwritten");
     await verify(existing.runtimePath, existing.sha256, existing.sourceSha);

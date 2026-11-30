@@ -1,12 +1,23 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  readFileSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import {
   verifyAgentRuntimeUpdate,
   stageAgentRuntimeUpdate,
+  prepareAgentMigration,
 } from "../../src/remote/agent-update-release.js";
+
+import { generateEd25519PemKeyPair, nowIso } from "../../src/remote/crypto.js";
+import { createAgentPolicy } from "../../src/remote/policy.js";
 
 const api = "https://api.github.com/repos/oaslananka/ssh-mcp-pro";
 const tag = "ssh-mcp-pro-v1.20.0";
@@ -142,3 +153,71 @@ test("does not stage a release that is already installed", async () => {
   expect(verify).not.toHaveBeenCalled();
   expect(f.fetcher).toHaveBeenCalledTimes(2);
 });
+
+test("prepares an initial supervised runtime even at the installed version without changing enrollment or initializing ownership", async () => {
+  const f = fixture();
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "ssh-migration-preflight-"));
+  const config = join(root, "agent.json");
+  const identity = JSON.stringify({
+    agentId: "agt_fixture",
+    alias: "Fixture",
+    server: "https://example.invalid",
+    websocketUrl: "wss://example.invalid/api/agents/connect",
+    ...generateEd25519PemKeyPair(),
+    controlPlanePublicKeyPem: generateEd25519PemKeyPair().publicKeyPem,
+    enrolledAt: nowIso(),
+    policy: createAgentPolicy("operations"),
+  });
+  const runtime = Buffer.from(
+    "#!/usr/bin/env node\n// ssh-mcp-pro-agent-runtime-version: 1.20.0\nfixture",
+  );
+  const hash = createHash("sha256").update(runtime).digest("hex");
+  f.release.assets = [{ name: filename, size: runtime.length, digest: "sha256:" + hash }];
+  f.setPayload(runtime);
+  writeFileSync(config, identity, { mode: 0o600 });
+  try {
+    const verify = vi.fn(async () => {});
+    const result = await prepareAgentMigration(config, "1.20.0", f.fetcher, verify);
+    expect(result).toMatchObject({
+      deviceId: "agt_fixture",
+      baseline: { kind: "staged", version: "1.20.0", sha256: hash, sourceSha: source },
+      runtimeProvenance: "verified",
+      migration: "not_performed",
+      nativeOwnership: "not_verified",
+    });
+    expect(readFileSync(config, "utf8")).toBe(identity);
+    expect(existsSync(join(root, "updates", "supervisor"))).toBe(false);
+    expect(verify).toHaveBeenCalledTimes(1);
+    const bad = Buffer.from("wrong embedded version");
+    f.release.assets = [
+      {
+        name: filename,
+        size: bad.length,
+        digest: "sha256:" + createHash("sha256").update(bad).digest("hex"),
+      },
+    ];
+    f.setPayload(bad);
+    await expect(prepareAgentMigration(config, "1.20.0", f.fetcher, verify)).rejects.toThrow(
+      /embedded version/i,
+    );
+    expect(verify).toHaveBeenCalledTimes(1);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 45_000);
+
+test("migration preparation refuses invalid enrollment before downloading anything", async () => {
+  const f = fixture();
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "ssh-migration-invalid-"));
+  const config = join(root, "agent.json");
+  writeFileSync(config, "{}", { mode: 0o600 });
+  try {
+    await expect(prepareAgentMigration(config, "1.20.0", f.fetcher, vi.fn())).rejects.toThrow(
+      /enrollment/i,
+    );
+    expect(f.fetcher).not.toHaveBeenCalled();
+    expect(existsSync(join(root, "updates"))).toBe(false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 30_000);

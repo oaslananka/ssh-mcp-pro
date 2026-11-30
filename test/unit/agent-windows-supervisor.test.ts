@@ -28,6 +28,8 @@ test("builds a native task action with exact arguments and a dedicated job owner
 });
 test("rejects unexpected executable paths or options before building the task", () => {
   for (const [node, entry, argv] of [
+    ["ſ:\\node.exe", "C:\\dist\\agent-bin.js", args],
+    ["C:\\bad%path\\node.exe", "C:\\dist\\agent-bin.js", args],
     ["node.exe", "C:\\dist\\agent-bin.js", args],
     ["C:\\node.exe", "C:\\dist\\other.js", args],
     ["C:\\node.exe", "C:\\dist\\agent-bin.js", [...args, "--force"]],

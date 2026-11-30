@@ -75,6 +75,26 @@ This downloads a newer stable standalone runtime and verifies it before publishi
 
 The update directory must be controlled by the enrolled OS user. POSIX directories and files are restricted to that user; Windows inherits the configuration directory's ACL, which must be private to the intended user and trusted system administrators. Staging is local and manual. No automatic activation, service migration, rollback or automatic cleanup is enabled yet.
 
+### Prepare an initial migration
+
+On an existing enrolled device, the explicit preparation command is:
+
+~~~bash
+ssh-mcp-pro-agent update prepare-migration
+~~~
+
+This verifies the private configuration and signing identity, downloads the
+official stable standalone runtime, checks its embedded version and exact
+signed provenance, and retains the verified bytes. Unlike an ordinary update,
+the initial standalone runtime may have the same version as the installed
+package. Downgrades remain forbidden. The returned device ID and staged
+reference identify the proposed initial runtime; native ownership remains
+unverified. Existing supervisor metadata requires explicit recovery instead.
+The command does not change enrollment, initialize a supervisor journal,
+stop a legacy service, or perform migration. Keep the old service definition
+and executable available until native ownership and signed readiness are
+verified. The standalone runtime asset must exist in a published release.
+
 ### Update transition safety
 
 The update journal records the last confirmed runtime separately from a pending trial. A trial cannot replace the confirmed selection until the supervisor accepts an authenticated readiness proof for that exact attempt and runtime identity. A failed or interrupted trial leaves the previous confirmed selection intact. The SQLite journal uses transactional writes; it does not itself start, stop or restart processes.
@@ -106,10 +126,10 @@ error, not permission to bypass verification. Network availability of the
 control plane and fresh signed readiness remain separate requirements.
 This mode is internal until native service migration and recovery are validated.
 
-If the parent IPC connection is lost, a supervised child immediately refuses
+If explicit shutdown is requested or the parent IPC connection is lost, a supervised child immediately refuses
 new actions, allows already accepted work to finish, waits for managed processes
 to exit, then closes its connection. The persistent supervisor lease is not
-automatically reclaimed. Native process containment and stale-lease recovery
+automatically reclaimed. An ordinary update attempt still defers without closing admission when work is active. Native process containment and stale-lease recovery
 are still required for crash scenarios in which a process does not exit.
 
 ### Local supervisor connection lifecycle

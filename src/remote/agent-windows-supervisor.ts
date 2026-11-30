@@ -7,10 +7,18 @@ import { runLocalSupervisor } from "./agent-supervisor-service.js";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
 import { parseSupervisorArguments } from "./agent-supervisor-arguments.js";
 
+function isLocalDrivePath(path: string): boolean {
+  const drive = path.charCodeAt(0);
+  return (
+    ((drive >= 65 && drive <= 90) || (drive >= 97 && drive <= 122)) && path.slice(1, 3) === ":\\"
+  );
+}
+
 function localPath(path: string, leaf?: string): string {
   if (
-    !/^[A-Za-z]:\\/u.test(path) ||
-    /[\u0000-\u001f"%]/u.test(path) ||
+    path.length > 32767 ||
+    !isLocalDrivePath(path) ||
+    Array.from(path).some((char) => char.charCodeAt(0) < 32 || char === '"' || char === "%") ||
     (leaf && win32.basename(path).toLowerCase() !== leaf)
   )
     throw new Error("Expected a trusted absolute local Windows path");

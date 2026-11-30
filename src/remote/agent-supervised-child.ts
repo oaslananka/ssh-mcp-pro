@@ -11,23 +11,23 @@ export interface AgentRuntimeState {
 export class AgentRunControl {
   private active = 0;
   private closing = false;
-  private orphaned = false;
-  private orphanTimer: ReturnType<typeof setTimeout> | undefined;
+  private shutdownRequested = false;
+  private shutdownTimer: ReturnType<typeof setTimeout> | undefined;
   private shutdown: (() => void) | undefined;
   private hasManagedWork: (() => boolean) | undefined;
   attach(shutdown: () => void, hasManagedWork: () => boolean): void {
     this.shutdown = shutdown;
     this.hasManagedWork = hasManagedWork;
-    this.finishOrphanDrain();
+    this.finishRequestedDrain();
   }
   begin(): boolean {
-    if (this.closing || this.orphaned) return false;
+    if (this.closing || this.shutdownRequested) return false;
     this.active++;
     return true;
   }
   finish(): void {
     this.active--;
-    this.finishOrphanDrain();
+    this.finishRequestedDrain();
   }
   drain(): boolean {
     if (this.closing) return true;
@@ -40,22 +40,27 @@ export class AgentRunControl {
   /** Parent loss is irreversible: never accept another action, but let accepted
    * work finish. Native containment still owns crash recovery and stale leases. */
   parentDisconnected(): void {
-    this.orphaned = true;
-    this.finishOrphanDrain();
+    this.requestShutdown();
   }
 
-  private finishOrphanDrain(): void {
-    if (!this.orphaned || this.closing || !this.shutdown || this.active !== 0) return;
+  requestShutdown(): boolean {
+    this.shutdownRequested = true;
+    this.finishRequestedDrain();
+    return this.closing;
+  }
+
+  private finishRequestedDrain(): void {
+    if (!this.shutdownRequested || this.closing || !this.shutdown || this.active !== 0) return;
     if (this.drain()) return;
-    this.orphanTimer ??= setTimeout(() => {
-      this.orphanTimer = undefined;
-      this.finishOrphanDrain();
+    this.shutdownTimer ??= setTimeout(() => {
+      this.shutdownTimer = undefined;
+      this.finishRequestedDrain();
     }, 250);
   }
 
   dispose(): void {
-    if (this.orphanTimer) clearTimeout(this.orphanTimer);
-    this.orphanTimer = undefined;
+    if (this.shutdownTimer) clearTimeout(this.shutdownTimer);
+    this.shutdownTimer = undefined;
   }
 
   get draining(): boolean {
@@ -63,13 +68,8 @@ export class AgentRunControl {
   }
 }
 
-function isDrain(message: unknown): boolean {
-  return (
-    !!message &&
-    typeof message === "object" &&
-    "type" in message &&
-    message.type === "supervisor.drain"
-  );
+function hasType(message: unknown, type: string): boolean {
+  return !!message && typeof message === "object" && "type" in message && message.type === type;
 }
 
 /** Private parent/child IPC only; never exposed as a remote agent command. */
@@ -81,7 +81,12 @@ export async function runSupervisedChild(
     throw new Error("Supervised agent requires a private IPC channel and valid challenge");
   const control = new AgentRunControl();
   const receive = (message: unknown) => {
-    if (isDrain(message) && !control.drain()) process.send?.({ type: "supervisor.busy" });
+    if (hasType(message, "supervisor.shutdown")) {
+      if (!control.requestShutdown()) process.send?.({ type: "supervisor.busy" });
+      return;
+    }
+    if (hasType(message, "supervisor.drain") && !control.drain())
+      process.send?.({ type: "supervisor.busy" });
   };
   const disconnect = () => {
     control.parentDisconnected();

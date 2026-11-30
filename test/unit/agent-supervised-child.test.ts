@@ -58,3 +58,36 @@ describe("supervised child orphan safety", () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 });
+
+test("explicit shutdown blocks new work and finishes accepted work", () => {
+  const control = new AgentRunControl();
+  const close = vi.fn();
+  control.attach(close, () => false);
+  expect(control.begin()).toBe(true);
+  expect(control.requestShutdown()).toBe(false);
+  expect(control.begin()).toBe(false);
+  expect(close).not.toHaveBeenCalled();
+  control.finish();
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(control.requestShutdown()).toBe(true);
+});
+
+test("shutdown waits for managed work and survives repeated requests", async () => {
+  vi.useFakeTimers();
+  const control = new AgentRunControl();
+  const close = vi.fn();
+  let managed = true;
+  try {
+    control.attach(close, () => managed);
+    expect(control.requestShutdown()).toBe(false);
+    expect(control.requestShutdown()).toBe(false);
+    expect(control.begin()).toBe(false);
+    managed = false;
+    await vi.advanceTimersByTimeAsync(250);
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    control.dispose();
+    vi.useRealTimers();
+  }
+});

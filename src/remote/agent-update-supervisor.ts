@@ -12,7 +12,7 @@ export interface RuntimeProcess {
   ready(): Promise<unknown>;
   waitForExit(signal: AbortSignal): Promise<RuntimeExit | null>;
   /** "busy" leaves the process running; "stopped" requires observed exit. */
-  drainAndStop(): Promise<"busy" | "stopped">;
+  drainAndStop(mode?: "update" | "shutdown"): Promise<"busy" | "stopped">;
 }
 
 interface PreparedRuntime {
@@ -94,9 +94,9 @@ export class RuntimeSupervisor {
     }
   }
 
-  private async stopCurrent(): Promise<"busy" | "stopped"> {
+  private async stopCurrent(mode: "update" | "shutdown" = "update"): Promise<"busy" | "stopped"> {
     if (!this.current) return "stopped";
-    const result = await this.current.drainAndStop();
+    const result = await this.current.drainAndStop(mode);
     if (result === "stopped") {
       this.current = undefined;
       this.confirmed = false;
@@ -128,7 +128,7 @@ export class RuntimeSupervisor {
   }
 
   async stop(): Promise<"busy" | "stopped"> {
-    return this.exclusive(() => this.stopCurrent());
+    return this.exclusive(() => this.stopCurrent("shutdown"));
   }
 
   async update(candidate: StagedReference): Promise<"updated" | "rolled_back" | "deferred"> {

@@ -53,7 +53,8 @@ function fixture() {
             return proof;
           },
           waitForExit: async () => null,
-          drainAndStop: async () => {
+          drainAndStop: async (mode) => {
+            if (mode === "shutdown") events.push("shutdown");
             events.push("stop:" + version);
             if (failure === "busy" && version === baseline.version) return "busy";
             if (failure === "uncertain" && version === baseline.version)
@@ -189,6 +190,22 @@ test("does not allow an update after initial readiness failed", async () => {
     await expect(f.supervisor.update(target)).rejects.toThrow(/confirmed/i);
     expect(f.events).toEqual(["start:1.19.3"]);
     expect(f.journal.read().pending).toBeNull();
+  } finally {
+    f.db.close();
+  }
+});
+
+test("explicit stop closes admission while a deferred update uses a non-disruptive drain", async () => {
+  const f = fixture();
+  try {
+    await f.supervisor.start();
+    f.fail("busy");
+    expect(await f.supervisor.update(target)).toBe("deferred");
+    expect(f.events).not.toContain("shutdown");
+    expect(await f.supervisor.stop()).toBe("busy");
+    expect(f.events).toContain("shutdown");
+    f.fail("none");
+    expect(await f.supervisor.stop()).toBe("stopped");
   } finally {
     f.db.close();
   }
