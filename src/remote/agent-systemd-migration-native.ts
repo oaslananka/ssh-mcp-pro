@@ -1,3 +1,4 @@
+import { assertConfigSelection } from "./agent-systemd-enrollment-repair.js";
 import { verifyReconstructedLegacy } from "./agent-legacy-reconstruction.js";
 import { readLegacyPrivateFile } from "./agent-legacy-package-backup.js";
 import { assertTrustedSystemGh, systemGhAttestationCommand } from "./agent-trusted-linux-tools.js";
@@ -6,12 +7,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   closeSync,
-  constants,
-  fchmodSync,
-  fstatSync,
   fsyncSync,
   lstatSync,
-  realpathSync,
   openSync,
   readFileSync,
   readdirSync,
@@ -97,22 +94,6 @@ export function assertNoKnownAgents(uid: number, allowedPid?: number): void {
       if (!missing(error)) throw error;
     }
   }
-}
-
-function assertConfigSelection(pid: number, config: string): void {
-  const env = readFileSync("/proc/" + pid + "/environ")
-    .toString("utf8")
-    .split("\0");
-  const selected = env
-    .find((value) => value.startsWith("SSHAUTOMATOR_AGENT_CONFIG="))
-    ?.slice("SSHAUTOMATOR_AGENT_CONFIG=".length);
-  const home = env.find((value) => value.startsWith("HOME="))?.slice(5);
-  if (
-    !home ||
-    resolve(selected ?? join(home, ".sshautomator", "agent.json")) !== config ||
-    (selected !== undefined && !selected.startsWith("/"))
-  )
-    throw new Error("Legacy process uses a different enrollment configuration");
 }
 
 export function syncDirectory(path: string): void {
@@ -519,35 +500,4 @@ export function migrateSystemdUserService(
       reconstruction,
     ),
   );
-}
-
-/** Explicit maintenance permission repair. The old package and unit are only
- * observed, never accepted as trusted rollback code. Config bytes are kept. */
-export function secureExistingSystemdEnrollment(configPath: string, unit = fixedUnit): void {
-  const config = resolve(configPath),
-    parent = dirname(config);
-  const evidence = nativeSystemdLegacyEvidence(config, unit, true);
-  const info = lstatSync(parent);
-  if (!info.isDirectory() || info.uid !== evidence.uid || realpathSync(parent) !== parent)
-    throw new Error("Existing enrollment directory is not owned by this device user");
-  assertPrivateSupervisorPaths([{ path: config, kind: "file" }]);
-  const enrollment = readSupervisorEnrollment(config);
-  const legacy = captureSystemdLegacy(evidence);
-  assertConfigSelection(legacy.mainPid, config);
-  const fd = openSync(parent, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-  try {
-    const opened = fstatSync(fd);
-    if (opened.ino !== info.ino || opened.dev !== info.dev || opened.uid !== evidence.uid)
-      throw new Error("Enrollment directory changed during permission repair");
-    fchmodSync(fd, 0o700);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
-  assertPrivateSupervisorPaths([
-    { path: parent, kind: "directory" },
-    { path: config, kind: "file" },
-  ]);
-  if (readSupervisorEnrollment(config, enrollment.deviceId).fingerprint !== enrollment.fingerprint)
-    throw new Error("Enrollment identity changed during permission repair");
 }

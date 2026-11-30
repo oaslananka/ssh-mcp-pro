@@ -27,6 +27,95 @@ import {
 } from "./agent-systemd-migration-native.js";
 import type { StagedReference } from "./agent-update-journal.js";
 
+function assertAbsent(
+  evidence: ReturnType<typeof nativeSystemdLegacyEvidence>,
+  fragment: string,
+  scan: typeof assertNoKnownAgents,
+) {
+  for (const scope of ["user", "system"] as const) {
+    const state = parseSystemdProperties(evidence.show(scope));
+    if (state.get("LoadState") !== "not-found" || state.get("ActiveState") !== "inactive")
+      throw new Error("An existing agent service requires maintenance migration");
+  }
+  if (!absent(fragment))
+    throw new Error("Existing native service definition requires maintenance migration");
+  scan(evidence.uid);
+}
+
+function ensureUnitDirectory(fragment: string, uid: number) {
+  mkdirSync(dirname(fragment), { recursive: true, mode: 0o700 });
+  const directory = lstatSync(dirname(fragment));
+  if (
+    !directory.isDirectory() ||
+    directory.uid !== uid ||
+    (directory.mode & 0o022) !== 0 ||
+    realpathSync(dirname(fragment)) !== dirname(fragment)
+  )
+    throw new Error("Native user unit directory must be owner controlled");
+}
+
+function assertFreshProcess(
+  evidence: ReturnType<typeof nativeSystemdLegacyEvidence>,
+  pid: number,
+  group: string,
+  node: string,
+  runtimePath: string,
+  deviceId: string,
+  baseline: StagedReference,
+): void {
+  const info = evidence.readProcess(pid);
+  const args = [
+    node,
+    runtimePath,
+    "supervise-systemd",
+    deviceId,
+    baseline.version,
+    baseline.sha256,
+    baseline.sourceSha,
+  ];
+  if (
+    info.uid !== evidence.uid ||
+    info.executable !== node ||
+    info.membership !== "0::" + group ||
+    JSON.stringify(info.argv) !== JSON.stringify(args)
+  )
+    throw new Error("Fresh supervisor process identity mismatch");
+}
+
+function freshReady(
+  state: Map<string, string>,
+  evidence: ReturnType<typeof nativeSystemdLegacyEvidence>,
+  unit: string,
+  fragment: string,
+  node: string,
+  runtimePath: string,
+  deviceId: string,
+  baseline: StagedReference,
+): boolean {
+  if (["failed", "inactive"].includes(state.get("ActiveState") ?? ""))
+    throw new Error("Native supervisor stopped before readiness");
+  if (
+    state.get("ActiveState") === "active" &&
+    state.get("FragmentPath") === fragment &&
+    state.get("DropInPaths") === "" &&
+    state.get("UnitFileState") === "enabled"
+  ) {
+    const pid = Number(state.get("MainPID"));
+    const id = state.get("InvocationID") ?? "";
+    const group = state.get("ControlGroup") ?? "";
+    if (
+      Number.isSafeInteger(pid) &&
+      pid > 0 &&
+      /^[a-f0-9]{32}$/u.test(id) &&
+      group.endsWith("/" + unit)
+    ) {
+      assertFreshProcess(evidence, pid, group, node, runtimePath, deviceId, baseline);
+      if (journalReady(unit, { pid, id, group }, evidence.uid, "trial", deviceId)) return true;
+    }
+  }
+  return false;
+}
+
 /** Register a new native supervisor for an enrolled device that has no
  * existing native service. Existing installations must use maintenance migration. */
 export async function installFreshSystemdSupervisor(
@@ -52,17 +141,7 @@ export async function installFreshSystemdSupervisor(
       maxBuffer: 64 * 1024,
       stdio: ["ignore", "pipe", "pipe"],
     });
-  function assertAbsent() {
-    for (const scope of ["user", "system"] as const) {
-      const state = parseSystemdProperties(evidence.show(scope));
-      if (state.get("LoadState") !== "not-found" || state.get("ActiveState") !== "inactive")
-        throw new Error("An existing agent service requires maintenance migration");
-    }
-    if (!absent(fragment))
-      throw new Error("Existing native service definition requires maintenance migration");
-    scan(evidence.uid);
-  }
-  assertAbsent();
+  assertAbsent(evidence, fragment, scan);
   const staged = await verifyStagedReference(config, baseline, verify);
   const node = evidence.resolveExecutable(process.execPath);
   const definition = buildSystemdTrialDefinition(
@@ -72,16 +151,8 @@ export async function installFreshSystemdSupervisor(
     deviceId,
     baseline,
   );
-  mkdirSync(dirname(fragment), { recursive: true, mode: 0o700 });
-  const directory = lstatSync(dirname(fragment));
-  if (
-    !directory.isDirectory() ||
-    directory.uid !== evidence.uid ||
-    (directory.mode & 0o022) !== 0 ||
-    realpathSync(dirname(fragment)) !== dirname(fragment)
-  )
-    throw new Error("Native user unit directory must be owner controlled");
-  assertAbsent();
+  ensureUnitDirectory(fragment, evidence.uid);
+  assertAbsent(evidence, fragment, scan);
   if (readSupervisorEnrollment(config, deviceId).fingerprint !== enrollment.fingerprint)
     throw new Error("Enrollment changed before service installation");
   autoUpdate();
@@ -98,45 +169,10 @@ export async function installFreshSystemdSupervisor(
     native("enable", "--", unit);
     native("start", "--", unit);
     for (let attempt = 0; attempt < 120; attempt++) {
-      const state = show();
-      if (["failed", "inactive"].includes(state.get("ActiveState") ?? ""))
-        throw new Error("Native supervisor stopped before readiness");
       if (
-        state.get("ActiveState") === "active" &&
-        state.get("FragmentPath") === fragment &&
-        state.get("DropInPaths") === "" &&
-        state.get("UnitFileState") === "enabled"
-      ) {
-        const pid = Number(state.get("MainPID"));
-        const id = state.get("InvocationID") ?? "";
-        const group = state.get("ControlGroup") ?? "";
-        if (
-          Number.isSafeInteger(pid) &&
-          pid > 0 &&
-          /^[a-f0-9]{32}$/u.test(id) &&
-          group.endsWith("/" + unit)
-        ) {
-          const info = evidence.readProcess(pid);
-          const args = [
-            node,
-            staged.runtimePath,
-            "supervise-systemd",
-            deviceId,
-            baseline.version,
-            baseline.sha256,
-            baseline.sourceSha,
-          ];
-          if (
-            info.uid !== evidence.uid ||
-            info.executable !== node ||
-            info.membership !== "0::" + group ||
-            JSON.stringify(info.argv) !== JSON.stringify(args)
-          )
-            throw new Error("Fresh supervisor process identity mismatch");
-          if (journalReady(unit, { pid, id, group }, evidence.uid, "trial", deviceId))
-            return { service: "connected", version: baseline.version, automaticUpdates: true };
-        }
-      }
+        freshReady(show(), evidence, unit, fragment, node, staged.runtimePath, deviceId, baseline)
+      )
+        return { service: "connected", version: baseline.version, automaticUpdates: true };
       await delay(500);
     }
     throw new Error("Fresh agent did not authenticate within the readiness window");

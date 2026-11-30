@@ -1,3 +1,4 @@
+import { secureExistingSystemdEnrollment } from "./agent-systemd-enrollment-repair.js";
 import { discoverRelease, pathExists, stageAgentRuntimeUpdate } from "./agent-runtime-release.js";
 export { stageAgentRuntimeUpdate };
 import { buildWindowsTaskHost } from "./agent-windows-supervisor.js";
@@ -11,10 +12,7 @@ import {
   createLinuxReconstructionTools,
   systemGhAttestationCommand,
 } from "./agent-trusted-linux-tools.js";
-import {
-  migrateSystemdUserService,
-  secureExistingSystemdEnrollment,
-} from "./agent-systemd-migration-native.js";
+import { migrateSystemdUserService } from "./agent-systemd-migration-native.js";
 import { parseSupervisorArguments } from "./agent-supervisor-arguments.js";
 import {
   backupSystemdMigration,
@@ -321,6 +319,51 @@ export async function runAgentUpdateCommand(
   return runSimpleUpdateCommand(argv, installedVersion, configPath);
 }
 
+async function prepareWindowsTask(configPath: string, installedVersion: string) {
+  if (process.platform !== "win32" || !process.env.SystemRoot)
+    throw new Error("Fresh native task installation requires Windows");
+  const prepared = await prepareAgentMigration(configPath, installedVersion);
+  const stage = await inspectStagedRuntime(configPath, prepared.baseline.version, true);
+  if (stage.sha256 !== prepared.baseline.sha256 || stage.sourceSha !== prepared.baseline.sourceSha)
+    throw new Error("Prepared runtime identity changed");
+  const args = [
+    prepared.deviceId,
+    prepared.baseline.version,
+    prepared.baseline.sha256,
+    prepared.baseline.sourceSha,
+  ];
+  const task = buildWindowsTaskHost(
+    process.execPath,
+    stage.runtimePath,
+    args,
+    process.env.SystemRoot,
+    resolve(configPath),
+  );
+  setAutomaticUpdate(configPath, true);
+  return {
+    ...task,
+    deviceId: prepared.deviceId,
+    version: prepared.baseline.version,
+    automaticUpdates: true,
+    activation: "not_performed",
+  };
+}
+
+async function installSystemd(configPath: string, installedVersion: string) {
+  if (process.platform !== "linux")
+    throw new Error("Fresh supervisor installation requires Linux user systemd");
+  const staged = await prepareAgentMigration(
+    configPath,
+    installedVersion,
+    fetch,
+    (file, sha, source, fetcher) =>
+      verifyPublicReleaseAttestation(file, sha, source, fetcher, systemGhAttestationCommand),
+  );
+  return installFreshSystemdSupervisor(configPath, staged.deviceId, staged.baseline, () => {
+    setAutomaticUpdate(configPath, true);
+  });
+}
+
 async function runSimpleUpdateCommand(
   argv: string[],
   installedVersion: string,
@@ -331,52 +374,10 @@ async function runSimpleUpdateCommand(
       "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration|migration-status|inspect-systemd|backup-systemd|reconstruction-status|install-systemd|prepare-windows-task|auto-enable|auto-disable|auto-status",
     );
   switch (argv[1]) {
-    case "prepare-windows-task": {
-      if (process.platform !== "win32" || !process.env.SystemRoot)
-        throw new Error("Fresh native task installation requires Windows");
-      const prepared = await prepareAgentMigration(configPath, installedVersion);
-      const stage = await inspectStagedRuntime(configPath, prepared.baseline.version, true);
-      if (
-        stage.sha256 !== prepared.baseline.sha256 ||
-        stage.sourceSha !== prepared.baseline.sourceSha
-      )
-        throw new Error("Prepared runtime identity changed");
-      const args = [
-        prepared.deviceId,
-        prepared.baseline.version,
-        prepared.baseline.sha256,
-        prepared.baseline.sourceSha,
-      ];
-      const task = buildWindowsTaskHost(
-        process.execPath,
-        stage.runtimePath,
-        args,
-        process.env.SystemRoot,
-        resolve(configPath),
-      );
-      setAutomaticUpdate(configPath, true);
-      return {
-        ...task,
-        deviceId: prepared.deviceId,
-        version: prepared.baseline.version,
-        automaticUpdates: true,
-        activation: "not_performed",
-      };
-    }
-    case "install-systemd": {
-      if (process.platform !== "linux")
-        throw new Error("Fresh supervisor installation requires Linux user systemd");
-      const staged = await prepareAgentMigration(
-        configPath,
-        installedVersion,
-        fetch,
-        (file, sha, source, fetcher) =>
-          verifyPublicReleaseAttestation(file, sha, source, fetcher, systemGhAttestationCommand),
-      );
-      return installFreshSystemdSupervisor(configPath, staged.deviceId, staged.baseline, () => {
-        setAutomaticUpdate(configPath, true);
-      });
-    }
+    case "prepare-windows-task":
+      return prepareWindowsTask(configPath, installedVersion);
+    case "install-systemd":
+      return installSystemd(configPath, installedVersion);
     case "auto-enable":
       return setAutomaticUpdate(configPath, true);
     case "auto-disable":
