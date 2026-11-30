@@ -104,6 +104,8 @@ if [[ "$SCOPE" == "$SYSTEM_SCOPE" ]]; then
   unset NODE_OPTIONS NODE_PATH NPM_CONFIG_PREFIX npm_config_prefix NPM_CONFIG_USERCONFIG npm_config_userconfig
 else
   [[ "$(id -u)" -ne 0 ]] || die "user service must not be installed as root; run without sudo or pass --system"
+  # New user-owned package and service files must not inherit a permissive caller umask.
+  umask 077
 fi
 
 # Browser setup is for a new device. Preserve an existing identity and service.

@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -203,7 +211,7 @@ describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
         [
           'case "$1" in',
           '  prefix) [[ "${2:-}" == "-g" ]] || exit 11; printf "%s\\n" "$MOCK_NPM_PREFIX" ;;',
-          '  install) [[ "${2:-}" == "-g" ]] || exit 12; printf "installed\\n" >> "$MOCK_INSTALL_LOG" ;;',
+          '  install) [[ "${2:-}" == "-g" ]] || exit 12; printf "installed\\n" >> "$MOCK_INSTALL_LOG"; umask > "$MOCK_INSTALL_LOG.mask" ;;',
           "  *) exit 13 ;;",
           "esac",
         ].join("\n"),
@@ -289,7 +297,7 @@ describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
             "#!/usr/bin/env bash",
             'case "$1" in',
             '  prefix) printf "%s\\n" "$MOCK_NPM_PREFIX" ;;',
-            '  install) printf "installed\\n" >> "$MOCK_INSTALL_LOG" ;;',
+            '  install) printf "installed\\n" >> "$MOCK_INSTALL_LOG"; umask > "$MOCK_INSTALL_LOG.mask" ;;',
             "  *) exit 13 ;;",
             "esac",
           ].join("\n") + "\n",
@@ -409,6 +417,20 @@ describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
           "--user daemon-reload\n--user enable ssh-mcp-pro-agent.service\n--user restart ssh-mcp-pro-agent.service\n",
         );
         expect(readFileSync(mock.serviceState, "utf8")).toBe("restarted\n");
+      } finally {
+        mock.cleanup();
+      }
+    });
+
+    test("creates user service files and installs packages under a private umask", () => {
+      const mock = setupInstaller(true);
+      try {
+        const result = mock.run();
+        expect(result.status, result.stderr).toBe(0);
+        const directory = path.join(mock.home, ".config/systemd/user");
+        expect(statSync(directory).mode & 0o077).toBe(0);
+        expect(statSync(path.join(directory, "ssh-mcp-pro-agent.service")).mode & 0o077).toBe(0);
+        expect(readFileSync(mock.installLog + ".mask", "utf8").trim()).toBe("0077");
       } finally {
         mock.cleanup();
       }

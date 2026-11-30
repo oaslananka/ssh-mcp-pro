@@ -95,6 +95,14 @@ stop a legacy service, or perform migration. Keep the old service definition
 and executable available until native ownership and signed readiness are
 verified. The standalone runtime asset must exist in a published release.
 
+New user-scoped Unix installations create package and service files with
+a private umask, and new enrollment key/configuration directories use
+owner-only permissions. This prevents new installs from inheriting
+group-writable modes from the calling shell. Existing files and package
+trees are not retroactively trusted or recursively chmodded; previously
+writable code needs a separately trusted reconstruction or verified
+maintenance procedure before migration.
+
 ### Inspect the current Linux user service
 
 On an existing Linux device with a systemd user service, run:

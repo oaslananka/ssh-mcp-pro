@@ -100,7 +100,7 @@ function requireConfig(): AgentConfigFile {
 
 function saveConfig(config: AgentConfigFile): void {
   const target = configPath();
-  mkdirSync(path.dirname(target), { recursive: true });
+  mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
   writeFileSync(target, JSON.stringify(config, null, 2), { mode: 0o600 });
 }
 
