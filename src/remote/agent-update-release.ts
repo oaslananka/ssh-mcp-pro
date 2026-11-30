@@ -382,6 +382,14 @@ export async function runAgentUpdateCommand(
     const { deviceId, baseline } = parseSupervisorArguments(argv.slice(3), "migrate-systemd");
     return migrateSystemdUserService(configPath, deviceId, baseline);
   }
+  return runSimpleUpdateCommand(argv, installedVersion, configPath);
+}
+
+async function runSimpleUpdateCommand(
+  argv: string[],
+  installedVersion: string,
+  configPath: string,
+) {
   if (argv.length !== 2)
     throw new Error(
       "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration|migration-status|inspect-systemd|backup-systemd|reconstruction-status (no activation)",

@@ -58,7 +58,9 @@ function uniqueReferences(refs: RegistryReference[]): RegistryReference[] {
   }
   if (unique.size < 1 || unique.size > 2000)
     throw new Error("Registry signature count outside permitted bounds");
-  return [...unique.keys()].sort().map((key) => unique.get(key)!);
+  return [...unique.keys()]
+    .sort((a, b) => a.localeCompare(b, "en-US"))
+    .map((key) => unique.get(key)!);
 }
 function publicKeys(keys: RegistryKey[]) {
   const result = new Map<string, ReturnType<typeof createPublicKey>>();

@@ -280,33 +280,35 @@ export function createSystemdMigrationDependencies(
     )
       throw new Error("Native service configuration changed");
   }
+  function assertRestoredLegacy(snapshot: Snapshot): void {
+    const restored = captureSystemdLegacy(evidence);
+    if (
+      restored.executable !== snapshot.executable ||
+      restored.agentEntry !== snapshot.agentEntry ||
+      restored.legacy.definitionSha256 !== snapshot.legacy.definitionSha256
+    )
+      throw new Error("Restored legacy identity mismatch");
+    assertConfigSelection(restored.mainPid, config);
+  }
+  function isReady(kind: "trial" | "legacy", snapshot: Snapshot, expected: Buffer): boolean {
+    const current = show();
+    if (["failed", "inactive"].includes(current.get("ActiveState") ?? ""))
+      throw new Error("Native service stopped before readiness");
+    if (current.get("ActiveState") !== "active") return false;
+    assertDefinitionAndEnablement(snapshot, expected);
+    const live = invocation(current, snapshot);
+    enrollment();
+    if (kind === "trial") assertTrialProcess(live);
+    else assertRestoredLegacy(snapshot);
+    if (!journalReady(unit, live, evidence.uid, kind, deviceId)) return false;
+    const after = invocation(show(), snapshot);
+    return after.id === live.id && after.pid === live.pid;
+  }
   async function confirm(kind: "trial" | "legacy", snapshot: Snapshot): Promise<void> {
     const expected = kind === "trial" ? selected : original;
     if (!expected) throw new Error("Missing selected definition");
     for (let attempt = 0; attempt < 120; attempt++) {
-      const current = show();
-      if (["failed", "inactive"].includes(current.get("ActiveState") ?? ""))
-        throw new Error("Native service stopped before readiness");
-      if (current.get("ActiveState") === "active") {
-        assertDefinitionAndEnablement(snapshot, expected);
-        const live = invocation(current, snapshot);
-        enrollment();
-        if (kind === "trial") assertTrialProcess(live);
-        else {
-          const restored = captureSystemdLegacy(evidence);
-          if (
-            restored.executable !== snapshot.executable ||
-            restored.agentEntry !== snapshot.agentEntry ||
-            restored.legacy.definitionSha256 !== snapshot.legacy.definitionSha256
-          )
-            throw new Error("Restored legacy identity mismatch");
-          assertConfigSelection(restored.mainPid, config);
-        }
-        if (journalReady(unit, live, evidence.uid, kind, deviceId)) {
-          const after = invocation(show(), snapshot);
-          if (after.id === live.id && after.pid === live.pid) return;
-        }
-      }
+      if (isReady(kind, snapshot, expected)) return;
       await delay(500);
     }
     throw new Error("Native service readiness was not confirmed");

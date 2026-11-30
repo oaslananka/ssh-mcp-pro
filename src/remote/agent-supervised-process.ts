@@ -78,15 +78,17 @@ function observeExit(child: ChildProcess): Promise<RuntimeExit> {
 /** Adapts an already spawned, trusted child. Native service containment and
  * verified executable selection are the responsibility of the driver. */
 export class IpcRuntimeProcess implements RuntimeProcess {
-  private readonly readiness: Promise<unknown>;
-  private readonly exit: Promise<RuntimeExit>;
-  constructor(
+  private constructor(
     private readonly child: ChildProcess,
-    private readonly timeoutMs = 30_000,
-  ) {
-    this.exit = observeExit(child);
-    void this.exit.catch(() => undefined);
-    this.readiness = waitForChild(
+    private readonly timeoutMs: number,
+    private readonly readiness: Promise<unknown>,
+    private readonly exit: Promise<RuntimeExit>,
+  ) {}
+
+  static observe(child: ChildProcess, timeoutMs = 30_000): IpcRuntimeProcess {
+    const exit = observeExit(child);
+    void exit.catch(() => undefined);
+    const readiness = waitForChild(
       child,
       timeoutMs,
       (message) => (hasType(message, "supervisor.ready") ? message.proof : undefined),
@@ -96,7 +98,8 @@ export class IpcRuntimeProcess implements RuntimeProcess {
         throw new Error("Runtime exited before readiness");
       },
     );
-    void this.readiness.catch(() => undefined);
+    void readiness.catch(() => undefined);
+    return new IpcRuntimeProcess(child, timeoutMs, readiness, exit);
   }
   ready(): Promise<unknown> {
     return this.readiness;

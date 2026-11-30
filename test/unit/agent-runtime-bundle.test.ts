@@ -186,7 +186,7 @@ test("supervised bundled runtime returns the signed proof over private IPC and d
       stdio: ["ignore", "ignore", "ignore", "ipc"],
       windowsHide: true,
     });
-    const runtime = new IpcRuntimeProcess(child, 10_000);
+    const runtime = IpcRuntimeProcess.observe(child, 10_000);
     const [socket] = await connected;
     const [message] = await once(socket, "message", { signal: AbortSignal.timeout(10_000) });
     const hello = JSON.parse(String(message)) as AgentHelloEnvelope;
@@ -305,7 +305,7 @@ test("supervised bundled runtime returns the signed proof over private IPC and d
                 windowsHide: true,
               });
               trialChildren.push(launched);
-              return new IpcRuntimeProcess(launched, 10_000);
+              return IpcRuntimeProcess.observe(launched, 10_000);
             },
           }),
         },

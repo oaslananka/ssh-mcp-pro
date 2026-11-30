@@ -107,7 +107,7 @@ export async function openLocalRuntimeDriver(
               stdio: ["ignore", "inherit", "inherit", "ipc"],
               windowsHide: true,
             });
-            return new IpcRuntimeProcess(child);
+            return IpcRuntimeProcess.observe(child);
           } finally {
             launching = false;
           }

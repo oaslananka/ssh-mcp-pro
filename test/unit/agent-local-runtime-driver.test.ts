@@ -137,7 +137,11 @@ test("allows policy changes without treating them as enrollment replacement", as
     const changed = { ...JSON.parse(f.enrollment), policy: createAgentPolicy("full-admin") };
     writeFileSync(f.config, JSON.stringify(changed));
     const reopened = await openLocalRuntimeDriver(f.config, "agt_fixture", baseline, f.verify);
-    reopened.close();
+    try {
+      expect(reopened.enrollment.fingerprint).toBe(driver.enrollment.fingerprint);
+    } finally {
+      reopened.close();
+    }
   } finally {
     f.cleanup();
   }
