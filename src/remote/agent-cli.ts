@@ -469,6 +469,9 @@ function printAgentUsage(): void {
   output("  ssh-mcp-pro-agent install-service");
   output("  ssh-mcp-pro-agent uninstall-service");
   output("  ssh-mcp-pro-agent update check");
+  output("  ssh-mcp-pro-agent update auto-enable|auto-disable|auto-status (local owner)");
+  output("  ssh-mcp-pro-agent update install-systemd (fresh enrolled Linux device)");
+  output("  ssh-mcp-pro-agent update upgrade-systemd --maintenance INSTALLED_VERSION");
   output("  ssh-mcp-pro-agent update verify (requires trusted GitHub CLI; does not install)");
   output("  ssh-mcp-pro-agent update verify-runtime (no install)");
   output("  ssh-mcp-pro-agent update verify-legacy VERSION (no install)");

@@ -103,6 +103,55 @@ trees are not retroactively trusted or recursively chmodded; previously
 writable code needs a separately trusted reconstruction or verified
 maintenance procedure before migration.
 
+### Automatic stable updates (native supervised agent)
+
+For a new Linux user-systemd device, choose **Automatic stable updates**
+in the device setup screen, or add the installer's --auto-update flag.
+The Windows setup screen offers the equivalent -AutoUpdate option with
+a native Scheduled Task. These choices require a trusted GitHub CLI
+installation and a published standalone runtime. Linux uses /usr/bin/gh;
+Windows requires trusted gh on PATH. Ordinary manual setup remains
+available without this extra requirement.
+
+The opted-in native supervisor checks the official stable release every
+15 minutes while connected, stages and verifies a newer artifact, waits
+for accepted work to finish (defers when busy), and authenticates the
+new connection before committing the version. A failed trial restores
+the previous confirmed runtime; the same failed version is not retried
+automatically. A failed discovery or preparation does not stop the
+confirmed runtime. Offline recovery never performs an automatic update.
+
+The local device owner can change the preference without re-enrolling:
+
+~~~bash
+ssh-mcp-pro-agent update auto-enable
+ssh-mcp-pro-agent update auto-disable
+ssh-mcp-pro-agent update auto-status
+~~~
+
+These commands control the local preference; an existing legacy service
+must first migrate to the supervised runtime. A foreground legacy agent
+or bridge is not silently converted to a background service.
+
+For an already enrolled Linux user service, with a separately trusted
+new CLI and Node/npm distribution, the owner can explicitly request a
+maintenance migration, using the actual installed legacy version:
+
+~~~bash
+ssh-mcp-pro-agent update upgrade-systemd --maintenance 1.17.1
+~~~
+
+Stop issuing work first. This operation tightens only the owned enrollment
+directory, verifies or constructs a clean historical fallback, stages the
+published runtime, records the original unit as evidence and starts the
+verified supervisor. It does not execute previously writable package
+files as rollback code. On trial failure the independently verified
+reconstructed legacy installation is selected, not the original unsafe
+unit. On successful migration the stable update preference is enabled.
+If native state is uncertain, use explicit local recovery rather than
+re-enrolling or deleting leases. Existing Windows task migration and
+macOS supervisor installation are not provided by this command.
+
 ### Inspect the current Linux user service
 
 On an existing Linux device with a systemd user service, run:

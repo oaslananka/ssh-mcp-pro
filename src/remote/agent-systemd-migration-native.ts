@@ -1,11 +1,17 @@
+import { verifyReconstructedLegacy } from "./agent-legacy-reconstruction.js";
+import { readLegacyPrivateFile } from "./agent-legacy-package-backup.js";
 import { assertTrustedSystemGh, systemGhAttestationCommand } from "./agent-trusted-linux-tools.js";
 import { inspectStagedRuntime } from "./agent-update-stage.js";
 import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   closeSync,
+  constants,
+  fchmodSync,
+  fstatSync,
   fsyncSync,
   lstatSync,
+  realpathSync,
   openSync,
   readFileSync,
   readdirSync,
@@ -25,9 +31,13 @@ import { verifyLegacyPackage, verifyLegacySource } from "./agent-legacy-package-
 import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
 import { verifyStagedReference } from "./agent-supervisor-store.js";
-import { verifyPublicReleaseAttestation } from "./agent-update-attestation.js";
+import {
+  verifyPublicReleaseAttestation,
+  verifyRetainedReleaseAttestation,
+} from "./agent-update-attestation.js";
 import {
   buildSystemdTrialDefinition,
+  buildReconstructedLegacyDefinition,
   runSystemdMigration,
   type SystemdMigrationDependencies,
 } from "./agent-systemd-migration.js";
@@ -42,7 +52,7 @@ function missing(error: unknown): boolean {
     error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ESRCH")
   );
 }
-function absent(path: string): boolean {
+export function absent(path: string): boolean {
   try {
     lstatSync(path);
     return false;
@@ -52,7 +62,7 @@ function absent(path: string): boolean {
   }
 }
 
-const verifyWithSystemGh: Verifier = (filename, sha256, sourceSha, fetcher) =>
+export const verifyWithSystemGh: Verifier = (filename, sha256, sourceSha, fetcher) =>
   verifyPublicReleaseAttestation(filename, sha256, sourceSha, fetcher, systemGhAttestationCommand);
 
 function assertGroupEmpty(group: string): void {
@@ -68,7 +78,7 @@ function assertGroupEmpty(group: string): void {
 /** Detect known same-user agent launch paths. This is deliberately not a
  * claim that an arbitrary renamed or externally delegated process is absent.
  * The device owner must separately establish maintenance exclusivity. */
-function assertNoKnownAgents(uid: number, allowedPid?: number): void {
+export function assertNoKnownAgents(uid: number, allowedPid?: number): void {
   for (const name of readdirSync("/proc")) {
     if (!/^[0-9]+$/u.test(name)) continue;
     const pid = Number(name);
@@ -105,7 +115,7 @@ function assertConfigSelection(pid: number, config: string): void {
     throw new Error("Legacy process uses a different enrollment configuration");
 }
 
-function syncDirectory(path: string): void {
+export function syncDirectory(path: string): void {
   const fd = openSync(path, "r");
   try {
     fsyncSync(fd);
@@ -159,7 +169,7 @@ function invocation(properties: Map<string, string>, snapshot: Snapshot): Invoca
   return { pid, id, group };
 }
 
-function journalReady(
+export function journalReady(
   unit: string,
   current: Invocation,
   uid: number,
@@ -209,11 +219,23 @@ export function createSystemdMigrationDependencies(
   unit = fixedUnit,
   verify: Verifier = verifyWithSystemGh,
   scan = assertNoKnownAgents,
+  reconstruction = false,
 ): SystemdMigrationDependencies {
   const config = resolve(configPath);
   const parent = dirname(config);
-  const backup = join(parent, "legacy-backup");
-  const evidence = nativeSystemdLegacyEvidence(config, unit);
+  const backup = join(parent, reconstruction ? "legacy-reconstruction" : "legacy-backup");
+  const evidence = nativeSystemdLegacyEvidence(config, unit, reconstruction);
+  const fallbackEntry = join(
+    backup,
+    "package",
+    "node_modules",
+    "ssh-mcp-pro",
+    "dist",
+    "agent-bin.js",
+  );
+  const fallbackDefinition = reconstruction
+    ? buildReconstructedLegacyDefinition(config, join(backup, "node"), fallbackEntry)
+    : undefined;
   const fragment = evidence.expectedFragment;
   let stage: string | undefined;
   let original: Buffer | undefined;
@@ -281,6 +303,20 @@ export function createSystemdMigrationDependencies(
       throw new Error("Native service configuration changed");
   }
   function assertRestoredLegacy(snapshot: Snapshot): void {
+    if (fallbackDefinition) {
+      const live = invocation(show(), snapshot);
+      const info = evidence.readProcess(live.pid);
+      const node = join(backup, "node");
+      if (
+        info.uid !== evidence.uid ||
+        info.executable !== node ||
+        info.membership !== "0::" + live.group ||
+        JSON.stringify(info.argv) !== JSON.stringify([node, fallbackEntry, "run"])
+      )
+        throw new Error("Reconstructed legacy process identity mismatch");
+      assertConfigSelection(live.pid, config);
+      return;
+    }
     const restored = captureSystemdLegacy(evidence);
     if (
       restored.executable !== snapshot.executable ||
@@ -305,7 +341,7 @@ export function createSystemdMigrationDependencies(
     return after.id === live.id && after.pid === live.pid;
   }
   async function confirm(kind: "trial" | "legacy", snapshot: Snapshot): Promise<void> {
-    const expected = kind === "trial" ? selected : original;
+    const expected = kind === "trial" ? selected : (fallbackDefinition ?? original);
     if (!expected) throw new Error("Missing selected definition");
     for (let attempt = 0; attempt < 120; attempt++) {
       if (isReady(kind, snapshot, expected)) return;
@@ -322,10 +358,39 @@ export function createSystemdMigrationDependencies(
       return snapshot;
     },
     enrollment,
-    verifyBackup(snapshot) {
-      return verifyLegacyPackage(backup, binding(snapshot));
+    async verifyBackup(snapshot) {
+      if (!reconstruction) return verifyLegacyPackage(backup, binding(snapshot));
+      const result = verifyReconstructedLegacy(config);
+      await verify(join(backup, "package", "release.tgz"), result.releaseSha256, result.sourceSha);
+      return result;
     },
-    verifyOriginal(snapshot, sha256) {
+    ...(fallbackDefinition
+      ? {
+          reconstructedFallback: () => ({
+            node: join(backup, "node"),
+            definition: fallbackDefinition,
+          }),
+        }
+      : {}),
+    async verifyOriginal(snapshot, sha256) {
+      if (reconstruction) {
+        const result = verifyReconstructedLegacy(config);
+        if (result.sha256 !== sha256) throw new Error("Reconstructed fallback changed");
+        const evidence = JSON.parse(
+          readLegacyPrivateFile(
+            join(backup, "package", "release-attestation.json"),
+            8 * 1024 * 1024,
+          ).toString("utf8"),
+        );
+        await verifyRetainedReleaseAttestation(
+          join(backup, "package", "release.tgz"),
+          result.releaseSha256,
+          result.sourceSha,
+          evidence,
+          systemGhAttestationCommand,
+        );
+        return;
+      }
       verifyLegacySource(
         backup,
         snapshot.executable,
@@ -402,7 +467,7 @@ export function createSystemdMigrationDependencies(
         throw new Error("Missing native migration selection");
       assertStopped(captured);
       const definition = read();
-      if (!definition.equals(original) && !definition.equals(selected))
+      if (!definition.equals(selected) && !definition.equals(fallbackDefinition ?? original))
         throw new Error("Unrecognized native service definition");
       const opposite = parseSystemdProperties(evidence.show("system"));
       if (opposite.get("LoadState") !== "not-found" || opposite.get("ActiveState") !== "inactive")
@@ -437,12 +502,52 @@ export function migrateSystemdUserService(
   config: string,
   deviceId: string,
   baseline: StagedReference,
+  reconstruction = false,
 ) {
   const path = resolve(config);
   return runSystemdMigration(
     path,
     deviceId,
     baseline,
-    createSystemdMigrationDependencies(path, deviceId, baseline),
+    createSystemdMigrationDependencies(
+      path,
+      deviceId,
+      baseline,
+      fixedUnit,
+      verifyWithSystemGh,
+      assertNoKnownAgents,
+      reconstruction,
+    ),
   );
+}
+
+/** Explicit maintenance permission repair. The old package and unit are only
+ * observed, never accepted as trusted rollback code. Config bytes are kept. */
+export function secureExistingSystemdEnrollment(configPath: string, unit = fixedUnit): void {
+  const config = resolve(configPath),
+    parent = dirname(config);
+  const evidence = nativeSystemdLegacyEvidence(config, unit, true);
+  const info = lstatSync(parent);
+  if (!info.isDirectory() || info.uid !== evidence.uid || realpathSync(parent) !== parent)
+    throw new Error("Existing enrollment directory is not owned by this device user");
+  assertPrivateSupervisorPaths([{ path: config, kind: "file" }]);
+  const enrollment = readSupervisorEnrollment(config);
+  const legacy = captureSystemdLegacy(evidence);
+  assertConfigSelection(legacy.mainPid, config);
+  const fd = openSync(parent, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  try {
+    const opened = fstatSync(fd);
+    if (opened.ino !== info.ino || opened.dev !== info.dev || opened.uid !== evidence.uid)
+      throw new Error("Enrollment directory changed during permission repair");
+    fchmodSync(fd, 0o700);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+  assertPrivateSupervisorPaths([
+    { path: parent, kind: "directory" },
+    { path: config, kind: "file" },
+  ]);
+  if (readSupervisorEnrollment(config, enrollment.deviceId).fingerprint !== enrollment.fingerprint)
+    throw new Error("Enrollment identity changed during permission repair");
 }

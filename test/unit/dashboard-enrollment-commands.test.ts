@@ -42,3 +42,12 @@ describe("dashboard agent enrollment commands", () => {
     expect(commands.npm).toContain(String.raw`'host'\''s name'`);
   });
 });
+
+test("Linux automatic setup is explicit and does not change the macOS command", () => {
+  expect(buildDashboardBrowserEnrollmentCommand("https://example.test", true)).toContain(
+    "--auto-update",
+  );
+  expect(buildDashboardBrowserEnrollmentCommand("https://example.test")).not.toContain(
+    "--auto-update",
+  );
+});

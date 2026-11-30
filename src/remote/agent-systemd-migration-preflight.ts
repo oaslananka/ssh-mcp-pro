@@ -238,7 +238,7 @@ export function captureSystemdLegacy(evidence: SystemdLegacyEvidence) {
   };
 }
 
-function readOwnerDefinition(path: string, uid: number): Buffer {
+function readOwnerDefinition(path: string, uid: number, observationOnly = false): Buffer {
   const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const info = fstatSync(fd);
@@ -247,7 +247,7 @@ function readOwnerDefinition(path: string, uid: number): Buffer {
       !info.isFile() ||
       info.nlink !== 1 ||
       info.uid !== uid ||
-      (info.mode & 0o022) !== 0 ||
+      (info.mode & (observationOnly ? 0o002 : 0o022)) !== 0 ||
       info.size < 1 ||
       info.size > 64 * 1024 ||
       entry.ino !== info.ino ||
@@ -267,6 +267,7 @@ function readOwnerDefinition(path: string, uid: number): Buffer {
 export function nativeSystemdLegacyEvidence(
   configPath: string,
   unit = service,
+  observationOnly = false,
 ): SystemdLegacyEvidence {
   if (process.platform !== "linux" || !/^[A-Za-z0-9_.-]+\.service$/u.test(unit))
     throw new Error("Linux user systemd preflight is unavailable");
@@ -295,7 +296,7 @@ export function nativeSystemdLegacyEvidence(
         },
       );
     },
-    readDefinition: (path) => readOwnerDefinition(path, uid),
+    readDefinition: (path) => readOwnerDefinition(path, uid, observationOnly),
     readProcess(pid) {
       const root = "/proc/" + pid;
       const argv = readFileSync(join(root, "cmdline")).toString("utf8").split("\0");
@@ -316,14 +317,18 @@ export function nativeSystemdLegacyEvidence(
     resolveExecutable(path) {
       const target = realpathSync(path);
       const info = lstatSync(target);
-      if (!info.isFile() || ![0, uid].includes(info.uid) || (info.mode & 0o022) !== 0)
+      if (
+        !info.isFile() ||
+        ![0, uid].includes(info.uid) ||
+        (info.mode & (observationOnly ? 0o002 : 0o022)) !== 0
+      )
         throw new Error("Legacy executable is not owner controlled");
       return target;
     },
     assertPrivateEnrollment() {
       const config = resolve(configPath);
       assertPrivateSupervisorPaths([
-        { path: dirname(config), kind: "directory" },
+        ...(!observationOnly ? [{ path: dirname(config), kind: "directory" as const }] : []),
         { path: config, kind: "file" },
       ]);
     },

@@ -7,7 +7,7 @@ import { inspectStagedRuntime } from "./agent-update-stage.js";
 import type { SupervisorVerification } from "./agent-supervisor-attestation-cache.js";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
 import { IpcRuntimeProcess } from "./agent-supervised-process.js";
-import type { RuntimeDriver } from "./agent-update-supervisor.js";
+import { RuntimePreparationError, type RuntimeDriver } from "./agent-update-supervisor.js";
 import type { RuntimeUpdateJournal } from "./agent-update-journal.js";
 import type { StagedReference } from "./agent-update-journal.js";
 
@@ -35,6 +35,8 @@ export async function openLocalRuntimeDriver(
 ): Promise<
   RuntimeDriver & {
     journal: RuntimeUpdateJournal;
+    verify: typeof import("./agent-update-attestation.js").verifyPublicReleaseAttestation;
+    offline: boolean;
     enrollment: ReturnType<typeof readSupervisorEnrollment>;
     close(): void;
   }
@@ -70,7 +72,16 @@ export async function openLocalRuntimeDriver(
         )
           throw new Error("Offline recovery only permits the recorded active runtime");
       }
-      const stage = await verifyStagedReference(config, reference, store.verify);
+      let stage: Awaited<ReturnType<typeof verifyStagedReference>>;
+      try {
+        stage = await verifyStagedReference(config, reference, store.verify);
+      } catch (error) {
+        throw new RuntimePreparationError(
+          error instanceof Error ? error.message : "Runtime preparation failed",
+          { cause: error },
+        );
+      }
+      store.assertOwned();
       return {
         reference,
         async launch(nonce) {
@@ -118,6 +129,8 @@ export async function openLocalRuntimeDriver(
   return {
     ...driver,
     journal: store.journal,
+    verify: store.verify,
+    offline: store.offline,
     enrollment: store.enrollment,
     close() {
       assertIdle();

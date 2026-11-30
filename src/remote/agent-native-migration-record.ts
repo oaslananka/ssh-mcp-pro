@@ -53,6 +53,9 @@ const inputSchema = z.strictObject({
     definition: z.string().min(1).max(1_398_104),
     definitionSha256: digest,
     backupSha256: digest.optional(),
+    reconstructedFallback: z
+      .strictObject({ definition: z.string().min(1).max(87384), definitionSha256: digest })
+      .optional(),
     enabled: z.boolean(),
   }),
 });
@@ -74,6 +77,18 @@ function validateDefinition(legacy: MigrationInput["legacy"]): void {
     createHash("sha256").update(bytes).digest("hex") !== legacy.definitionSha256
   )
     throw new Error("Invalid preserved native service definition");
+  if (legacy.reconstructedFallback) {
+    const fallback = Buffer.from(legacy.reconstructedFallback.definition, "base64");
+    if (
+      !legacy.backupSha256 ||
+      fallback.length < 1 ||
+      fallback.length > 65536 ||
+      fallback.toString("base64") !== legacy.reconstructedFallback.definition ||
+      createHash("sha256").update(fallback).digest("hex") !==
+        legacy.reconstructedFallback.definitionSha256
+    )
+      throw new Error("Invalid reconstructed fallback definition");
+  }
 }
 function paths(configPath: string) {
   const config = resolve(configPath);

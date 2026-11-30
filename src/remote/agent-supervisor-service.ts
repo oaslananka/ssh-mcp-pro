@@ -1,6 +1,8 @@
+import { stageAutomaticRuntime } from "./agent-runtime-release.js";
+import { automaticUpdateEnabled } from "./agent-auto-update-preference.js";
 import type { NativeContainment } from "./agent-systemd-containment.js";
 import { openLocalRuntimeDriver } from "./agent-local-runtime-driver.js";
-import { RuntimeSupervisor } from "./agent-update-supervisor.js";
+import { RuntimePreparationError, RuntimeSupervisor } from "./agent-update-supervisor.js";
 import type { StagedReference } from "./agent-update-journal.js";
 import type { SupervisorVerification } from "./agent-supervisor-attestation-cache.js";
 import { setTimeout as delay } from "node:timers/promises";
@@ -16,6 +18,28 @@ export interface SupervisorService {
   stop(): Promise<"busy" | "stopped">;
 }
 type ServiceState = "connecting" | "ready" | "retrying" | "draining" | "stopped";
+
+export interface AutomaticUpdateCycle {
+  intervalMs: number;
+  check(signal: AbortSignal): Promise<void>;
+}
+
+async function observeConnected(
+  service: SupervisorService,
+  signal: AbortSignal,
+  updates?: AutomaticUpdateCycle,
+): Promise<RuntimeExit | null> {
+  if (!updates) return service.waitForExit(signal);
+  while (!signal.aborted) {
+    // A timeout releases the supervisor's exclusive observation before checking
+    // or activating a candidate; no concurrent stop/update operation is allowed.
+    const tick = AbortSignal.timeout(updates.intervalMs);
+    const exit = await service.waitForExit(AbortSignal.any([signal, tick]));
+    if (exit !== null || signal.aborted) return exit;
+    await updates.check(signal);
+  }
+  return null;
+}
 
 async function pauseUntilAborted(ms: number, signal: AbortSignal): Promise<void> {
   try {
@@ -44,6 +68,7 @@ export async function runSupervisorService(
   signal: AbortSignal,
   report: (state: ServiceState) => void,
   pause: (ms: number, signal: AbortSignal) => Promise<void> = pauseUntilAborted,
+  updates?: AutomaticUpdateCycle,
 ): Promise<void> {
   let backoff = 1000;
   try {
@@ -52,7 +77,7 @@ export async function runSupervisorService(
       try {
         await service.start();
         report("ready");
-        const exit = await service.waitForExit(signal);
+        const exit = await observeConnected(service, signal, updates);
         if (signal.aborted && exit === null) break;
         if (exit?.code !== retryableTransportExitCode || exit.signal !== null)
           throw new Error("Unexpected runtime exited; explicit recovery required");
@@ -70,6 +95,38 @@ export async function runSupervisorService(
   report("stopped");
 }
 
+/** Only preparation errors are nonfatal. An uncertain activation/rollback
+ * remains terminal so the native owner never reports false readiness. */
+export async function checkAutomaticUpdate(
+  supervisor: Pick<RuntimeSupervisor, "update">,
+  read: () => ReturnType<import("./agent-update-journal.js").RuntimeUpdateJournal["read"]>,
+  isEnabled: () => boolean,
+  stage: (version: string, failed: StagedReference | undefined) => Promise<StagedReference | null>,
+  signal: AbortSignal,
+  report: (message: string) => void,
+): Promise<void> {
+  let candidate: StagedReference | null;
+  try {
+    if (signal.aborted || !isEnabled()) return;
+    const state = read();
+    if (state.pending) throw new Error("Pending update requires recovery");
+    const failure = state.failure?.reason === "busy" ? undefined : state.failure?.candidate;
+    candidate = await stage(state.active.version, failure);
+    if (!candidate || signal.aborted || !isEnabled()) return;
+  } catch {
+    report("Update check failed; current runtime retained");
+    return;
+  }
+  report("Applying verified update " + candidate.version);
+  try {
+    const outcome = await supervisor.update(candidate);
+    report("Update " + outcome + " " + candidate.version);
+  } catch (error) {
+    if (!(error instanceof RuntimePreparationError)) throw error;
+    report("Update preparation failed; current runtime retained");
+  }
+}
+
 interface LocalSupervisorOptions {
   configPath: string;
   deviceId: string;
@@ -79,6 +136,9 @@ interface LocalSupervisorOptions {
   signal: AbortSignal;
   report: (state: ServiceState) => void;
   pause?: (ms: number, signal: AbortSignal) => Promise<void>;
+  updateReport?: (message: string) => void;
+  updateIntervalMs?: number;
+  updateFetcher?: typeof fetch;
 }
 
 /** Internal service entrypoint for an already staged and verified enrollment.
@@ -107,6 +167,37 @@ export async function runLocalSupervisor(options: LocalSupervisorOptions): Promi
         if (state !== "stopped") options.report(state);
       },
       options.pause,
+      options.containment && !driver.offline
+        ? {
+            intervalMs: options.updateIntervalMs ?? 15 * 60_000,
+            check: (signal) =>
+              checkAutomaticUpdate(
+                supervisor,
+                () => driver.journal.read(),
+                () => automaticUpdateEnabled(options.configPath),
+                async (version, failed) => {
+                  const staged = await stageAutomaticRuntime(
+                    options.configPath,
+                    version,
+                    failed,
+                    options.updateFetcher ?? fetch,
+                    driver.verify,
+                  );
+                  return staged
+                    ? {
+                        kind: "staged",
+                        version: staged.version,
+                        sha256: staged.sha256,
+                        sourceSha: staged.sourceSha,
+                      }
+                    : null;
+                },
+                signal,
+                options.updateReport ??
+                  ((message) => process.stdout.write("Supervisor update: " + message + "\n")),
+              ),
+          }
+        : undefined,
     );
   } finally {
     driver.close();

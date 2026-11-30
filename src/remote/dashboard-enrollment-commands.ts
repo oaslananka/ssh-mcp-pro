@@ -15,10 +15,14 @@ export function buildDashboardEnrollmentCommands(serverUrl: string, token: strin
 
 // For a browser on the same device as the agent, no bearer credential is
 // ever placed in the copied install command or shell argument list.
-export function buildDashboardBrowserEnrollmentCommand(serverUrl: string): string {
+export function buildDashboardBrowserEnrollmentCommand(
+  serverUrl: string,
+  autoUpdate = false,
+): string {
   const quotePosix = (value: string): string => "'" + value.replaceAll("'", String.raw`'\''`) + "'";
   const source = new URL("/install-agent.sh", serverUrl).href;
-  const run = 'curl -fsSL "$1" | bash -s -- --server "$2" --browser';
+  const run =
+    'curl -fsSL "$1" | bash -s -- --server "$2" --browser' + (autoUpdate ? " --auto-update" : "");
   return `bash -o pipefail -c ${quotePosix(run)} _ ${quotePosix(source)} ${quotePosix(serverUrl)}`;
 }
 
@@ -29,7 +33,9 @@ export function buildDashboardBrowserSetupCommands(serverUrl: string) {
   const source = new URL("/install-agent.ps1", serverUrl).href;
   return {
     windows: `& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop -Uri ${quotePowerShell(source)}))) -Server ${quotePowerShell(serverUrl)} -Browser`,
+    windowsAuto: `& ([scriptblock]::Create((Invoke-RestMethod -ErrorAction Stop -Uri ${quotePowerShell(source)}))) -Server ${quotePowerShell(serverUrl)} -Browser -AutoUpdate`,
     unix: buildDashboardBrowserEnrollmentCommand(serverUrl),
+    linuxAuto: buildDashboardBrowserEnrollmentCommand(serverUrl, true),
     windowsNpx: `npx.cmd --yes ssh-mcp-pro@latest remote --server ${quotePowerShell(serverUrl)}`,
     unixNpx: `npx --yes ssh-mcp-pro@latest remote --server ${quotePosix(serverUrl)}`,
   };

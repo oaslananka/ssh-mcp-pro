@@ -15,6 +15,7 @@
 #   --browser          Approve enrollment through a browser on this same device, no token argument
 #   --alias   <name>    Agent alias shown in the fleet (default: hostname)
 #   --version <semver>  Package version to install (default: latest)
+#   --auto-update      Install verified automatic stable updates (Linux user service; requires gh)
 #   --system            Install a system-wide service (needs root) instead of a user service
 #   -h, --help          Show this help and exit
 #
@@ -27,6 +28,7 @@ set -euo pipefail
 SERVER=""
 TOKEN=""
 BROWSER_ENROLL=false
+AUTO_UPDATE=false
 ALIAS="$(hostname)"
 VERSION="latest"
 SYSTEM_SCOPE="system"
@@ -64,6 +66,10 @@ while [[ $# -gt 0 ]]; do
       VERSION="${2:-}"
       shift 2
       ;;
+    --auto-update)
+      AUTO_UPDATE=true
+      shift
+      ;;
     --system)
       SCOPE="$SYSTEM_SCOPE"
       shift
@@ -85,6 +91,15 @@ else
   [[ -n "$TOKEN" ]] || die "--token is required"
 fi
 [[ -n "$ALIAS" ]] || die "--alias must not be empty"
+
+if [[ "$AUTO_UPDATE" == "true" ]]; then
+  [[ "$(uname -s)" == "Linux" && "$SCOPE" == "user" ]] ||
+    die "--auto-update currently requires a Linux user systemd service"
+  [[ -x /usr/bin/gh ]] ||
+    die "Verified automatic updates require GitHub CLI at /usr/bin/gh. Install it from your distro or choose manual setup."
+  systemctl --user show --property=LoadState --property=ActiveState -- ssh-mcp-pro-agent.service >/dev/null ||
+    die "The Linux user systemd manager is unavailable. Use a regular user session, or the foreground setup."
+fi
 
 # System installs must not execute a user-managed Node/npm as root.
 # The service identity is resolved before installation and reused for enrollment.
@@ -109,7 +124,7 @@ else
 fi
 
 # Browser setup is for a new device. Preserve an existing identity and service.
-if [[ "$BROWSER_ENROLL" == "true" ]]; then
+if [[ "$BROWSER_ENROLL" == "true" || "$AUTO_UPDATE" == "true" ]]; then
   AGENT_CONFIG="${SSHAUTOMATOR_AGENT_CONFIG:-$HOME/.sshautomator/agent.json}"
   if [[ -e "$AGENT_CONFIG" || -L "$AGENT_CONFIG" ]]; then
     die "This device is already enrolled. Use Recover connection in the dashboard to start the existing agent; do not re-enroll."
@@ -193,6 +208,15 @@ fi
 
 NPM_GLOBAL_PREFIX="$("$NPM_BIN" prefix -g)" || die "could not resolve npm global prefix"
 [[ "$NPM_GLOBAL_PREFIX" == /* ]] || die "npm global prefix must be an absolute path"
+if [[ "$SCOPE" == "user" && ( ! -d "$NPM_GLOBAL_PREFIX" || ! -w "$NPM_GLOBAL_PREFIX" ) ]]; then
+  # A distro-provided Node/npm commonly uses /usr or /usr/local. Do not
+  # require sudo for an ordinary device enrollment.
+  NPM_CONFIG_PREFIX="$HOME/.local/share/ssh-mcp-pro/npm-global"
+  export NPM_CONFIG_PREFIX
+  mkdir -p -m 0700 "$NPM_CONFIG_PREFIX"
+  NPM_GLOBAL_PREFIX="$("$NPM_BIN" prefix -g)" || die "could not resolve private npm prefix"
+  [[ "$NPM_GLOBAL_PREFIX" == "$NPM_CONFIG_PREFIX" ]] || die "npm did not select the private prefix"
+fi
 if [[ "$SCOPE" == "$SYSTEM_SCOPE" ]]; then
   trusted_system_path "$NPM_GLOBAL_PREFIX" || die "--system needs a root-owned system npm global prefix (not a user-owned prefix); review npm config and retry"
 fi
@@ -218,6 +242,17 @@ elif [[ "$SCOPE" == "$SYSTEM_SCOPE" && "$RUN_USER" != "root" ]]; then
   /usr/sbin/runuser -u "$RUN_USER" -- /usr/bin/env "PATH=$SERVICE_PATH" "HOME=$RUN_HOME" "$AGENT_BIN" enroll --server "$SERVER" --token "$TOKEN" --alias "$ALIAS"
 else
   /usr/bin/env "PATH=$SERVICE_PATH" "HOME=$HOME" "$AGENT_BIN" enroll --server "$SERVER" --token "$TOKEN" --alias "$ALIAS"
+fi
+
+if [[ "$AUTO_UPDATE" == "true" ]]; then
+  echo "install-agent: installing verified native supervisor and enabling stable updates"
+  /usr/bin/env "PATH=$SERVICE_PATH" "HOME=$HOME" "$AGENT_BIN" update install-systemd ||
+    die "Automatic service setup was not confirmed. Enrollment is preserved; do not re-enroll. Inspect systemctl --user status ssh-mcp-pro-agent."
+  if ! loginctl enable-linger "$(id -un)" >/dev/null 2>&1; then
+    echo "install-agent: agent connected, but boot/logout persistence needs administrator approval: sudo loginctl enable-linger $(id -un)" >&2
+  fi
+  echo "install-agent: connected; verified automatic stable updates enabled"
+  exit 0
 fi
 
 write_unit() {

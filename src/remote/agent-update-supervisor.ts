@@ -1,5 +1,9 @@
 import { randomToken } from "./crypto.js";
-import { RuntimeTransportExitError, type RuntimeExit } from "./agent-runtime-exit.js";
+import {
+  retryableTransportExitCode,
+  RuntimeTransportExitError,
+  type RuntimeExit,
+} from "./agent-runtime-exit.js";
 import { AgentReadyTracker } from "./agent-ready-proof.js";
 import type {
   RuntimeUpdateJournal,
@@ -20,6 +24,8 @@ interface PreparedRuntime {
   /** Must return a handle to every launched process, or throw before spawning. */
   launch(helloNonce: string): RuntimeProcess | Promise<RuntimeProcess>;
 }
+
+export class RuntimePreparationError extends Error {}
 
 export interface RuntimeDriver {
   /** Acquire and retain exclusive native service ownership, including orphan recovery. */
@@ -139,6 +145,15 @@ export class RuntimeSupervisor {
       // Prepare both artifacts before interrupting the current process.
       const previous = await this.prepare(state.active);
       const next = await this.prepare(candidate);
+      // Preparation may take time. Recheck the authenticated process before interruption.
+      const exit = await this.current.waitForExit(AbortSignal.timeout(1));
+      if (exit !== null) {
+        this.current = undefined;
+        this.confirmed = false;
+        if (exit.code === retryableTransportExitCode && exit.signal === null)
+          throw new RuntimeTransportExitError();
+        throw new Error("Runtime exited during update preparation; explicit recovery required");
+      }
       const attempt = this.journal.begin(candidate);
       if ((await this.stopCurrent()) === "busy") {
         this.journal.abort(attempt.id, "busy");

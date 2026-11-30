@@ -127,3 +127,25 @@ test("a staged artifact change after preflight prevents legacy stop", async () =
   expect(f.deps.stop).not.toHaveBeenCalled();
   expect(f.deps.start).not.toHaveBeenCalled();
 });
+
+test("reconstructed fallback replaces the original untrusted unit instead of re-executing it", async () => {
+  const f = fixture();
+  const fallback = Buffer.from("trusted reconstructed definition");
+  f.deps.reconstructedFallback = () => ({
+    node: "/home/fixture/.sshautomator/legacy-reconstruction/node",
+    definition: fallback,
+  });
+  vi.mocked(f.deps.confirm).mockRejectedValueOnce(new Error("invalid trial proof"));
+  expect(
+    await runSystemdMigration("/home/fixture/.sshautomator/agent.json", deviceId, baseline, f.deps),
+  ).toMatchObject({ migration: "rolled_back" });
+  expect(f.deps.replace).toHaveBeenLastCalledWith(expect.any(Buffer), fallback);
+  expect(f.deps.createRecord).toHaveBeenCalledWith(
+    expect.objectContaining({
+      legacy: expect.objectContaining({
+        definition: snapshot.legacy.definition,
+        reconstructedFallback: expect.objectContaining({ definition: fallback.toString("base64") }),
+      }),
+    }),
+  );
+});

@@ -35,10 +35,13 @@ export function buildWindowsTaskHost(
   entryPath: string,
   argv: readonly string[],
   systemRoot: string,
+  configPath?: string,
 ) {
   parseSupervisorArguments(argv, "supervise-windows");
   const node = localPath(nodePath, "node.exe");
-  const entry = localPath(entryPath, "agent-bin.js");
+  const entry = localPath(entryPath);
+  if (!["agent-bin.js", "agent.mjs"].includes(win32.basename(entry).toLowerCase()))
+    throw new Error("Expected a verified agent launcher path");
   const root = localPath(systemRoot);
   const command = [
     windowsJobCompile,
@@ -46,6 +49,7 @@ export function buildWindowsTaskHost(
     "[SshMcpNativeJob]::EnterHost($env:SSHAUTOMATOR_JOB_NAME)",
     "$env:SSHAUTOMATOR_JOB_HOST_PID=[string]$PID",
     "Remove-Item Env:NODE_OPTIONS,Env:NODE_PATH,Env:SSHAUTOMATOR_SUPERVISOR_NONCE -ErrorAction SilentlyContinue",
+    ...(configPath ? ["$env:SSHAUTOMATOR_AGENT_CONFIG=" + quote(localPath(configPath))] : []),
     "& " + [node, entry, "supervise-windows", ...argv].map(quote).join(" "),
     "exit $LASTEXITCODE",
   ].join("\n");

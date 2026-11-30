@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { posix } from "node:path";
 import { compareAgentVersion } from "./package-version.js";
 import { parseSupervisorArguments } from "./agent-supervisor-arguments.js";
@@ -17,8 +18,11 @@ type TrialKind = "trial" | "legacy";
 export interface SystemdMigrationDependencies {
   inspect(): Snapshot;
   enrollment(): { deviceId: string; enrollmentFingerprint: string };
-  verifyBackup(snapshot: Snapshot): { version: string; sha256: string };
-  verifyOriginal(snapshot: Snapshot, backupSha256: string): void;
+  verifyBackup(
+    snapshot: Snapshot,
+  ): { version: string; sha256: string } | Promise<{ version: string; sha256: string }>;
+  reconstructedFallback?(): { node: string; definition: Buffer };
+  verifyOriginal(snapshot: Snapshot, backupSha256: string): void | Promise<void>;
   verifyTarget(reference: StagedReference): Promise<string>;
   assertTargetUnchanged(reference: StagedReference, path: string): Promise<void>;
   assertFresh(): void;
@@ -89,6 +93,37 @@ export function buildSystemdTrialDefinition(
   );
 }
 
+export function buildReconstructedLegacyDefinition(
+  config: string,
+  node: string,
+  entry: string,
+): Buffer {
+  return Buffer.from(
+    [
+      "[Unit]",
+      "Description=SSH MCP Pro verified legacy fallback",
+      "After=network-online.target",
+      "Wants=network-online.target",
+      "[Service]",
+      "Type=simple",
+      'ExecStart="' + safePath(node) + '" "' + safePath(entry) + '" run',
+      "Environment=PATH=/usr/bin:/bin",
+      "Environment=SSHAUTOMATOR_AGENT_CONFIG=" + safePath(config),
+      "UnsetEnvironment=NODE_OPTIONS NODE_PATH SSHAUTOMATOR_SUPERVISOR_NONCE",
+      "WorkingDirectory=" + safePath(posix.dirname(config)),
+      "KillMode=control-group",
+      "Restart=always",
+      "RestartSec=5",
+      "UMask=0077",
+      "StandardOutput=journal",
+      "StandardError=journal",
+      "[Install]",
+      "WantedBy=default.target",
+      "",
+    ].join("\n"),
+  );
+}
+
 /** Explicit maintenance-only cutover. Native evidence and the local OS owner
  * remain the trust boundary. The original runnable tree must still match
  * the verified backup before a rollback can restore its exact definition. */
@@ -104,19 +139,21 @@ export async function runSystemdMigration(
     throw new Error("Migration enrollment does not match device");
   deps.assertFresh();
   deps.assertOtherAgentsAbsent(snapshot.mainPid);
-  const backup = deps.verifyBackup(snapshot);
+  const backup = await deps.verifyBackup(snapshot);
   if (
     !["same_as_server", "older_than_server"].includes(
       compareAgentVersion(backup.version, baseline.version),
     )
   )
     throw new Error("Migration downgrade or unknown version refused");
-  deps.verifyOriginal(snapshot, backup.sha256);
+  await deps.verifyOriginal(snapshot, backup.sha256);
   const stage = await deps.verifyTarget(baseline);
   const original = Buffer.from(snapshot.legacy.definition, "base64");
+  const reconstructed = deps.reconstructedFallback?.();
+  const fallback = reconstructed?.definition ?? original;
   const trial = buildSystemdTrialDefinition(
     config,
-    posix.join(posix.dirname(config), "legacy-backup", "node"),
+    reconstructed?.node ?? posix.join(posix.dirname(config), "legacy-backup", "node"),
     stage,
     deviceId,
     baseline,
@@ -137,13 +174,24 @@ export async function runSystemdMigration(
         record = deps.createRecord({
           deviceId,
           baseline,
-          legacy: { ...snapshot.legacy, backupSha256: backup.sha256 },
+          legacy: {
+            ...snapshot.legacy,
+            backupSha256: backup.sha256,
+            ...(reconstructed
+              ? {
+                  reconstructedFallback: {
+                    definition: fallback.toString("base64"),
+                    definitionSha256: createHash("sha256").update(fallback).digest("hex"),
+                  },
+                }
+              : {}),
+          },
         });
       },
       recordPhase: advance,
       async stopLegacy() {
         deps.assertUnchanged(snapshot, original);
-        deps.verifyOriginal(snapshot, backup.sha256);
+        await deps.verifyOriginal(snapshot, backup.sha256);
         await deps.assertTargetUnchanged(baseline, stage);
         deps.stop("legacy", snapshot, original);
       },
@@ -172,8 +220,8 @@ export async function runSystemdMigration(
         deps.assertOtherAgentsAbsent();
       },
       async restoreLegacy() {
-        deps.verifyOriginal(snapshot, backup.sha256);
-        deps.replace(trial, original);
+        await deps.verifyOriginal(snapshot, backup.sha256);
+        deps.replace(trial, fallback);
         deps.assertStopped(snapshot);
         deps.assertOtherAgentsAbsent();
         deps.start();

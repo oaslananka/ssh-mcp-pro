@@ -1,3 +1,8 @@
+import { discoverRelease, pathExists, stageAgentRuntimeUpdate } from "./agent-runtime-release.js";
+export { stageAgentRuntimeUpdate };
+import { buildWindowsTaskHost } from "./agent-windows-supervisor.js";
+import { installFreshSystemdSupervisor } from "./agent-systemd-install.js";
+import { automaticUpdateEnabled, setAutomaticUpdate } from "./agent-auto-update-preference.js";
 import {
   prepareReconstructedLegacy,
   verifyReconstructedLegacy,
@@ -6,7 +11,10 @@ import {
   createLinuxReconstructionTools,
   systemGhAttestationCommand,
 } from "./agent-trusted-linux-tools.js";
-import { migrateSystemdUserService } from "./agent-systemd-migration-native.js";
+import {
+  migrateSystemdUserService,
+  secureExistingSystemdEnrollment,
+} from "./agent-systemd-migration-native.js";
 import { parseSupervisorArguments } from "./agent-supervisor-arguments.js";
 import {
   backupSystemdMigration,
@@ -17,7 +25,6 @@ import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { lstatSync } from "node:fs";
 import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
 import { z } from "zod";
@@ -28,97 +35,16 @@ import {
   verifyPublicReleaseAttestation,
   type ReleaseAttestationEvidence,
 } from "./agent-update-attestation.js";
-import { retainVerifiedRuntime } from "./agent-update-stage.js";
+import { retainVerifiedRuntime, inspectStagedRuntime } from "./agent-update-stage.js";
 
-const api = "https://api.github.com/repos/oaslananka/ssh-mcp-pro";
 const registry = "https://registry.npmjs.org/ssh-mcp-pro";
-const tagPrefix = "ssh-mcp-pro-v";
-const maxPackage = 32 * 1024 * 1024;
-const sha256Digest = /^sha256:[a-f0-9]{64}$/u;
 const sha512Integrity = /^sha512-[A-Za-z0-9+/]{86}==$/u;
 
-const releaseSchema = z.object({
-  tag_name: z.string(),
-  draft: z.literal(false),
-  prerelease: z.literal(false),
-  published_at: z.iso.datetime(),
-  assets: z.array(
-    z.object({
-      name: z.string(),
-      size: z.number().int().positive(),
-      digest: z.string().nullable().optional(),
-    }),
-  ),
-});
-const tagSchema = z.object({
-  ref: z.string(),
-  object: z.object({ type: z.literal("commit"), sha: z.string().regex(/^[a-f0-9]{40}$/u) }),
-});
 const npmSchema = z.object({
   name: z.literal("ssh-mcp-pro"),
   version: z.string(),
   dist: z.object({ tarball: z.string(), integrity: z.string().regex(sha512Integrity) }),
 });
-
-function selectReleaseAsset(
-  assets: z.infer<typeof releaseSchema>["assets"],
-  filename: string,
-  runtime: boolean,
-) {
-  const matchingAssets = assets.filter((asset) => asset.name === filename);
-  const asset = matchingAssets[0];
-  if (
-    matchingAssets.length !== 1 ||
-    !asset?.digest ||
-    !sha256Digest.test(asset.digest) ||
-    asset.size > maxPackage
-  ) {
-    throw new Error(
-      runtime
-        ? "Missing or invalid runtime release asset digest/size"
-        : "Missing or invalid release asset digest/size",
-    );
-  }
-  return { size: asset.size, sha256: asset.digest.slice("sha256:".length) };
-}
-
-async function discoverRelease(
-  installedVersion: string,
-  fetcher: typeof fetch,
-  runtime: boolean,
-  exact = false,
-) {
-  if (compareAgentVersion(installedVersion, installedVersion) !== "same_as_server")
-    throw new Error("Unknown or non-stable installed agent version");
-  const endpoint = exact ? "/releases/tags/" + tagPrefix + installedVersion : "/releases/latest";
-  const release = releaseSchema.safeParse(await fetchMetadata(api + endpoint, fetcher));
-  if (!release.success || !release.data.tag_name.startsWith(tagPrefix))
-    throw new Error("Expected a published stable release");
-  const tag = release.data.tag_name;
-  if (exact && tag !== tagPrefix + installedVersion)
-    throw new Error("Mismatched historical release tag");
-  const offeredVersion = tag.slice(tagPrefix.length);
-  if (compareAgentVersion(offeredVersion, offeredVersion) !== "same_as_server")
-    throw new Error("Expected a published stable release");
-  const comparison = compareAgentVersion(installedVersion, offeredVersion);
-  if (comparison === "newer_than_server") throw new Error("Refusing an agent downgrade");
-  const filename = runtime
-    ? "ssh-mcp-pro-agent-" + offeredVersion + ".mjs"
-    : "ssh-mcp-pro-" + offeredVersion + ".tgz";
-  const asset = selectReleaseAsset(release.data.assets, filename, runtime);
-  const source = tagSchema.safeParse(await fetchMetadata(api + "/git/ref/tags/" + tag, fetcher));
-  if (!source.success || source.data.ref !== "refs/tags/" + tag)
-    throw new Error("Invalid release source commit");
-  return {
-    installedVersion,
-    offeredVersion,
-    tag,
-    status: comparison === "same_as_server" ? ("current" as const) : ("available" as const),
-    sourceSha: source.data.object.sha,
-    filename,
-    ...asset,
-  };
-}
 
 export async function checkAgentUpdate(installedVersion: string, fetcher: typeof fetch = fetch) {
   return checkPackageCandidate(await discoverRelease(installedVersion, fetcher, false), fetcher);
@@ -228,40 +154,6 @@ export async function verifyAgentRuntimeUpdate(
   }
 }
 
-/** Retain a verified newer runtime alongside the enrolled device, without activation. */
-export async function stageAgentRuntimeUpdate(
-  configPath: string,
-  installedVersion: string,
-  fetcher: typeof fetch = fetch,
-  verify: typeof verifyPublicReleaseAttestation = verifyPublicReleaseAttestation,
-) {
-  const candidate = await discoverRelease(installedVersion, fetcher, true);
-  if (candidate.status === "current") throw new Error("Agent is already current");
-  const bytes = await fetchGitHubReleaseAsset(
-    candidate.tag,
-    candidate.filename,
-    candidate.size,
-    fetcher,
-  );
-  const staged = await retainVerifiedRuntime(
-    configPath,
-    candidate,
-    bytes,
-    (file, sha256, sourceSha) => verify(file, sha256, sourceSha, fetcher),
-  );
-  return { ...staged, runtimeProvenance: "verified" as const };
-}
-
-function pathExists(path: string): boolean {
-  try {
-    lstatSync(path);
-    return true;
-  } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT") return false;
-    throw error;
-  }
-}
-
 /** Stage the first supervised runtime without installing or stopping a service.
  * A same-version standalone artifact is legitimate during migration, not an update.
  * Native ownership and the legacy rollback configuration remain prerequisites.
@@ -360,6 +252,38 @@ async function reconstructLegacyRelease(config: string, version: string) {
   });
 }
 
+/** One explicit owner maintenance operation. Never reinstalls or overwrites the
+ * old package; a separately verified reconstructed fallback is retained. */
+async function upgradeExistingSystemd(configPath: string, legacyVersion: string) {
+  createLinuxReconstructionTools(); // fail before permission changes if tools are unsafe
+  secureExistingSystemdEnrollment(configPath);
+  const config = resolve(configPath);
+  const fallback = pathExists(join(dirname(config), "legacy-reconstruction"))
+    ? verifyReconstructedLegacy(config)
+    : await reconstructLegacyRelease(config, legacyVersion);
+  if (fallback.version !== legacyVersion)
+    throw new Error("Retained fallback version does not match requested legacy version");
+  const prepared = await prepareAgentMigration(
+    config,
+    legacyVersion,
+    fetch,
+    (file, sha, source, fetcher) =>
+      verifyPublicReleaseAttestation(file, sha, source, fetcher, systemGhAttestationCommand),
+  );
+  const result = await migrateSystemdUserService(
+    config,
+    prepared.deviceId,
+    prepared.baseline,
+    true,
+  );
+  if (result.migration === "migrated") setAutomaticUpdate(config, true);
+  return {
+    ...result,
+    automaticUpdates: result.migration === "migrated",
+    fallback: "reconstructed",
+  };
+}
+
 export async function runAgentUpdateCommand(
   argv: string[],
   installedVersion: string,
@@ -373,6 +297,18 @@ export async function runAgentUpdateCommand(
     return argv[1] === "verify-legacy"
       ? verifyLegacyRelease(argv[2])
       : reconstructLegacyRelease(configPath, argv[2]);
+  }
+  if (argv[1] === "upgrade-systemd") {
+    if (
+      argv.length !== 4 ||
+      argv[2] !== "--maintenance" ||
+      !argv[3] ||
+      compareAgentVersion(argv[3], argv[3]) !== "same_as_server"
+    )
+      throw new Error(
+        "Usage: ssh-mcp-pro-agent update upgrade-systemd --maintenance INSTALLED_VERSION",
+      );
+    return upgradeExistingSystemd(configPath, argv[3]);
   }
   if (argv[1] === "migrate-systemd") {
     if (argv.length !== 7 || argv[2] !== "--maintenance")
@@ -392,9 +328,61 @@ async function runSimpleUpdateCommand(
 ) {
   if (argv.length !== 2)
     throw new Error(
-      "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration|migration-status|inspect-systemd|backup-systemd|reconstruction-status (no activation)",
+      "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration|migration-status|inspect-systemd|backup-systemd|reconstruction-status|install-systemd|prepare-windows-task|auto-enable|auto-disable|auto-status",
     );
   switch (argv[1]) {
+    case "prepare-windows-task": {
+      if (process.platform !== "win32" || !process.env.SystemRoot)
+        throw new Error("Fresh native task installation requires Windows");
+      const prepared = await prepareAgentMigration(configPath, installedVersion);
+      const stage = await inspectStagedRuntime(configPath, prepared.baseline.version, true);
+      if (
+        stage.sha256 !== prepared.baseline.sha256 ||
+        stage.sourceSha !== prepared.baseline.sourceSha
+      )
+        throw new Error("Prepared runtime identity changed");
+      const args = [
+        prepared.deviceId,
+        prepared.baseline.version,
+        prepared.baseline.sha256,
+        prepared.baseline.sourceSha,
+      ];
+      const task = buildWindowsTaskHost(
+        process.execPath,
+        stage.runtimePath,
+        args,
+        process.env.SystemRoot,
+        resolve(configPath),
+      );
+      setAutomaticUpdate(configPath, true);
+      return {
+        ...task,
+        deviceId: prepared.deviceId,
+        version: prepared.baseline.version,
+        automaticUpdates: true,
+        activation: "not_performed",
+      };
+    }
+    case "install-systemd": {
+      if (process.platform !== "linux")
+        throw new Error("Fresh supervisor installation requires Linux user systemd");
+      const staged = await prepareAgentMigration(
+        configPath,
+        installedVersion,
+        fetch,
+        (file, sha, source, fetcher) =>
+          verifyPublicReleaseAttestation(file, sha, source, fetcher, systemGhAttestationCommand),
+      );
+      return installFreshSystemdSupervisor(configPath, staged.deviceId, staged.baseline, () => {
+        setAutomaticUpdate(configPath, true);
+      });
+    }
+    case "auto-enable":
+      return setAutomaticUpdate(configPath, true);
+    case "auto-disable":
+      return setAutomaticUpdate(configPath, false);
+    case "auto-status":
+      return { automaticUpdates: automaticUpdateEnabled(configPath), channel: "stable" };
     case "check":
       return checkAgentUpdate(installedVersion);
     case "verify":
@@ -424,7 +412,7 @@ async function runSimpleUpdateCommand(
     }
     default:
       throw new Error(
-        "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration|migration-status|inspect-systemd|backup-systemd|reconstruction-status (no activation)",
+        "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration|migration-status|inspect-systemd|backup-systemd|reconstruction-status|install-systemd|prepare-windows-task|auto-enable|auto-disable|auto-status",
       );
   }
 }

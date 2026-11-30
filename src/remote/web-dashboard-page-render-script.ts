@@ -182,6 +182,17 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
             <div data-os-section="windows" \${selectedInstallOs === 'windows' ? '' : 'hidden'}>
               <div class="wizard-method-card">
                 <div class="wizard-method-header">
+                  <div class="wizard-method-title">Automatic stable updates</div>
+                </div>
+                <p class="wizard-method-desc">Install a verified self-updating Windows agent. Requires trusted GitHub CLI on PATH.</p>
+                <div class="code-box">
+                  <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy Windows automatic update setup" onclick="copySnippet('cmdWinAuto')">Copy</button>
+                  <span id="cmdWinAuto">\${escapeHtml(BROWSER_SETUP_COMMANDS.windowsAuto)}</span>
+                </div>
+              </div>
+
+              <div class="wizard-method-card">
+                <div class="wizard-method-header">
                   <div class="wizard-method-title">PowerShell setup script <span class="badge-recommended">Recommended</span></div>
                 </div>
                 <p class="wizard-method-desc">Open PowerShell on the new device and paste this command. Installs Node.js if needed; Windows may ask for approval.</p>
@@ -233,6 +244,17 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
 
             <!-- Linux methods -->
             <div data-os-section="linux" \${selectedInstallOs === 'linux' ? '' : 'hidden'}>
+              <div class="wizard-method-card">
+                <div class="wizard-method-header">
+                  <div class="wizard-method-title">Automatic stable updates</div>
+                </div>
+                <p class="wizard-method-desc">Install a verified self-updating Linux agent. Requires a user systemd session and GitHub CLI at /usr/bin/gh.</p>
+                <div class="code-box">
+                  <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy Linux automatic update setup" onclick="copySnippet('cmdLinuxAuto')">Copy</button>
+                  <span id="cmdLinuxAuto">\${escapeHtml(BROWSER_SETUP_COMMANDS.linuxAuto)}</span>
+                </div>
+              </div>
+
               <div class="wizard-method-card" style="cursor:default;">
                 <div class="wizard-method-header">
                   <div class="wizard-method-title">Quick setup <span class="badge-recommended">Recommended</span></div>
