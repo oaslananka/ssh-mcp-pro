@@ -155,6 +155,51 @@ The preserved copy is not automatically started or restored. An actual
 service cutover still requires the original definition, independent native
 ownership checks, signed trial readiness, and verified rollback.
 
+### Reconstruct a clean historical installation (development-stage)
+
+If the installed legacy package cannot be trusted because its files were
+writable by other users or its links are unsafe, do not change its permissions
+to make it pass the backup check. A different, clean installation can be
+prepared without changing the native service:
+
+~~~bash
+ssh-mcp-pro-agent update verify-legacy 1.17.1
+ssh-mcp-pro-agent update reconstruct-legacy 1.17.1
+ssh-mcp-pro-agent update reconstruction-status
+~~~
+
+Select the actual historical version explicitly. The first command verifies
+that version's published release, exact source commit, SHA-256 and npm
+SHA-512 integrity and GitHub release provenance. It does not change the
+normal update downgrade policy.
+
+Reconstruction is Linux user-only and requires an existing private
+enrollment directory, a trusted local Node distribution with its own npm
+11.16.0 or newer, and root-controlled /usr/bin/gh. It never selects npm
+from an arbitrary caller PATH or inherits npm settings. The process first
+creates a new isolated lockfile, restricts all packages to the public npm
+registry and validates every exact locked integrity against an ECDSA
+registry signature before installing. npm ci runs without lifecycle
+scripts; local directory, file, git and remote URL dependencies are
+disallowed. The independent npm signature/provenance audit must succeed.
+
+The complete new project, hoisted dependencies, verified release archive,
+lock and verification receipts are retained with a copy of Node under
+legacy-reconstruction beside the enrollment configuration. The private
+manifest binds that tree to the enrolled device. Retention is bounded to
+30,000 entries and 512 MiB. Existing retained or migration state is not
+overwritten. The status command rechecks retained content and registry
+signature receipts without accessing the network; historical receipts do
+not establish fresh revocation or expiry status.
+
+The reconstructed dependencies may differ from the original installation;
+this is not a byte-identical legacy backup or a vulnerability assessment.
+The preparation does not stop, start or replace any service, and does not
+alter existing package or enrollment files. Using this reconstructed
+installation as the actual fallback requires a separate, verified native
+cutover path; the original-package migration command below does not
+automatically select it.
+
 ### Explicit Linux user-service cutover (development-stage)
 
 A device owner may request a maintenance-only cutover using the exact

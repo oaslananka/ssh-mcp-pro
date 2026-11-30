@@ -336,3 +336,44 @@ export function verifyLegacySource(
   )
     throw new Error("Original legacy package no longer matches the verified backup");
 }
+
+/** Retain a complete reconstructed npm project, not only the agent's package
+ * subtree. Hoisted dependencies and evidence are part of the inventory. */
+export function retainReconstructedTree(destination: string, node: string, project: string) {
+  canonicalDirectory(dirname(destination), true);
+  canonicalDirectory(project, false);
+  checkRunnableLayout(node, join(project, "node_modules", "ssh-mcp-pro"), false);
+  if (realpathSync(node) !== node || inside(project, destination))
+    throw new Error("Unsupported reconstructed package location");
+  try {
+    mkdirSync(destination, { mode: 0o700 });
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "EEXIST")
+      throw new Error("Existing reconstructed package requires explicit recovery");
+    throw error;
+  }
+  const copied = inventoryPackage(node, project, destination, false);
+  const current = inventoryPackage(node, project, undefined, false);
+  const retained = inspectReconstructedTree(destination);
+  if (copied.sha256 !== current.sha256 || copied.sha256 !== retained.sha256)
+    throw new Error("Reconstructed package changed during retention");
+  syncDirectory(destination);
+  syncDirectory(dirname(destination));
+  return retained;
+}
+
+export function inspectReconstructedTree(destination: string) {
+  canonicalDirectory(destination, true);
+  const project = join(destination, "package");
+  const node = join(destination, "node");
+  checkRunnableLayout(node, join(project, "node_modules", "ssh-mcp-pro"), true);
+  return inventoryPackage(node, project, undefined, true);
+}
+
+export function readLegacyPrivateFile(path: string, limit: number, privatePath = true): Buffer {
+  return readBounded(path, limit, privatePath);
+}
+
+export function syncLegacyDirectory(path: string): void {
+  syncDirectory(path);
+}

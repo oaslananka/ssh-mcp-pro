@@ -1,3 +1,11 @@
+import {
+  prepareReconstructedLegacy,
+  verifyReconstructedLegacy,
+} from "./agent-legacy-reconstruction.js";
+import {
+  createLinuxReconstructionTools,
+  systemGhAttestationCommand,
+} from "./agent-trusted-linux-tools.js";
 import { migrateSystemdUserService } from "./agent-systemd-migration-native.js";
 import { parseSupervisorArguments } from "./agent-supervisor-arguments.js";
 import {
@@ -6,7 +14,7 @@ import {
 } from "./agent-systemd-migration-preflight.js";
 import { readNativeMigrationRecord } from "./agent-native-migration-record.js";
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { lstatSync } from "node:fs";
@@ -15,7 +23,11 @@ import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js"
 import { z } from "zod";
 import { compareAgentVersion } from "./package-version.js";
 import { fetchBounded, fetchMetadata, fetchGitHubReleaseAsset } from "./agent-update-http.js";
-import { verifyPublicReleaseAttestation } from "./agent-update-attestation.js";
+import {
+  captureVerifiedReleaseAttestation,
+  verifyPublicReleaseAttestation,
+  type ReleaseAttestationEvidence,
+} from "./agent-update-attestation.js";
 import { retainVerifiedRuntime } from "./agent-update-stage.js";
 
 const api = "https://api.github.com/repos/oaslananka/ssh-mcp-pro";
@@ -70,13 +82,21 @@ function selectReleaseAsset(
   return { size: asset.size, sha256: asset.digest.slice("sha256:".length) };
 }
 
-async function discoverRelease(installedVersion: string, fetcher: typeof fetch, runtime: boolean) {
+async function discoverRelease(
+  installedVersion: string,
+  fetcher: typeof fetch,
+  runtime: boolean,
+  exact = false,
+) {
   if (compareAgentVersion(installedVersion, installedVersion) !== "same_as_server")
     throw new Error("Unknown or non-stable installed agent version");
-  const release = releaseSchema.safeParse(await fetchMetadata(api + "/releases/latest", fetcher));
+  const endpoint = exact ? "/releases/tags/" + tagPrefix + installedVersion : "/releases/latest";
+  const release = releaseSchema.safeParse(await fetchMetadata(api + endpoint, fetcher));
   if (!release.success || !release.data.tag_name.startsWith(tagPrefix))
     throw new Error("Expected a published stable release");
   const tag = release.data.tag_name;
+  if (exact && tag !== tagPrefix + installedVersion)
+    throw new Error("Mismatched historical release tag");
   const offeredVersion = tag.slice(tagPrefix.length);
   if (compareAgentVersion(offeredVersion, offeredVersion) !== "same_as_server")
     throw new Error("Expected a published stable release");
@@ -101,7 +121,13 @@ async function discoverRelease(installedVersion: string, fetcher: typeof fetch, 
 }
 
 export async function checkAgentUpdate(installedVersion: string, fetcher: typeof fetch = fetch) {
-  const candidate = await discoverRelease(installedVersion, fetcher, false);
+  return checkPackageCandidate(await discoverRelease(installedVersion, fetcher, false), fetcher);
+}
+
+async function checkPackageCandidate(
+  candidate: Awaited<ReturnType<typeof discoverRelease>>,
+  fetcher: typeof fetch,
+) {
   const { offeredVersion, filename } = candidate;
   const npm = npmSchema.safeParse(await fetchMetadata(registry + "/" + offeredVersion, fetcher));
   const tarballUrl = registry + "/-/" + filename;
@@ -122,7 +148,27 @@ export async function verifyAgentUpdate(
   fetcher: typeof fetch = fetch,
   verify: typeof verifyPublicReleaseAttestation = verifyPublicReleaseAttestation,
 ) {
-  const candidate = await checkAgentUpdate(installedVersion, fetcher);
+  return verifyPackageCandidate(await checkAgentUpdate(installedVersion, fetcher), fetcher, verify);
+}
+
+/** Historical verification only; never selects a downgrade for activation. */
+export async function verifyLegacyRelease(
+  version: string,
+  fetcher: typeof fetch = fetch,
+  verify: typeof verifyPublicReleaseAttestation = verifyPublicReleaseAttestation,
+) {
+  const candidate = await checkPackageCandidate(
+    await discoverRelease(version, fetcher, false, true),
+    fetcher,
+  );
+  return verifyPackageCandidate(candidate, fetcher, verify);
+}
+
+async function verifyPackageCandidate(
+  candidate: Awaited<ReturnType<typeof checkPackageCandidate>>,
+  fetcher: typeof fetch,
+  verify: typeof verifyPublicReleaseAttestation,
+) {
   const bytes = await fetchBounded(candidate.tarballUrl, candidate.size, fetcher);
   if (bytes.length !== candidate.size) throw new Error("Update package size mismatch");
   if (
@@ -278,11 +324,56 @@ export async function prepareAgentMigration(
   };
 }
 
+async function reconstructLegacyRelease(config: string, version: string) {
+  if (compareAgentVersion(version, version) !== "same_as_server")
+    throw new Error("Unknown or non-stable legacy version");
+  const tools = createLinuxReconstructionTools();
+  return prepareReconstructedLegacy(config, version, {
+    ...tools,
+    async acquire(exactVersion) {
+      const retained: { bytes?: Buffer; evidence?: ReleaseAttestationEvidence } = {};
+      const verified = await verifyLegacyRelease(
+        exactVersion,
+        fetch,
+        async (file, sha256, sourceSha, fetcher) => {
+          retained.evidence = await captureVerifiedReleaseAttestation(
+            file,
+            sha256,
+            sourceSha,
+            fetcher,
+            systemGhAttestationCommand,
+          );
+          retained.bytes = await readFile(file);
+        },
+      );
+      if (!retained.bytes || !retained.evidence)
+        throw new Error("Missing verified legacy artifact");
+      return {
+        version: verified.offeredVersion,
+        sha256: verified.sha256,
+        integrity: verified.integrity,
+        sourceSha: verified.sourceSha,
+        bytes: retained.bytes,
+        evidence: retained.evidence,
+      };
+    },
+  });
+}
+
 export async function runAgentUpdateCommand(
   argv: string[],
   installedVersion: string,
   configPath: string,
 ) {
+  if (argv[1] === "verify-legacy" || argv[1] === "reconstruct-legacy") {
+    if (argv.length !== 3 || !argv[2])
+      throw new Error(
+        "Usage: ssh-mcp-pro-agent update verify-legacy|reconstruct-legacy VERSION (no activation)",
+      );
+    return argv[1] === "verify-legacy"
+      ? verifyLegacyRelease(argv[2])
+      : reconstructLegacyRelease(configPath, argv[2]);
+  }
   if (argv[1] === "migrate-systemd") {
     if (argv.length !== 7 || argv[2] !== "--maintenance")
       throw new Error(
@@ -293,7 +384,7 @@ export async function runAgentUpdateCommand(
   }
   if (argv.length !== 2)
     throw new Error(
-      "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration|migration-status|inspect-systemd|backup-systemd (no activation)",
+      "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration|migration-status|inspect-systemd|backup-systemd|reconstruction-status (no activation)",
     );
   switch (argv[1]) {
     case "check":
@@ -306,6 +397,8 @@ export async function runAgentUpdateCommand(
       return stageAgentRuntimeUpdate(configPath, installedVersion);
     case "prepare-migration":
       return prepareAgentMigration(configPath, installedVersion);
+    case "reconstruction-status":
+      return verifyReconstructedLegacy(configPath);
     case "backup-systemd":
       return backupSystemdMigration(configPath);
     case "inspect-systemd":
@@ -323,7 +416,7 @@ export async function runAgentUpdateCommand(
     }
     default:
       throw new Error(
-        "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration|migration-status|inspect-systemd|backup-systemd (no activation)",
+        "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration|migration-status|inspect-systemd|backup-systemd|reconstruction-status (no activation)",
       );
   }
 }

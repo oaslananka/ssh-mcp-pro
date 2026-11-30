@@ -1,5 +1,6 @@
+import { assertTrustedSystemGh, systemGhAttestationCommand } from "./agent-trusted-linux-tools.js";
 import { inspectStagedRuntime } from "./agent-update-stage.js";
-import { execFileSync, execFile, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import {
   closeSync,
@@ -8,13 +9,11 @@ import {
   openSync,
   readFileSync,
   readdirSync,
-  realpathSync,
   renameSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { promisify } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 import { createNativeMigrationRecord } from "./agent-native-migration-record.js";
 import {
@@ -53,32 +52,8 @@ function absent(path: string): boolean {
   }
 }
 
-function assertTrustedGh(): void {
-  for (const path of ["/usr", "/usr/bin", "/usr/bin/gh"]) {
-    const stat = lstatSync(path);
-    if (
-      stat.uid !== 0 ||
-      (stat.mode & 0o022) !== 0 ||
-      realpathSync(path) !== path ||
-      (path.endsWith("/gh") ? !stat.isFile() || (stat.mode & 0o111) === 0 : !stat.isDirectory())
-    )
-      throw new Error("Trusted system GitHub CLI is required at /usr/bin/gh");
-  }
-}
-
 const verifyWithSystemGh: Verifier = (filename, sha256, sourceSha, fetcher) =>
-  verifyPublicReleaseAttestation(filename, sha256, sourceSha, fetcher, async (args, env) => {
-    assertTrustedGh();
-    const clean: NodeJS.ProcessEnv = { ...env, PATH: "/usr/bin:/bin" };
-    delete clean.SSL_CERT_FILE;
-    delete clean.SSL_CERT_DIR;
-    const result = await promisify(execFile)("/usr/bin/gh", args, {
-      env: clean,
-      timeout: 60_000,
-      maxBuffer: 4 * 1024 * 1024,
-    });
-    return result.stdout;
-  });
+  verifyPublicReleaseAttestation(filename, sha256, sourceSha, fetcher, systemGhAttestationCommand);
 
 function assertGroupEmpty(group: string): void {
   const root = join("/sys/fs/cgroup", group);
@@ -388,7 +363,7 @@ export function createSystemdMigrationDependencies(
         { path: config, kind: "file" },
         { path: dirname(fragment), kind: "directory" },
       ]);
-      assertTrustedGh();
+      assertTrustedSystemGh();
       if (!absent(join(parent, "migration")) || !absent(join(parent, "updates", "supervisor")))
         throw new Error("Existing migration or supervisor state requires explicit recovery");
     },

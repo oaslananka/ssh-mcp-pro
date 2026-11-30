@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, test, vi } from "vitest";
-import { checkAgentUpdate, verifyAgentUpdate } from "../../src/remote/agent-update-release.js";
+import {
+  checkAgentUpdate,
+  verifyAgentUpdate,
+  verifyLegacyRelease,
+  runAgentUpdateCommand,
+} from "../../src/remote/agent-update-release.js";
 
 const api = "https://api.github.com/repos/oaslananka/ssh-mcp-pro";
 const version = "1.20.0";
@@ -27,7 +32,8 @@ function fixture() {
   const fetcher = vi.fn(async (input: string | URL | Request, options?: RequestInit) => {
     expect(options?.redirect).toBe("error");
     const url = String(input);
-    if (url === api + "/releases/latest") return Response.json(release);
+    if (url === api + "/releases/latest" || url === api + "/releases/tags/" + tag)
+      return Response.json(release);
     if (url === api + "/git/ref/tags/" + tag) return Response.json(ref);
     if (url === "https://registry.npmjs.org/ssh-mcp-pro/" + version) return Response.json(npm);
     if (url === tarball) return new Response(new Uint8Array(artifact));
@@ -151,4 +157,43 @@ describe("agent artifact provenance preflight", () => {
     await expect(verifyAgentUpdate("1.19.3", f.fetcher, verify)).rejects.toThrow(/provenance/i);
     expect(existsSync(file)).toBe(false);
   });
+});
+
+test("verifies an explicit historical release without consulting latest or allowing normal downgrade", async () => {
+  const f = fixture();
+  const verify = vi.fn(async (file: string, digest: string, commit: string) => {
+    expect(readFileSync(file)).toEqual(bytes);
+    expect(digest).toBe(sha256);
+    expect(commit).toBe(source);
+  });
+  expect(await verifyLegacyRelease(version, f.fetcher, verify)).toMatchObject({
+    offeredVersion: version,
+    sourceSha: source,
+    packageProvenance: "verified",
+    activation: "not_performed",
+  });
+  expect(String(f.fetcher.mock.calls[0]![0])).toBe(api + "/releases/tags/" + tag);
+  expect(f.fetcher.mock.calls.some(([url]) => String(url).endsWith("/latest"))).toBe(false);
+  expect(verify).toHaveBeenCalledTimes(1);
+});
+test("historical verification rejects mismatched release tags, mutable refs and invalid versions", async () => {
+  const f = fixture();
+  const verify = vi.fn(async () => {});
+  await expect(verifyLegacyRelease("../latest", f.fetcher, verify)).rejects.toThrow(/version/i);
+  expect(f.fetcher).not.toHaveBeenCalled();
+  f.release.tag_name = "ssh-mcp-pro-v1.20.1";
+  await expect(verifyLegacyRelease(version, f.fetcher, verify)).rejects.toThrow(/stable|tag/i);
+  f.release.tag_name = tag;
+  f.ref.object.type = "tag";
+  await expect(verifyLegacyRelease(version, f.fetcher, verify)).rejects.toThrow(/source commit/i);
+  expect(verify).not.toHaveBeenCalled();
+});
+
+test("explicit reconstruction requires a stable historical version", async () => {
+  await expect(
+    runAgentUpdateCommand(["update", "reconstruct-legacy"], "1.20.0", "missing.json"),
+  ).rejects.toThrow(/version/i);
+  await expect(
+    runAgentUpdateCommand(["update", "reconstruct-legacy", "../latest"], "1.20.0", "missing.json"),
+  ).rejects.toThrow(/version/i);
 });

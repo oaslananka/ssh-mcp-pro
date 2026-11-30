@@ -471,6 +471,9 @@ function printAgentUsage(): void {
   output("  ssh-mcp-pro-agent update check");
   output("  ssh-mcp-pro-agent update verify (requires trusted GitHub CLI; does not install)");
   output("  ssh-mcp-pro-agent update verify-runtime (no install)");
+  output("  ssh-mcp-pro-agent update verify-legacy VERSION (no install)");
+  output("  ssh-mcp-pro-agent update reconstruct-legacy VERSION (Linux, no activation)");
+  output("  ssh-mcp-pro-agent update reconstruction-status (verify retained integrity)");
   output("  ssh-mcp-pro-agent update stage (no activation)");
   output("  ssh-mcp-pro-agent update prepare-migration (no service changes)");
   output("  ssh-mcp-pro-agent update migration-status (read-only recovery record)");
