@@ -240,3 +240,24 @@ test.skipIf(process.platform === "linux")(
     ).rejects.toThrow(/Linux user systemd preflight/i);
   },
 );
+
+test("native cutover requires an explicit maintenance opt-in and exact staged identity", async () => {
+  await expect(
+    runAgentUpdateCommand(["update", "migrate-systemd"], "1.20.0", "missing-agent.json"),
+  ).rejects.toThrow(/maintenance/i);
+  await expect(
+    runAgentUpdateCommand(
+      [
+        "update",
+        "migrate-systemd",
+        "--maintenance",
+        "agt_fixture",
+        "1.20.0",
+        "bad",
+        "a".repeat(40),
+      ],
+      "1.20.0",
+      "missing-agent.json",
+    ),
+  ).rejects.toThrow(/usage/i);
+});

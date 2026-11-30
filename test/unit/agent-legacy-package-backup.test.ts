@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import {
   preserveLegacyPackage,
   verifyLegacyPackage,
+  verifyLegacySource,
 } from "../../src/remote/agent-legacy-package-backup.js";
 
 function fixture() {
@@ -121,6 +122,20 @@ test("missing agent entry cannot produce a verified backup", () => {
     rmSync(f.entry);
     expect(() => preserveLegacyPackage(f.destination, f.node, f.entry, f.binding)).toThrow();
     expect(existsSync(f.destination)).toBe(false);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("rollback refuses an original package that no longer matches the backup", () => {
+  const f = fixture();
+  try {
+    const result = preserveLegacyPackage(f.destination, f.node, f.entry, f.binding);
+    verifyLegacySource(f.destination, f.node, f.entry, f.binding, result.sha256);
+    writeFileSync(f.entry, "changed source");
+    expect(() =>
+      verifyLegacySource(f.destination, f.node, f.entry, f.binding, result.sha256),
+    ).toThrow(/no longer matches/i);
   } finally {
     f.cleanup();
   }

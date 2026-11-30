@@ -1,3 +1,5 @@
+import { migrateSystemdUserService } from "./agent-systemd-migration-native.js";
+import { parseSupervisorArguments } from "./agent-supervisor-arguments.js";
 import {
   backupSystemdMigration,
   inspectSystemdMigration,
@@ -281,6 +283,14 @@ export async function runAgentUpdateCommand(
   installedVersion: string,
   configPath: string,
 ) {
+  if (argv[1] === "migrate-systemd") {
+    if (argv.length !== 7 || argv[2] !== "--maintenance")
+      throw new Error(
+        "Usage: ssh-mcp-pro-agent update migrate-systemd --maintenance DEVICE VERSION SHA256 SOURCE_SHA",
+      );
+    const { deviceId, baseline } = parseSupervisorArguments(argv.slice(3), "migrate-systemd");
+    return migrateSystemdUserService(configPath, deviceId, baseline);
+  }
   if (argv.length !== 2)
     throw new Error(
       "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration|migration-status|inspect-systemd|backup-systemd (no activation)",

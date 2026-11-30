@@ -52,6 +52,7 @@ const inputSchema = z.strictObject({
     platform: z.enum(["systemd-user", "windows-task"]),
     definition: z.string().min(1).max(1_398_104),
     definitionSha256: digest,
+    backupSha256: digest.optional(),
     enabled: z.boolean(),
   }),
 });

@@ -147,6 +147,50 @@ The preserved copy is not automatically started or restored. An actual
 service cutover still requires the original definition, independent native
 ownership checks, signed trial readiness, and verified rollback.
 
+### Explicit Linux user-service cutover (development-stage)
+
+A device owner may request a maintenance-only cutover using the exact
+reference returned by preparation, after inspection and package preservation:
+
+~~~bash
+ssh-mcp-pro-agent update inspect-systemd
+ssh-mcp-pro-agent update prepare-migration
+ssh-mcp-pro-agent update backup-systemd
+ssh-mcp-pro-agent update migrate-systemd --maintenance DEVICE VERSION SHA256 SOURCE_SHA
+~~~
+
+Use a separately trusted new CLI, not an in-place npm upgrade that overwrites
+the running legacy installation. A real signed standalone runtime must be
+available from the official release. Stop issuing work and ensure no other
+agent invocation is active before requesting maintenance; the legacy
+runtime has no supervised admission-drain protocol. Known same-user agent
+processes are rejected, but a process scan is not a proof about arbitrary
+renamed or externally delegated processes. Unsupported unit or path layouts
+and unsafe permissions fail closed; do not recursively change a running
+installation to force preflight success. A trusted system gh executable at
+/usr/bin/gh is required.
+
+The adapter verifies the backup and original package, records durable
+intent, stops the original unit and proves its native cgroup empty. It
+then replaces the exact original definition atomically, preserving
+enablement, and starts the verified staged runtime as the supervisor
+launcher with the preserved Node binary. The fresh native invocation must
+produce the supervisor ready event after internal signed readiness
+verification. The journal evidence is scoped to the service main PID,
+invocation and device user. If trial readiness fails, the adapter stops
+the trial, proves native exit, rechecks the original executable against
+the backup and restores the original service definition. A restored
+legacy agent's readiness acknowledgement is reported separately from the
+new runtime's signed readiness. The original file bytes and enablement
+are preserved; replacement files use owner-private permissions.
+
+Uncertain native state, an altered original package or missing readiness
+requires explicit recovery. The backup is retained; the command does not
+overwrite the original installed package, clear stale leases, or remove
+the recovery record. This path is opt-in, Linux user-service only; do not
+use it unattended or on production until the native pilot and signed
+release have been verified.
+
 ### Native migration cutover contract (development-stage)
 
 The internal cutover coordinator requires platform-specific exclusive

@@ -476,6 +476,9 @@ function printAgentUsage(): void {
   output("  ssh-mcp-pro-agent update migration-status (read-only recovery record)");
   output("  ssh-mcp-pro-agent update inspect-systemd (read-only Linux user service)");
   output("  ssh-mcp-pro-agent update backup-systemd (preserve Linux legacy package)");
+  output(
+    "  ssh-mcp-pro-agent update migrate-systemd --maintenance DEVICE VERSION SHA256 SOURCE_SHA",
+  );
   output("  ssh-mcp-pro-agent --version");
 }
 

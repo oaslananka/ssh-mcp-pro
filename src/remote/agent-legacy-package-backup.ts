@@ -312,3 +312,27 @@ export function verifyLegacyPackage(destination: string, binding: Binding): Mani
     throw new Error("Legacy backup integrity mismatch");
   return manifest;
 }
+
+/** A rollback to the original unit is permitted only when its executable
+ * tree still equals the protected copy. No implicit restoration or overwrite. */
+export function verifyLegacySource(
+  destination: string,
+  node: string,
+  entry: string,
+  binding: Binding,
+  expected: string,
+): void {
+  const manifest = verifyLegacyPackage(destination, binding);
+  if (manifest.sha256 !== expected)
+    throw new Error("Legacy backup digest differs from migration record");
+  const pkg = dirname(dirname(entry));
+  checkRunnableLayout(node, pkg, false);
+  const actual = inventoryPackage(node, pkg, undefined, false);
+  if (
+    actual.sha256 !== manifest.sha256 ||
+    actual.files !== manifest.files ||
+    actual.bytes !== manifest.bytes ||
+    readVersion(pkg, false) !== manifest.version
+  )
+    throw new Error("Original legacy package no longer matches the verified backup");
+}

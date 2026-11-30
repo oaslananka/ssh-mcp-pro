@@ -48,7 +48,7 @@ export interface SystemdLegacyEvidence {
   assertPrivateEnrollment(): void;
 }
 
-function parseProperties(output: string): Map<string, string> {
+export function parseSystemdProperties(output: string): Map<string, string> {
   const result = new Map<string, string>();
   for (const line of output.trim().split("\n")) {
     const equals = line.indexOf("=");
@@ -177,7 +177,7 @@ function checkLegacyProcess(
  * nor that the legacy package has been backed up. Never stops or edits services.
  */
 export function captureSystemdLegacy(evidence: SystemdLegacyEvidence) {
-  const initial = parseProperties(evidence.show("user"));
+  const initial = parseSystemdProperties(evidence.show("user"));
   requireProperties(
     initial,
     {
@@ -197,7 +197,7 @@ export function captureSystemdLegacy(evidence: SystemdLegacyEvidence) {
     "Unsupported or ambiguous legacy user service",
   );
   requireProperties(
-    parseProperties(evidence.show("system")),
+    parseSystemdProperties(evidence.show("system")),
     { LoadState: "not-found", ActiveState: "inactive" },
     "A system agent service exists",
   );
@@ -220,7 +220,7 @@ export function captureSystemdLegacy(evidence: SystemdLegacyEvidence) {
   const command = parseLegacyDefinition(definition);
   evidence.assertPrivateEnrollment();
   const runtime = checkLegacyProcess(evidence, mainPid, controlGroup, command);
-  const after = parseProperties(evidence.show("user"));
+  const after = parseSystemdProperties(evidence.show("user"));
   requireProperties(after, Object.fromEntries(initial), "Native service changed during inspection");
   if (!definition.equals(evidence.readDefinition(evidence.expectedFragment)))
     throw new Error("Legacy service definition changed during inspection");
