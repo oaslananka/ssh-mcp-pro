@@ -1,3 +1,5 @@
+import { preserveLegacyPackage } from "./agent-legacy-package-backup.js";
+import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
@@ -134,7 +136,7 @@ function parseLegacyDefinition(bytes: Buffer): { node: string; agent: string } {
 
 function parseLegacyCommand(value: string | undefined): { node: string; agent: string } {
   const start = value?.split('"');
-  if (!start || start.length !== 5 || start[0] !== "" || start[2] !== " " || start[4] !== " run")
+  if (start?.length !== 5 || start[0] !== "" || start[2] !== " " || start[4] !== " run")
     throw new Error("Unsupported legacy service definition");
   const node = start[1] ?? "",
     agent = start[3] ?? "";
@@ -338,6 +340,46 @@ export function inspectSystemdMigration(configPath: string) {
     definitionSha256: snapshot.legacy.definitionSha256,
     legacyOwnership: "current_cgroup_only",
     legacyPackageBackup: "not_verified",
+    migration: "not_performed",
+  };
+}
+
+/** Explicit local preservation step; never changes the installed package or unit. */
+export function backupSystemdMigration(configPath: string) {
+  const config = resolve(configPath);
+  const evidence = nativeSystemdLegacyEvidence(config);
+  const snapshot = captureSystemdLegacy(evidence);
+  const enrollment = readSupervisorEnrollment(config);
+  const binding = {
+    deviceId: enrollment.deviceId,
+    enrollmentFingerprint: enrollment.fingerprint,
+    definitionSha256: snapshot.legacy.definitionSha256,
+  };
+  const result = preserveLegacyPackage(
+    join(dirname(config), "legacy-backup"),
+    snapshot.executable,
+    snapshot.agentEntry,
+    binding,
+  );
+  const after = captureSystemdLegacy(evidence);
+  if (
+    after.invocationId !== snapshot.invocationId ||
+    after.legacy.definitionSha256 !== binding.definitionSha256 ||
+    after.executable !== snapshot.executable ||
+    after.agentEntry !== snapshot.agentEntry ||
+    readSupervisorEnrollment(config, enrollment.deviceId).fingerprint !==
+      binding.enrollmentFingerprint
+  )
+    throw new Error("Legacy service or enrollment changed during package preservation");
+  return {
+    platform: "systemd-user",
+    deviceId: enrollment.deviceId,
+    version: result.version,
+    sha256: result.sha256,
+    files: result.files,
+    bytes: result.bytes,
+    legacyPackageBackup: "verified",
+    legacyOwnership: "current_cgroup_only",
     migration: "not_performed",
   };
 }

@@ -231,3 +231,12 @@ test.skipIf(process.platform === "linux")(
     ).rejects.toThrow(/Linux user systemd preflight/i);
   },
 );
+
+test.skipIf(process.platform === "linux")(
+  "systemd package preservation rejects unsupported platforms before touching files",
+  async () => {
+    await expect(
+      runAgentUpdateCommand(["update", "backup-systemd"], "1.20.0", "missing-agent.json"),
+    ).rejects.toThrow(/Linux user systemd preflight/i);
+  },
+);

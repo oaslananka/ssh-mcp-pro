@@ -1,4 +1,7 @@
-import { inspectSystemdMigration } from "./agent-systemd-migration-preflight.js";
+import {
+  backupSystemdMigration,
+  inspectSystemdMigration,
+} from "./agent-systemd-migration-preflight.js";
 import { readNativeMigrationRecord } from "./agent-native-migration-record.js";
 import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -280,7 +283,7 @@ export async function runAgentUpdateCommand(
 ) {
   if (argv.length !== 2)
     throw new Error(
-      "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration|migration-status|inspect-systemd (no activation)",
+      "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration|migration-status|inspect-systemd|backup-systemd (no activation)",
     );
   switch (argv[1]) {
     case "check":
@@ -293,6 +296,8 @@ export async function runAgentUpdateCommand(
       return stageAgentRuntimeUpdate(configPath, installedVersion);
     case "prepare-migration":
       return prepareAgentMigration(configPath, installedVersion);
+    case "backup-systemd":
+      return backupSystemdMigration(configPath);
     case "inspect-systemd":
       return inspectSystemdMigration(configPath);
     case "migration-status": {
@@ -308,7 +313,7 @@ export async function runAgentUpdateCommand(
     }
     default:
       throw new Error(
-        "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration|migration-status|inspect-systemd (no activation)",
+        "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration|migration-status|inspect-systemd|backup-systemd (no activation)",
       );
   }
 }

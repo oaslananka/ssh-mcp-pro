@@ -119,6 +119,34 @@ package, verify a new release, or perform a service cutover. No unit,
 permissions or enrollment files are changed by the inspection. The native
 adapter must independently establish these prerequisites before activation.
 
+### Preserve the current Linux agent package
+
+After the native service inspection succeeds, the explicit local preservation
+command is:
+
+~~~bash
+ssh-mcp-pro-agent update backup-systemd
+~~~
+
+The command captures the current service identity and enrollment fingerprint,
+copies the resolved Node executable and complete installed agent package
+(including local dependencies) into a new private legacy-backup directory
+next to the configuration, and verifies their contents against the source
+and a digest manifest. It retains only relative links that resolve within
+the package; redirected, multiply linked, group-writable or unsupported
+entries are rejected. The manifest binds the copy to the enrolled device
+and original service-definition digest. Existing backup directories are
+never overwritten, even after an interrupted copy.
+
+The copy is bounded to 30,000 filesystem entries and 512 MiB, with a
+256 MiB per-file limit. The source package and native service are not
+modified. Verification checks the local copy against the recorded digest;
+it does not establish release provenance for the legacy installation.
+System libraries are not copied, and the backup is not a portable OS image.
+The preserved copy is not automatically started or restored. An actual
+service cutover still requires the original definition, independent native
+ownership checks, signed trial readiness, and verified rollback.
+
 ### Native migration cutover contract (development-stage)
 
 The internal cutover coordinator requires platform-specific exclusive
