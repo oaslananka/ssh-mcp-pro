@@ -15,7 +15,7 @@ overrides:
   express-rate-limit: ^8.7.5
   fast-uri: ^3.1.9
   glob: ^13.0.7
-  hono: ^4.13.20
+  hono: ^4.13.21
   ip-address: ^10.7.6
   linkify-it: ^5.0.2
   markdown-it: ^14.3.3
@@ -456,7 +456,7 @@ packages:
     resolution: {integrity: sha512-KzKz9vl4vvr1vgLHamj+g5uonbrj5NwAdO3yzOS6cd2HjALVeOgTgeZOyAzNxejbkfOOPIcvuf/Tg8l1pEFLog==}
     engines: {node: '>=20'}
     peerDependencies:
-      hono: ^4.13.20
+      hono: ^4.13.21
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
