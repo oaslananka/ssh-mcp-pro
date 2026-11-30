@@ -1,3 +1,4 @@
+import type { NativeContainment } from "./agent-systemd-containment.js";
 import { openLocalRuntimeDriver } from "./agent-local-runtime-driver.js";
 import { RuntimeSupervisor } from "./agent-update-supervisor.js";
 import type { StagedReference } from "./agent-update-journal.js";
@@ -74,6 +75,7 @@ interface LocalSupervisorOptions {
   deviceId: string;
   baseline: StagedReference;
   verification?: SupervisorVerification;
+  containment?: NativeContainment;
   signal: AbortSignal;
   report: (state: ServiceState) => void;
   pause?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -89,6 +91,7 @@ export async function runLocalSupervisor(options: LocalSupervisorOptions): Promi
     options.deviceId,
     options.baseline,
     options.verification,
+    options.containment,
   );
   try {
     const supervisor = new RuntimeSupervisor(
@@ -97,8 +100,16 @@ export async function runLocalSupervisor(options: LocalSupervisorOptions): Promi
       driver.enrollment.deviceId,
       driver.enrollment.controlPlanePublicKeyPem,
     );
-    await runSupervisorService(supervisor, options.signal, options.report, options.pause);
+    await runSupervisorService(
+      supervisor,
+      options.signal,
+      (state) => {
+        if (state !== "stopped") options.report(state);
+      },
+      options.pause,
+    );
   } finally {
     driver.close();
   }
+  options.report("stopped");
 }

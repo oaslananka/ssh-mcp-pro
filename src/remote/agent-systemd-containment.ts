@@ -1,0 +1,137 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+
+export type SystemdScope = "user" | "system";
+export interface NativeContainment {
+  assertIdle(): void;
+  assertRelease(): void;
+}
+interface SystemdEvidence {
+  pid: number;
+  invocation: string | undefined;
+  show(scope: SystemdScope, unit: string): string;
+  membership(): string;
+  processes(group: string): string;
+}
+const propertyNames = [
+  "Id",
+  "LoadState",
+  "ActiveState",
+  "MainPID",
+  "ControlGroup",
+  "InvocationID",
+  "KillMode",
+  "Delegate",
+  "Restart",
+  "ExitType",
+  "SendSIGKILL",
+  "KillSignal",
+];
+
+function nativeEvidence(): SystemdEvidence {
+  if (process.platform !== "linux") throw new Error("Native systemd containment requires Linux");
+  return {
+    pid: process.pid,
+    invocation: process.env.INVOCATION_ID,
+    show(scope, unit) {
+      return execFileSync(
+        "/usr/bin/systemctl",
+        [
+          "--" + scope,
+          "show",
+          "--no-pager",
+          ...propertyNames.map((name) => "--property=" + name),
+          "--",
+          unit,
+        ],
+        {
+          encoding: "utf8",
+          timeout: 5_000,
+          maxBuffer: 64 * 1024,
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      );
+    },
+    membership: () => readFileSync("/proc/self/cgroup", "utf8"),
+    processes(group) {
+      const directory = join("/sys/fs/cgroup", group);
+      // Delegated or nested groups cannot be treated as an empty flat service.
+      if (readdirSync(directory, { withFileTypes: true }).some((entry) => entry.isDirectory()))
+        throw new Error("Nested cgroup prevents proof of native containment");
+      return readFileSync(join(directory, "cgroup.procs"), "utf8");
+    },
+  };
+}
+
+function parseProperties(text: string): Map<string, string> {
+  return new Map(
+    text
+      .trim()
+      .split(/\r?\n/u)
+      .map((line) => {
+        const separator = line.indexOf("=");
+        if (separator < 1) throw new Error("Invalid systemd ownership evidence");
+        return [line.slice(0, separator), line.slice(separator + 1)];
+      }),
+  );
+}
+
+function validateGroup(group: string, unit: string): boolean {
+  return (
+    group.startsWith("/") &&
+    group.endsWith("/" + unit) &&
+    group
+      .slice(1)
+      .split("/")
+      .every(
+        (segment) => /^[a-zA-Z0-9_.@-]+$/u.test(segment) && segment !== "." && segment !== "..",
+      )
+  );
+}
+
+/** Refuses to infer process exit from a PID or stale lease. This proves only
+ * ownership of the current non-delegated cgroup; migration must separately
+ * rule out legacy agents outside it. */
+export function createSystemdContainment(
+  scope: SystemdScope,
+  unit: string,
+  evidence: SystemdEvidence = nativeEvidence(),
+): NativeContainment {
+  if (!/^[a-zA-Z0-9_.@-]+\.service$/u.test(unit) || !["user", "system"].includes(scope))
+    throw new Error("Invalid native service identity");
+  function assertIdle(stopping = false): void {
+    const props = parseProperties(evidence.show(scope, unit));
+    const group = props.get("ControlGroup") ?? "";
+    const member = evidence.membership().trim();
+    if (
+      !evidence.invocation ||
+      !/^[a-f0-9]{32}$/u.test(evidence.invocation) ||
+      props.get("Id") !== unit ||
+      props.get("LoadState") !== "loaded" ||
+      !(stopping ? ["active", "activating", "deactivating"] : ["active", "activating"]).includes(
+        props.get("ActiveState") ?? "",
+      ) ||
+      props.get("MainPID") !== String(evidence.pid) ||
+      props.get("InvocationID") !== evidence.invocation ||
+      !validateGroup(group, unit) ||
+      member !== "0::" + group
+    )
+      throw new Error("Cannot establish native systemd ownership");
+    const required = {
+      KillMode: "mixed",
+      Delegate: "no",
+      Restart: "no",
+      ExitType: "main",
+      SendSIGKILL: "yes",
+      KillSignal: "15",
+    };
+    if (Object.entries(required).some(([key, value]) => props.get(key) !== value))
+      throw new Error("Unsafe native systemd containment settings");
+    const pids = evidence.processes(group).trim().split(/\s+/u);
+    if (pids.length !== 1 || pids[0] !== String(evidence.pid))
+      throw new Error("Native service has a remaining process or uncertain cgroup membership");
+  }
+  assertIdle();
+  return { assertIdle: () => assertIdle(), assertRelease: () => assertIdle(true) };
+}

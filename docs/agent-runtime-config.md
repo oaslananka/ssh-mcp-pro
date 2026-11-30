@@ -131,3 +131,27 @@ lease still require platform-specific validation. Online verification remains
 the default; explicitly selected offline recovery re-verifies only retained
 evidence for the recorded active runtime and still requires a signed control
 plane connection to report readiness.
+
+### Linux native ownership (development-stage)
+
+The internal Linux user-service launcher is restricted to the existing
+ssh-mcp-pro-agent.service unit under systemd with unified cgroup v2. It
+requires the current process to be the actual unit main process, a matching
+invocation ID and cgroup membership, no delegated or nested cgroup, and
+KillMode=mixed, Restart=no, ExitType=main, SendSIGKILL=yes and SIGTERM as
+the stop signal. It refuses to start if a system-scope agent unit exists.
+The local driver rechecks native ownership and remaining processes before
+launch and before releasing its protected lease. A stopping unit may
+release ownership only after the other processes have exited.
+
+The internal supervise-systemd entrypoint takes an exact device ID and
+staged version, SHA-256 and source commit; offline recovery is explicit.
+It does not install, edit or enable a unit, terminate another agent,
+or automatically reclaim a stale lease. A native migration must establish
+that the old agent and any separately started or escaped processes are
+stopped, and preserve the existing enrollment. The cgroup check proves
+only containment of processes inside the current unit, not absence of
+arbitrary processes outside that unit. Do not switch an existing service
+to this entrypoint until the signed runtime release and migration procedure
+are validated. Windows, macOS and Linux system-scope migration are not
+implemented by this launcher.

@@ -142,3 +142,41 @@ test("allows policy changes without treating them as enrollment replacement", as
     f.cleanup();
   }
 }, 45_000);
+
+test("native containment is checked before opening, launching and releasing a local runtime", async () => {
+  const f = await fixture();
+  try {
+    const containment = { assertIdle: vi.fn(), assertRelease: vi.fn() };
+    containment.assertIdle.mockImplementationOnce(() => {
+      throw new Error("native orphan");
+    });
+    await expect(
+      openLocalRuntimeDriver(f.config, "agt_fixture", baseline, f.verify, containment),
+    ).rejects.toThrow("native orphan");
+    const driver = await openLocalRuntimeDriver(
+      f.config,
+      "agt_fixture",
+      baseline,
+      f.verify,
+      containment,
+    );
+    try {
+      const prepared = await driver.prepare(baseline);
+      containment.assertIdle.mockImplementationOnce(() => {
+        throw new Error("native orphan");
+      });
+      await expect(prepared.launch("a".repeat(43))).rejects.toThrow("native orphan");
+      containment.assertRelease.mockImplementationOnce(() => {
+        throw new Error("native orphan");
+      });
+      expect(() => driver.close()).toThrow("native orphan");
+      await expect(
+        openLocalRuntimeDriver(f.config, "agt_fixture", baseline, f.verify, containment),
+      ).rejects.toThrow(/lease/i);
+    } finally {
+      driver.close();
+    }
+  } finally {
+    f.cleanup();
+  }
+}, 45_000);

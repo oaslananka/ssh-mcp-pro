@@ -1,3 +1,4 @@
+import type { NativeContainment } from "./agent-systemd-containment.js";
 import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
 import { fork, type ChildProcess } from "node:child_process";
 import { dirname, resolve } from "node:path";
@@ -30,6 +31,7 @@ export async function openLocalRuntimeDriver(
   deviceId: string,
   baseline: StagedReference,
   verification: SupervisorVerification = { mode: "online" },
+  containment?: NativeContainment,
 ): Promise<
   RuntimeDriver & {
     journal: RuntimeUpdateJournal;
@@ -37,6 +39,7 @@ export async function openLocalRuntimeDriver(
     close(): void;
   }
 > {
+  containment?.assertIdle();
   const config = resolve(configPath);
   const store = await openSupervisorStore(config, deviceId, baseline, verification);
   let child: ChildProcess | undefined;
@@ -50,6 +53,7 @@ export async function openLocalRuntimeDriver(
   const driver: RuntimeDriver = {
     async ensureExclusive() {
       assertIdle();
+      containment?.assertIdle();
     },
     async prepare(reference) {
       if (closed) throw new Error("Local supervisor is closed");
@@ -94,6 +98,7 @@ export async function openLocalRuntimeDriver(
             )
               throw new Error("Prepared runtime integrity or identity changed");
             store.assertOwned();
+            containment?.assertIdle();
             child = fork(stage.runtimePath, ["run"], {
               execPath: process.execPath,
               execArgv: [],
@@ -116,6 +121,7 @@ export async function openLocalRuntimeDriver(
     enrollment: store.enrollment,
     close() {
       assertIdle();
+      containment?.assertRelease();
       store.close();
       closed = true;
     },

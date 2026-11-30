@@ -8,11 +8,14 @@ import {
 
 import { runSupervisedChild } from "./remote/agent-supervised-child.js";
 import { retryableTransportExitCode } from "./remote/agent-runtime-exit.js";
+import { runSystemdSupervisor } from "./remote/agent-systemd-supervisor.js";
 
 try {
   const args = process.argv.slice(2);
   const nonce = process.env.SSHAUTOMATOR_SUPERVISOR_NONCE;
-  if (nonce !== undefined && args.length === 1 && args[0] === "run") {
+  if (args[0] === "supervise-systemd" && nonce === undefined) {
+    await runSystemdSupervisor(args.slice(1));
+  } else if (nonce !== undefined && args.length === 1 && args[0] === "run") {
     await runSupervisedChild((state) => runAgentCli(args, state), nonce);
   } else {
     await runAgentCliWithReconnect(args);
