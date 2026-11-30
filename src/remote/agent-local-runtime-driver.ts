@@ -30,7 +30,13 @@ export async function openLocalRuntimeDriver(
   deviceId: string,
   baseline: StagedReference,
   verification: SupervisorVerification = { mode: "online" },
-): Promise<RuntimeDriver & { journal: RuntimeUpdateJournal; close(): void }> {
+): Promise<
+  RuntimeDriver & {
+    journal: RuntimeUpdateJournal;
+    enrollment: ReturnType<typeof readSupervisorEnrollment>;
+    close(): void;
+  }
+> {
   const config = resolve(configPath);
   const store = await openSupervisorStore(config, deviceId, baseline, verification);
   let child: ChildProcess | undefined;
@@ -107,6 +113,7 @@ export async function openLocalRuntimeDriver(
   return {
     ...driver,
     journal: store.journal,
+    enrollment: store.enrollment,
     close() {
       assertIdle();
       store.close();

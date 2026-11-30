@@ -1,8 +1,13 @@
 #!/usr/bin/env node
 
-import { runAgentCli, runAgentCliWithReconnect } from "./remote/agent-cli.js";
+import {
+  runAgentCli,
+  runAgentCliWithReconnect,
+  RetryableAgentTransportError,
+} from "./remote/agent-cli.js";
 
 import { runSupervisedChild } from "./remote/agent-supervised-child.js";
+import { retryableTransportExitCode } from "./remote/agent-runtime-exit.js";
 
 try {
   const args = process.argv.slice(2);
@@ -15,5 +20,10 @@ try {
 } catch (error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
   process.stderr.write(`${message}\n`);
-  process.exit(1);
+  process.exit(
+    process.env.SSHAUTOMATOR_SUPERVISOR_NONCE !== undefined &&
+      error instanceof RetryableAgentTransportError
+      ? retryableTransportExitCode
+      : 1,
+  );
 }

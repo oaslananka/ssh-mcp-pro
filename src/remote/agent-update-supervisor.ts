@@ -1,4 +1,5 @@
 import { randomToken } from "./crypto.js";
+import { RuntimeTransportExitError, type RuntimeExit } from "./agent-runtime-exit.js";
 import { AgentReadyTracker } from "./agent-ready-proof.js";
 import type {
   RuntimeUpdateJournal,
@@ -9,6 +10,7 @@ import type {
 export interface RuntimeProcess {
   /** Must resolve with the server proof or reject on exit/timeout. */
   ready(): Promise<unknown>;
+  waitForExit(signal: AbortSignal): Promise<RuntimeExit | null>;
   /** "busy" leaves the process running; "stopped" requires observed exit. */
   drainAndStop(): Promise<"busy" | "stopped">;
 }
@@ -79,8 +81,17 @@ export class RuntimeSupervisor {
       host: { hostname: "supervised", os: "unknown", arch: "unknown", platform: "unknown" },
       signature: "",
     });
-    if (tracker.accept(await this.current.ready()) !== "verified")
-      throw new Error("Runtime readiness proof did not authenticate");
+    try {
+      if (tracker.accept(await this.current.ready()) !== "verified")
+        throw new Error("Runtime readiness proof did not authenticate");
+    } catch (error) {
+      // The adapter raises this only after observing exit with the dedicated code.
+      if (error instanceof RuntimeTransportExitError) {
+        this.current = undefined;
+        this.confirmed = false;
+      }
+      throw error;
+    }
   }
 
   private async stopCurrent(): Promise<"busy" | "stopped"> {
@@ -101,6 +112,18 @@ export class RuntimeSupervisor {
       await this.launch(await this.prepare(state.active));
       if (state.pending) this.journal.abort(state.pending.id, "interrupted");
       this.confirmed = true;
+    });
+  }
+
+  async waitForExit(signal: AbortSignal): Promise<RuntimeExit | null> {
+    return this.exclusive(async () => {
+      if (!this.current || !this.confirmed) throw new Error("No confirmed runtime is running");
+      const exit = await this.current.waitForExit(signal);
+      if (exit !== null) {
+        this.current = undefined;
+        this.confirmed = false;
+      }
+      return exit;
     });
   }
 

@@ -111,3 +111,23 @@ new actions, allows already accepted work to finish, waits for managed processes
 to exit, then closes its connection. The persistent supervisor lease is not
 automatically reclaimed. Native process containment and stale-lease recovery
 are still required for crash scenarios in which a process does not exit.
+
+### Local supervisor connection lifecycle
+
+The internal service entrypoint opens the protected enrollment-bound journal
+and starts only its recorded active runtime. It reports readiness only after
+a fresh signed server proof. An observed child exit with the dedicated
+retryable transport status triggers a restart with a new challenge and
+bounded exponential backoff (one to thirty seconds). An invalid proof,
+failed artifact verification, policy rejection or unknown exit is terminal
+rather than an automatic restart. A local shutdown requests a graceful
+drain, waits for active work and observes child exit before releasing the
+persistent lease. It does not authorize a new runtime selection.
+
+This is an internal foreground service runner, not an installed native
+service. Existing legacy agents must not be started alongside it. Native
+ownership, orphan containment, service migration, and recovery of a stale
+lease still require platform-specific validation. Online verification remains
+the default; explicitly selected offline recovery re-verifies only retained
+evidence for the recorded active runtime and still requires a signed control
+plane connection to report readiness.

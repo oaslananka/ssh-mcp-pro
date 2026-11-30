@@ -1,5 +1,10 @@
 import type { ChildProcess } from "node:child_process";
 import type { RuntimeProcess } from "./agent-update-supervisor.js";
+import {
+  retryableTransportExitCode,
+  RuntimeTransportExitError,
+  type RuntimeExit,
+} from "./agent-runtime-exit.js";
 
 function hasType(message: unknown, type: string): message is Record<string, unknown> {
   return !!message && typeof message === "object" && "type" in message && message.type === type;
@@ -52,19 +57,42 @@ function waitForChild<T>(
   });
 }
 
+function observeExit(child: ChildProcess): Promise<RuntimeExit> {
+  return new Promise((resolve, reject) => {
+    const finish = () => {
+      child.off("exit", finish);
+      child.off("error", failure);
+      resolve({ code: child.exitCode, signal: child.signalCode });
+    };
+    const failure = () => {
+      child.off("exit", finish);
+      child.off("error", failure);
+      reject(new Error("Supervised process exit is uncertain"));
+    };
+    child.once("exit", finish);
+    child.once("error", failure);
+    if (exited(child)) finish();
+  });
+}
+
 /** Adapts an already spawned, trusted child. Native service containment and
  * verified executable selection are the responsibility of the driver. */
 export class IpcRuntimeProcess implements RuntimeProcess {
   private readonly readiness: Promise<unknown>;
+  private readonly exit: Promise<RuntimeExit>;
   constructor(
     private readonly child: ChildProcess,
     private readonly timeoutMs = 30_000,
   ) {
+    this.exit = observeExit(child);
+    void this.exit.catch(() => undefined);
     this.readiness = waitForChild(
       child,
       timeoutMs,
       (message) => (hasType(message, "supervisor.ready") ? message.proof : undefined),
       () => {
+        if (child.exitCode === retryableTransportExitCode && child.signalCode === null)
+          throw new RuntimeTransportExitError();
         throw new Error("Runtime exited before readiness");
       },
     );
@@ -73,6 +101,17 @@ export class IpcRuntimeProcess implements RuntimeProcess {
   ready(): Promise<unknown> {
     return this.readiness;
   }
+  waitForExit(signal: AbortSignal): Promise<RuntimeExit | null> {
+    if (signal.aborted) return Promise.resolve(null);
+    return new Promise((resolve, reject) => {
+      const abort = () => resolve(null);
+      signal.addEventListener("abort", abort, { once: true });
+      void this.exit
+        .then(resolve, reject)
+        .finally(() => signal.removeEventListener("abort", abort));
+    });
+  }
+
   async drainAndStop(): Promise<"busy" | "stopped"> {
     if (exited(this.child)) return "stopped";
     if (!this.child.connected) throw new Error("Runtime IPC unavailable; exit is uncertain");

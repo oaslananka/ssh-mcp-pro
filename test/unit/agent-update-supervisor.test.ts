@@ -52,6 +52,7 @@ function fixture() {
             if (failure === "baseline" && version === baseline.version) proof.signature = "bad";
             return proof;
           },
+          waitForExit: async () => null,
           drainAndStop: async () => {
             events.push("stop:" + version);
             if (failure === "busy" && version === baseline.version) return "busy";
