@@ -215,13 +215,14 @@ function inventoryPackage(
   pkg: string,
   destination: string | undefined,
   privatePath: boolean,
+  nodeName = "node",
 ) {
   const inventory: Inventory = { hash: createHash("sha256"), files: 0, bytes: 0, entries: 0 };
   hashFile(
     node,
-    destination ? join(destination, "node") : undefined,
+    destination ? join(destination, nodeName) : undefined,
     inventory,
-    "node",
+    nodeName,
     privatePath,
   );
   walk(pkg, pkg, destination ? join(destination, "package") : undefined, inventory, privatePath);
@@ -339,6 +340,8 @@ export function verifyLegacySource(
 
 /** Retain a complete reconstructed npm project, not only the agent's package
  * subtree. Hoisted dependencies and evidence are part of the inventory. */
+export const reconstructedNodeName = process.platform === "win32" ? "node.exe" : "node";
+
 export function retainReconstructedTree(destination: string, node: string, project: string) {
   canonicalDirectory(dirname(destination), true);
   canonicalDirectory(project, false);
@@ -352,8 +355,8 @@ export function retainReconstructedTree(destination: string, node: string, proje
       throw new Error("Existing reconstructed package requires explicit recovery");
     throw error;
   }
-  const copied = inventoryPackage(node, project, destination, false);
-  const current = inventoryPackage(node, project, undefined, false);
+  const copied = inventoryPackage(node, project, destination, false, reconstructedNodeName);
+  const current = inventoryPackage(node, project, undefined, false, reconstructedNodeName);
   const retained = inspectReconstructedTree(destination);
   if (copied.sha256 !== current.sha256 || copied.sha256 !== retained.sha256)
     throw new Error("Reconstructed package changed during retention");
@@ -365,9 +368,9 @@ export function retainReconstructedTree(destination: string, node: string, proje
 export function inspectReconstructedTree(destination: string) {
   canonicalDirectory(destination, true);
   const project = join(destination, "package");
-  const node = join(destination, "node");
+  const node = join(destination, reconstructedNodeName);
   checkRunnableLayout(node, join(project, "node_modules", "ssh-mcp-pro"), true);
-  return inventoryPackage(node, project, undefined, true);
+  return inventoryPackage(node, project, undefined, true, reconstructedNodeName);
 }
 
 export function readLegacyPrivateFile(path: string, limit: number, privatePath = true): Buffer {

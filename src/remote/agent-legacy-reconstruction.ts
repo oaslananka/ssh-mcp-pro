@@ -1,3 +1,4 @@
+import { assertWindowsOwnedTree } from "./agent-windows-tree-permissions.js";
 import {
   captureRegistrySignatures,
   verifyRetainedRegistrySignatures,
@@ -12,6 +13,7 @@ import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
 import {
   inspectReconstructedTree,
+  reconstructedNodeName,
   retainReconstructedTree,
   readLegacyPrivateFile,
   syncLegacyDirectory,
@@ -214,6 +216,7 @@ function readLock(path: string): Buffer {
 }
 const installFlags = [
   "--ignore-scripts",
+  "--bin-links=false",
   "--allow-directory=none",
   "--allow-file=none",
   "--allow-git=none",
@@ -361,13 +364,17 @@ export function verifyReconstructedLegacy(configPath: string) {
   ]);
   const enrolled = readSupervisorEnrollment(config);
   const manifest = readManifest(path);
-  if (readdirSync(target).sort().join(",") !== "manifest.json,node,package")
+  if (
+    readdirSync(target).sort().join(",") !==
+    ["manifest.json", reconstructedNodeName, "package"].join(",")
+  )
     throw new Error("Legacy reconstruction integrity mismatch");
   if (
     enrolled.deviceId !== manifest.deviceId ||
     enrolled.fingerprint !== manifest.enrollmentFingerprint
   )
     throw new Error("Reconstruction enrollment binding mismatch");
+  if (process.platform === "win32") assertWindowsOwnedTree(target, "private");
   const inventory = inspectReconstructedTree(target);
   if (
     inventory.sha256 !== manifest.sha256 ||

@@ -1,0 +1,198 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { join } from "node:path";
+import { z } from "zod";
+import type { WindowsTaskAction } from "./agent-windows-install.js";
+
+const actionSchema = z.strictObject({
+  execute: z.string().min(1).max(32767),
+  arguments: z.string().max(30000),
+});
+const snapshotSchema = z.strictObject({
+  action: actionSchema,
+  state: z.enum(["Ready", "Running", "Disabled"]),
+  enabled: z.boolean(),
+  enginePid: z.number().int().nonnegative(),
+  definition: z.string().min(1).max(1398104),
+});
+export type WindowsTaskSnapshot = z.infer<typeof snapshotSchema> & { definitionSha256: string };
+export type WindowsLegacyIdentity = { node: string; entry: string };
+const taskScript = String.raw`
+$ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
+$req=ConvertFrom-Json $env:SSH_MCP_TASK_MAINTENANCE
+$name=$req.name
+function Current-Task {
+ $task=Get-ScheduledTask -TaskName $name -TaskPath '\'
+ $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+ $account=[Security.Principal.NTAccount]::new($task.Principal.UserId)
+ if($account.Translate([Security.Principal.SecurityIdentifier]).Value -ne $sid -or $task.Principal.LogonType -ne 3 -or $task.Principal.RunLevel -ne 0 -or @($task.Actions).Count -ne 1){throw 'Unexpected task principal or actions'}
+ if($task.Actions[0].WorkingDirectory){throw 'Unexpected task working directory'}
+ return $task
+}
+function Definition {
+ return [Text.Encoding]::UTF8.GetBytes((Export-ScheduledTask -TaskName $name -TaskPath '\'))
+}
+function Digest([byte[]]$bytes){
+ $hash=[Security.Cryptography.SHA256]::Create()
+ try{return [BitConverter]::ToString($hash.ComputeHash($bytes)).Replace('-','').ToLowerInvariant()}finally{$hash.Dispose()}
+}
+function Instances {
+ $s=New-Object -ComObject Schedule.Service
+ $s.Connect()
+ return @($s.GetRunningTasks(0)|Where-Object {$_.Path -eq ('\'+$name)})
+}
+function Require-Expected {
+ $task=Current-Task
+ if((Digest (Definition)) -cne $req.digest){throw 'Native task definition changed'}
+ return $task
+}
+function Assert-Stopped($task){
+ if($task.Settings.Enabled -or @(Instances).Count -ne 0 -or $task.State -ne 'Disabled'){throw 'Task is not exclusively stopped and disabled'}
+}
+function Find-Tree([int]$engine){
+ $all=@(Get-CimInstance Win32_Process)
+ $root=@($all|Where-Object ProcessId -eq $engine)
+ if($root.Count -ne 1){throw 'Task engine process unavailable'}
+ $tree=[Collections.Generic.List[object]]::new()
+ $tree.Add($root[0])
+ for($i=0;$i -lt $tree.Count;$i++){
+  if($tree.Count -gt 256){throw 'Task process tree exceeds bound'}
+  foreach($child in ($all|Where-Object ParentProcessId -eq $tree[$i].ProcessId)){
+   if($child.CreationDate -lt $tree[$i].CreationDate){continue}
+   if($tree.ProcessId -contains $child.ProcessId){throw 'Invalid task process tree'}
+   $tree.Add($child)
+  }
+ }
+ return $tree.ToArray()
+}
+function Check-Legacy($tree,$task){
+ $engine=$tree[0]
+ $cmd=Join-Path $env:SystemRoot 'System32\cmd.exe'
+ $console=Join-Path $env:SystemRoot 'System32\conhost.exe'
+ if($engine.ExecutablePath -ine $cmd -or $engine.CommandLine -ine ('"cmd.exe" '+$task.Actions[0].Arguments)){throw 'Legacy task engine identity changed'}
+ $agent=@($tree|Where-Object {$_.ExecutablePath -ieq $req.legacy.node})
+ if($agent.Count -ne 1 -or $agent[0].ParentProcessId -ne $engine.ProcessId){throw 'Legacy agent process identity unavailable'}
+ $line=[regex]::Match($agent[0].CommandLine,'^(?:"node"|node|"[^"]+\\node\.exe")\s+"([^"]+)"\s+run\s*$',[Text.RegularExpressions.RegexOptions]::IgnoreCase)
+ if(-not $line.Success -or [IO.Path]::GetFullPath($line.Groups[1].Value) -ine $req.legacy.entry){throw 'Legacy agent command differs from expected entry'}
+ foreach($p in $tree){
+  if($p.ProcessId -eq $engine.ProcessId -or $p.ProcessId -eq $agent[0].ProcessId){continue}
+  if($p.ExecutablePath -ine $console){throw 'Legacy task has active or unsupported child work'}
+ }
+}
+function Stop-Exact {
+ $task=Require-Expected
+ $instances=@(Instances)
+ if($instances.Count -gt 1 -or ($instances.Count -eq 0 -and $task.State -eq 'Running')){throw 'Task instance cannot be established'}
+ $engine=if($instances.Count -eq 1){[int]$instances[0].EnginePID}else{0}
+ if($engine -ne $req.enginePid){throw 'Task instance changed'}
+ $handles=[Collections.Generic.List[Diagnostics.Process]]::new()
+ try{
+  if($instances.Count -eq 1){
+   $tree=@(Find-Tree $instances[0].EnginePID)
+   if($req.legacy){Check-Legacy $tree $task}
+   elseif($tree[0].ExecutablePath -ine $task.Actions[0].Execute){throw 'Trial task engine identity changed'}
+   foreach($entry in $tree){
+    $p=[Diagnostics.Process]::GetProcessById($entry.ProcessId)
+    $null=$p.Handle
+    if($p.HasExited -or [Math]::Abs(($p.StartTime-$entry.CreationDate).TotalSeconds) -gt 2 -or $p.MainModule.FileName -ine $entry.ExecutablePath){$p.Dispose();throw 'Task process identity changed'}
+    $handles.Add($p)
+   }
+  }
+  $null=Require-Expected
+  if($task.Settings.Enabled){Disable-ScheduledTask -TaskName $name -TaskPath '\' | Out-Null}
+  if($instances.Count -eq 1){Stop-ScheduledTask -TaskName $name -TaskPath '\'}
+  foreach($p in $handles){if(-not $p.WaitForExit(15000)){throw 'Captured task process did not exit'}}
+  Assert-Stopped (Current-Task)
+ }finally{foreach($p in $handles){$p.Dispose()}}
+}
+switch($req.operation){
+ 'capture' {
+  $task=Current-Task
+  $instances=@(Instances)
+  if($instances.Count -gt 1){throw 'Multiple task instances'}
+  $engine=if($instances.Count -eq 1){[int]$instances[0].EnginePID}else{0}
+  @{action=@{execute=[string]$task.Actions[0].Execute;arguments=[string]$task.Actions[0].Arguments};state=$task.State.ToString();enabled=[bool]$task.Settings.Enabled;enginePid=$engine;definition=[Convert]::ToBase64String((Definition))}|ConvertTo-Json -Compress
+ }
+ 'stop' {Stop-Exact}
+ 'replace' {
+  $task=Require-Expected
+  Assert-Stopped $task
+  $action=ConvertFrom-Json $env:SSH_MCP_TASK_REPLACEMENT
+  $new=New-ScheduledTaskAction -Execute $action.execute -Argument $action.arguments
+  $settings=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -StartWhenAvailable -MultipleInstances IgnoreNew
+  $settings.Enabled=$false
+  Set-ScheduledTask -TaskName $name -TaskPath '\' -Action $new -Settings $settings | Out-Null
+  $after=Current-Task
+  Assert-Stopped $after
+  if($after.Actions[0].Execute -cne $action.execute -or $after.Actions[0].Arguments -cne $action.arguments){throw 'Native task selection not confirmed'}
+ }
+ 'start' {
+  $task=Require-Expected
+  Assert-Stopped $task
+  Enable-ScheduledTask -TaskName $name -TaskPath '\' | Out-Null
+  $after=Current-Task
+  if($after.State -eq 'Ready'){Start-ScheduledTask -TaskName $name -TaskPath '\'}
+  elseif($after.State -ne 'Running'){throw 'Native task start not confirmed'}
+ }
+ default {throw 'Unknown task maintenance operation'}
+}
+`;
+export function createWindowsTaskMaintenance(name = "ssh-mcp-pro-agent") {
+  if (process.platform !== "win32" || !process.env.SystemRoot)
+    throw new Error("Windows task maintenance requires Windows");
+  if (name !== "ssh-mcp-pro-agent" && !/^ssh-mcp-pro-fixture-[a-f0-9-]{36}$/u.test(name))
+    throw new Error("Unsupported native task name");
+  const shell = join(
+    process.env.SystemRoot,
+    "System32",
+    "WindowsPowerShell",
+    "v1.0",
+    "powershell.exe",
+  );
+  function operation(
+    operation: string,
+    digest?: string,
+    legacy?: WindowsLegacyIdentity,
+    replacement?: WindowsTaskAction,
+    enginePid?: number,
+  ) {
+    return execFileSync(
+      shell,
+      ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", taskScript],
+      {
+        env: {
+          ...process.env,
+          SSH_MCP_TASK_MAINTENANCE: JSON.stringify({ name, operation, digest, legacy, enginePid }),
+          SSH_MCP_TASK_REPLACEMENT: replacement
+            ? JSON.stringify(actionSchema.parse(replacement))
+            : "",
+        },
+        timeout: 60_000,
+        maxBuffer: 2 * 1024 * 1024,
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "pipe"],
+        encoding: "utf8",
+      },
+    ).trim();
+  }
+  function capture(): WindowsTaskSnapshot {
+    const state = snapshotSchema.parse(JSON.parse(operation("capture")));
+    const bytes = Buffer.from(state.definition, "base64");
+    if (bytes.length > 1024 * 1024 || bytes.toString("base64") !== state.definition)
+      throw new Error("Invalid native task definition");
+    return { ...state, definitionSha256: createHash("sha256").update(bytes).digest("hex") };
+  }
+  return {
+    capture,
+    stop: (snapshot: WindowsTaskSnapshot, legacy?: WindowsLegacyIdentity) => {
+      operation("stop", snapshot.definitionSha256, legacy, undefined, snapshot.enginePid);
+    },
+    replace: (snapshot: WindowsTaskSnapshot, action: WindowsTaskAction) => {
+      operation("replace", snapshot.definitionSha256, undefined, action);
+    },
+    start: (snapshot: WindowsTaskSnapshot) => {
+      operation("start", snapshot.definitionSha256);
+    },
+  };
+}

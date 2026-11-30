@@ -1,4 +1,12 @@
 import {
+  inspectWindowsLegacyMigration,
+  migrateWindowsLegacyTask,
+} from "./agent-windows-migration-native.js";
+import {
+  createWindowsReconstructionTools,
+  windowsGhAttestationCommand,
+} from "./agent-trusted-windows-tools.js";
+import {
   createWindowsTaskController,
   installFreshWindowsSupervisor,
 } from "./agent-windows-install.js";
@@ -221,7 +229,9 @@ export async function prepareAgentMigration(
 async function reconstructLegacyRelease(config: string, version: string) {
   if (compareAgentVersion(version, version) !== "same_as_server")
     throw new Error("Unknown or non-stable legacy version");
-  const tools = createLinuxReconstructionTools();
+  const windows = process.platform === "win32";
+  const tools = windows ? createWindowsReconstructionTools() : createLinuxReconstructionTools();
+  const command = windows ? windowsGhAttestationCommand : systemGhAttestationCommand;
   return prepareReconstructedLegacy(config, version, {
     ...tools,
     async acquire(exactVersion) {
@@ -235,7 +245,7 @@ async function reconstructLegacyRelease(config: string, version: string) {
             sha256,
             sourceSha,
             fetcher,
-            systemGhAttestationCommand,
+            command,
           );
           retained.bytes = await readFile(file);
         },
@@ -286,6 +296,24 @@ async function upgradeExistingSystemd(configPath: string, legacyVersion: string)
   };
 }
 
+async function upgradeExistingWindows(configPath: string, legacyVersion: string) {
+  inspectWindowsLegacyMigration(configPath, legacyVersion);
+  const config = resolve(configPath);
+  const fallback = pathExists(join(dirname(config), "legacy-reconstruction"))
+    ? verifyReconstructedLegacy(config)
+    : await reconstructLegacyRelease(config, legacyVersion);
+  if (fallback.version !== legacyVersion)
+    throw new Error("Retained fallback version does not match requested legacy version");
+  const prepared = await prepareAgentMigration(
+    config,
+    legacyVersion,
+    fetch,
+    (file, sha, source, fetcher) =>
+      verifyPublicReleaseAttestation(file, sha, source, fetcher, windowsGhAttestationCommand),
+  );
+  return migrateWindowsLegacyTask(config, legacyVersion, prepared.baseline);
+}
+
 export async function runAgentUpdateCommand(
   argv: string[],
   installedVersion: string,
@@ -300,7 +328,7 @@ export async function runAgentUpdateCommand(
       ? verifyLegacyRelease(argv[2])
       : reconstructLegacyRelease(configPath, argv[2]);
   }
-  if (argv[1] === "upgrade-systemd") {
+  if (argv[1] === "upgrade-systemd" || argv[1] === "upgrade-windows") {
     if (
       argv.length !== 4 ||
       argv[2] !== "--maintenance" ||
@@ -308,9 +336,11 @@ export async function runAgentUpdateCommand(
       compareAgentVersion(argv[3], argv[3]) !== "same_as_server"
     )
       throw new Error(
-        "Usage: ssh-mcp-pro-agent update upgrade-systemd --maintenance INSTALLED_VERSION",
+        "Usage: ssh-mcp-pro-agent update upgrade-systemd|upgrade-windows --maintenance INSTALLED_VERSION",
       );
-    return upgradeExistingSystemd(configPath, argv[3]);
+    return argv[1] === "upgrade-windows"
+      ? upgradeExistingWindows(configPath, argv[3])
+      : upgradeExistingSystemd(configPath, argv[3]);
   }
   if (argv[1] === "migrate-systemd") {
     if (argv.length !== 7 || argv[2] !== "--maintenance")

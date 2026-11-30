@@ -136,3 +136,57 @@ export async function runWindowsSupervisor(
     stopWatching();
   }
 }
+
+/** Run a verified reconstructed legacy runtime in the same native job
+ * containment. Its old readiness acknowledgement is not a signed new proof. */
+export function buildWindowsLegacyTaskHost(
+  nodePath: string,
+  entryPath: string,
+  configPath: string,
+  deviceId: string,
+  systemRoot: string,
+) {
+  if (!/^[a-zA-Z0-9_-]{1,256}$/u.test(deviceId)) throw new Error("Invalid legacy device identity");
+  const node = localPath(nodePath, "node.exe");
+  const entry = localPath(entryPath, "agent-bin.js");
+  const config = localPath(configPath);
+  const marker = win32.join(win32.dirname(config), "windows-legacy-ready.json");
+  const command = [
+    windowsJobCompile,
+    '$env:SSHAUTOMATOR_JOB_NAME="Local\\ssh-mcp-pro-"+[guid]::NewGuid().ToString("N")',
+    "[SshMcpNativeJob]::EnterHost($env:SSHAUTOMATOR_JOB_NAME)",
+    "Remove-Item Env:NODE_OPTIONS,Env:NODE_PATH,Env:SSHAUTOMATOR_SUPERVISOR_NONCE -ErrorAction SilentlyContinue",
+    "$env:SSHAUTOMATOR_AGENT_CONFIG=" + quote(config),
+    "$marker=" + quote(marker),
+    "$device=" + quote(deviceId),
+    "$temp=$marker+'.'+[guid]::NewGuid().ToString('N')+'.tmp'",
+    "$ErrorActionPreference='Continue'",
+    "try {",
+    "  Remove-Item -LiteralPath $marker -ErrorAction SilentlyContinue",
+    "  & " + [node, entry, "run"].map(quote).join(" ") + " 2>&1 | ForEach-Object {",
+    "    $line=[string]$_",
+    "    if($line -ceq ('Agent connected: '+$device)){",
+    "      $state=@{deviceId=$device;hostPid=$PID;jobName=$env:SSHAUTOMATOR_JOB_NAME}|ConvertTo-Json -Compress",
+    "      [IO.File]::WriteAllText($temp,$state,[Text.UTF8Encoding]::new($false))",
+    "      Move-Item -LiteralPath $temp -Destination $marker -Force -ErrorAction Stop",
+    "    } elseif($line.StartsWith('Agent connection lost;') -or $line.StartsWith('Agent WebSocket connection closed')){Remove-Item -LiteralPath $marker -ErrorAction SilentlyContinue}",
+    "    Write-Output $line",
+    "  }",
+    "  exit $LASTEXITCODE",
+    "} finally {Remove-Item -LiteralPath $marker,$temp -ErrorAction SilentlyContinue}",
+  ].join("\n");
+  const args =
+    "-NoLogo -NoProfile -NonInteractive -EncodedCommand " +
+    Buffer.from(command, "utf16le").toString("base64");
+  if (args.length > 30000) throw new Error("Native legacy task action is too long");
+  return {
+    execute: win32.join(
+      localPath(systemRoot),
+      "System32",
+      "WindowsPowerShell",
+      "v1.0",
+      "powershell.exe",
+    ),
+    arguments: args,
+  };
+}

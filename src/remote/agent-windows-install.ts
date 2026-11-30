@@ -166,6 +166,17 @@ export async function installFreshWindowsSupervisor(
   assertAbsent(controller);
   controller.register(action);
   controller.start(action);
+  return waitForWindowsReadiness(config, deviceId, baseline, action, controller, timeoutMs);
+}
+
+export async function waitForWindowsReadiness(
+  config: string,
+  deviceId: string,
+  baseline: StagedReference,
+  action: WindowsTaskAction,
+  controller: WindowsTaskController,
+  timeoutMs = 90_000,
+) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     const task = controller.inspect();

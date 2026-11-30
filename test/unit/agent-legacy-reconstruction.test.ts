@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+import { assertWindowsOwnedTree } from "../../src/remote/agent-windows-tree-permissions.js";
 import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import {
   existsSync,
@@ -164,6 +166,9 @@ test("retains the entire verified reconstruction including hoisted dependencies 
       layout: "reconstructed",
     });
     const dir = join(f.root, "legacy-reconstruction");
+    expect(
+      readFileSync(join(dir, process.platform === "win32" ? "node.exe" : "node"), "utf8"),
+    ).toBe("fixture node");
     expect(readFileSync(join(dir, "package", "node_modules", "fixture", "index.js"), "utf8")).toBe(
       "hoisted dependency",
     );
@@ -283,3 +288,24 @@ test("an invalid ECDSA signature is rejected before installing the dependency cl
     f.cleanup();
   }
 }, 45_000);
+
+test.skipIf(process.platform !== "win32")(
+  "Windows private retained tree rejects a descendant ACL granting access to other users",
+  () => {
+    const root = mkdtempSync(join(realpathSync(tmpdir()), "ssh-win-private-tree-"));
+    try {
+      const file = join(root, "fixture.txt");
+      writeFileSync(file, "fixture", { mode: 0o600 });
+      expect(() => assertWindowsOwnedTree(root, "private")).not.toThrow();
+      execFileSync(
+        join(process.env.SystemRoot!, "System32", "icacls.exe"),
+        [file, "/grant", "*S-1-1-0:(R)"],
+        { stdio: "pipe", windowsHide: true, timeout: 5000 },
+      );
+      expect(() => assertWindowsOwnedTree(root, "private")).toThrow(/owner controlled/i);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+  30_000,
+);

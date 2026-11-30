@@ -160,8 +160,30 @@ files as rollback code. On trial failure the independently verified
 reconstructed legacy installation is selected, not the original unsafe
 unit. On successful migration the stable update preference is enabled.
 If native state is uncertain, use explicit local recovery rather than
-re-enrolling or deleting leases. Existing Windows task migration and
-macOS supervisor installation are not provided by this command.
+re-enrolling or deleting leases. macOS and Linux system-scope migrations
+are not provided by this command.
+
+For the standard existing Windows user Scheduled Task, the corresponding
+maintenance command is:
+
+~~~powershell
+ssh-mcp-pro-agent update upgrade-windows --maintenance 1.17.1
+~~~
+
+Use a trusted new CLI without replacing the original global package first,
+and specify the actual installed version. Stop issuing work before migration.
+The command supports the standard current-user interactive, limited task
+using the npm CMD shim and the default enrollment configuration. It refuses
+custom task actions, unknown process identity, unexpected children or
+uncertain process exit. It retains the exact original task XML as recovery
+evidence, prepares a verified reconstructed fallback, and uses native task
+stop/disable and captured process handles before replacing its action. A
+successful signed trial connection enables automatic stable updates. If the
+trial fails, the separately verified reconstructed legacy task is selected,
+with native job containment and the old protocol's readiness acknowledgement
+(not a new signed readiness proof). If native state is uncertain, the
+migration record requires explicit local recovery. This is a one-time
+maintenance transition; subsequent verified stable updates are automatic.
 
 ### Inspect the current Linux user service
 
@@ -233,10 +255,12 @@ that version's published release, exact source commit, SHA-256 and npm
 SHA-512 integrity and GitHub release provenance. It does not change the
 normal update downgrade policy.
 
-Reconstruction is Linux user-only and requires an existing private
-enrollment directory, a trusted local Node distribution with its own npm
-11.16.0 or newer, and root-controlled /usr/bin/gh. It never selects npm
-from an arbitrary caller PATH or inherits npm settings. The process first
+Reconstruction requires an existing private enrollment directory and a
+trusted local Node distribution with its own npm 11.16.0 or newer. Linux
+user scope uses root-controlled /usr/bin/gh. Windows uses the owner-controlled
+Program Files Node.js and GitHub CLI distributions, checks their ACLs and
+the complete private retained tree, and retains a runnable node.exe.
+It never selects npm from an arbitrary caller PATH or inherits npm settings. The process first
 creates a new isolated lockfile, restricts all packages to the public npm
 registry and validates every exact locked integrity against an ECDSA
 registry signature before installing. npm ci runs without lifecycle

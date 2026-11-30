@@ -472,7 +472,9 @@ function printAgentUsage(): void {
   output("  ssh-mcp-pro-agent update auto-enable|auto-disable|auto-status (local owner)");
   output("  ssh-mcp-pro-agent update install-systemd (enrolled Linux device without a service)");
   output("  ssh-mcp-pro-agent update install-windows (enrolled Windows device without a task)");
-  output("  ssh-mcp-pro-agent update upgrade-systemd --maintenance INSTALLED_VERSION");
+  output(
+    "  ssh-mcp-pro-agent update upgrade-systemd|upgrade-windows --maintenance INSTALLED_VERSION",
+  );
   output("  ssh-mcp-pro-agent update verify (requires trusted GitHub CLI; does not install)");
   output("  ssh-mcp-pro-agent update verify-runtime (no install)");
   output("  ssh-mcp-pro-agent update verify-legacy VERSION (no install)");
