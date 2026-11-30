@@ -110,11 +110,27 @@ definition alone does not establish readiness.
 An uncertain stop, failed restore, uncertain final commit, or failed
 recovery record must not trigger another launch or report a successful
 rollback. These cases require explicit recovery. This coordinator does not
-yet supply the installed-service adapters or their durable recovery
-records. It is not exposed as an activation command. A systemd user
+yet supply the installed-service adapters. A protected local SQLite
+recovery record retains the exact original service definition and its digest,
+enablement flag, enrollment fingerprint, staged reference and transition
+phase. Each mutating operation requires a durable intent before execution;
+an existing record prevents starting another initial migration. A record
+is not a backup of the runnable legacy package or proof of process exit. It is not exposed as an activation command. A systemd user
 service fixture exercised the rollback ordering with real isolated
 native services and an intentional trial failure; it did not migrate an
 enrolled production agent or verify an actual signed release.
+
+Inspect an existing local migration record without modifying the service:
+
+~~~bash
+ssh-mcp-pro-agent update migration-status
+~~~
+
+The output reports the recorded phase, last phase before explicit recovery
+if applicable, target runtime and platform. It does not expose the saved
+service definition or enrollment keys, or claim current service readiness.
+The record is never automatically overwritten or removed. Missing or
+invalid records are errors; no recovery action is inferred from their age.
 
 ### Update transition safety
 

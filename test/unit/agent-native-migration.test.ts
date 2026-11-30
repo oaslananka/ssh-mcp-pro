@@ -6,12 +6,16 @@ import {
 
 function fixture() {
   const events: string[] = [];
+  const phases: string[] = [];
   const operation = (name: string) =>
     vi.fn(async () => {
       events.push(name);
     });
   const driver: NativeMigration = {
     preflight: operation("preflight"),
+    recordPhase: vi.fn(async (phase) => {
+      phases.push(phase);
+    }),
     preserveLegacy: operation("preserve"),
     stopLegacy: operation("stop-legacy"),
     assertLegacyStopped: operation("legacy-exited"),
@@ -24,7 +28,7 @@ function fixture() {
     confirmLegacy: operation("legacy-ready"),
     recordRecoveryRequired: operation("recovery-required"),
   };
-  return { events, driver };
+  return { events, phases, driver };
 }
 test("persists recovery material before stopping the legacy service and commits only after signed readiness", async () => {
   const f = fixture();
@@ -112,4 +116,55 @@ test("failure to persist the recovery outcome is explicit, not a rollback succes
     /recovery record could not be confirmed/i,
   );
   expect(f.driver.startTrial).not.toHaveBeenCalled();
+});
+
+test("records transition intent before every native mutation", async () => {
+  const f = fixture();
+  for (const [operation, phase] of [
+    ["stopLegacy", "legacy_stopping"],
+    ["startTrial", "trial_starting"],
+    ["commit", "committing"],
+  ] as const) {
+    vi.mocked(f.driver[operation]).mockImplementation(async () => {
+      expect(f.phases.at(-1)).toBe(phase);
+    });
+  }
+  expect(await migrateNativeService(f.driver)).toBe("migrated");
+  expect(f.phases).toEqual([
+    "legacy_stopping",
+    "legacy_stopped",
+    "trial_starting",
+    "trial_ready",
+    "committing",
+    "committed",
+  ]);
+});
+test("failed durable intent blocks the next native mutation", async () => {
+  const f = fixture();
+  vi.mocked(f.driver.recordPhase).mockImplementation(async (phase) => {
+    if (phase === "trial_starting") throw new Error("disk unavailable");
+  });
+  await expect(migrateNativeService(f.driver)).rejects.toThrow(/recovery/i);
+  expect(f.driver.startTrial).not.toHaveBeenCalled();
+  expect(f.driver.restoreLegacy).not.toHaveBeenCalled();
+});
+test("failed trial records rollback intent before starting the legacy service", async () => {
+  const f = fixture();
+  vi.mocked(f.driver.confirmTrial).mockRejectedValue(new Error("trial failed"));
+  vi.mocked(f.driver.stopTrial).mockImplementation(async () =>
+    expect(f.phases.at(-1)).toBe("trial_stopping"),
+  );
+  vi.mocked(f.driver.restoreLegacy).mockImplementation(async () =>
+    expect(f.phases.at(-1)).toBe("legacy_restoring"),
+  );
+  expect(await migrateNativeService(f.driver)).toBe("rolled_back");
+  expect(f.phases).toEqual([
+    "legacy_stopping",
+    "legacy_stopped",
+    "trial_starting",
+    "trial_stopping",
+    "trial_stopped",
+    "legacy_restoring",
+    "rolled_back",
+  ]);
 });

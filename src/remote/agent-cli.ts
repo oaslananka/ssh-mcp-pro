@@ -473,6 +473,7 @@ function printAgentUsage(): void {
   output("  ssh-mcp-pro-agent update verify-runtime (no install)");
   output("  ssh-mcp-pro-agent update stage (no activation)");
   output("  ssh-mcp-pro-agent update prepare-migration (no service changes)");
+  output("  ssh-mcp-pro-agent update migration-status (read-only recovery record)");
   output("  ssh-mcp-pro-agent --version");
 }
 

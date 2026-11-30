@@ -1,3 +1,4 @@
+import { readNativeMigrationRecord } from "./agent-native-migration-record.js";
 import { createHash } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -227,6 +228,8 @@ export async function prepareAgentMigration(
   ];
   assertPrivateSupervisorPaths(paths);
   const enrollment = readSupervisorEnrollment(config);
+  if (pathExists(join(directory, "migration")))
+    throw new Error("Existing native migration record requires explicit recovery");
   const updates = join(directory, "updates");
   if (pathExists(updates)) assertPrivateSupervisorPaths([{ path: updates, kind: "directory" }]);
   if (pathExists(join(updates, "supervisor")))
@@ -253,8 +256,8 @@ export async function prepareAgentMigration(
   ]);
   if (readSupervisorEnrollment(config, enrollment.deviceId).fingerprint !== enrollment.fingerprint)
     throw new Error("Enrollment identity changed during migration preparation");
-  if (pathExists(join(updates, "supervisor")))
-    throw new Error("Supervisor state appeared during migration preparation");
+  if (pathExists(join(updates, "supervisor")) || pathExists(join(directory, "migration")))
+    throw new Error("Migration or supervisor state appeared during migration preparation");
   return {
     deviceId: enrollment.deviceId,
     baseline: {
@@ -276,7 +279,7 @@ export async function runAgentUpdateCommand(
 ) {
   if (argv.length !== 2)
     throw new Error(
-      "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration (no activation)",
+      "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration|migration-status (no activation)",
     );
   switch (argv[1]) {
     case "check":
@@ -289,9 +292,20 @@ export async function runAgentUpdateCommand(
       return stageAgentRuntimeUpdate(configPath, installedVersion);
     case "prepare-migration":
       return prepareAgentMigration(configPath, installedVersion);
+    case "migration-status": {
+      const state = readNativeMigrationRecord(configPath);
+      return {
+        deviceId: state.deviceId,
+        phase: state.phase,
+        recoveryFrom: state.recoveryFrom,
+        platform: state.legacy.platform,
+        baseline: state.baseline,
+        serviceState: "not_verified" as const,
+      };
+    }
     default:
       throw new Error(
-        "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration (no activation)",
+        "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration|migration-status (no activation)",
       );
   }
 }
