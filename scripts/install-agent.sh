@@ -137,10 +137,15 @@ if [[ "$SCOPE" == "user" ]] &&
    { ! command -v node >/dev/null 2>&1 ||
      ! command -v npm >/dev/null 2>&1 ||
      ! node -e 'const v=process.versions.node.split(".").map(Number);process.exit(v[0]>22 || (v[0]===22 && v[1]>=22) ? 0 : 1)' >/dev/null 2>&1; }; then
-    SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-    HELPER="$SCRIPT_DIR/bootstrap-node-lts.sh"
+    # When pasted as curl | bash, BASH_SOURCE is empty. Never source a
+    # helper from the caller's working directory in that case.
+    HELPER=""
     HELPER_TMP=""
-    if [[ ! -f "$HELPER" ]]; then
+    if [[ -n "${BASH_SOURCE[0]:-}" ]]; then
+      SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+      HELPER="$SCRIPT_DIR/bootstrap-node-lts.sh"
+    fi
+    if [[ -z "$HELPER" || ! -f "$HELPER" ]]; then
       HELPER_TMP="$(mktemp)"
       if ! curl --proto '=https' --tlsv1.2 -fsSL --retry 2 --max-time 35         -o "$HELPER_TMP" "https://raw.githubusercontent.com/oaslananka/ssh-mcp-pro/main/scripts/bootstrap-node-lts.sh"; then
         rm -f -- "$HELPER_TMP"
