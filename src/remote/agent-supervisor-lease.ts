@@ -28,6 +28,17 @@ export const windowsLeaseSessionSchema = z.strictObject({
     .regex(/^S-[0-9-]+$/u),
 });
 
+export const windowsLogonProofSchema = z.strictObject({
+  ciphertext: z
+    .string()
+    .length(64)
+    .regex(/^[a-f0-9]+$/u),
+  digest: z
+    .string()
+    .length(64)
+    .regex(/^[a-f0-9]+$/u),
+});
+
 const nativeIdentitySchema = z.discriminatedUnion("kind", [
   z
     .strictObject({
@@ -53,6 +64,7 @@ const nativeIdentitySchema = z.discriminatedUnion("kind", [
     kind: z.literal("windows-job"),
     jobName: z.string().regex(/^Local\\ssh-mcp-pro-[a-f0-9]{32}$/u),
     session: windowsLeaseSessionSchema.optional(),
+    logonProof: windowsLogonProofSchema.optional(),
   }),
 ]);
 export type NativeLeaseIdentity = z.infer<typeof nativeIdentitySchema>;

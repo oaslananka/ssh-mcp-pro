@@ -317,7 +317,11 @@ test("Windows lease records retain native session identity and distinguish older
     userSid: "S-1-5-21-100-200-300-1001",
   };
   try {
-    for (const native of [job, { ...job, session }]) {
+    for (const native of [
+      job,
+      { ...job, session },
+      { ...job, session, logonProof: { ciphertext: "a".repeat(64), digest: "b".repeat(64) } },
+    ]) {
       const lease = acquireSupervisorLease(root, {
         deviceId: enrollment.deviceId,
         enrollmentFingerprint: enrollment.fingerprint,

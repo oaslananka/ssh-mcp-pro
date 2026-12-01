@@ -1,9 +1,14 @@
 import { execFileSync } from "node:child_process";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
+import { windowsLogonProofCompile } from "./agent-windows-logon-proof-native.js";
 import { windowsJobCompile } from "./agent-windows-job-native.js";
 import { isDeepStrictEqual } from "node:util";
-import { windowsLeaseSessionSchema, type NativeLeaseIdentity } from "./agent-supervisor-lease.js";
+import {
+  windowsLeaseSessionSchema,
+  windowsLogonProofSchema,
+  type NativeLeaseIdentity,
+} from "./agent-supervisor-lease.js";
 import type { NativeContainment } from "./agent-systemd-containment.js";
 
 function validJobName(value: unknown): value is string {
@@ -28,6 +33,7 @@ const previousJobSchema = z.strictObject({
   session: windowsLeaseSessionSchema,
   errorCode: z.number().int().nonnegative(),
 });
+type WindowsLogonProof = z.infer<typeof windowsLogonProofSchema>;
 type WindowsSession = z.infer<typeof windowsLeaseSessionSchema>;
 type WindowsLeaseIdentity = Extract<NativeLeaseIdentity, { kind: "windows-job" }>;
 
@@ -37,6 +43,8 @@ interface WindowsEvidence {
   hostPid: string | undefined;
   jobName: string | undefined;
   inspect(): unknown;
+  createLogonProof(): unknown;
+  verifyLogonProof(proof: WindowsLogonProof): unknown;
   probePrevious(job: string): unknown;
 }
 
@@ -46,7 +54,11 @@ function nativeEvidence(): WindowsEvidence {
   if (!systemRoot || !isAbsolute(systemRoot))
     throw new Error("Windows system directory unavailable");
   const powershell = join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  function query(command: string, env: NodeJS.ProcessEnv = process.env): unknown {
+  function query(
+    command: string,
+    env: NodeJS.ProcessEnv = process.env,
+    compile = windowsJobCompile,
+  ): unknown {
     const output = execFileSync(
       powershell,
       [
@@ -54,7 +66,7 @@ function nativeEvidence(): WindowsEvidence {
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        windowsJobCompile + command + " | ConvertTo-Json -Depth 4 -Compress",
+        compile + command + " | ConvertTo-Json -Depth 4 -Compress",
       ],
       {
         env,
@@ -73,6 +85,18 @@ function nativeEvidence(): WindowsEvidence {
     hostPid: process.env.SSHAUTOMATOR_JOB_HOST_PID,
     jobName: process.env.SSHAUTOMATOR_JOB_NAME,
     inspect: () => query("[SshMcpNativeJob]::Inspect($env:SSHAUTOMATOR_JOB_NAME)"),
+    createLogonProof: () =>
+      query("[SshMcpLogonProof]::CreateLogonProof()", process.env, windowsLogonProofCompile),
+    verifyLogonProof: (proof) =>
+      query(
+        "[SshMcpLogonProof]::VerifyLogonProof($env:SSH_MCP_LOGON_CIPHERTEXT,$env:SSH_MCP_LOGON_DIGEST)",
+        {
+          ...process.env,
+          SSH_MCP_LOGON_CIPHERTEXT: proof.ciphertext,
+          SSH_MCP_LOGON_DIGEST: proof.digest,
+        },
+        windowsLogonProofCompile,
+      ),
     probePrevious: (job) =>
       query("[SshMcpNativeJob]::ProbePrevious($env:SSH_MCP_PREVIOUS_JOB)", {
         ...process.env,
@@ -101,6 +125,7 @@ export function createWindowsContainment(
   )
     throw new Error("Cannot establish native Windows host ownership");
   let session: WindowsSession | undefined;
+  let logonProof: WindowsLogonProof | undefined;
   function assertIdle(): void {
     const snapshot = snapshotSchema.parse(evidence.inspect());
     if (session && !isDeepStrictEqual(snapshot.session, session))
@@ -129,7 +154,8 @@ export function createWindowsContainment(
     assertIdle();
     if (evidence.jobName !== jobName || !session)
       throw new Error("Native Windows job identity changed");
-    return { kind: "windows-job", jobName, session: { ...session } };
+    logonProof ??= windowsLogonProofSchema.parse(evidence.createLogonProof());
+    return { kind: "windows-job", jobName, session: { ...session }, logonProof: { ...logonProof } };
   }
   function assertPreviousAbsent(
     previous: WindowsLeaseIdentity,
@@ -140,6 +166,11 @@ export function createWindowsContainment(
       throw new Error("Native Windows probe session changed");
     if (probe.errorCode !== 2)
       throw new Error("Previous native Windows job absence not established");
+  }
+  function assertLogonProof(previous: WindowsLeaseIdentity): void {
+    const parsed = windowsLogonProofSchema.safeParse(previous.logonProof);
+    if (!parsed.success || evidence.verifyLogonProof(parsed.data) !== true)
+      throw new Error("Previous native Windows logon proof unavailable or invalid");
   }
   function assertRecoveryOwnership(
     previous: NativeLeaseIdentity,
@@ -156,11 +187,13 @@ export function createWindowsContainment(
       throw new Error(
         "Native Windows recovery requires a distinct job and matching session binding",
       );
+    assertLogonProof(previous);
     assertPreviousAbsent(previous, current);
     scan();
     const confirmed = leaseIdentity();
     if (!isDeepStrictEqual(confirmed, current))
       throw new Error("Native Windows recovery identity changed");
+    assertLogonProof(previous);
     assertPreviousAbsent(previous, confirmed);
     return confirmed;
   }

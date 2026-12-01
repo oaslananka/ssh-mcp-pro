@@ -123,6 +123,20 @@ async function probe(mode, fixturePid) {
       /binding/i,
     );
     assert.equal(scans, 1);
+    assert.throws(
+      () =>
+        containment.assertRecoveryOwnership({ ...previous, logonProof: undefined }, fixtureScan),
+      /logon proof/i,
+    );
+    const badProof = { ...previous.logonProof, digest: "0".repeat(64) };
+    assert.throws(
+      () => containment.assertRecoveryOwnership({ ...previous, logonProof: badProof }, fixtureScan),
+      /logon proof/i,
+    );
+    assert.equal(scans, 1);
+    console.log(
+      "PASS: same-logon memory proof across native hosts; missing and altered proof rejected",
+    );
   } else {
     throw new Error("Unsupported native fixture mode");
   }
