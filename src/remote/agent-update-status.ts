@@ -19,11 +19,35 @@ function present(path: string, kind: "file" | "directory"): boolean {
   return true;
 }
 
+function readLeaseDetails(
+  directory: string,
+  enrollment: ReturnType<typeof readSupervisorEnrollment>,
+) {
+  const record = readSupervisorLeaseRecord(directory, enrollment);
+  if (!("binding" in record))
+    return { leaseBinding: "legacy_unbound" as const, recoveryLeaseId: null };
+  const native = record.binding.native;
+  return {
+    leaseBinding: "native_bound" as const,
+    recoveryLeaseId:
+      native.kind === "systemd" &&
+      native.scope === "user" &&
+      native.unit === "ssh-mcp-pro-agent.service"
+        ? record.id
+        : null,
+  };
+}
+
 function readJournal(config: string, enrollment: ReturnType<typeof readSupervisorEnrollment>) {
   const updates = join(dirname(config), "updates");
   const directory = join(updates, "supervisor");
   if (!present(updates, "directory") || !present(directory, "directory"))
-    return { state: null, lease: "not_present" as const, leaseBinding: null };
+    return {
+      state: null,
+      lease: "not_present" as const,
+      leaseBinding: null,
+      recoveryLeaseId: null,
+    };
   const path = join(directory, "runtime.db");
   if (!present(path, "file"))
     throw new Error("Incomplete supervisor journal; inspect local recovery state");
@@ -35,13 +59,11 @@ function readJournal(config: string, enrollment: ReturnType<typeof readSuperviso
     const lease = present(join(directory, "supervisor.lock"), "file")
       ? ("present_unverified" as const)
       : ("not_present" as const);
-    const leaseBinding =
+    const details =
       lease === "not_present"
-        ? null
-        : "binding" in readSupervisorLeaseRecord(directory, enrollment)
-          ? ("native_bound" as const)
-          : ("legacy_unbound" as const);
-    return { state, lease, leaseBinding };
+        ? { leaseBinding: null, recoveryLeaseId: null }
+        : readLeaseDetails(directory, enrollment);
+    return { state, lease, ...details };
   } finally {
     db.close();
   }
@@ -66,8 +88,24 @@ function nextAction(
   if (migration && migration.phase !== "committed") return "inspect_migration";
   if (journal.state?.pending)
     return journal.lease === "not_present" ? "recovery_required" : "wait_or_inspect";
+  if (journal.lease === "present_unverified") return "wait_or_inspect";
   if (journal.state?.failure) return "inspect_failure";
   return "check";
+}
+
+function selectedRuntimeStatus(
+  state: ReturnType<typeof readJournal>["state"],
+  recoveryLeaseId: string | null,
+) {
+  return {
+    selectedVersion: state?.active.version ?? null,
+    previousVersion: state?.previous?.version ?? null,
+    pendingVersion: state?.pending?.candidate.version ?? null,
+    lastFailure: state?.failure
+      ? { version: state.failure.candidate.version, reason: state.failure.reason }
+      : null,
+    recoveryLeaseId: state?.active.kind === "staged" ? recoveryLeaseId : null,
+  };
 }
 
 /** Local diagnostics only. Neither a lease nor a recorded selection proves live
@@ -93,12 +131,7 @@ export function readAgentUpdateStatus(configPath: string, cliVersion: string) {
     automaticUpdates,
     channel: "stable",
     journal: journal.state ? "recorded" : "not_initialized",
-    selectedVersion: state?.active.version ?? null,
-    previousVersion: state?.previous?.version ?? null,
-    pendingVersion: state?.pending?.candidate.version ?? null,
-    lastFailure: state?.failure
-      ? { version: state.failure.candidate.version, reason: state.failure.reason }
-      : null,
+    ...selectedRuntimeStatus(state, journal.recoveryLeaseId),
     lease: journal.lease,
     leaseBinding: journal.leaseBinding,
     migration,

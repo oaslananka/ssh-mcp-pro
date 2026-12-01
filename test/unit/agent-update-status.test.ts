@@ -84,6 +84,7 @@ test("status on an enrolled unsupervised device is read-only and does not invent
       pendingVersion: null,
       lastFailure: null,
       lease: "not_present",
+      recoveryLeaseId: null,
       migration: null,
       connection: "not_verified",
       nextAction: "check",
@@ -117,6 +118,7 @@ test("reports the recorded selection and pending candidate without acquiring a l
         pendingVersion: "1.20.1",
         lease: "present_unverified",
         leaseBinding: "legacy_unbound",
+        recoveryLeaseId: null,
         connection: "not_verified",
         nextAction: "wait_or_inspect",
       });
@@ -251,6 +253,8 @@ test("status distinguishes a matching native lease binding from live process pro
     expect(status).toMatchObject({
       lease: "present_unverified",
       leaseBinding: "native_bound",
+      recoveryLeaseId: record.id,
+      nextAction: "wait_or_inspect",
       connection: "not_verified",
     });
     expect(JSON.stringify(status)).not.toContain(record.binding.enrollmentFingerprint);
