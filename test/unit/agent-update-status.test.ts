@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -103,7 +103,9 @@ test("reports the recorded selection and pending candidate without acquiring a l
       journal.confirm(journal.begin(candidate).id, candidate);
       journal.begin({ ...candidate, version: "1.20.1" });
       const marker = join(f.directory, "supervisor.lock");
-      writeFileSync(marker, "owner sentinel", { mode: 0o600 });
+      const legacyMarker =
+        JSON.stringify({ id: randomUUID(), pid: 123, startedAt: nowIso() }) + "\n";
+      writeFileSync(marker, legacyMarker, { mode: 0o600 });
       setAutomaticUpdate(f.config, true);
       const bytes = readFileSync(f.file);
       const status = await f.status();
@@ -114,13 +116,14 @@ test("reports the recorded selection and pending candidate without acquiring a l
         previousVersion: "1.19.3",
         pendingVersion: "1.20.1",
         lease: "present_unverified",
+        leaseBinding: "legacy_unbound",
         connection: "not_verified",
         nextAction: "wait_or_inspect",
       });
       expect(JSON.stringify(status)).not.toContain("PRIVATE KEY");
       expect(status).not.toHaveProperty("enrollmentFingerprint");
       expect(readFileSync(f.file)).toEqual(bytes);
-      expect(readFileSync(marker, "utf8")).toBe("owner sentinel");
+      expect(readFileSync(marker, "utf8")).toBe(legacyMarker);
     } finally {
       db.close();
     }
@@ -214,6 +217,68 @@ test("refuses a changed enrollment or incomplete journal without creating or rep
     const bytes = readFileSync(f.file);
     await expect(f.status()).rejects.toThrow(/enrollment/i);
     expect(readFileSync(f.file)).toEqual(bytes);
+  } finally {
+    f.cleanup();
+  }
+}, 30000);
+
+test("status distinguishes a matching native lease binding from live process proof", async () => {
+  const f = fixture();
+  try {
+    const { db } = f.open();
+    db.close();
+    const marker = join(f.directory, "supervisor.lock");
+    const record = {
+      id: randomUUID(),
+      pid: 123,
+      startedAt: nowIso(),
+      schema: 2,
+      binding: {
+        deviceId: "agt_fixture",
+        enrollmentFingerprint: readSupervisorEnrollment(f.config).fingerprint,
+        native: {
+          kind: "systemd",
+          scope: "user",
+          unit: "ssh-mcp-pro-agent.service",
+          group: "/user.slice/ssh-mcp-pro-agent.service",
+          invocation: "a".repeat(32),
+        },
+      },
+    };
+    const bytes = JSON.stringify(record) + "\n";
+    writeFileSync(marker, bytes, { mode: 0o600 });
+    const status = await f.status();
+    expect(status).toMatchObject({
+      lease: "present_unverified",
+      leaseBinding: "native_bound",
+      connection: "not_verified",
+    });
+    expect(JSON.stringify(status)).not.toContain(record.binding.enrollmentFingerprint);
+    expect(JSON.stringify(status)).not.toContain(record.binding.native.invocation);
+    expect(readFileSync(marker, "utf8")).toBe(bytes);
+    record.binding.enrollmentFingerprint = "b".repeat(64);
+    writeFileSync(marker, JSON.stringify(record));
+    await expect(f.status()).rejects.toThrow(/lease.*enrollment/i);
+  } finally {
+    f.cleanup();
+  }
+}, 30000);
+
+test("status rejects malformed and oversized lease records without modifying them", async () => {
+  const f = fixture();
+  try {
+    const { db } = f.open();
+    db.close();
+    const marker = join(f.directory, "supervisor.lock");
+    for (const bytes of [
+      "not JSON",
+      "x".repeat(8193),
+      JSON.stringify({ id: randomUUID(), pid: 123, startedAt: nowIso(), schema: 2 }),
+    ]) {
+      writeFileSync(marker, bytes, { mode: 0o600 });
+      await expect(f.status()).rejects.toThrow(/lease/i);
+      expect(readFileSync(marker, "utf8")).toBe(bytes);
+    }
   } finally {
     f.cleanup();
   }

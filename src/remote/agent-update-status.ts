@@ -5,6 +5,7 @@ import { automaticUpdateEnabled } from "./agent-auto-update-preference.js";
 import { readNativeMigrationRecord } from "./agent-native-migration-record.js";
 import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
+import { readSupervisorLeaseRecord } from "./agent-supervisor-lease.js";
 import { readRuntimeUpdateJournal } from "./agent-update-journal.js";
 
 function present(path: string, kind: "file" | "directory"): boolean {
@@ -22,7 +23,7 @@ function readJournal(config: string, enrollment: ReturnType<typeof readSuperviso
   const updates = join(dirname(config), "updates");
   const directory = join(updates, "supervisor");
   if (!present(updates, "directory") || !present(directory, "directory"))
-    return { state: null, lease: "not_present" as const };
+    return { state: null, lease: "not_present" as const, leaseBinding: null };
   const path = join(directory, "runtime.db");
   if (!present(path, "file"))
     throw new Error("Incomplete supervisor journal; inspect local recovery state");
@@ -34,7 +35,13 @@ function readJournal(config: string, enrollment: ReturnType<typeof readSuperviso
     const lease = present(join(directory, "supervisor.lock"), "file")
       ? ("present_unverified" as const)
       : ("not_present" as const);
-    return { state, lease };
+    const leaseBinding =
+      lease === "not_present"
+        ? null
+        : "binding" in readSupervisorLeaseRecord(directory, enrollment)
+          ? ("native_bound" as const)
+          : ("legacy_unbound" as const);
+    return { state, lease, leaseBinding };
   } finally {
     db.close();
   }
@@ -93,6 +100,7 @@ export function readAgentUpdateStatus(configPath: string, cliVersion: string) {
       ? { version: state.failure.candidate.version, reason: state.failure.reason }
       : null,
     lease: journal.lease,
+    leaseBinding: journal.leaseBinding,
     migration,
     connection: "not_verified",
     nextAction: nextAction(migration, journal),

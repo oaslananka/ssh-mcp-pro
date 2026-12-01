@@ -139,7 +139,7 @@ last recorded failure, native migration phase and a suggested next action.
 `selectedVersion` is journal metadata (the initial selection may not yet have
 connected), **not** the currently running or remotely observed version.
 `connection: not_verified` and `lease: present_unverified` deliberately do not
-claim live ownership or connectivity. A rolled-back or unfinished migration
+claim live ownership or connectivity. The leaseBinding field distinguishes native-bound records from legacy-unbound records; malformed or mismatched records are rejected. A rolled-back or unfinished migration
 hides its abandoned trial selection. Use `update check` for the offered release
 and the device dashboard for its authenticated connection/version. If status
 indicates recovery is required, preserve the files and inspect the native

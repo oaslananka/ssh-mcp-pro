@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
 
 const nativeIdentitySchema = z.discriminatedUnion("kind", [
   z
@@ -46,6 +47,71 @@ const bindingSchema = z.strictObject({
   native: nativeIdentitySchema,
 });
 type LeaseBinding = z.infer<typeof bindingSchema>;
+
+const leaseFields = {
+  id: z.uuid(),
+  pid: z.number().int().positive().max(0xffffffff),
+  startedAt: z.iso.datetime(),
+};
+const leaseRecordSchema = z.union([
+  z.strictObject(leaseFields),
+  z.strictObject({ ...leaseFields, schema: z.literal(2), binding: bindingSchema }),
+]);
+
+function readLeaseBytes(directory: string): Buffer {
+  const marker = join(directory, "supervisor.lock");
+  assertPrivateSupervisorPaths([
+    { path: directory, kind: "directory" },
+    { path: marker, kind: "file" },
+  ]);
+  const flags =
+    constants.O_RDONLY |
+    (process.platform === "win32" ? 0 : constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  const fd = openSync(marker, flags);
+  try {
+    const info = fstatSync(fd);
+    if (!info.isFile() || info.nlink !== 1 || info.size < 1 || info.size > 8192)
+      throw new Error("Invalid supervisor lease size or file type");
+    const bytes = Buffer.alloc(info.size + 1);
+    const count = readSync(fd, bytes, 0, bytes.length, 0);
+    const entry = lstatSync(marker);
+    if (
+      !entry.isFile() ||
+      entry.nlink !== 1 ||
+      entry.ino !== info.ino ||
+      entry.dev !== info.dev ||
+      entry.size !== info.size ||
+      count !== info.size ||
+      entry.mtimeMs !== info.mtimeMs ||
+      entry.ctimeMs !== info.ctimeMs
+    )
+      throw new Error("Supervisor lease changed during read");
+    assertPrivateSupervisorPaths([{ path: marker, kind: "file" }]);
+    return bytes.subarray(0, count);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Read-only evidence. A valid recorded binding is not native process proof. */
+export function readSupervisorLeaseRecord(
+  directory: string,
+  enrollment: { deviceId: string; fingerprint: string },
+) {
+  let record: z.infer<typeof leaseRecordSchema>;
+  try {
+    record = leaseRecordSchema.parse(JSON.parse(readLeaseBytes(directory).toString("utf8")));
+  } catch {
+    throw new Error("Invalid or changed supervisor lease record; inspect local recovery state");
+  }
+  if (
+    "binding" in record &&
+    (record.binding.deviceId !== enrollment.deviceId ||
+      record.binding.enrollmentFingerprint !== enrollment.fingerprint)
+  )
+    throw new Error("Supervisor lease enrollment identity changed");
+  return record;
+}
 
 export interface SupervisorLease {
   /** Release only after native service ownership proves no children remain. */
