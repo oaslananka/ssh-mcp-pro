@@ -1,4 +1,6 @@
 import fs from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
 
@@ -231,5 +233,51 @@ describe("GitHub branch protection ruleset configuration", () => {
     expect(contributing).toContain("https://docs.github.com");
     expect(contributing).toContain("Rulesets");
     expect(contributing).toContain("PR-only bypass");
+  });
+});
+
+describe("required unit matrix reporting", () => {
+  const script = path.join(repoRoot, "scripts/check-rulesets.mjs");
+  function checkWorkflow(ci: string) {
+    const fixture = fs.mkdtempSync(path.join(tmpdir(), "ssh-ruleset-matrix-"));
+    try {
+      for (const file of [
+        rulesetPath,
+        ".github/workflows/ci.yml",
+        ".github/workflows/docker.yml",
+        ".github/workflows/codeql.yml",
+        ".github/workflows/mcp-registry.yml",
+        ".github/workflows/gitleaks.yml",
+      ]) {
+        const target = path.join(fixture, file);
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.writeFileSync(target, file.endsWith("/ci.yml") ? ci : readText(file));
+      }
+      return spawnSync(process.execPath, [script], {
+        cwd: fixture,
+        encoding: "utf8",
+        timeout: 10000,
+      });
+    } finally {
+      fs.rmSync(fixture, { recursive: true, force: true });
+    }
+  }
+  test("rejects a job-level condition that can suppress required matrix check names", () => {
+    const ci = readText(".github/workflows/ci.yml");
+    const start = "    name: Unit Tests (Node ${{ matrix.node_major }})\n";
+    for (const condition of [
+      "    if: ${{ github.event.pull_request.draft == false }}\n",
+      "    if: >-\n      ${{ github.event.pull_request.draft == false }}\n",
+    ]) {
+      const gated = ci.replace(start, start + condition);
+      expect(gated).not.toBe(ci);
+      const result = checkWorkflow(gated);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("required matrix job must not have a job-level condition");
+    }
+  });
+  test("the real workflow expands both required check names even on draft pull requests", () => {
+    const result = checkWorkflow(readText(".github/workflows/ci.yml"));
+    expect(result.status, result.stderr).toBe(0);
   });
 });
