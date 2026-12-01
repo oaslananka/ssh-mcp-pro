@@ -17,6 +17,7 @@ import {
   authorizeSystemdRecoveryRequest,
   consumeSystemdRecoveryRequest,
   recoverSystemdSupervisorLease,
+  readSupervisorLeaseRecord,
 } from "../../src/remote/agent-supervisor-lease.js";
 
 test("exclusive supervisor lease survives a competing acquisition and releases explicitly", () => {
@@ -305,3 +306,35 @@ test.skipIf(process.platform !== "linux")(
     }
   },
 );
+
+test("Windows lease records retain native session identity and distinguish older unbound jobs", () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "ssh-windows-lease-session-"));
+  const enrollment = { deviceId: "agt_fixture", fingerprint: "a".repeat(64) };
+  const job = { kind: "windows-job" as const, jobName: "Local\\ssh-mcp-pro-" + "b".repeat(32) };
+  const session = {
+    sessionId: 2,
+    authenticationId: "000000000001abcd",
+    userSid: "S-1-5-21-100-200-300-1001",
+  };
+  try {
+    for (const native of [job, { ...job, session }]) {
+      const lease = acquireSupervisorLease(root, {
+        deviceId: enrollment.deviceId,
+        enrollmentFingerprint: enrollment.fingerprint,
+        native,
+      });
+      expect(readSupervisorLeaseRecord(root, enrollment)).toMatchObject({ binding: { native } });
+      lease.release();
+    }
+    expect(() =>
+      acquireSupervisorLease(root, {
+        deviceId: enrollment.deviceId,
+        enrollmentFingerprint: enrollment.fingerprint,
+        native: { ...job, session: { ...session, authenticationId: "bad" } },
+      }),
+    ).toThrow();
+    expect(existsSync(join(root, "supervisor.lock"))).toBe(false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 30000);

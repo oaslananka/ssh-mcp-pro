@@ -2,22 +2,32 @@ import { execFileSync } from "node:child_process";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
 import { windowsJobCompile } from "./agent-windows-job-native.js";
-import type { NativeLeaseIdentity } from "./agent-supervisor-lease.js";
+import { isDeepStrictEqual } from "node:util";
+import { windowsLeaseSessionSchema, type NativeLeaseIdentity } from "./agent-supervisor-lease.js";
 import type { NativeContainment } from "./agent-systemd-containment.js";
 
 const snapshotSchema = z.strictObject({
+  session: windowsLeaseSessionSchema,
   flags: z.number().int().nonnegative().max(0xffffffff),
   assigned: z.number().int().positive().max(256),
   pids: z.array(z.number().int().positive()).min(1).max(256),
   probePid: z.number().int().positive(),
   consolePids: z.array(z.number().int().positive()).max(256),
 });
+const previousJobSchema = z.strictObject({
+  session: windowsLeaseSessionSchema,
+  errorCode: z.number().int().nonnegative(),
+});
+type WindowsSession = z.infer<typeof windowsLeaseSessionSchema>;
+type WindowsLeaseIdentity = Extract<NativeLeaseIdentity, { kind: "windows-job" }>;
+
 interface WindowsEvidence {
   pid: number;
   parentPid: number;
   hostPid: string | undefined;
   jobName: string | undefined;
   inspect(): unknown;
+  probePrevious(job: string): unknown;
 }
 
 function nativeEvidence(): WindowsEvidence {
@@ -26,32 +36,38 @@ function nativeEvidence(): WindowsEvidence {
   if (!systemRoot || !isAbsolute(systemRoot))
     throw new Error("Windows system directory unavailable");
   const powershell = join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  function query(command: string, env: NodeJS.ProcessEnv = process.env): unknown {
+    const output = execFileSync(
+      powershell,
+      [
+        "-NoLogo",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        windowsJobCompile + command + " | ConvertTo-Json -Depth 4 -Compress",
+      ],
+      {
+        env,
+        encoding: "utf8",
+        timeout: 15_000,
+        maxBuffer: 64 * 1024,
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    return JSON.parse(output);
+  }
   return {
     pid: process.pid,
     parentPid: process.ppid,
     hostPid: process.env.SSHAUTOMATOR_JOB_HOST_PID,
     jobName: process.env.SSHAUTOMATOR_JOB_NAME,
-    inspect() {
-      const output = execFileSync(
-        powershell,
-        [
-          "-NoLogo",
-          "-NoProfile",
-          "-NonInteractive",
-          "-Command",
-          windowsJobCompile +
-            "[SshMcpNativeJob]::Inspect($env:SSHAUTOMATOR_JOB_NAME) | ConvertTo-Json -Compress",
-        ],
-        {
-          encoding: "utf8",
-          timeout: 15_000,
-          maxBuffer: 64 * 1024,
-          windowsHide: true,
-          stdio: ["ignore", "pipe", "pipe"],
-        },
-      );
-      return JSON.parse(output);
-    },
+    inspect: () => query("[SshMcpNativeJob]::Inspect($env:SSHAUTOMATOR_JOB_NAME)"),
+    probePrevious: (job) =>
+      query("[SshMcpNativeJob]::ProbePrevious($env:SSH_MCP_PREVIOUS_JOB)", {
+        ...process.env,
+        SSH_MCP_PREVIOUS_JOB: job,
+      }),
   };
 }
 
@@ -60,7 +76,13 @@ function nativeEvidence(): WindowsEvidence {
  * The host must create and retain its own noninheritable job handle first. */
 export function createWindowsContainment(
   evidence: WindowsEvidence = nativeEvidence(),
-): NativeContainment & { leaseIdentity(): NativeLeaseIdentity } {
+): NativeContainment & {
+  leaseIdentity(): WindowsLeaseIdentity;
+  assertRecoveryOwnership(
+    previous: NativeLeaseIdentity,
+    assertOtherAgentsAbsent: () => void,
+  ): WindowsLeaseIdentity;
+} {
   if (
     !evidence.jobName ||
     !/^Local\\ssh-mcp-pro-[a-f0-9]{32}$/u.test(evidence.jobName) ||
@@ -69,8 +91,12 @@ export function createWindowsContainment(
     evidence.parentPid === evidence.pid
   )
     throw new Error("Cannot establish native Windows host ownership");
+  let session: WindowsSession | undefined;
   function assertIdle(): void {
     const snapshot = snapshotSchema.parse(evidence.inspect());
+    if (session && !isDeepStrictEqual(snapshot.session, session))
+      throw new Error("Native Windows session changed");
+    session = snapshot.session;
     if (snapshot.flags !== 0x2000)
       throw new Error("Unsafe native Windows job containment settings");
     const expected = new Set([evidence.parentPid, evidence.pid, snapshot.probePid]);
@@ -90,13 +116,44 @@ export function createWindowsContainment(
   }
   assertIdle();
   const jobName = evidence.jobName;
-  return {
-    assertIdle,
-    assertRelease: assertIdle,
-    leaseIdentity() {
-      assertIdle();
-      if (evidence.jobName !== jobName) throw new Error("Native Windows job identity changed");
-      return { kind: "windows-job", jobName };
-    },
-  };
+  function leaseIdentity(): WindowsLeaseIdentity {
+    assertIdle();
+    if (evidence.jobName !== jobName || !session)
+      throw new Error("Native Windows job identity changed");
+    return { kind: "windows-job", jobName, session: { ...session } };
+  }
+  function assertPreviousAbsent(
+    previous: WindowsLeaseIdentity,
+    current: WindowsLeaseIdentity,
+  ): void {
+    const probe = previousJobSchema.parse(evidence.probePrevious(previous.jobName));
+    if (!isDeepStrictEqual(probe.session, current.session))
+      throw new Error("Native Windows probe session changed");
+    if (probe.errorCode !== 2)
+      throw new Error("Previous native Windows job absence not established");
+  }
+  function assertRecoveryOwnership(
+    previous: NativeLeaseIdentity,
+    scan: () => void,
+  ): WindowsLeaseIdentity {
+    const current = leaseIdentity();
+    if (
+      previous.kind !== "windows-job" ||
+      !previous.session ||
+      !isDeepStrictEqual(previous.session, current.session) ||
+      previous.jobName === current.jobName ||
+      !/^Local\\ssh-mcp-pro-[a-f0-9]{32}$/u.test(previous.jobName)
+    )
+      throw new Error(
+        "Native Windows recovery requires a distinct job and matching session binding",
+      );
+    assertPreviousAbsent(previous, current);
+    scan();
+    const confirmed = leaseIdentity();
+    if (!isDeepStrictEqual(confirmed, current))
+      throw new Error("Native Windows recovery identity changed");
+    assertPreviousAbsent(previous, confirmed);
+    return confirmed;
+  }
+  return { assertIdle, assertRelease: assertIdle, leaseIdentity, assertRecoveryOwnership };
 }

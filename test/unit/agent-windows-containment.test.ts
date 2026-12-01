@@ -3,6 +3,11 @@ import { createWindowsContainment } from "../../src/remote/agent-windows-contain
 
 function fixture() {
   const snapshot = {
+    session: {
+      sessionId: 2,
+      authenticationId: "000000000001abcd",
+      userSid: "S-1-5-21-100-200-300-1001",
+    },
     flags: 8192,
     assigned: 3,
     pids: [100, 200, 300],
@@ -15,6 +20,7 @@ function fixture() {
     hostPid: "100",
     jobName: "Local\\ssh-mcp-pro-" + "a".repeat(32),
     inspect: vi.fn(() => ({ ...snapshot })),
+    probePrevious: vi.fn((_job: string) => ({ session: snapshot.session, errorCode: 2 })),
   };
   return { snapshot, evidence };
 }
@@ -68,8 +74,80 @@ test("allows only native-probe-identified operating system console infrastructur
 test("recovery identity is bound to the freshly verified native job", () => {
   const f = fixture();
   const guard = createWindowsContainment(f.evidence);
-  expect(guard.leaseIdentity()).toEqual({ kind: "windows-job", jobName: f.evidence.jobName });
+  expect(guard.leaseIdentity()).toEqual({
+    kind: "windows-job",
+    jobName: f.evidence.jobName,
+    session: f.snapshot.session,
+  });
   f.snapshot.pids.push(400);
   f.snapshot.assigned = 4;
   expect(() => guard.leaseIdentity()).toThrow(/remaining process/i);
+});
+
+test("recovery requires the same native logon and a distinct conclusively absent previous job", () => {
+  const f = fixture();
+  const guard = createWindowsContainment(f.evidence);
+  const previous = {
+    kind: "windows-job" as const,
+    jobName: "Local\\ssh-mcp-pro-" + "b".repeat(32),
+    session: f.snapshot.session,
+  };
+  const scan = vi.fn();
+  expect(guard.assertRecoveryOwnership(previous, scan)).toEqual(guard.leaseIdentity());
+  expect(f.evidence.probePrevious).toHaveBeenCalledTimes(2);
+  expect(f.evidence.probePrevious).toHaveBeenCalledWith(previous.jobName);
+  expect(scan).toHaveBeenCalledTimes(1);
+});
+
+test("a missing session binding, changed logon, existing job, or access error never proves recovery", () => {
+  const f = fixture();
+  const guard = createWindowsContainment(f.evidence);
+  const old = {
+    kind: "windows-job" as const,
+    jobName: "Local\\ssh-mcp-pro-" + "b".repeat(32),
+    session: f.snapshot.session,
+  };
+  const scan = vi.fn();
+  for (const previous of [
+    { kind: "windows-job" as const, jobName: old.jobName },
+    { ...old, jobName: f.evidence.jobName },
+    { ...old, session: { ...old.session, sessionId: 3 } },
+    { ...old, session: { ...old.session, authenticationId: "000000000000abcd" } },
+    { ...old, session: { ...old.session, userSid: "S-1-5-18" } },
+  ]) {
+    expect(() => guard.assertRecoveryOwnership(previous, scan)).toThrow(
+      /identity|session|binding/i,
+    );
+  }
+  expect(f.evidence.probePrevious).not.toHaveBeenCalled();
+  for (const errorCode of [0, 5, 6, 123]) {
+    f.evidence.probePrevious.mockReturnValueOnce({ session: f.snapshot.session, errorCode });
+    expect(() => guard.assertRecoveryOwnership(old, scan)).toThrow(/previous.*job/i);
+  }
+  expect(scan).not.toHaveBeenCalled();
+});
+
+test("a changed namespace or a job reappearing during the external process scan refuses recovery", () => {
+  const f = fixture();
+  const guard = createWindowsContainment(f.evidence);
+  const old = {
+    kind: "windows-job" as const,
+    jobName: "Local\\ssh-mcp-pro-" + "b".repeat(32),
+    session: f.snapshot.session,
+  };
+  f.evidence.probePrevious.mockReturnValueOnce({
+    session: { ...f.snapshot.session, sessionId: 3 },
+    errorCode: 2,
+  });
+  expect(() => guard.assertRecoveryOwnership(old, vi.fn())).toThrow(/session/i);
+  expect(() =>
+    guard.assertRecoveryOwnership(old, () => {
+      f.evidence.probePrevious.mockReturnValueOnce({ session: f.snapshot.session, errorCode: 0 });
+    }),
+  ).toThrow(/previous.*job/i);
+  expect(() =>
+    guard.assertRecoveryOwnership(old, () => {
+      f.snapshot.session = { ...f.snapshot.session, sessionId: 9 };
+    }),
+  ).toThrow(/session/i);
 });

@@ -15,6 +15,19 @@ import { join } from "node:path";
 import { z } from "zod";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
 
+export const windowsLeaseSessionSchema = z.strictObject({
+  sessionId: z.number().int().nonnegative().max(0xffffffff),
+  authenticationId: z
+    .string()
+    .length(16)
+    .regex(/^[a-f0-9]+$/u),
+  userSid: z
+    .string()
+    .min(5)
+    .max(256)
+    .regex(/^S-[0-9-]+$/u),
+});
+
 const nativeIdentitySchema = z.discriminatedUnion("kind", [
   z
     .strictObject({
@@ -39,6 +52,7 @@ const nativeIdentitySchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("windows-job"),
     jobName: z.string().regex(/^Local\\ssh-mcp-pro-[a-f0-9]{32}$/u),
+    session: windowsLeaseSessionSchema.optional(),
   }),
 ]);
 export type NativeLeaseIdentity = z.infer<typeof nativeIdentitySchema>;

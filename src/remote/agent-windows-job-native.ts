@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Diagnostics;
+using System.Security.Principal;
 using System.Runtime.InteropServices;
 
 public static class SshMcpNativeJob {
@@ -80,7 +81,59 @@ public static class SshMcpNativeJob {
         }
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Luid {
+        public uint LowPart;
+        public int HighPart;
+    }
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TokenStatistics {
+        public Luid TokenId, AuthenticationId;
+        public long ExpirationTime;
+        public int TokenType, ImpersonationLevel;
+        public uint DynamicCharged, DynamicAvailable, GroupCount, PrivilegeCount;
+        public Luid ModifiedId;
+    }
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetTokenInformation(IntPtr token, int kind, IntPtr buffer, uint size, out uint returned);
+    public sealed class SessionIdentity {
+        public int sessionId { get; set; }
+        public string authenticationId { get; set; }
+        public string userSid { get; set; }
+    }
+    private static SessionIdentity CurrentSession() {
+        using (WindowsIdentity identity = WindowsIdentity.GetCurrent()) {
+            int size = Marshal.SizeOf(typeof(TokenStatistics));
+            IntPtr buffer = Marshal.AllocHGlobal(size);
+            try {
+                uint returned;
+                if (!GetTokenInformation(identity.Token, 10, buffer, (uint)size, out returned))
+                    throw new Win32Exception(Marshal.GetLastWin32Error());
+                if (returned != (uint)size) throw new InvalidOperationException("Incomplete token statistics");
+                TokenStatistics stats = (TokenStatistics)Marshal.PtrToStructure(buffer, typeof(TokenStatistics));
+                return new SessionIdentity {
+                    sessionId = Process.GetCurrentProcess().SessionId,
+                    authenticationId = unchecked((uint)stats.AuthenticationId.HighPart).ToString("x8") + stats.AuthenticationId.LowPart.ToString("x8"),
+                    userSid = identity.User.Value
+                };
+            } finally { Marshal.FreeHGlobal(buffer); }
+        }
+    }
+    public sealed class PreviousJob {
+        public SessionIdentity session { get; set; }
+        public int errorCode { get; set; }
+    }
+    public static PreviousJob ProbePrevious(string name) {
+        SessionIdentity session = CurrentSession();
+        IntPtr job = OpenJobObject(4, false, name);
+        if (job == IntPtr.Zero) return new PreviousJob { session = session, errorCode = Marshal.GetLastWin32Error() };
+        CloseHandle(job);
+        return new PreviousJob { session = session, errorCode = 0 };
+    }
+
     public sealed class Snapshot {
+        public SessionIdentity session { get; set; }
         public uint flags { get; set; }
         public int assigned { get; set; }
         public long[] pids { get; set; }
@@ -133,7 +186,7 @@ public static class SshMcpNativeJob {
                 pids[i] = Marshal.ReadIntPtr(buffer, 8 + i * IntPtr.Size).ToInt64();
             List<long> consoles = new List<long>();
             foreach (long pid in pids) if (IsSystemConsole(pid)) consoles.Add(pid);
-            return new Snapshot { flags = flags, assigned = assigned, pids = pids, probePid = Process.GetCurrentProcess().Id, consolePids = consoles.ToArray() };
+            return new Snapshot { session = CurrentSession(), flags = flags, assigned = assigned, pids = pids, probePid = Process.GetCurrentProcess().Id, consolePids = consoles.ToArray() };
         } finally { Marshal.FreeHGlobal(buffer); }
     }
 }
