@@ -2,6 +2,7 @@
 // the real owner command; refuse all preexisting tasks, including foreign ones.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { tmpdir } from "node:os";
@@ -13,6 +14,7 @@ import {
 import { createWindowsTaskMaintenance } from "../../dist/remote/agent-windows-task-maintenance.js";
 import { readWindowsSupervisorState } from "../../dist/remote/agent-windows-status.js";
 import { assertPrivateSupervisorPaths } from "../../dist/remote/agent-supervisor-permissions.js";
+import { assertWindowsOwnedTree } from "../../dist/remote/agent-windows-tree-permissions.js";
 
 export function assertHostedRunner() {
   assert.equal(process.platform, "win32");
@@ -62,6 +64,26 @@ foreach($principal in @($sid,[Security.Principal.SecurityIdentifier]::new('S-1-5
     { SSH_MCP_FIXTURE_ROOT: root },
   );
   assertPrivateSupervisorPaths([{ path: root, kind: "directory" }]);
+}
+// The pinned setup-node runner executable may reside in a shared tool cache.
+// Retain its exact bytes in the protected fixture root, with inherited private
+// ACLs; never change the cache or override the product's tool ownership check.
+export function prepareFixtureNode(root) {
+  assertHostedRunner();
+  assertFixtureRoot(root);
+  const source = realpathSync.native(process.execPath);
+  const bytes = readFileSync(source);
+  const digest = createHash("sha256").update(bytes).digest("hex");
+  const node = join(root, "node.exe");
+  writeFileSync(node, bytes, { flag: "wx", mode: 0o600, flush: true });
+  assertPrivateSupervisorPaths([
+    { path: root, kind: "directory" },
+    { path: node, kind: "file" },
+  ]);
+  assert.equal(createHash("sha256").update(readFileSync(node)).digest("hex"), digest);
+  assertWindowsOwnedTree(node, "tool", false);
+  console.log("PASS: exact fixture Node bytes and native tool ownership verified");
+  return node;
 }
 async function waitFor(check, message, timeout = 120000) {
   const deadline = Date.now() + timeout;

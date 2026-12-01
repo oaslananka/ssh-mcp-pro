@@ -32,6 +32,7 @@ import { readAgentUpdateStatus } from "../../dist/remote/agent-update-status.js"
 import {
   assertHostedRunner,
   protectRoot,
+  prepareFixtureNode,
   taskFixture,
 } from "./native-windows-owner-task-fixture.mjs";
 
@@ -70,6 +71,7 @@ async function run() {
   const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   try {
     protectRoot(root);
+    const node = prepareFixtureNode(root);
     await once(server, "listening", { signal: AbortSignal.timeout(5000) });
     const keys = generateEd25519PemKeyPair();
     const control = generateEd25519PemKeyPair();
@@ -109,7 +111,7 @@ async function run() {
     );
     assert(process.env.SystemRoot);
     const action = buildWindowsTaskHost(
-      realpathSync.native(process.execPath),
+      node,
       staged.runtimePath,
       [deviceId, version, baseline.sha256, baseline.sourceSha],
       process.env.SystemRoot,
@@ -144,6 +146,7 @@ async function run() {
     fixture.start();
     await fixture.awaitReady();
     assert.deepEqual(hellos, [version]);
+    console.log("PASS: initial native task signed readiness");
     const original = readFileSync(marker);
     const previous = JSON.parse(original.toString());
     const { fingerprint } = readSupervisorEnrollment(config, deviceId);
@@ -162,6 +165,7 @@ async function run() {
     fixture.start();
     await fixture.awaitRejected(/lease already exists/i);
     assert.deepEqual(readFileSync(marker), original);
+    console.log("PASS: crash retains lease; ordinary restart refused");
     const request = join(directory, "supervisor-recovery-request.json");
     const dependencies = {
       verify: (path, reference) => verifyStagedReference(path, reference, verify),
@@ -188,11 +192,13 @@ async function run() {
     assert(!existsSync(request));
     assert.deepEqual(readFileSync(marker), original);
     assert.deepEqual(hellos, [version]);
+    console.log("PASS: expired authorization consumed without recovery");
     const authorized = await prepareWindowsOwnerRecovery(config, previous.id, dependencies);
     assert.equal(authorized.connection, "not_verified");
     assert.equal(authorized.leaseId, previous.id);
     assert(existsSync(request));
     assert.deepEqual(readFileSync(marker), original);
+    console.log("PASS: exact owner authorization created without modifying lease");
     fixture.start();
     await fixture.awaitReady();
     assert.deepEqual(hellos, [version, version]);

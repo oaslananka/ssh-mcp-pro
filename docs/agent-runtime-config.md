@@ -73,7 +73,7 @@ ssh-mcp-pro-agent update stage
 
 This downloads a newer stable standalone runtime and verifies it before publishing a complete version directory under the local agent configuration directory, in `updates/<version>/`. The command leaves the existing agent, service, identity and policy untouched. It refuses an already installed version, a missing runtime asset, a conflicting staged version and incomplete or redirected update directories. The runtime is not executed.
 
-The update directory must be controlled by the enrolled OS user. POSIX directories and files are restricted to that user; Windows inherits the configuration directory's ACL, which must be private to the intended user and trusted system administrators. Staging is local and manual. No automatic activation, service migration, rollback or automatic cleanup is enabled yet.
+The update directory must be controlled by the enrolled OS user. POSIX directories and files are restricted to that user; Windows inherits the configuration directory's ACL, which must be private to the intended user and trusted system administrators. Staging is local and manual. This command does not activate a runtime, migrate a service, roll back, or automatically clean up retained versions. The separate native supervised update lifecycle is described below.
 
 ### Prepare an initial migration
 
@@ -200,7 +200,8 @@ agents before replacing the lease, then requires signed readiness. Recovery
 across reboot or logoff, older unsealed leases and modified task definitions are
 not supported; preserve the evidence rather than deleting the lease. The
 authorization result is not a connection confirmation.
- Status refuses WAL-mode or unsettled supervisor and migration journals before SQLite opens them; it never creates or removes journal sidecars. Retry after the current transaction finishes, or preserve the files for recovery if the condition persists.
+
+Status refuses WAL-mode or unsettled supervisor and migration journals before SQLite opens them; it never creates or removes journal sidecars. Retry after the current transaction finishes, or preserve the files for recovery if the condition persists.
 
 These commands control the local preference; an existing legacy service
 must first migrate to the supervised runtime. A foreground legacy agent or bridge

@@ -155,6 +155,10 @@ test("hosted Windows owner recovery exercises the actual task, single-use reques
   expect(task).toContain("Existing standard task; refusing fixture");
   expect(task).toContain("Fixture task definition changed");
   expect(task).toContain("assertFixtureRoot(root)");
+  expect(task).toContain('assertWindowsOwnedTree(node, "tool", false)');
+  expect(task).toContain('flag: "wx"');
+  expect(fixture).toContain("prepareFixtureNode(root)");
+  expect(fixture).not.toContain("trustedNode:");
   expect(fixture).toContain("prepareWindowsOwnerRecovery");
   expect(fixture).toContain("authorizeWindowsRecoveryRequest(");
   expect(fixture).toContain("createAgentReadyProof");
