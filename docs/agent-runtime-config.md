@@ -144,7 +144,7 @@ hides its abandoned trial selection. Use `update check` for the offered release
 and the device dashboard for its authenticated connection/version. If status
 indicates recovery is required, preserve the files and inspect the native
 service before taking action; never delete the supervisor lease based on age.
-Invalid, incomplete or mismatched local state is rejected rather than repaired.
+Invalid, incomplete or mismatched local state is rejected rather than repaired. Status refuses WAL-mode or unsettled supervisor and migration journals before SQLite opens them; it never creates or removes journal sidecars. Retry after the current transaction finishes, or preserve the files for recovery if the condition persists.
 
 These commands control the local preference; an existing legacy service
 must first migrate to the supervised runtime. A foreground legacy agent or bridge

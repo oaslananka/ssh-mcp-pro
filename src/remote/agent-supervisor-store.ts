@@ -1,7 +1,8 @@
-import { closeSync, mkdirSync, openSync, lstatSync, readSync, fstatSync, constants } from "node:fs";
+import { closeSync, mkdirSync, openSync, lstatSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { assertSettledSupervisorDatabase } from "./agent-supervisor-database.js";
 import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
 import {
   acquireSupervisorLease,
@@ -107,34 +108,9 @@ export interface SystemdRecovery {
   proveOwnership(previous: NativeLeaseIdentity): NativeLeaseIdentity;
 }
 
-function assertRollbackHeader(path: string): void {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const stat = fstatSync(fd);
-    const entry = lstatSync(path);
-    const header = Buffer.alloc(20);
-    if (
-      !stat.isFile() ||
-      stat.nlink !== 1 ||
-      stat.ino !== entry.ino ||
-      stat.dev !== entry.dev ||
-      readSync(fd, header, 0, header.length, 0) !== header.length ||
-      header.subarray(0, 16).toString("ascii") !== "SQLite format 3\0" ||
-      header[18] !== 1 ||
-      header[19] !== 1
-    )
-      throw new Error("Recovery requires the default rollback journal mode");
-  } finally {
-    closeSync(fd);
-  }
-}
-
 function assertRecoveryDatabase(path: string): void {
   if (!hasDatabase(path)) throw new Error("Recovery requires an existing supervisor journal");
-  assertPrivateSupervisorPaths([{ path, kind: "file" }]);
-  if (hasDatabase(path + "-wal") || hasDatabase(path + "-shm") || hasDatabase(path + "-journal"))
-    throw new Error("Recovery requires a settled supervisor journal without sidecars");
-  assertRollbackHeader(path);
+  assertSettledSupervisorDatabase(path);
 }
 
 function assertRecoveryMigration(configPath: string): void {

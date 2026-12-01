@@ -1,6 +1,7 @@
 import { lstatSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { assertSettledSupervisorDatabase } from "./agent-supervisor-database.js";
 import { automaticUpdateEnabled } from "./agent-auto-update-preference.js";
 import { readNativeMigrationRecord } from "./agent-native-migration-record.js";
 import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
@@ -51,7 +52,7 @@ function readJournal(config: string, enrollment: ReturnType<typeof readSuperviso
   const path = join(directory, "runtime.db");
   if (!present(path, "file"))
     throw new Error("Incomplete supervisor journal; inspect local recovery state");
-  for (const suffix of ["-journal", "-wal", "-shm"]) present(path + suffix, "file");
+  assertSettledSupervisorDatabase(path);
   const db = new DatabaseSync(path, { readOnly: true });
   try {
     db.exec("PRAGMA busy_timeout = 5000; PRAGMA query_only = ON;");
@@ -71,6 +72,7 @@ function readJournal(config: string, enrollment: ReturnType<typeof readSuperviso
 
 function readMigration(config: string) {
   if (!present(join(dirname(config), "migration"), "directory")) return null;
+  assertSettledSupervisorDatabase(join(dirname(config), "migration", "recovery.db"));
   const record = readNativeMigrationRecord(config);
   return {
     phase: record.phase,

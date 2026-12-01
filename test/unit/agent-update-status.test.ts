@@ -287,3 +287,67 @@ test("status rejects malformed and oversized lease records without modifying the
     f.cleanup();
   }
 }, 30000);
+
+test("status refuses a WAL journal without creating sidecars", async () => {
+  const f = fixture();
+  try {
+    const { db } = f.open();
+    db.exec("PRAGMA journal_mode=WAL");
+    db.close();
+    const bytes = readFileSync(f.file);
+    expect(existsSync(f.file + "-wal")).toBe(false);
+    expect(existsSync(f.file + "-shm")).toBe(false);
+    await expect(f.status()).rejects.toThrow(/rollback journal mode/i);
+    expect(existsSync(f.file + "-wal")).toBe(false);
+    expect(existsSync(f.file + "-shm")).toBe(false);
+    expect(readFileSync(f.file)).toEqual(bytes);
+  } finally {
+    f.cleanup();
+  }
+}, 30000);
+
+test("status refuses unresolved journal sidecars without removing them", async () => {
+  const f = fixture();
+  try {
+    const { db } = f.open();
+    db.close();
+    const bytes = readFileSync(f.file);
+    const journalFile = f.file + "-journal";
+    writeFileSync(journalFile, "unsettled", { mode: 0o600 });
+    await expect(f.status()).rejects.toThrow(/settled.*journal/i);
+    expect(readFileSync(journalFile, "utf8")).toBe("unsettled");
+    expect(readFileSync(f.file)).toEqual(bytes);
+  } finally {
+    f.cleanup();
+  }
+}, 30000);
+
+test("status refuses a WAL migration journal without creating sidecars", async () => {
+  const f = fixture();
+  try {
+    const definition = Buffer.from("fixture native service");
+    const record = createNativeMigrationRecord(f.config, {
+      deviceId: "agt_fixture",
+      baseline: candidate,
+      legacy: {
+        platform: "systemd-user",
+        definition: definition.toString("base64"),
+        definitionSha256: createHash("sha256").update(definition).digest("hex"),
+        enabled: true,
+      },
+    });
+    record.close();
+    const path = join(f.root, "migration", "recovery.db");
+    const db = new DatabaseSync(path);
+    db.exec("PRAGMA journal_mode=WAL");
+    db.close();
+    const bytes = readFileSync(path);
+    await expect(f.status()).rejects.toThrow(/rollback journal mode/i);
+    expect(existsSync(path + "-wal")).toBe(false);
+    expect(existsSync(path + "-shm")).toBe(false);
+    expect(readFileSync(path)).toEqual(bytes);
+    expect(existsSync(join(f.root, "updates"))).toBe(false);
+  } finally {
+    f.cleanup();
+  }
+}, 30000);
