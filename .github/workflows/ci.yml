@@ -113,12 +113,9 @@ jobs:
         run: pnpm run check:quality
 
   unit:
+    # Expand required matrix checks on draft PRs too: job-level if runs before
+    # matrix expansion and would leave the exact required check names missing.
     name: Unit Tests (Node ${{ matrix.node_major }})
-    if: >-
-      ${{
-        github.event_name != 'pull_request' ||
-        github.event.pull_request.draft == false
-      }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
