@@ -28,6 +28,7 @@ import {
   RuntimeUpdateJournal,
   readRuntimeUpdateJournal,
 } from "../../dist/remote/agent-update-journal.js";
+import { authorizeSystemdRecoveryRequest } from "../../dist/remote/agent-supervisor-lease.js";
 import { readSupervisorEnrollment } from "../../dist/remote/agent-supervisor-enrollment.js";
 import { buildSystemdTrialDefinition } from "../../dist/remote/agent-systemd-migration.js";
 import { prepareSystemdOwnerRecovery } from "../../dist/remote/agent-systemd-owner-recovery.js";
@@ -386,21 +387,25 @@ async function run(owner = false) {
         /confirmation/i,
       );
       assert(!existsSync(request));
-      const authorized = await prepareSystemdOwnerRecovery(config, previous.id, dependencies);
-      assert.equal(authorized.connection, "not_verified");
-      assert.equal(authorized.leaseId, previous.id);
+      // Create already-expired fixture metadata exclusively, without rewriting a request.
+      authorizeSystemdRecoveryRequest(
+        directory,
+        { deviceId, fingerprint },
+        previous.id,
+        Date.now() - 301_000,
+      );
       assert(existsSync(request));
       assert.deepEqual(readFileSync(marker), original);
-      // Simulate elapsed time in fixture metadata rather than waiting five minutes.
-      const expired = JSON.parse(readFileSync(request, "utf8"));
-      expired.issuedAt = Date.now() - 301_000;
-      writeFileSync(request, JSON.stringify(expired) + "\n", { mode: 0o600 });
       fixture.start();
       await fixture.awaitRejected(/lease already exists/i);
       assert(!existsSync(request));
       assert.deepEqual(readFileSync(marker), original);
       assert.deepEqual(hellos, [version]);
-      await prepareSystemdOwnerRecovery(config, previous.id, dependencies);
+      const authorized = await prepareSystemdOwnerRecovery(config, previous.id, dependencies);
+      assert.equal(authorized.connection, "not_verified");
+      assert.equal(authorized.leaseId, previous.id);
+      assert(existsSync(request));
+      assert.deepEqual(readFileSync(marker), original);
       fixture.start();
     } else {
       fixture.start(randomUUID());

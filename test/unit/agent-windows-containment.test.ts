@@ -151,3 +151,36 @@ test("a changed namespace or a job reappearing during the external process scan 
     }),
   ).toThrow(/session/i);
 });
+
+test("native job names are exact strings without coercion or trailing characters", () => {
+  const f = fixture();
+  const valid = f.evidence.jobName;
+  for (const invalid of [
+    valid + "\n",
+    valid.toUpperCase(),
+    valid.slice(0, -1),
+    { toString: () => valid } as unknown as string,
+  ]) {
+    f.evidence.jobName = invalid;
+    expect(() => createWindowsContainment(f.evidence)).toThrow(/ownership/i);
+  }
+  f.evidence.jobName = valid;
+  const guard = createWindowsContainment(f.evidence);
+  const old = "Local\\ssh-mcp-pro-" + "b".repeat(32);
+  const scan = vi.fn();
+  for (const invalid of [
+    old + "\n",
+    old.toUpperCase(),
+    old.slice(0, -1),
+    { toString: () => old } as unknown as string,
+  ]) {
+    expect(() =>
+      guard.assertRecoveryOwnership(
+        { kind: "windows-job", jobName: invalid, session: f.snapshot.session },
+        scan,
+      ),
+    ).toThrow(/identity|binding/i);
+  }
+  expect(f.evidence.probePrevious).not.toHaveBeenCalled();
+  expect(scan).not.toHaveBeenCalled();
+});

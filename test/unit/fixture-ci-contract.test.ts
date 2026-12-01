@@ -92,3 +92,9 @@ test("native acceptance exercises the owner request and a subsequent normal rest
   expect(entry).toContain("runSystemdSupervisor");
   expect(entry).not.toContain("proveOwnership:");
 });
+
+test("expired owner authorization fixture is created exclusively rather than rewriting an existing request", () => {
+  const fixture = readText("test/helpers/native-systemd-recovery.mjs");
+  expect(fixture).toContain("authorizeSystemdRecoveryRequest(");
+  expect(fixture).not.toContain("writeFileSync(request,");
+});

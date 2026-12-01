@@ -6,6 +6,16 @@ import { isDeepStrictEqual } from "node:util";
 import { windowsLeaseSessionSchema, type NativeLeaseIdentity } from "./agent-supervisor-lease.js";
 import type { NativeContainment } from "./agent-systemd-containment.js";
 
+function validJobName(value: unknown): value is string {
+  const prefix = "Local\\ssh-mcp-pro-";
+  return (
+    typeof value === "string" &&
+    value.length === prefix.length + 32 &&
+    value.startsWith(prefix) &&
+    [...value.slice(prefix.length)].every((char) => "0123456789abcdef".includes(char))
+  );
+}
+
 const snapshotSchema = z.strictObject({
   session: windowsLeaseSessionSchema,
   flags: z.number().int().nonnegative().max(0xffffffff),
@@ -84,8 +94,7 @@ export function createWindowsContainment(
   ): WindowsLeaseIdentity;
 } {
   if (
-    !evidence.jobName ||
-    !/^Local\\ssh-mcp-pro-[a-f0-9]{32}$/u.test(evidence.jobName) ||
+    !validJobName(evidence.jobName) ||
     evidence.hostPid !== String(evidence.parentPid) ||
     evidence.parentPid <= 0 ||
     evidence.parentPid === evidence.pid
@@ -142,7 +151,7 @@ export function createWindowsContainment(
       !previous.session ||
       !isDeepStrictEqual(previous.session, current.session) ||
       previous.jobName === current.jobName ||
-      !/^Local\\ssh-mcp-pro-[a-f0-9]{32}$/u.test(previous.jobName)
+      !validJobName(previous.jobName)
     )
       throw new Error(
         "Native Windows recovery requires a distinct job and matching session binding",
