@@ -7,6 +7,7 @@ import {
   lstatSync,
   openSync,
   readSync,
+  renameSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -58,8 +59,8 @@ const leaseRecordSchema = z.union([
   z.strictObject({ ...leaseFields, schema: z.literal(2), binding: bindingSchema }),
 ]);
 
-function readLeaseBytes(directory: string): Buffer {
-  const marker = join(directory, "supervisor.lock");
+function readLeaseSnapshot(directory: string, filename = "supervisor.lock") {
+  const marker = join(directory, filename);
   assertPrivateSupervisorPaths([
     { path: directory, kind: "directory" },
     { path: marker, kind: "file" },
@@ -87,20 +88,19 @@ function readLeaseBytes(directory: string): Buffer {
     )
       throw new Error("Supervisor lease changed during read");
     assertPrivateSupervisorPaths([{ path: marker, kind: "file" }]);
-    return bytes.subarray(0, count);
+    return { bytes: bytes.subarray(0, count), info };
   } finally {
     closeSync(fd);
   }
 }
 
-/** Read-only evidence. A valid recorded binding is not native process proof. */
-export function readSupervisorLeaseRecord(
-  directory: string,
-  enrollment: { deviceId: string; fingerprint: string },
-) {
+type EnrollmentIdentity = { deviceId: string; fingerprint: string };
+type SystemdLeaseIdentity = Extract<NativeLeaseIdentity, { kind: "systemd" }>;
+
+function parseLeaseRecord(bytes: Buffer, enrollment: EnrollmentIdentity) {
   let record: z.infer<typeof leaseRecordSchema>;
   try {
-    record = leaseRecordSchema.parse(JSON.parse(readLeaseBytes(directory).toString("utf8")));
+    record = leaseRecordSchema.parse(JSON.parse(bytes.toString("utf8")));
   } catch {
     throw new Error("Invalid or changed supervisor lease record; inspect local recovery state");
   }
@@ -113,10 +113,46 @@ export function readSupervisorLeaseRecord(
   return record;
 }
 
+/** Read-only evidence. A valid recorded binding is not native process proof. */
+export function readSupervisorLeaseRecord(directory: string, enrollment: EnrollmentIdentity) {
+  let snapshot: ReturnType<typeof readLeaseSnapshot>;
+  try {
+    snapshot = readLeaseSnapshot(directory);
+  } catch {
+    throw new Error("Invalid or changed supervisor lease record; inspect local recovery state");
+  }
+  return parseLeaseRecord(snapshot.bytes, enrollment);
+}
+
 export interface SupervisorLease {
   /** Release only after native service ownership proves no children remain. */
   assertOwned(): void;
   release(): void;
+}
+
+function leaseRecord(binding?: LeaseBinding): string {
+  return (
+    JSON.stringify({
+      id: randomUUID(),
+      pid: process.pid,
+      startedAt: new Date().toISOString(),
+      ...(binding ? { schema: 2, binding: bindingSchema.parse(binding) } : {}),
+    }) + "\n"
+  );
+}
+
+function writeExclusive(path: string, bytes: string | Buffer): void {
+  const fd = openSync(path, "wx", 0o600);
+  try {
+    writeFileSync(fd, bytes);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function isExisting(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "EEXIST";
 }
 
 /** A durable, fail-closed sentinel in an already protected local directory.
@@ -125,27 +161,18 @@ export interface SupervisorLease {
  */
 export function acquireSupervisorLease(directory: string, binding?: LeaseBinding): SupervisorLease {
   const marker = join(directory, "supervisor.lock");
-  const record =
-    JSON.stringify({
-      id: randomUUID(),
-      pid: process.pid,
-      startedAt: new Date().toISOString(),
-      ...(binding ? { schema: 2, binding: bindingSchema.parse(binding) } : {}),
-    }) + "\n";
-  let fd: number;
+  const record = leaseRecord(binding);
   try {
-    fd = openSync(marker, "wx", 0o600);
+    writeExclusive(marker, record);
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "EEXIST")
+    if (isExisting(error))
       throw new Error("Supervisor lease already exists; explicit recovery required");
     throw error;
   }
-  try {
-    writeFileSync(fd, record);
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
+  return ownedLease(marker, record);
+}
+
+function ownedLease(marker: string, record: string): SupervisorLease {
   let released = false;
   function assertOwned() {
     if (released) throw new Error("Supervisor lease ownership changed; recovery required");
@@ -185,4 +212,96 @@ export function acquireSupervisorLease(directory: string, binding?: LeaseBinding
       released = true;
     },
   };
+}
+
+function syncLeaseDirectory(directory: string): void {
+  const fd = openSync(directory, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function checkedRecoveryIdentity(
+  previous: SystemdLeaseIdentity,
+  candidate: NativeLeaseIdentity,
+): SystemdLeaseIdentity {
+  const current = nativeIdentitySchema.parse(candidate);
+  if (
+    current.kind !== "systemd" ||
+    current.scope !== "user" ||
+    previous.scope !== current.scope ||
+    previous.unit !== current.unit ||
+    previous.group !== current.group ||
+    previous.invocation === current.invocation
+  )
+    throw new Error("Native recovery identity does not match");
+  return current;
+}
+
+function preserveRecoveryEvidence(directory: string, id: string, bytes: Buffer): void {
+  const filename = "supervisor-recovered-" + id + ".lock";
+  try {
+    writeExclusive(join(directory, filename), bytes);
+  } catch (error) {
+    if (!isExisting(error)) throw error;
+    if (!readLeaseSnapshot(directory, filename).bytes.equals(bytes))
+      throw new Error("Existing recovery evidence differs");
+  }
+  syncLeaseDirectory(directory);
+}
+
+function assertUnchangedLease(
+  directory: string,
+  original: ReturnType<typeof readLeaseSnapshot>,
+): void {
+  const checked = readLeaseSnapshot(directory);
+  if (
+    checked.info.dev !== original.info.dev ||
+    checked.info.ino !== original.info.ino ||
+    checked.info.ctimeMs !== original.info.ctimeMs ||
+    !checked.bytes.equals(original.bytes)
+  )
+    throw new Error("Supervisor lease changed during recovery");
+}
+
+/** Internal POSIX replacement, only under an exclusive, freshly verified native
+ * user-service invocation and explicit owner maintenance. The proof callback
+ * must revalidate the native unit and exclusion of other known agents.
+ * No unlink/acquisition gap, no legacy reclaim, and no inference from PID/age.
+ * As elsewhere, trusted local users/administrators must not race these paths.
+ */
+export function recoverSystemdSupervisorLease(
+  directory: string,
+  enrollment: EnrollmentIdentity,
+  expectedId: string,
+  proveOwnership: (previous: SystemdLeaseIdentity) => NativeLeaseIdentity,
+): SupervisorLease {
+  if (process.platform !== "linux") throw new Error("Native systemd recovery requires Linux");
+  const original = readLeaseSnapshot(directory);
+  const previous = parseLeaseRecord(original.bytes, enrollment);
+  if (previous.id !== expectedId) throw new Error("Recovery lease confirmation does not match");
+  if (!("binding" in previous) || previous.binding.native.kind !== "systemd")
+    throw new Error("Native recovery requires a bound systemd lease");
+  const oldNative = previous.binding.native;
+  const current = checkedRecoveryIdentity(oldNative, proveOwnership(oldNative));
+  assertUnchangedLease(directory, original);
+  preserveRecoveryEvidence(directory, previous.id, original.bytes);
+  const record = leaseRecord({ ...previous.binding, native: current });
+  const temporary = join(directory, "supervisor-replacement-" + randomUUID() + ".tmp");
+  writeExclusive(temporary, record);
+  let renamed = false;
+  try {
+    const confirmed = checkedRecoveryIdentity(oldNative, proveOwnership(oldNative));
+    if (confirmed.invocation !== current.invocation)
+      throw new Error("Native recovery ownership changed before replacement");
+    assertUnchangedLease(directory, original);
+    renameSync(temporary, join(directory, "supervisor.lock"));
+    renamed = true;
+    syncLeaseDirectory(directory);
+    return ownedLease(join(directory, "supervisor.lock"), record);
+  } finally {
+    if (!renamed) unlinkSync(temporary);
+  }
 }

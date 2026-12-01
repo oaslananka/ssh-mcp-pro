@@ -6,11 +6,16 @@ import {
   writeFileSync,
   existsSync,
   symlinkSync,
+  realpathSync,
+  readdirSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { acquireSupervisorLease } from "../../src/remote/agent-supervisor-lease.js";
+import {
+  acquireSupervisorLease,
+  recoverSystemdSupervisorLease,
+} from "../../src/remote/agent-supervisor-lease.js";
 
 test("exclusive supervisor lease survives a competing acquisition and releases explicitly", () => {
   const root = mkdtempSync(join(tmpdir(), "ssh-supervisor-lease-"));
@@ -88,3 +93,156 @@ test("rejects a mismatched native cgroup before creating a bound lease", () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+function recoveryFixture() {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "ssh-supervisor-recovery-"));
+  const marker = join(root, "supervisor.lock");
+  const enrollment = { deviceId: "agt_fixture", fingerprint: "a".repeat(64) };
+  const native = {
+    kind: "systemd" as const,
+    scope: "user" as const,
+    unit: "ssh-mcp-pro-agent.service",
+    group: "/user.slice/ssh-mcp-pro-agent.service",
+    invocation: "b".repeat(32),
+  };
+  const original = acquireSupervisorLease(root, {
+    deviceId: enrollment.deviceId,
+    enrollmentFingerprint: enrollment.fingerprint,
+    native,
+  });
+  const bytes = readFileSync(marker);
+  const id: string = JSON.parse(bytes.toString()).id;
+  const current = { ...native, invocation: "c".repeat(32) };
+  return {
+    root,
+    marker,
+    enrollment,
+    native,
+    original,
+    bytes,
+    id,
+    current,
+    cleanup: () => rmSync(root, { recursive: true, force: true }),
+  };
+}
+
+test.skipIf(process.platform !== "linux")(
+  "explicit native recovery preserves exact evidence and replaces the sentinel without an acquisition gap",
+  () => {
+    const f = recoveryFixture();
+    try {
+      let checks = 0;
+      const recovered = recoverSystemdSupervisorLease(f.root, f.enrollment, f.id, (previous) => {
+        expect(previous).toEqual(f.native);
+        expect(readFileSync(f.marker)).toEqual(f.bytes);
+        expect(() => acquireSupervisorLease(f.root)).toThrow(/recovery/i);
+        checks++;
+        return f.current;
+      });
+      expect(checks).toBe(2);
+      expect(readFileSync(join(f.root, "supervisor-recovered-" + f.id + ".lock"))).toEqual(f.bytes);
+      expect(JSON.parse(readFileSync(f.marker, "utf8")).binding.native).toEqual(f.current);
+      expect(() => f.original.release()).toThrow(/ownership changed/i);
+      recovered.assertOwned();
+      recovered.release();
+      expect(existsSync(f.marker)).toBe(false);
+      expect(readFileSync(join(f.root, "supervisor-recovered-" + f.id + ".lock"))).toEqual(f.bytes);
+    } finally {
+      f.cleanup();
+    }
+  },
+);
+
+test.skipIf(process.platform !== "linux")(
+  "native recovery refuses wrong confirmation, enrollment, same invocation and failed native proof without changing the marker",
+  () => {
+    const f = recoveryFixture();
+    try {
+      expect(() =>
+        recoverSystemdSupervisorLease(f.root, f.enrollment, "wrong", () => f.current),
+      ).toThrow("Recovery lease confirmation does not match");
+      expect(() =>
+        recoverSystemdSupervisorLease(
+          f.root,
+          { ...f.enrollment, fingerprint: "d".repeat(64) },
+          f.id,
+          () => f.current,
+        ),
+      ).toThrow("Supervisor lease enrollment identity changed");
+      expect(() =>
+        recoverSystemdSupervisorLease(f.root, f.enrollment, f.id, () => f.native),
+      ).toThrow("Native recovery identity does not match");
+      expect(() =>
+        recoverSystemdSupervisorLease(f.root, f.enrollment, f.id, () => {
+          throw new Error("native proof unavailable");
+        }),
+      ).toThrow("native proof unavailable");
+      expect(readFileSync(f.marker)).toEqual(f.bytes);
+      expect(readdirSync(f.root)).toEqual(["supervisor.lock"]);
+    } finally {
+      f.cleanup();
+    }
+  },
+);
+
+test.skipIf(process.platform !== "linux")(
+  "recovery never overwrites a marker changed during the second proof",
+  () => {
+    const f = recoveryFixture();
+    try {
+      let checks = 0;
+      expect(() =>
+        recoverSystemdSupervisorLease(f.root, f.enrollment, f.id, () => {
+          if (++checks === 2) writeFileSync(f.marker, "replacement");
+          return f.current;
+        }),
+      ).toThrow("Supervisor lease changed during recovery");
+      expect(readFileSync(f.marker, "utf8")).toBe("replacement");
+      expect(readFileSync(join(f.root, "supervisor-recovered-" + f.id + ".lock"))).toEqual(f.bytes);
+    } finally {
+      f.cleanup();
+    }
+  },
+);
+
+test.skipIf(process.platform !== "linux")(
+  "legacy unbound leases cannot be recovered by the native replacement path",
+  () => {
+    const f = recoveryFixture();
+    try {
+      f.original.release();
+      const old = acquireSupervisorLease(f.root);
+      const bytes = readFileSync(f.marker);
+      const id: string = JSON.parse(bytes.toString()).id;
+      expect(() =>
+        recoverSystemdSupervisorLease(f.root, f.enrollment, id, () => f.current),
+      ).toThrow("Native recovery requires a bound systemd lease");
+      expect(readFileSync(f.marker)).toEqual(bytes);
+      old.release();
+    } finally {
+      f.cleanup();
+    }
+  },
+);
+
+test.skipIf(process.platform !== "linux")(
+  "recovery can resume with identical retained evidence but refuses conflicting evidence",
+  () => {
+    const f = recoveryFixture();
+    try {
+      const evidence = join(f.root, "supervisor-recovered-" + f.id + ".lock");
+      writeFileSync(evidence, "different evidence", { mode: 0o600 });
+      expect(() =>
+        recoverSystemdSupervisorLease(f.root, f.enrollment, f.id, () => f.current),
+      ).toThrow("Existing recovery evidence differs");
+      expect(readFileSync(f.marker)).toEqual(f.bytes);
+      expect(readFileSync(evidence, "utf8")).toBe("different evidence");
+      writeFileSync(evidence, f.bytes);
+      const recovered = recoverSystemdSupervisorLease(f.root, f.enrollment, f.id, () => f.current);
+      recovered.release();
+      expect(readFileSync(evidence)).toEqual(f.bytes);
+    } finally {
+      f.cleanup();
+    }
+  },
+);
