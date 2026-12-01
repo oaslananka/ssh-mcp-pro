@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
 
-const script = String.raw`
+const script = `
 $ErrorActionPreference='Stop'
 $req=ConvertFrom-Json $env:SSH_MCP_LEASE_REPLACEMENT
 $source=[IO.Path]::GetFullPath($req.source)

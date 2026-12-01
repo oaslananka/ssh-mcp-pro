@@ -402,14 +402,23 @@ export function recoverWindowsSupervisorLease(
     if (!readLeaseSnapshot(directory).bytes.equals(Buffer.from(record, "utf8")))
       throw new Error("Native Windows replacement could not be verified");
     return ownedLease(join(directory, "supervisor.lock"), record);
-  } finally {
+  } catch (error) {
     if (!renamed) {
       try {
         unlinkSync(temporary);
-      } catch (error) {
-        if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+      } catch (cleanupError) {
+        if (!(
+          cleanupError instanceof Error &&
+          "code" in cleanupError &&
+          cleanupError.code === "ENOENT"
+        ))
+          throw new AggregateError(
+            [error, cleanupError],
+            "Windows recovery failed and temporary cleanup could not be confirmed",
+          );
       }
     }
+    throw error;
   }
 }
 

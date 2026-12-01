@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
   mkdtempSync,
   mkdirSync,
@@ -12,6 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vitest";
+import { assertPrivateSupervisorPaths } from "../../src/remote/agent-supervisor-permissions.js";
 import {
   acquireSupervisorLease,
   authorizeSystemdRecoveryRequest,
@@ -308,8 +310,44 @@ test.skipIf(process.platform !== "linux")(
   },
 );
 
+// A fixture must establish the same private directory contract as the product.
+function privateLeaseFixture(prefix: string): string {
+  const root = mkdtempSync(join(realpathSync.native(tmpdir()), prefix));
+  try {
+    if (process.platform === "win32") {
+      const script = [
+        "$ErrorActionPreference='Stop'",
+        "$path=$env:SSH_MCP_TEST_LEASE_ROOT",
+        "$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User",
+        "$acl=[Security.AccessControl.DirectorySecurity]::new()",
+        "$acl.SetOwner($sid)",
+        "$acl.SetAccessRuleProtection($true,$false)",
+        "foreach($principal in @($sid,[Security.Principal.SecurityIdentifier]::new('S-1-5-18'),[Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))){",
+        " $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($principal,'FullControl','ContainerInherit,ObjectInherit','None','Allow'))",
+        "}",
+        "Set-Acl -LiteralPath $path -AclObject $acl",
+      ].join("\n");
+      execFileSync(
+        join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+        ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+        {
+          env: { ...process.env, SSH_MCP_TEST_LEASE_ROOT: root },
+          timeout: 10_000,
+          windowsHide: true,
+          stdio: "pipe",
+        },
+      );
+    }
+    assertPrivateSupervisorPaths([{ path: root, kind: "directory" }]);
+    return root;
+  } catch (error) {
+    rmSync(root, { recursive: true, force: true });
+    throw error;
+  }
+}
+
 test("Windows lease records retain native session identity and distinguish older unbound jobs", () => {
-  const root = mkdtempSync(join(realpathSync.native(tmpdir()), "ssh-windows-lease-session-"));
+  const root = privateLeaseFixture("ssh-windows-lease-session-");
   const enrollment = { deviceId: "agt_fixture", fingerprint: "a".repeat(64) };
   const job = { kind: "windows-job" as const, jobName: "Local\\ssh-mcp-pro-" + "b".repeat(32) };
   const session = {
@@ -344,22 +382,24 @@ test("Windows lease records retain native session identity and distinguish older
   }
 }, 30000);
 
-test("Windows lease replacement cannot run on another platform", () => {
-  if (process.platform === "win32") return;
-  expect(() =>
-    recoverWindowsSupervisorLease(
-      "unused",
-      { deviceId: "fixture", fingerprint: "a".repeat(64) },
-      "unused",
-      () => {
-        throw new Error("proof must not run");
-      },
-    ),
-  ).toThrow("Native Windows recovery requires Windows");
-});
+test.skipIf(process.platform === "win32")(
+  "Windows lease replacement cannot run on another platform",
+  () => {
+    expect(() =>
+      recoverWindowsSupervisorLease(
+        "unused",
+        { deviceId: "fixture", fingerprint: "a".repeat(64) },
+        "unused",
+        () => {
+          throw new Error("proof must not run");
+        },
+      ),
+    ).toThrow("Native Windows recovery requires Windows");
+  },
+);
 
 function windowsRecoveryFixture() {
-  const root = mkdtempSync(join(realpathSync.native(tmpdir()), "ssh-windows-recovery-"));
+  const root = privateLeaseFixture("ssh-windows-recovery-");
   const marker = join(root, "supervisor.lock");
   const enrollment = { deviceId: "agt_fixture", fingerprint: "a".repeat(64) };
   const native = {
@@ -419,7 +459,7 @@ test.skipIf(process.platform !== "win32")(
       f.cleanup();
     }
   },
-  60000,
+  120000,
 );
 
 test.skipIf(process.platform !== "win32")(
@@ -461,7 +501,7 @@ test.skipIf(process.platform !== "win32")(
       f.cleanup();
     }
   },
-  60000,
+  120000,
 );
 
 test.skipIf(process.platform !== "win32")(
@@ -498,5 +538,5 @@ test.skipIf(process.platform !== "win32")(
       f.cleanup();
     }
   },
-  60000,
+  120000,
 );
