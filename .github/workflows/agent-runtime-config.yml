@@ -11,6 +11,10 @@ on:
       - "skills/**/SKILL.md"
       - ".opencode/skills/**/SKILL.md"
       - "docs/agent-runtime-config.md"
+      - "src/agent-bin.ts"
+      - "src/remote/agent-*.ts"
+      - "test/helpers/native-systemd-recovery*.mjs"
+      - "pnpm-lock.yaml"
       - ".github/workflows/agent-runtime-config.yml"
   push:
     branches: [main]
@@ -23,6 +27,10 @@ on:
       - "skills/**/SKILL.md"
       - ".opencode/skills/**/SKILL.md"
       - "docs/agent-runtime-config.md"
+      - "src/agent-bin.ts"
+      - "src/remote/agent-*.ts"
+      - "test/helpers/native-systemd-recovery*.mjs"
+      - "pnpm-lock.yaml"
       - ".github/workflows/agent-runtime-config.yml"
 
 permissions:
@@ -66,3 +74,31 @@ jobs:
           assert '[[mcp_servers]]' in Path('.codex/config.example.toml').read_text()
           print('agent runtime config ok')
           PY
+
+  native-recovery:
+    name: Native Linux recovery acceptance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24)
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: 26.3.0
+          package-manager-cache: false
+      - name: Enable pnpm
+        run: |
+          corepack enable
+          corepack prepare pnpm@11.29.0 --activate
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build fixture runtime
+        run: pnpm run build
+      - name: Native crash and signed recovery
+        run: |
+          set -euo pipefail
+          export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+          export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+          systemctl --user show-environment >/dev/null
+          node test/helpers/native-systemd-recovery.mjs

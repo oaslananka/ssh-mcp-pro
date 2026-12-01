@@ -61,3 +61,14 @@ describe("fixture-backed CI execution contract", () => {
     }
   });
 });
+
+test("native recovery acceptance runs on a clean hosted Linux runner without skipping or privileged containers", () => {
+  const workflow = readText(".github/workflows/agent-runtime-config.yml");
+  expect(workflow).toContain("name: Native Linux recovery acceptance");
+  expect(workflow).toContain("runs-on: ubuntu-24.04");
+  expect(workflow).toContain("node test/helpers/native-systemd-recovery.mjs");
+  expect(workflow).toContain("pnpm run build");
+  expect(workflow).toContain('      - "src/remote/agent-*.ts"');
+  expect(workflow).not.toContain("continue-on-error:");
+  expect(workflow).not.toContain("--privileged");
+});
