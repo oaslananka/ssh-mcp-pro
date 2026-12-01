@@ -106,6 +106,14 @@ function assertContainmentSettings(props: Map<string, string>): void {
     throw new Error("Unsafe native systemd containment settings");
 }
 
+function validInvocation(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length === 32 &&
+    [...value].every((char) => "0123456789abcdef".includes(char))
+  );
+}
+
 function assertNativeOwner(
   props: Map<string, string>,
   group: string,
@@ -116,7 +124,7 @@ function assertNativeOwner(
   const member = evidence.membership().trim();
   if (
     !evidence.invocation ||
-    !/^[a-f0-9]{32}$/u.test(evidence.invocation) ||
+    !validInvocation(evidence.invocation) ||
     props.get("Id") !== unit ||
     props.get("LoadState") !== "loaded" ||
     !(stopping ? ["active", "activating", "deactivating"] : ["active", "activating"]).includes(
@@ -181,7 +189,7 @@ export function createSystemdContainment(
         previous.scope !== current.scope ||
         previous.unit !== current.unit ||
         previous.group !== current.group ||
-        !/^[a-f0-9]{32}$/u.test(previous.invocation) ||
+        !validInvocation(previous.invocation) ||
         previous.invocation === current.invocation
       )
         throw new Error(

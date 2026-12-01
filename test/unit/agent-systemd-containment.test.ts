@@ -117,6 +117,10 @@ test("recovery proof requires a different verified invocation of the exact same 
   expect(scan).toHaveBeenCalledTimes(1);
   for (const old of [
     { ...previous, invocation },
+    { ...previous, invocation: "b".repeat(31) },
+    { ...previous, invocation: "B".repeat(32) },
+    { ...previous, invocation: "b".repeat(32) + "\n" },
+    { ...previous, invocation: { toString: () => "b".repeat(32) } as unknown as string },
     { ...previous, scope: "system" as const },
     { ...previous, unit: "other.service" },
     { ...previous, group: "/other/" + unit },
