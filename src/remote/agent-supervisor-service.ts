@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { stageAutomaticRuntime } from "./agent-runtime-release.js";
 import { automaticUpdateEnabled } from "./agent-auto-update-preference.js";
 import type { NativeContainment } from "./agent-systemd-containment.js";
@@ -22,6 +23,31 @@ type ServiceState = "connecting" | "ready" | "retrying" | "draining" | "stopped"
 export interface AutomaticUpdateCycle {
   intervalMs: number;
   check(signal: AbortSignal): Promise<void>;
+}
+
+/** Stable per-device spacing reduces synchronized requests; consecutive
+ * preparation failures back off without changing the selected runtime. */
+export function createAutomaticUpdateCycle(
+  deviceId: string,
+  check: (signal: AbortSignal) => Promise<"normal" | "retry">,
+  intervalMs?: number,
+): AutomaticUpdateCycle {
+  const base =
+    intervalMs ??
+    900_000 + (createHash("sha256").update(deviceId).digest().readUInt32BE(0) % 300_000);
+  const cap = intervalMs === undefined ? 3_600_000 : base * 4;
+  let delayMs = base;
+  return {
+    get intervalMs() {
+      return delayMs;
+    },
+    async check(signal) {
+      if (signal.aborted) return;
+      const outcome = await check(signal);
+      if (signal.aborted) return;
+      delayMs = outcome === "retry" ? Math.min(delayMs * 2, cap) : base;
+    },
+  };
 }
 
 async function observeConnected(
@@ -104,26 +130,28 @@ export async function checkAutomaticUpdate(
   stage: (version: string, failed: StagedReference | undefined) => Promise<StagedReference | null>,
   signal: AbortSignal,
   report: (message: string) => void,
-): Promise<void> {
+): Promise<"normal" | "retry"> {
   let candidate: StagedReference | null;
   try {
-    if (signal.aborted || !isEnabled()) return;
+    if (signal.aborted || !isEnabled()) return "normal";
     const state = read();
     if (state.pending) throw new Error("Pending update requires recovery");
     const failure = state.failure?.reason === "busy" ? undefined : state.failure?.candidate;
     candidate = await stage(state.active.version, failure);
-    if (!candidate || signal.aborted || !isEnabled()) return;
+    if (!candidate || signal.aborted || !isEnabled()) return "normal";
   } catch {
     report("Update check failed; current runtime retained");
-    return;
+    return "retry";
   }
   report("Applying verified update " + candidate.version);
   try {
     const outcome = await supervisor.update(candidate);
     report("Update " + outcome + " " + candidate.version);
+    return "normal";
   } catch (error) {
     if (!(error instanceof RuntimePreparationError)) throw error;
     report("Update preparation failed; current runtime retained");
+    return "retry";
   }
 }
 
@@ -168,9 +196,9 @@ export async function runLocalSupervisor(options: LocalSupervisorOptions): Promi
       },
       options.pause,
       options.containment && !driver.offline
-        ? {
-            intervalMs: options.updateIntervalMs ?? 15 * 60_000,
-            check: (signal) =>
+        ? createAutomaticUpdateCycle(
+            driver.enrollment.deviceId,
+            (signal) =>
               checkAutomaticUpdate(
                 supervisor,
                 () => driver.journal.read(),
@@ -196,7 +224,8 @@ export async function runLocalSupervisor(options: LocalSupervisorOptions): Promi
                 options.updateReport ??
                   ((message) => process.stdout.write("Supervisor update: " + message + "\n")),
               ),
-          }
+            options.updateIntervalMs,
+          )
         : undefined,
     );
   } finally {

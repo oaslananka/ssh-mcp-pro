@@ -114,7 +114,10 @@ Windows requires trusted gh on PATH. Ordinary manual setup remains
 available without this extra requirement.
 
 The opted-in native supervisor checks the official stable release every
-15 minutes while connected, stages and verifies a newer artifact, waits
+15–20 minutes while connected (a stable per-device offset spreads requests).
+Discovery or preparation failures double the interval up to 60 minutes;
+a successful check resets it. This is request staggering, not a controlled
+fleet rollout. The supervisor stages and verifies a newer artifact, waits
 for accepted work to finish (defers when busy), and authenticates the
 new connection before committing the version. A failed trial restores
 the previous confirmed runtime; the same failed version is not retried
