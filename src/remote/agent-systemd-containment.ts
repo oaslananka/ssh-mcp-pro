@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { NativeLeaseIdentity } from "./agent-supervisor-lease.js";
 
 export type SystemdScope = "user" | "system";
+type SystemdLeaseIdentity = Extract<NativeLeaseIdentity, { kind: "systemd" }>;
 export interface NativeContainment {
   assertIdle(): void;
   assertRelease(): void;
@@ -136,10 +137,16 @@ export function createSystemdContainment(
   scope: SystemdScope,
   unit: string,
   evidence: SystemdEvidence = nativeEvidence(),
-): NativeContainment & { leaseIdentity(): NativeLeaseIdentity } {
+): NativeContainment & {
+  leaseIdentity(): SystemdLeaseIdentity;
+  assertRecoveryOwnership(
+    previous: NativeLeaseIdentity,
+    assertOtherAgentsAbsent: () => void,
+  ): SystemdLeaseIdentity;
+} {
   if (!/^[a-zA-Z0-9_.@-]+\.service$/u.test(unit) || !["user", "system"].includes(scope))
     throw new Error("Invalid native service identity");
-  function assertIdle(stopping = false): NativeLeaseIdentity {
+  function assertIdle(stopping = false): SystemdLeaseIdentity {
     const props = parseProperties(evidence.show(scope, unit));
     const group = props.get("ControlGroup") ?? "";
     assertNativeOwner(props, group, unit, evidence, stopping);
@@ -164,5 +171,27 @@ export function createSystemdContainment(
       assertIdle(true);
     },
     leaseIdentity: () => assertIdle(),
+    // This proof is valid only inside the fresh, exclusive native user invocation.
+    // The owner must additionally prevent launches outside the unit.
+    assertRecoveryOwnership(previous, assertOtherAgentsAbsent) {
+      const current = assertIdle();
+      if (
+        current.scope !== "user" ||
+        previous.kind !== "systemd" ||
+        previous.scope !== current.scope ||
+        previous.unit !== current.unit ||
+        previous.group !== current.group ||
+        !/^[a-f0-9]{32}$/u.test(previous.invocation) ||
+        previous.invocation === current.invocation
+      )
+        throw new Error(
+          "Native recovery requires a different invocation of the same user unit and cgroup",
+        );
+      assertOtherAgentsAbsent();
+      const checked = assertIdle();
+      if (checked.group !== current.group || checked.invocation !== current.invocation)
+        throw new Error("Native recovery ownership changed during scan");
+      return checked;
+    },
   };
 }

@@ -101,3 +101,69 @@ test("recovery identity is bound to the freshly verified native invocation and g
   f.deps.processes.mockReturnValue("123\n456\n");
   expect(() => guard.leaseIdentity()).toThrow(/remaining process/i);
 });
+
+test("recovery proof requires a different verified invocation of the exact same user unit and cgroup", () => {
+  const f = fixture();
+  const guard = createSystemdContainment("user", unit, f.deps);
+  const previous = {
+    kind: "systemd" as const,
+    scope: "user" as const,
+    unit,
+    group,
+    invocation: "b".repeat(32),
+  };
+  const scan = vi.fn();
+  expect(guard.assertRecoveryOwnership(previous, scan)).toEqual(guard.leaseIdentity());
+  expect(scan).toHaveBeenCalledTimes(1);
+  for (const old of [
+    { ...previous, invocation },
+    { ...previous, scope: "system" as const },
+    { ...previous, unit: "other.service" },
+    { ...previous, group: "/other/" + unit },
+    { kind: "windows-job" as const, jobName: "Local\\ssh-mcp-pro-" + "c".repeat(32) },
+  ]) {
+    expect(() => guard.assertRecoveryOwnership(old, scan)).toThrow(/recovery/i);
+  }
+  expect(scan).toHaveBeenCalledTimes(1);
+});
+
+test("recovery refuses other known agent processes and rechecks native membership after scanning", () => {
+  const f = fixture();
+  const guard = createSystemdContainment("user", unit, f.deps);
+  const previous = {
+    kind: "systemd" as const,
+    scope: "user" as const,
+    unit,
+    group,
+    invocation: "b".repeat(32),
+  };
+  expect(() =>
+    guard.assertRecoveryOwnership(previous, () => {
+      throw new Error("Another known agent process exists");
+    }),
+  ).toThrow(/another known agent/i);
+  expect(() =>
+    guard.assertRecoveryOwnership(previous, () => {
+      f.deps.processes.mockReturnValue("123\n456\n");
+    }),
+  ).toThrow(/remaining process/i);
+});
+
+test("recovery cannot use a different invocation or group appearing during the external process scan", () => {
+  const f = fixture();
+  const guard = createSystemdContainment("user", unit, f.deps);
+  const previous = {
+    kind: "systemd" as const,
+    scope: "user" as const,
+    unit,
+    group,
+    invocation: "b".repeat(32),
+  };
+  expect(() =>
+    guard.assertRecoveryOwnership(previous, () => {
+      const nextGroup = "/different/" + unit;
+      f.properties.ControlGroup = nextGroup;
+      f.deps.membership.mockReturnValue("0::" + nextGroup + "\n");
+    }),
+  ).toThrow("Native recovery ownership changed during scan");
+});
