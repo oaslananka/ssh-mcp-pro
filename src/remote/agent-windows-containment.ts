@@ -11,7 +11,7 @@ import {
 } from "./agent-supervisor-lease.js";
 import type { NativeContainment } from "./agent-systemd-containment.js";
 
-function validJobName(value: unknown): value is string {
+export function validJobName(value: unknown): value is string {
   const prefix = "Local\\ssh-mcp-pro-";
   return (
     typeof value === "string" &&

@@ -2,7 +2,8 @@ import { publishWindowsSupervisorState } from "./agent-windows-status.js";
 import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, win32 } from "node:path";
-import { createWindowsContainment } from "./agent-windows-containment.js";
+import { assertNoExternalWindowsAgents } from "./agent-windows-process-scan.js";
+import { createWindowsContainment, validJobName } from "./agent-windows-containment.js";
 import { windowsJobCompile } from "./agent-windows-job-native.js";
 import { runLocalSupervisor } from "./agent-supervisor-service.js";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
@@ -89,21 +90,45 @@ const defaults = {
   run: runLocalSupervisor,
   report: (state: string) => process.stdout.write("Supervisor: " + state + "\n"),
   publishState: publishWindowsSupervisorState,
+  assertNoOtherAgents: () => assertNoExternalWindowsAgents(),
 };
 
-/** Only callable under the dedicated job host. Task migration and exclusion
- * of externally started agents are separate prerequisites. */
+function parseWindowsRecoveryArguments(argv: string[]) {
+  const last = argv.at(-1);
+  const expectedId = last?.startsWith("--recover-lease=")
+    ? last.slice("--recover-lease=".length)
+    : undefined;
+  if (
+    expectedId !== undefined &&
+    (expectedId.length !== 36 ||
+      !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(expectedId))
+  )
+    throw new Error(
+      "Usage: supervise-windows DEVICE VERSION SHA256 SOURCE_SHA [--offline] [--recover-lease=UUID]",
+    );
+  return {
+    options: parseSupervisorArguments(
+      expectedId === undefined ? argv : argv.slice(0, -1),
+      "supervise-windows",
+    ),
+    expectedId,
+  };
+}
+
+/** Only callable under the dedicated job host. Explicit recovery additionally
+ * requires the exact old lease, same-logon native proof and external exclusion.
+ * Ordinary scheduled task actions never embed recovery authorization. */
 export async function runWindowsSupervisor(
   argv: string[],
-  deps: Omit<typeof defaults, "publishState"> & {
+  deps: Omit<typeof defaults, "publishState" | "assertNoOtherAgents"> & {
     publishState?: typeof publishWindowsSupervisorState;
+    assertNoOtherAgents?: typeof defaults.assertNoOtherAgents;
   } = defaults,
 ): Promise<void> {
-  const options = parseSupervisorArguments(argv, "supervise-windows");
+  const { options, expectedId } = parseWindowsRecoveryArguments(argv);
   const containment = deps.createContainment();
   const job = deps.jobName();
-  if (!job || !/^Local\\ssh-mcp-pro-[a-f0-9]{32}$/u.test(job))
-    throw new Error("Invalid native Windows job identity");
+  if (!validJobName(job)) throw new Error("Invalid native Windows job identity");
   const configPath = deps.configPath();
   deps.assertPrivate([
     { path: dirname(configPath), kind: "directory" },
@@ -118,6 +143,18 @@ export async function runWindowsSupervisor(
       ...options,
       configPath,
       containment,
+      ...(expectedId === undefined
+        ? {}
+        : {
+            recovery: {
+              expectedId,
+              proveOwnership: (previous) =>
+                containment.assertRecoveryOwnership(
+                  previous,
+                  deps.assertNoOtherAgents ?? defaults.assertNoOtherAgents,
+                ),
+            },
+          }),
       signal: controller.signal,
       report: (phase) => {
         deps.publishState?.(configPath, {

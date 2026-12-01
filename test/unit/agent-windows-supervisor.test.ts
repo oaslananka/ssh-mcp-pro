@@ -37,7 +37,7 @@ test("rejects unexpected executable paths or options before building the task", 
     expect(() => buildWindowsTaskHost(node, entry, argv, "C:\\Windows")).toThrow();
 });
 test("binds a local graceful shutdown request to the native job and selected enrollment", async () => {
-  const containment = { assertIdle: vi.fn(), assertRelease: vi.fn() };
+  const { containment } = recoveryFixture();
   const stop = vi.fn();
   const run = vi.fn(async (options) => {
     expect(options.signal.aborted).toBe(false);
@@ -78,4 +78,81 @@ test("stop watcher ignores other requests and accepts only its empty regular mar
     vi.useRealTimers();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+function recoveryFixture() {
+  const current = {
+    kind: "windows-job" as const,
+    jobName: "Local\\ssh-mcp-pro-" + "a".repeat(32),
+    session: { sessionId: 2, authenticationId: "a".repeat(16), userSid: "S-1-5-21-100" },
+    logonProof: { ciphertext: "b".repeat(64), digest: "c".repeat(64) },
+  };
+  const containment = {
+    assertIdle: vi.fn(),
+    assertRelease: vi.fn(),
+    leaseIdentity: vi.fn(() => current),
+    assertRecoveryOwnership: vi.fn((_previous: unknown, scan: () => void) => {
+      scan();
+      return current;
+    }),
+  };
+  const stop = vi.fn();
+  const run = vi.fn(async (_options: unknown) => {});
+  const deps = {
+    createContainment: vi.fn(() => containment),
+    jobName: () => current.jobName,
+    configPath: () => "fixture/agent.json",
+    assertPrivate: vi.fn(),
+    watchStop: vi.fn(() => stop),
+    run,
+    report: vi.fn(),
+    assertNoOtherAgents: vi.fn(),
+  };
+  return { current, containment, stop, run, deps };
+}
+const recoveryId = "12345678-1234-4234-8234-123456789abc";
+test("internal Windows recovery requires the exact lease UUID and routes through native exclusion", async () => {
+  const f = recoveryFixture();
+  await runWindowsSupervisor([...args, "--offline", "--recover-lease=" + recoveryId], f.deps);
+  const options = f.run.mock.calls[0]![0] as {
+    recovery: { expectedId: string; proveOwnership(previous: unknown): unknown };
+  };
+  expect(options.recovery.expectedId).toBe(recoveryId);
+  const previous = { ...f.current, jobName: "Local\\ssh-mcp-pro-" + "d".repeat(32) };
+  expect(options.recovery.proveOwnership(previous)).toEqual(f.current);
+  expect(f.containment.assertRecoveryOwnership).toHaveBeenCalledWith(
+    previous,
+    expect.any(Function),
+  );
+  expect(f.deps.assertNoOtherAgents).toHaveBeenCalledTimes(1);
+  f.deps.assertNoOtherAgents.mockImplementationOnce(() => {
+    throw Error("external agent");
+  });
+  expect(() => options.recovery.proveOwnership(previous)).toThrow("external agent");
+  expect(f.stop).toHaveBeenCalledTimes(1);
+});
+test("normal task action cannot embed recovery confirmation and invalid confirmation fails before native checks", async () => {
+  const f = recoveryFixture();
+  for (const invalid of ["all", recoveryId + "\n", recoveryId.toUpperCase()]) {
+    await expect(
+      runWindowsSupervisor([...args, "--recover-lease=" + invalid], f.deps),
+    ).rejects.toThrow(/usage/i);
+  }
+  expect(f.deps.createContainment).not.toHaveBeenCalled();
+  expect(f.run).not.toHaveBeenCalled();
+  expect(() =>
+    buildWindowsTaskHost(
+      "C:\\node.exe",
+      "C:\\dist\\agent-bin.js",
+      [...args, "--recover-lease=" + recoveryId],
+      "C:\\Windows",
+    ),
+  ).toThrow(/usage/i);
+});
+test("ordinary Windows supervisor does not implicitly recover a lease", async () => {
+  const f = recoveryFixture();
+  await runWindowsSupervisor(args, f.deps);
+  expect(f.run.mock.calls[0]![0]).not.toHaveProperty("recovery");
+  expect(f.containment.assertRecoveryOwnership).not.toHaveBeenCalled();
+  expect(f.deps.assertNoOtherAgents).not.toHaveBeenCalled();
 });
