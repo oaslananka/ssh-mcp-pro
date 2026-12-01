@@ -468,6 +468,7 @@ function printAgentUsage(): void {
   output("  ssh-mcp-pro-agent logs [--tail 60] [--follow]");
   output("  ssh-mcp-pro-agent install-service");
   output("  ssh-mcp-pro-agent uninstall-service");
+  output("  ssh-mcp-pro-agent update status (read-only local update state)");
   output("  ssh-mcp-pro-agent update check");
   output("  ssh-mcp-pro-agent update auto-enable|auto-disable|auto-status (local owner)");
   output("  ssh-mcp-pro-agent update install-systemd (enrolled Linux device without a service)");

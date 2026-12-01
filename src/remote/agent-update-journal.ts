@@ -38,6 +38,23 @@ type JournalState = z.infer<typeof stateSchema>;
 type Attempt = z.infer<typeof attemptSchema>;
 type FailureReason = z.infer<typeof reasonSchema>;
 
+/** Validate existing selection metadata without initializing or modifying it. */
+export function readRuntimeUpdateJournal(
+  db: DatabaseSync,
+  deviceId: string,
+  enrollmentFingerprint?: string,
+): JournalState {
+  const row = db
+    .prepare("SELECT state FROM runtime_update_state WHERE id = 1 AND length(state) <= 8192")
+    .get();
+  if (typeof row?.state !== "string") throw new Error("Update journal is missing or oversized");
+  const state = stateSchema.parse(JSON.parse(row.state));
+  if (state.deviceId !== deviceId) throw new Error("Update journal belongs to another device");
+  if (state.enrollmentFingerprint !== enrollmentFingerprint)
+    throw new Error("Update journal enrollment identity changed");
+  return state;
+}
+
 function matchesCandidate(a: StagedReference, b: StagedReference): boolean {
   return a.version === b.version && a.sha256 === b.sha256 && a.sourceSha === b.sourceSha;
 }
@@ -84,14 +101,7 @@ export class RuntimeUpdateJournal {
   }
 
   read(): JournalState {
-    const row = this.db.prepare("SELECT state FROM runtime_update_state WHERE id = 1").get();
-    if (typeof row?.state !== "string") throw new Error("Update journal is missing");
-    const state = stateSchema.parse(JSON.parse(row.state));
-    if (state.deviceId !== this.deviceId)
-      throw new Error("Update journal belongs to another device");
-    if (state.enrollmentFingerprint !== this.enrollmentFingerprint)
-      throw new Error("Update journal enrollment identity changed");
-    return state;
+    return readRuntimeUpdateJournal(this.db, this.deviceId, this.enrollmentFingerprint);
   }
 
   private change(transform: (current: JournalState) => JournalState): JournalState {

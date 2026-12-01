@@ -1,3 +1,4 @@
+import { readAgentUpdateStatus } from "./agent-update-status.js";
 import {
   inspectWindowsLegacyMigration,
   migrateWindowsLegacyTask,
@@ -443,7 +444,7 @@ function migrationStatus(configPath: string) {
 }
 
 const simpleUpdateUsage =
-  "Usage: ssh-mcp-pro-agent update check|verify|verify-runtime|stage|prepare-migration|migration-status|inspect-systemd|backup-systemd|reconstruction-status|install-systemd|install-windows|prepare-windows-task|auto-enable|auto-disable|auto-status";
+  "Usage: ssh-mcp-pro-agent update status|check|verify|verify-runtime|stage|prepare-migration|migration-status|inspect-systemd|backup-systemd|reconstruction-status|install-systemd|install-windows|prepare-windows-task|auto-enable|auto-disable|auto-status";
 
 function runReleaseCommand(
   command: string | undefined,
@@ -483,6 +484,8 @@ async function runSimpleUpdateCommand(
       return setAutomaticUpdate(configPath, true);
     case "auto-disable":
       return setAutomaticUpdate(configPath, false);
+    case "status":
+      return readAgentUpdateStatus(configPath, installedVersion);
     case "auto-status":
       return { automaticUpdates: automaticUpdateEnabled(configPath), channel: "stable" };
     case "reconstruction-status":

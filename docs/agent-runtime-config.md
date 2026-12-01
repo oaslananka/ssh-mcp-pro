@@ -129,6 +129,20 @@ ssh-mcp-pro-agent update auto-disable
 ssh-mcp-pro-agent update auto-status
 ~~~
 
+To inspect local update state without starting, stopping, downloading or
+changing anything, run `ssh-mcp-pro-agent update status`. It reports the CLI
+version, stable-channel preference, recorded selected/previous/pending versions,
+last recorded failure, native migration phase and a suggested next action.
+`selectedVersion` is journal metadata (the initial selection may not yet have
+connected), **not** the currently running or remotely observed version.
+`connection: not_verified` and `lease: present_unverified` deliberately do not
+claim live ownership or connectivity. A rolled-back or unfinished migration
+hides its abandoned trial selection. Use `update check` for the offered release
+and the device dashboard for its authenticated connection/version. If status
+indicates recovery is required, preserve the files and inspect the native
+service before taking action; never delete the supervisor lease based on age.
+Invalid, incomplete or mismatched local state is rejected rather than repaired.
+
 These commands control the local preference; an existing legacy service
 must first migrate to the supervised runtime. A foreground legacy agent or bridge
 is not silently converted. After stopping

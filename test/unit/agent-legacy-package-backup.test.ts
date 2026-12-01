@@ -22,10 +22,14 @@ function fixture() {
   const pkg = join(root, "ssh-mcp-pro");
   mkdirSync(join(pkg, "dist"), { recursive: true, mode: 0o700 });
   mkdirSync(join(pkg, "node_modules", "fixture"), { recursive: true, mode: 0o700 });
-  writeFileSync(join(pkg, "package.json"), '{"name":"ssh-mcp-pro","version":"1.19.3"}');
+  writeFileSync(join(pkg, "package.json"), '{"name":"ssh-mcp-pro","version":"1.19.3"}', {
+    mode: 0o600,
+  });
   const entry = join(pkg, "dist", "agent-bin.js");
-  writeFileSync(entry, "fixture entry");
-  writeFileSync(join(pkg, "node_modules", "fixture", "index.js"), "fixture dependency");
+  writeFileSync(entry, "fixture entry", { mode: 0o600 });
+  writeFileSync(join(pkg, "node_modules", "fixture", "index.js"), "fixture dependency", {
+    mode: 0o600,
+  });
   const node = join(root, "node");
   writeFileSync(node, "fixture executable", { mode: 0o700 });
   const destination = join(root, "backup");
@@ -69,7 +73,7 @@ test("rejects modified backup, extra files, and different enrollment", () => {
       verifyLegacyPackage(f.destination, { ...f.binding, enrollmentFingerprint: "c".repeat(64) }),
     ).toThrow(/binding/i);
     const extra = join(f.destination, "package", "unexpected");
-    writeFileSync(extra, "extra");
+    writeFileSync(extra, "extra", { mode: 0o600 });
     expect(() => verifyLegacyPackage(f.destination, f.binding)).toThrow(/integrity/i);
     rmSync(extra);
     writeFileSync(join(f.destination, "package", "dist", "agent-bin.js"), "changed");
