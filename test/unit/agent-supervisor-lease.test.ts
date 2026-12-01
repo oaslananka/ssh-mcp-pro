@@ -66,3 +66,25 @@ test("release refuses a replaced lock and leaves the replacement intact", () => 
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("rejects a mismatched native cgroup before creating a bound lease", () => {
+  const root = mkdtempSync(join(tmpdir(), "ssh-supervisor-invalid-binding-"));
+  try {
+    expect(() =>
+      acquireSupervisorLease(root, {
+        deviceId: "agt_fixture",
+        enrollmentFingerprint: "a".repeat(64),
+        native: {
+          kind: "systemd",
+          scope: "user",
+          unit: "ssh-mcp-pro-agent.service",
+          group: "/user.slice/other.service",
+          invocation: "b".repeat(32),
+        },
+      }),
+    ).toThrow(/cgroup identity/i);
+    expect(existsSync(join(root, "supervisor.lock"))).toBe(false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

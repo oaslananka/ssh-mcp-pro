@@ -11,6 +11,41 @@ import {
   writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
+import { z } from "zod";
+
+const nativeIdentitySchema = z.discriminatedUnion("kind", [
+  z
+    .strictObject({
+      kind: z.literal("systemd"),
+      scope: z.enum(["user", "system"]),
+      unit: z
+        .string()
+        .max(256)
+        .regex(/^[a-zA-Z0-9_.@-]+\.service$/u),
+      group: z
+        .string()
+        .max(4096)
+        .regex(/^\/(?:[a-zA-Z0-9_.@-]+\/)*[a-zA-Z0-9_.@-]+$/u),
+      invocation: z.string().regex(/^[a-f0-9]{32}$/u),
+    })
+    .refine(
+      ({ group, unit }) =>
+        group.endsWith("/" + unit) &&
+        !group.split("/").some((part) => part === "." || part === ".."),
+      "Invalid native cgroup identity",
+    ),
+  z.strictObject({
+    kind: z.literal("windows-job"),
+    jobName: z.string().regex(/^Local\\ssh-mcp-pro-[a-f0-9]{32}$/u),
+  }),
+]);
+export type NativeLeaseIdentity = z.infer<typeof nativeIdentitySchema>;
+const bindingSchema = z.strictObject({
+  deviceId: z.string().min(1).max(256),
+  enrollmentFingerprint: z.string().regex(/^[a-f0-9]{64}$/u),
+  native: nativeIdentitySchema,
+});
+type LeaseBinding = z.infer<typeof bindingSchema>;
 
 export interface SupervisorLease {
   /** Release only after native service ownership proves no children remain. */
@@ -22,11 +57,15 @@ export interface SupervisorLease {
  * Never infer that a child is gone from the supervisor PID or marker age.
  * After a crash, native recovery must establish containment before removal.
  */
-export function acquireSupervisorLease(directory: string): SupervisorLease {
+export function acquireSupervisorLease(directory: string, binding?: LeaseBinding): SupervisorLease {
   const marker = join(directory, "supervisor.lock");
   const record =
-    JSON.stringify({ id: randomUUID(), pid: process.pid, startedAt: new Date().toISOString() }) +
-    "\n";
+    JSON.stringify({
+      id: randomUUID(),
+      pid: process.pid,
+      startedAt: new Date().toISOString(),
+      ...(binding ? { schema: 2, binding: bindingSchema.parse(binding) } : {}),
+    }) + "\n";
   let fd: number;
   try {
     fd = openSync(marker, "wx", 0o600);

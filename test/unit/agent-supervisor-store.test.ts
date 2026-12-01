@@ -170,3 +170,35 @@ test("rejects a mismatched private key or cross-origin enrollment destination", 
     f.cleanup();
   }
 }, 30_000);
+
+test("durably binds the lease to enrollment and native ownership without exposing private keys", async () => {
+  const f = await fixture();
+  try {
+    const native = {
+      kind: "systemd" as const,
+      scope: "user" as const,
+      unit: "ssh-mcp-pro-agent.service",
+      group: "/user.slice/ssh-mcp-pro-agent.service",
+      invocation: "a".repeat(32),
+    };
+    const store = await openSupervisorStore(f.config, "agt_fixture", baseline, f.verify, native);
+    try {
+      const marker = readFileSync(join(f.root, "updates", "supervisor", "supervisor.lock"), "utf8");
+      expect(JSON.parse(marker)).toMatchObject({
+        schema: 2,
+        binding: {
+          deviceId: "agt_fixture",
+          enrollmentFingerprint: store.enrollment.fingerprint,
+          native,
+        },
+      });
+      expect(marker).not.toContain("PRIVATE KEY");
+      expect(marker).not.toContain("https://");
+      expect(() => store.assertOwned()).not.toThrow();
+    } finally {
+      store.close();
+    }
+  } finally {
+    f.cleanup();
+  }
+}, 30_000);

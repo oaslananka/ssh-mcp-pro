@@ -2,7 +2,7 @@ import { closeSync, mkdirSync, openSync, lstatSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
-import { acquireSupervisorLease } from "./agent-supervisor-lease.js";
+import { acquireSupervisorLease, type NativeLeaseIdentity } from "./agent-supervisor-lease.js";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
 import { RuntimeUpdateJournal, type StagedReference } from "./agent-update-journal.js";
 import { readStagedRuntime } from "./agent-update-stage.js";
@@ -73,6 +73,23 @@ function hasDatabase(path: string): boolean {
   }
 }
 
+function acquireBoundLease(
+  directory: string,
+  enrollment: ReturnType<typeof readSupervisorEnrollment>,
+  nativeIdentity?: NativeLeaseIdentity,
+) {
+  return acquireSupervisorLease(
+    directory,
+    nativeIdentity
+      ? {
+          deviceId: enrollment.deviceId,
+          enrollmentFingerprint: enrollment.fingerprint,
+          native: nativeIdentity,
+        }
+      : undefined,
+  );
+}
+
 /** Opens local metadata under exclusive ownership. A new journal requires online
  * verification; offline recovery may only reopen an existing selected runtime.
  * The caller must stop and observe all child exits before close().
@@ -82,6 +99,7 @@ export async function openSupervisorStore(
   deviceId: string,
   baseline: StagedReference,
   verification: SupervisorVerification = { mode: "online" },
+  nativeIdentity?: NativeLeaseIdentity,
 ) {
   const updates = join(dirname(configPath), "updates");
   assertPrivateSupervisorPaths([
@@ -92,7 +110,7 @@ export async function openSupervisorStore(
   const enrollment = readSupervisorEnrollment(configPath, deviceId);
   const directory = join(updates, "supervisor");
   ensureDirectory(directory);
-  const lease = acquireSupervisorLease(directory);
+  const lease = acquireBoundLease(directory, enrollment, nativeIdentity);
   let db: DatabaseSync | undefined;
   try {
     const path = join(directory, "runtime.db");

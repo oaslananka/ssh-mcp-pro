@@ -64,3 +64,12 @@ test("allows only native-probe-identified operating system console infrastructur
   f.snapshot.consolePids = [999];
   expect(() => guard.assertIdle()).toThrow(/membership/i);
 });
+
+test("recovery identity is bound to the freshly verified native job", () => {
+  const f = fixture();
+  const guard = createWindowsContainment(f.evidence);
+  expect(guard.leaseIdentity()).toEqual({ kind: "windows-job", jobName: f.evidence.jobName });
+  f.snapshot.pids.push(400);
+  f.snapshot.assigned = 4;
+  expect(() => guard.leaseIdentity()).toThrow(/remaining process/i);
+});

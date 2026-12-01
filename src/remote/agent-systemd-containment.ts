@@ -1,11 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import type { NativeLeaseIdentity } from "./agent-supervisor-lease.js";
 
 export type SystemdScope = "user" | "system";
 export interface NativeContainment {
   assertIdle(): void;
   assertRelease(): void;
+  leaseIdentity?(): NativeLeaseIdentity;
 }
 interface SystemdEvidence {
   pid: number;
@@ -134,10 +136,10 @@ export function createSystemdContainment(
   scope: SystemdScope,
   unit: string,
   evidence: SystemdEvidence = nativeEvidence(),
-): NativeContainment {
+): NativeContainment & { leaseIdentity(): NativeLeaseIdentity } {
   if (!/^[a-zA-Z0-9_.@-]+\.service$/u.test(unit) || !["user", "system"].includes(scope))
     throw new Error("Invalid native service identity");
-  function assertIdle(stopping = false): void {
+  function assertIdle(stopping = false): NativeLeaseIdentity {
     const props = parseProperties(evidence.show(scope, unit));
     const group = props.get("ControlGroup") ?? "";
     assertNativeOwner(props, group, unit, evidence, stopping);
@@ -145,7 +147,22 @@ export function createSystemdContainment(
     const pids = evidence.processes(group).trim().split(/\s+/u);
     if (pids.length !== 1 || pids[0] !== String(evidence.pid))
       throw new Error("Native service has a remaining process or uncertain cgroup membership");
+    return {
+      kind: "systemd" as const,
+      scope,
+      unit,
+      group,
+      invocation: props.get("InvocationID") ?? "",
+    };
   }
   assertIdle();
-  return { assertIdle: () => assertIdle(), assertRelease: () => assertIdle(true) };
+  return {
+    assertIdle: () => {
+      assertIdle();
+    },
+    assertRelease: () => {
+      assertIdle(true);
+    },
+    leaseIdentity: () => assertIdle(),
+  };
 }

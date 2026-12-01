@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { isAbsolute, join } from "node:path";
 import { z } from "zod";
 import { windowsJobCompile } from "./agent-windows-job-native.js";
+import type { NativeLeaseIdentity } from "./agent-supervisor-lease.js";
 import type { NativeContainment } from "./agent-systemd-containment.js";
 
 const snapshotSchema = z.strictObject({
@@ -59,7 +60,7 @@ function nativeEvidence(): WindowsEvidence {
  * The host must create and retain its own noninheritable job handle first. */
 export function createWindowsContainment(
   evidence: WindowsEvidence = nativeEvidence(),
-): NativeContainment {
+): NativeContainment & { leaseIdentity(): NativeLeaseIdentity } {
   if (
     !evidence.jobName ||
     !/^Local\\ssh-mcp-pro-[a-f0-9]{32}$/u.test(evidence.jobName) ||
@@ -88,5 +89,14 @@ export function createWindowsContainment(
     if (actual.size !== expected.size) throw new Error("Native job has a remaining process");
   }
   assertIdle();
-  return { assertIdle, assertRelease: assertIdle };
+  const jobName = evidence.jobName;
+  return {
+    assertIdle,
+    assertRelease: assertIdle,
+    leaseIdentity() {
+      assertIdle();
+      if (evidence.jobName !== jobName) throw new Error("Native Windows job identity changed");
+      return { kind: "windows-job", jobName };
+    },
+  };
 }

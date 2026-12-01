@@ -87,3 +87,17 @@ test("a stopping native unit can release an empty cgroup but cannot start anothe
   f.deps.processes.mockReturnValue("123\n456\n");
   expect(() => guard.assertRelease()).toThrow(/remaining process/i);
 });
+
+test("recovery identity is bound to the freshly verified native invocation and group", () => {
+  const f = fixture();
+  const guard = createSystemdContainment("user", unit, f.deps);
+  expect(guard.leaseIdentity()).toEqual({
+    kind: "systemd",
+    scope: "user",
+    unit,
+    group,
+    invocation,
+  });
+  f.deps.processes.mockReturnValue("123\n456\n");
+  expect(() => guard.leaseIdentity()).toThrow(/remaining process/i);
+});

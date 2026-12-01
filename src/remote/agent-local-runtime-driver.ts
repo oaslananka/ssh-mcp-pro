@@ -43,7 +43,13 @@ export async function openLocalRuntimeDriver(
 > {
   containment?.assertIdle();
   const config = resolve(configPath);
-  const store = await openSupervisorStore(config, deviceId, baseline, verification);
+  const store = await openSupervisorStore(
+    config,
+    deviceId,
+    baseline,
+    verification,
+    containment?.leaseIdentity?.(),
+  );
   let child: ChildProcess | undefined;
   let launching = false;
   let closed = false;
