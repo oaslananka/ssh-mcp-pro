@@ -1,7 +1,7 @@
 // A destructive crash is confined to a newly created transient fixture service.
 // Do not run on a workstation or production server. No release-attestation claim.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import {
@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
+import { promisify } from "node:util";
 import { build } from "vite";
 import { WebSocketServer } from "ws";
 import { generateEd25519PemKeyPair, nowIso, verifyEnvelope } from "../../dist/remote/crypto.js";
@@ -43,6 +44,15 @@ function systemctl(...args) {
     timeout: 20000,
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
+}
+
+// The control-plane WebSocket peer lives in this process. A synchronous
+// systemctl stop would block its close handshake until systemd kills the child.
+async function stopUnit(unit) {
+  await promisify(execFile)("/usr/bin/systemctl", ["--user", "stop", unit], {
+    timeout: 20000,
+    encoding: "utf8",
+  });
 }
 
 async function waitFor(check, message, timeout = 25000) {
@@ -84,6 +94,7 @@ function nativeFixture(root) {
   const unit = "ssh-mcp-crash-fixture-" + randomUUID() + ".service";
   const ready = join(root, "worker-ready");
   const error = join(root, "worker-error");
+  const stopped = join(root, "worker-stopped");
   const show = () =>
     systemctl("show", unit, "--property=MainPID,ActiveState,InvocationID,ControlGroup,LoadState");
   const unloaded = () =>
@@ -92,7 +103,7 @@ function nativeFixture(root) {
   function start(expectedId) {
     assert(show().includes("LoadState=not-found"), "Fixture unit already exists");
     assertNoKnownAgents(process.getuid());
-    for (const path of [ready, error]) if (existsSync(path)) rmSync(path);
+    for (const path of [ready, error, stopped]) if (existsSync(path)) rmSync(path);
     execFileSync(
       "/usr/bin/systemd-run",
       [
@@ -148,11 +159,15 @@ function nativeFixture(root) {
   }
   async function stop() {
     if (started && !show().includes("LoadState=not-found")) {
-      systemctl("stop", unit);
+      await stopUnit(unit);
       await unloaded();
     }
   }
-  return { start, awaitReady, awaitRejected, crash, stop };
+  function awaitStopped() {
+    if (existsSync(error)) throw new Error(readFileSync(error, "utf8"));
+    assert(existsSync(stopped), "Fixture did not report a graceful stop");
+  }
+  return { start, awaitReady, awaitRejected, crash, stop, awaitStopped };
 }
 
 async function run() {
@@ -264,6 +279,7 @@ async function run() {
     }
     assert.equal(readFileSync(config, "utf8"), enrollment);
     await fixture.stop();
+    fixture.awaitStopped();
     assert(!existsSync(marker));
     assert.deepEqual(readFileSync(evidence), original);
     console.log(

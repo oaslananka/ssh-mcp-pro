@@ -35,6 +35,8 @@ try {
     signal: controller.signal,
     report: (state) => {
       if (state === "ready") writeFileSync(join(root, "worker-ready"), "ready", { mode: 0o600 });
+      if (state === "stopped")
+        writeFileSync(join(root, "worker-stopped"), "stopped", { mode: 0o600 });
     },
     ...(expectedId
       ? {

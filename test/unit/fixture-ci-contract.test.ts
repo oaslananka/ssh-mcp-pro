@@ -72,3 +72,12 @@ test("native recovery acceptance runs on a clean hosted Linux runner without ski
   expect(workflow).not.toContain("continue-on-error:");
   expect(workflow).not.toContain("--privileged");
 });
+
+test("native crash fixture keeps the loopback peer responsive during graceful shutdown", () => {
+  const fixture = readText("test/helpers/native-systemd-recovery.mjs");
+  const worker = readText("test/helpers/native-systemd-recovery-worker.mjs");
+  expect(fixture).toContain("await stopUnit(unit)");
+  expect(fixture).not.toContain('systemctl("stop", unit)');
+  expect(fixture).toContain("fixture.awaitStopped()");
+  expect(worker).toContain('state === "stopped"');
+});
