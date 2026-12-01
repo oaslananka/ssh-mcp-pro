@@ -1,9 +1,10 @@
-import { defineConfig } from "vitest/config";
+// Keep config bundling independent of Vitest/Vite runtime package resolution.
+import type { ViteUserConfig } from "vitest/config";
 
 const nodeProjectConfig = {
-  environment: "node",
+  environment: "node" as const,
   setupFiles: ["test/setup-logs.ts"],
-} as const;
+};
 
 const sequentialForkConfig = {
   pool: "forks",
@@ -11,7 +12,7 @@ const sequentialForkConfig = {
   fileParallelism: false,
 } as const;
 
-export default defineConfig({
+export default {
   test: {
     reporters: ["default", "junit"],
     outputFile: {
@@ -76,4 +77,4 @@ export default defineConfig({
       },
     },
   },
-});
+} satisfies ViteUserConfig;
