@@ -10,7 +10,8 @@ $trusted=@([Security.Principal.WindowsIdentity]::GetCurrent().User.Value,'S-1-5-
 if(-not $private){$trusted+=([Security.Principal.NTAccount]::new('NT SERVICE','TrustedInstaller')).Translate([Security.Principal.SecurityIdentifier]).Value}
 function Check-Entry($entry,$driveRoot=$false){
  if($entry.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Redirected tool or backup path'}
- $acl=Get-Acl -LiteralPath $entry.FullName
+ $sections=[Security.AccessControl.AccessControlSections]::Access -bor [Security.AccessControl.AccessControlSections]::Owner
+ $acl=if($entry.PSIsContainer){[IO.Directory]::GetAccessControl($entry.FullName,$sections)}else{[IO.File]::GetAccessControl($entry.FullName,$sections)}
  if($trusted -notcontains $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value){throw 'Untrusted tree owner'}
  $raw=[Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(),0)
  if($null -eq $raw.DiscretionaryAcl -or $raw.DiscretionaryAcl.Count -eq 0){throw 'Missing ACL'}

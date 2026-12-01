@@ -168,12 +168,9 @@ function parseWindowsRecoveryArguments(argv: string[]) {
  * Ordinary scheduled task actions never embed recovery authorization. */
 export async function runWindowsSupervisor(
   argv: string[],
-  deps: Omit<typeof defaults, "publishState" | "assertNoOtherAgents" | "consumeRecovery"> & {
-    publishState?: typeof publishWindowsSupervisorState;
-    consumeRecovery?: typeof consumeRecovery;
-    assertNoOtherAgents?: typeof defaults.assertNoOtherAgents;
-  } = defaults,
+  overrides: Partial<typeof defaults> = {},
 ): Promise<void> {
+  const deps = { ...defaults, ...overrides };
   const { options, expectedId: explicitRecovery } = parseWindowsRecoveryArguments(argv);
   const containment = deps.createContainment();
   const job = deps.jobName();
@@ -183,7 +180,7 @@ export async function runWindowsSupervisor(
     { path: dirname(configPath), kind: "directory" },
     { path: configPath, kind: "file" },
   ]);
-  const requested = deps.consumeRecovery?.(configPath, options.deviceId);
+  const requested = deps.consumeRecovery(configPath, options.deviceId);
   if (requested && explicitRecovery) throw new Error("Conflicting recovery authorizations");
   const expectedId = requested ?? explicitRecovery;
   const request = join(dirname(configPath), ".supervisor-stop-" + job.slice(-32));
@@ -201,15 +198,12 @@ export async function runWindowsSupervisor(
             recovery: {
               expectedId,
               proveOwnership: (previous) =>
-                containment.assertRecoveryOwnership(
-                  previous,
-                  deps.assertNoOtherAgents ?? defaults.assertNoOtherAgents,
-                ),
+                containment.assertRecoveryOwnership(previous, deps.assertNoOtherAgents),
             },
           }),
       signal: controller.signal,
       report: (phase) => {
-        deps.publishState?.(configPath, {
+        deps.publishState(configPath, {
           schema: 1,
           deviceId: options.deviceId,
           baseline: options.baseline,

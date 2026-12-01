@@ -135,8 +135,33 @@ test("Windows ACL checks and fixtures do not require PowerShell Security module 
   expect(permissions).toContain("[IO.Directory]::GetAccessControl");
   expect(permissions).toContain("[IO.File]::GetAccessControl");
   expect(permissions).not.toContain("Get-Acl");
+  const tree = readText("src/remote/agent-windows-tree-permissions.ts");
+  expect(tree).toContain("[IO.Directory]::GetAccessControl");
+  expect(tree).toContain("[IO.File]::GetAccessControl");
+  expect(tree).not.toContain("Get-Acl");
   expect(fixture).toContain("[IO.Directory]::SetAccessControl");
   expect(fixture).not.toContain("Set-Acl");
   expect(workflow).toContain("test/unit/agent-windows-lease-recovery.test.ts");
   expect(workflow).toContain("test/unit/agent-windows-owner-recovery.test.ts");
+});
+
+test("hosted Windows owner recovery exercises the actual task, single-use request and signed runtime", () => {
+  const workflow = readText(".github/workflows/agent-runtime-config.yml");
+  const fixture = readText("test/helpers/native-windows-owner-recovery.mjs");
+  const task = readText("test/helpers/native-windows-owner-task-fixture.mjs");
+  const entry = readText("test/helpers/native-windows-owner-recovery-entry.mjs");
+  expect(workflow).toContain("node test/helpers/native-windows-owner-recovery.mjs");
+  expect(task).toContain('process.env.RUNNER_ENVIRONMENT, "github-hosted"');
+  expect(task).toContain("Existing standard task; refusing fixture");
+  expect(task).toContain("Fixture task definition changed");
+  expect(task).toContain("assertFixtureRoot(root)");
+  expect(fixture).toContain("prepareWindowsOwnerRecovery");
+  expect(fixture).toContain("authorizeWindowsRecoveryRequest(");
+  expect(fixture).toContain("createAgentReadyProof");
+  expect(fixture).toContain("fixture.gracefulStop()");
+  expect(fixture).toContain("PASS: Windows owner authorization");
+  expect(entry).toContain("runWindowsSupervisor");
+  expect(entry).not.toContain("proveOwnership:");
+  expect(entry).not.toContain("assertNoOtherAgents:");
+  expect(entry).not.toContain("consumeRecovery:");
 });

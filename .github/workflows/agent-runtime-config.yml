@@ -15,6 +15,7 @@ on:
       - "src/remote/agent-*.ts"
       - "test/helpers/native-systemd-recovery*.mjs"
       - "test/helpers/native-windows-job-recovery.mjs"
+      - "test/helpers/native-windows-owner-*.mjs"
       - "pnpm-lock.yaml"
       - ".github/workflows/agent-runtime-config.yml"
   push:
@@ -32,6 +33,7 @@ on:
       - "src/remote/agent-*.ts"
       - "test/helpers/native-systemd-recovery*.mjs"
       - "test/helpers/native-windows-job-recovery.mjs"
+      - "test/helpers/native-windows-owner-*.mjs"
       - "pnpm-lock.yaml"
       - ".github/workflows/agent-runtime-config.yml"
 
@@ -108,7 +110,7 @@ jobs:
   native-windows-proof:
     name: Native Windows recovery proof
     runs-on: windows-2022
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24)
         with:
@@ -131,3 +133,6 @@ jobs:
         run: pnpm exec vitest run test/unit/agent-supervisor-lease.test.ts test/unit/agent-windows-lease-recovery.test.ts test/unit/agent-windows-owner-recovery.test.ts --maxWorkers=1
       - name: Native job membership and previous ownership proof
         run: node test/helpers/native-windows-job-recovery.mjs
+      - name: Native Windows owner crash and signed recovery
+        shell: bash
+        run: node test/helpers/native-windows-owner-recovery.mjs

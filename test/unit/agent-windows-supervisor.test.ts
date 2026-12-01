@@ -52,6 +52,8 @@ test("binds a local graceful shutdown request to the native job and selected enr
     watchStop: vi.fn(() => stop),
     run,
     report: vi.fn(),
+    consumeRecovery: vi.fn(() => undefined),
+    publishState: vi.fn(),
   });
   expect(run).toHaveBeenCalledWith(
     expect.objectContaining({ deviceId: args[0], verification: { mode: "offline" } }),
@@ -107,6 +109,8 @@ function recoveryFixture() {
     watchStop: vi.fn(() => stop),
     run,
     report: vi.fn(),
+    consumeRecovery: vi.fn(() => undefined),
+    publishState: vi.fn(),
     assertNoOtherAgents: vi.fn(),
   };
   return { current, containment, stop, run, deps };
