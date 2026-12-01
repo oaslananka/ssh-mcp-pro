@@ -1,19 +1,36 @@
 // Native proof only. Creates fresh job hosts, never operates on existing services.
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { createWindowsContainment } from "../../dist/remote/agent-windows-containment.js";
+import {
+  inspectExternalWindowsAgents,
+  assertNoExternalWindowsAgents,
+} from "../../dist/remote/agent-windows-process-scan.js";
 import { windowsJobCompile } from "../../dist/remote/agent-windows-job-native.js";
 
 const exec = promisify(execFile);
 const entry = fileURLToPath(import.meta.url);
 const quote = (value) => "'" + value.replaceAll("'", "''") + "'";
+
+const fixturePrefix = "ssh-native-job-proof-";
+function fixtureRoot(path) {
+  const actual = realpathSync(path);
+  const temp = realpathSync(tmpdir());
+  const leaf = basename(actual);
+  assert.equal(dirname(actual).toLowerCase(), temp.toLowerCase());
+  assert.equal(actual.toLowerCase(), resolve(path).toLowerCase());
+  assert(leaf.startsWith(fixturePrefix) && leaf.length === fixturePrefix.length + 6);
+  assert(lstatSync(actual).isDirectory());
+  return actual;
+}
 
 function readOptional(path) {
   try {
@@ -26,15 +43,17 @@ function readOptional(path) {
 
 async function waitForFile(path, timeout = 30_000) {
   const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
+  async function poll() {
     const contents = readOptional(path);
     if (contents !== undefined) return contents;
+    if (Date.now() >= deadline) throw new Error("Native fixture timed out waiting for its peer");
     await delay(100);
+    return poll();
   }
-  throw new Error("Native fixture timed out waiting for its peer");
+  return poll();
 }
 
-function startHost(root, mode) {
+function startHost(root, mode, fixturePid) {
   const job = "Local\\ssh-mcp-pro-" + randomUUID().replaceAll("-", "");
   const script = [
     windowsJobCompile,
@@ -42,20 +61,38 @@ function startHost(root, mode) {
     "[SshMcpNativeJob]::EnterHost($env:SSHAUTOMATOR_JOB_NAME)",
     "$env:SSHAUTOMATOR_JOB_HOST_PID=[string]$PID",
     "Remove-Item Env:NODE_OPTIONS,Env:NODE_PATH -ErrorAction SilentlyContinue",
-    "& " + [process.execPath, entry, "--probe", root, mode].map(quote).join(" "),
+    "& " +
+      [process.execPath, entry, "--probe", mode, ...(fixturePid ? [String(fixturePid)] : [])]
+        .map(quote)
+        .join(" "),
     "exit $LASTEXITCODE",
   ].join("\n");
   return exec(
     join(process.env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
     ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
-    { timeout: 90_000, maxBuffer: 64 * 1024, windowsHide: true },
+    { cwd: root, timeout: 90_000, maxBuffer: 64 * 1024, windowsHide: true },
   );
 }
 
-async function probe(root, mode) {
+async function probe(mode, fixturePid) {
+  const root = fixtureRoot(process.cwd());
   const containment = createWindowsContainment();
   const current = containment.leaseIdentity();
   assert(current.session, "Native session binding required");
+  if (mode === "scan") {
+    assert(Number.isSafeInteger(fixturePid) && fixturePid > 0);
+    const candidates = inspectExternalWindowsAgents();
+    assert(
+      candidates.some(
+        (item) => item.pid === fixturePid && item.kind === "ambiguous" && item.owner === "same",
+      ),
+      "External fixture agent was not identified",
+    );
+    assert.throws(() => assertNoExternalWindowsAgents(), /agent process exists/);
+    containment.assertRelease();
+    console.log("PASS: external agent process exclusion");
+    return;
+  }
   if (mode === "hold") {
     writeFileSync(join(root, "previous.json"), JSON.stringify(current), { flag: "wx" });
     writeFileSync(join(root, "previous-ready"), "", { flag: "wx" });
@@ -92,8 +129,34 @@ async function probe(root, mode) {
   console.log("PASS: native previous job " + mode);
 }
 
+function signalRelease(root) {
+  try {
+    writeFileSync(join(root, "release"), "", { flag: "wx" });
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+  }
+}
+
+async function testExternalProcess(root) {
+  const file = join(root, "agent.mjs");
+  writeFileSync(file, "setTimeout(()=>{},120000);\n", { flag: "wx" });
+  const child = spawn(process.execPath, [file], { cwd: root, windowsHide: true, stdio: "ignore" });
+  const exited = once(child, "exit");
+  exited.catch(() => {});
+  try {
+    await once(child, "spawn");
+    assert(child.pid);
+    const result = await startHost(root, "scan", child.pid);
+    assert.match(result.stdout, /PASS: external agent process exclusion/);
+    console.log(result.stdout.trim());
+  } finally {
+    if (child.pid && child.exitCode === null && child.signalCode === null) child.kill();
+    if (child.pid) await exited;
+  }
+}
+
 async function run() {
-  const root = mkdtempSync(join(tmpdir(), "ssh-native-job-proof-"));
+  const root = fixtureRoot(mkdtempSync(join(realpathSync(tmpdir()), fixturePrefix)));
   const holding = startHost(root, "hold");
   // Attach a rejection handler immediately; the result is still awaited below.
   holding.catch(() => {});
@@ -107,16 +170,13 @@ async function run() {
     const absent = await startHost(root, "absent");
     assert.match(absent.stdout, /PASS: native previous job absent/);
     console.log(absent.stdout.trim());
+    await testExternalProcess(root);
     console.log(
       "PASS: Windows native job recovery proof (fixture scan only; no lease replacement).",
     );
   } finally {
     try {
-      try {
-        writeFileSync(join(root, "release"), "", { flag: "wx" });
-      } catch (error) {
-        if (error.code !== "EEXIST") throw error;
-      }
+      signalRelease(root);
       await holding;
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -126,7 +186,7 @@ async function run() {
 
 assert.equal(process.platform, "win32");
 if (process.argv[2] === "--probe") {
-  await probe(process.argv[3], process.argv[4]);
+  await probe(process.argv[3], Number(process.argv[4]));
 } else {
   assert.equal(process.argv.length, 2);
   await run();

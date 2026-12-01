@@ -109,3 +109,12 @@ test("native Windows proof executes real named job membership checks on a hosted
   expect(fixture).toContain("assertRecoveryOwnership");
   expect(fixture).toContain("PASS: Windows native job recovery proof");
 });
+
+test("native Windows fixture never accepts a filesystem root from CLI arguments", () => {
+  const fixture = readText("test/helpers/native-windows-job-recovery.mjs");
+  expect(fixture).toContain("fixtureRoot(process.cwd())");
+  expect(fixture).not.toContain('"--probe", root');
+  expect(fixture).not.toContain("probe(root, mode");
+  expect(fixture).toContain("inspectExternalWindowsAgents()");
+  expect(fixture).toContain("PASS: external agent process exclusion");
+});
