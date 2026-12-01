@@ -61,7 +61,11 @@ const defaults = {
 /** Internal guarded entrypoint, not a service installer. Only an explicitly
  * configured existing Linux user unit can invoke it; legacy migration and
  * external process ownership must be resolved by the operator first. */
-export async function runSystemdSupervisor(argv: string[], deps = defaults): Promise<void> {
+export async function runSystemdSupervisor(
+  argv: string[],
+  overrides: Partial<typeof defaults> = {},
+): Promise<void> {
+  const deps = { ...defaults, ...overrides };
   const last = argv.at(-1);
   const explicitRecovery = last?.startsWith("--recover-lease=")
     ? last.slice("--recover-lease=".length)

@@ -127,8 +127,9 @@ function assertEligibleStatus(config: string, expectedId: string) {
 export async function prepareSystemdOwnerRecovery(
   configPath: string,
   expectedId: string,
-  deps = defaults,
+  overrides: Partial<RecoveryDependencies> = {},
 ) {
+  const deps = { ...defaults, ...overrides };
   if (process.platform !== "linux") throw new Error("Owner recovery requires Linux user systemd");
   const config = resolve(configPath);
   const status = assertEligibleStatus(config, expectedId);

@@ -7,12 +7,13 @@ import { once } from "node:events";
 import {
   existsSync,
   mkdtempSync,
+  mkdirSync,
   readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
@@ -28,6 +29,10 @@ import {
   readRuntimeUpdateJournal,
 } from "../../dist/remote/agent-update-journal.js";
 import { readSupervisorEnrollment } from "../../dist/remote/agent-supervisor-enrollment.js";
+import { buildSystemdTrialDefinition } from "../../dist/remote/agent-systemd-migration.js";
+import { prepareSystemdOwnerRecovery } from "../../dist/remote/agent-systemd-owner-recovery.js";
+import { verifyStagedReference } from "../../dist/remote/agent-supervisor-store.js";
+import { readAgentUpdateStatus } from "../../dist/remote/agent-update-status.js";
 import { assertNoKnownAgents } from "../../dist/remote/agent-systemd-process-scan.js";
 
 function assertHostedRunner() {
@@ -64,14 +69,14 @@ async function waitFor(check, message, timeout = 25000) {
   throw new Error(message);
 }
 
-async function bundle(version) {
+async function bundle(version, owner = false) {
   const built = await build({
     configFile: false,
     logLevel: "warn",
     define: { __SSH_MCP_AGENT_BUNDLE_VERSION__: JSON.stringify(version) },
     ssr: { noExternal: true },
     build: {
-      ssr: "src/agent-bin.ts",
+      ssr: owner ? "test/helpers/native-systemd-recovery-entry.mjs" : "src/agent-bin.ts",
       write: false,
       target: "node22",
       minify: false,
@@ -170,10 +175,111 @@ function nativeFixture(root) {
   return { start, awaitReady, awaitRejected, crash, stop, awaitStopped };
 }
 
-async function run() {
+function ownerFixture(root, definition) {
+  const unit = "ssh-mcp-pro-agent.service";
+  const directory = join(homedir(), ".config", "systemd", "user");
+  const fragment = join(directory, unit);
+  const show = () =>
+    systemctl("show", unit, "--property=MainPID,ActiveState,ControlGroup,LoadState,FragmentPath");
+  assert(show().includes("LoadState=not-found"), "Existing user service; refusing fixture");
+  const system = execFileSync(
+    "/usr/bin/systemctl",
+    ["--system", "show", unit, "--property=LoadState,ActiveState"],
+    { encoding: "utf8", timeout: 5000 },
+  );
+  assert(system.includes("LoadState=not-found") && system.includes("ActiveState=inactive"));
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  writeFileSync(fragment, definition, { flag: "wx", mode: 0o600 });
+  function assertOwned() {
+    assert.deepEqual(readFileSync(fragment), definition);
+    assert(show().includes("FragmentPath=" + fragment), "Fixture unit definition changed");
+  }
+  const ready = join(root, "worker-ready"),
+    error = join(root, "worker-error"),
+    stopped = join(root, "worker-stopped");
+  async function waitStopped() {
+    await waitFor(() => {
+      const state = show();
+      return (
+        state.includes("MainPID=0") &&
+        (state.includes("ActiveState=inactive") || state.includes("ActiveState=failed"))
+      );
+    }, "Owner fixture did not stop");
+  }
+  async function stop() {
+    assertOwned();
+    await stopUnit(unit);
+    await waitStopped();
+  }
+  async function cleanup() {
+    assertOwned();
+    await stop();
+    assertOwned();
+    rmSync(fragment);
+    systemctl("daemon-reload");
+    assert(show().includes("LoadState=not-found"));
+  }
+  try {
+    systemctl("daemon-reload");
+    assertOwned();
+  } catch (error) {
+    // Remove only the exact definition just created by this fixture.
+    if (readFileSync(fragment).equals(definition)) rmSync(fragment);
+    systemctl("daemon-reload");
+    throw error;
+  }
+  return {
+    start() {
+      assertOwned();
+      assertNoKnownAgents(process.getuid());
+      for (const p of [ready, error, stopped]) if (existsSync(p)) rmSync(p);
+      systemctl("start", unit);
+    },
+    async awaitReady() {
+      await waitFor(
+        () => existsSync(ready) || existsSync(error),
+        "Owner fixture readiness timeout",
+      );
+      if (existsSync(error)) throw Error(readFileSync(error, "utf8"));
+    },
+    async awaitRejected(pattern) {
+      await waitFor(
+        () => existsSync(error) || existsSync(ready),
+        "Owner fixture rejection timeout",
+      );
+      assert(existsSync(error));
+      assert.match(readFileSync(error, "utf8"), pattern);
+      await waitStopped();
+    },
+    async crash() {
+      assertOwned();
+      const state = show();
+      const group = state.match(/^ControlGroup=(.*)$/m)?.[1];
+      const pid = Number(state.match(/^MainPID=(\d+)$/m)?.[1]);
+      assert(group?.endsWith("/" + unit) && pid > 1);
+      const procs = join("/sys/fs/cgroup", group, "cgroup.procs");
+      const members = readFileSync(procs, "utf8").trim().split(/\s+/u).map(Number);
+      assert(members.includes(pid) && members.length >= 2);
+      systemctl("kill", "--kill-whom=main", "--signal=SIGKILL", unit);
+      await waitStopped();
+      await waitFor(
+        () => !existsSync(procs) || !readFileSync(procs, "utf8").trim(),
+        "Owner fixture cgroup not empty",
+      );
+    },
+    stop,
+    awaitStopped() {
+      if (existsSync(error)) throw Error(readFileSync(error, "utf8"));
+      assert(existsSync(stopped), "Owner fixture did not report graceful stop");
+    },
+    cleanup,
+  };
+}
+
+async function run(owner = false) {
   assertHostedRunner();
   const root = mkdtempSync(join(realpathSync(tmpdir()), "ssh-native-crash-"));
-  const fixture = nativeFixture(root);
+  let fixture;
   const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
   try {
     await once(server, "listening", { signal: AbortSignal.timeout(5000) });
@@ -194,24 +300,37 @@ async function run() {
     });
     writeFileSync(config, enrollment, { mode: 0o600 });
     const version = "1.19.3";
-    const bytes = await bundle(version);
+    const bytes = await bundle(version, owner);
     const baseline = {
       kind: "staged",
       version,
       sha256: createHash("sha256").update(bytes).digest("hex"),
       sourceSha: "a".repeat(40),
     };
-    await retainVerifiedRuntime(
+    const verify = async (filename, sha256, sourceSha) => {
+      assert.equal(sha256, baseline.sha256);
+      assert.equal(sourceSha, baseline.sourceSha);
+      assert.equal(createHash("sha256").update(readFileSync(filename)).digest("hex"), sha256);
+    };
+    const staged = await retainVerifiedRuntime(
       config,
       { ...baseline, offeredVersion: version, size: bytes.length },
       bytes,
-      async (filename, sha256, sourceSha) => {
-        assert.equal(sha256, baseline.sha256);
-        assert.equal(sourceSha, baseline.sourceSha);
-        assert.equal(createHash("sha256").update(readFileSync(filename)).digest("hex"), sha256);
-      },
+      verify,
       true,
     );
+    fixture = owner
+      ? ownerFixture(
+          root,
+          buildSystemdTrialDefinition(
+            config,
+            realpathSync(process.execPath),
+            staged.runtimePath,
+            deviceId,
+            baseline,
+          ),
+        )
+      : nativeFixture(root);
     writeFileSync(join(root, "baseline.json"), JSON.stringify(baseline), { mode: 0o600 });
     const hellos = [];
     server.on("connection", (socket) =>
@@ -255,12 +374,43 @@ async function run() {
     fixture.start();
     await fixture.awaitRejected(/lease already exists/i);
     assert.deepEqual(readFileSync(marker), original);
-    fixture.start(randomUUID());
-    await fixture.awaitRejected(/confirmation does not match/i);
-    assert.deepEqual(readFileSync(marker), original);
-    fixture.start(previous.id);
+    const request = join(directory, "supervisor-recovery-request.json");
+    if (owner) {
+      const dependencies = {
+        verify: (path, reference) => verifyStagedReference(path, reference, verify),
+      };
+      const status = readAgentUpdateStatus(config, version);
+      assert.equal(status.recoveryLeaseId, previous.id);
+      await assert.rejects(
+        prepareSystemdOwnerRecovery(config, randomUUID(), dependencies),
+        /confirmation/i,
+      );
+      assert(!existsSync(request));
+      const authorized = await prepareSystemdOwnerRecovery(config, previous.id, dependencies);
+      assert.equal(authorized.connection, "not_verified");
+      assert.equal(authorized.leaseId, previous.id);
+      assert(existsSync(request));
+      assert.deepEqual(readFileSync(marker), original);
+      // Simulate elapsed time in fixture metadata rather than waiting five minutes.
+      const expired = JSON.parse(readFileSync(request, "utf8"));
+      expired.issuedAt = Date.now() - 301_000;
+      writeFileSync(request, JSON.stringify(expired) + "\n", { mode: 0o600 });
+      fixture.start();
+      await fixture.awaitRejected(/lease already exists/i);
+      assert(!existsSync(request));
+      assert.deepEqual(readFileSync(marker), original);
+      assert.deepEqual(hellos, [version]);
+      await prepareSystemdOwnerRecovery(config, previous.id, dependencies);
+      fixture.start();
+    } else {
+      fixture.start(randomUUID());
+      await fixture.awaitRejected(/confirmation does not match/i);
+      assert.deepEqual(readFileSync(marker), original);
+      fixture.start(previous.id);
+    }
     await fixture.awaitReady();
     assert.deepEqual(hellos, [version, version]);
+    if (owner) assert(!existsSync(request));
     const recovered = JSON.parse(readFileSync(marker, "utf8"));
     assert.notEqual(recovered.id, previous.id);
     assert.equal(recovered.binding.native.group, previous.binding.native.group);
@@ -282,12 +432,27 @@ async function run() {
     fixture.awaitStopped();
     assert(!existsSync(marker));
     assert.deepEqual(readFileSync(evidence), original);
+    if (owner) {
+      fixture.start();
+      await fixture.awaitReady();
+      assert.deepEqual(hellos, [version, version, version]);
+      assert(!existsSync(request));
+      await fixture.stop();
+      fixture.awaitStopped();
+      assert(!existsSync(marker));
+      assert.deepEqual(readFileSync(evidence), original);
+      assert.equal(readFileSync(config, "utf8"), enrollment);
+      console.log(
+        "PASS: owner authorization consumed once, verified recovery and subsequent normal restart (fixture provenance).",
+      );
+    }
     console.log(
       "PASS: native crash recovery, signed readiness, exact evidence retained, interrupted pending selection, unchanged enrollment, clean stop (fixture provenance).",
     );
   } finally {
     try {
-      await fixture.stop();
+      if (owner) await fixture?.cleanup();
+      else await fixture?.stop();
     } finally {
       for (const socket of server.clients) socket.terminate();
       await new Promise((done) => server.close(done));
@@ -297,3 +462,4 @@ async function run() {
 }
 
 await run();
+await run(true);

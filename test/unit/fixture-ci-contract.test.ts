@@ -81,3 +81,14 @@ test("native crash fixture keeps the loopback peer responsive during graceful sh
   expect(fixture).toContain("fixture.awaitStopped()");
   expect(worker).toContain('state === "stopped"');
 });
+
+test("native acceptance exercises the owner request and a subsequent normal restart", () => {
+  const fixture = readText("test/helpers/native-systemd-recovery.mjs");
+  const entry = readText("test/helpers/native-systemd-recovery-entry.mjs");
+  expect(fixture).toContain("prepareSystemdOwnerRecovery");
+  expect(fixture).toContain("buildSystemdTrialDefinition");
+  expect(fixture).toContain("supervisor-recovery-request.json");
+  expect(fixture).toContain("PASS: owner authorization");
+  expect(entry).toContain("runSystemdSupervisor");
+  expect(entry).not.toContain("proveOwnership:");
+});
