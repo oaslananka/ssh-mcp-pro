@@ -1,6 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
+import {
+  extractJobNames,
+  validateContextsMatchWorkflowJobs,
+} from "../../scripts/lib/required-workflow-jobs.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 const rulesetPath = ".github/rulesets/main-protection.json";
@@ -231,5 +235,41 @@ describe("GitHub branch protection ruleset configuration", () => {
     expect(contributing).toContain("https://docs.github.com");
     expect(contributing).toContain("Rulesets");
     expect(contributing).toContain("PR-only bypass");
+  });
+});
+
+describe("required unit matrix reporting", () => {
+  function checkWorkflow(ci: string) {
+    const workflows = [
+      ci,
+      readText(".github/workflows/docker.yml"),
+      readText(".github/workflows/codeql.yml"),
+      readText(".github/workflows/mcp-registry.yml"),
+      readText(".github/workflows/gitleaks.yml"),
+    ];
+    validateContextsMatchWorkflowJobs(
+      rulesetPath,
+      requiredProtectionContexts,
+      workflows.flatMap(extractJobNames),
+      ci,
+      new Set(["SonarCloud Code Analysis", "Codacy Static Code Analysis"]),
+    );
+  }
+  test("rejects a job-level condition that can suppress required matrix check names", () => {
+    const ci = readText(".github/workflows/ci.yml");
+    const start = "    name: Unit Tests (Node ${{ matrix.node_major }})\n";
+    for (const condition of [
+      "    if: ${{ github.event.pull_request.draft == false }}\n",
+      "    if: >-\n      ${{ github.event.pull_request.draft == false }}\n",
+    ]) {
+      const gated = ci.replace(start, start + condition);
+      expect(gated).not.toBe(ci);
+      expect(() => checkWorkflow(gated)).toThrow(
+        "required matrix job must not have a job-level condition",
+      );
+    }
+  });
+  test("the real workflow expands both required check names even on draft pull requests", () => {
+    expect(() => checkWorkflow(readText(".github/workflows/ci.yml"))).not.toThrow();
   });
 });
