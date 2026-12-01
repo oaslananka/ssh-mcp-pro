@@ -127,5 +127,7 @@ jobs:
         run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Build fixture runtime
         run: pnpm run build
+      - name: Native Windows lease replacement regression
+        run: pnpm exec vitest run test/unit/agent-supervisor-lease.test.ts --maxWorkers=1
       - name: Native job membership and previous ownership proof
         run: node test/helpers/native-windows-job-recovery.mjs

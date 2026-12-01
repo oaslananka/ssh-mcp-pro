@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import { replaceWindowsLeaseFile } from "./agent-windows-lease-replace-native.js";
 import { randomUUID } from "node:crypto";
 import {
   closeSync,
@@ -275,7 +277,9 @@ function preserveRecoveryEvidence(directory: string, id: string, bytes: Buffer):
     if (!readLeaseSnapshot(directory, filename).bytes.equals(bytes))
       throw new Error("Existing recovery evidence differs");
   }
-  syncLeaseDirectory(directory);
+  if (process.platform === "linux") syncLeaseDirectory(directory);
+  else if (!readLeaseSnapshot(directory, filename).bytes.equals(bytes))
+    throw new Error("Recovery evidence changed");
 }
 
 function assertUnchangedLease(
@@ -330,6 +334,82 @@ export function recoverSystemdSupervisorLease(
     return ownedLease(join(directory, "supervisor.lock"), record);
   } finally {
     if (!renamed) unlinkSync(temporary);
+  }
+}
+
+type WindowsLeaseIdentity = Extract<NativeLeaseIdentity, { kind: "windows-job" }>;
+
+function checkedWindowsRecoveryIdentity(
+  previous: WindowsLeaseIdentity,
+  candidate: NativeLeaseIdentity,
+): WindowsLeaseIdentity {
+  const current = nativeIdentitySchema.parse(candidate);
+  if (
+    current.kind !== "windows-job" ||
+    !previous.session ||
+    !previous.logonProof ||
+    !current.session ||
+    !current.logonProof ||
+    current.jobName === previous.jobName ||
+    !isDeepStrictEqual(previous.session, current.session)
+  )
+    throw new Error("Native Windows recovery identity does not match");
+  return current;
+}
+
+/** Internal Windows same-logon replacement. The proof callback must perform
+ * real native membership, previous-job absence, volatile logon proof and
+ * external process exclusion. No PID/age-based or unsealed lease reclaim.
+ * The owner must establish exclusive maintenance; trusted users must not race
+ * these paths. Failures never deliberately remove the live sentinel.
+ */
+export function recoverWindowsSupervisorLease(
+  directory: string,
+  enrollment: EnrollmentIdentity,
+  expectedId: string,
+  proveOwnership: (previous: WindowsLeaseIdentity) => NativeLeaseIdentity,
+): SupervisorLease {
+  if (process.platform !== "win32") throw new Error("Native Windows recovery requires Windows");
+  const original = readLeaseSnapshot(directory);
+  const previous = parseLeaseRecord(original.bytes, enrollment);
+  if (previous.id !== expectedId) throw new Error("Recovery lease confirmation does not match");
+  if (
+    !("binding" in previous) ||
+    previous.binding.native.kind !== "windows-job" ||
+    !previous.binding.native.session ||
+    !previous.binding.native.logonProof
+  )
+    throw new Error("Native recovery requires a sealed Windows lease binding");
+  const oldNative = previous.binding.native;
+  const current = checkedWindowsRecoveryIdentity(oldNative, proveOwnership(oldNative));
+  assertUnchangedLease(directory, original);
+  preserveRecoveryEvidence(directory, previous.id, original.bytes);
+  const evidenceName = "supervisor-recovered-" + previous.id + ".lock";
+  const evidence = readLeaseSnapshot(directory, evidenceName);
+  const record = leaseRecord({ ...previous.binding, native: current });
+  const temporary = join(directory, "supervisor-replacement-" + randomUUID() + ".tmp");
+  writeExclusive(temporary, record);
+  let renamed = false;
+  try {
+    const confirmed = checkedWindowsRecoveryIdentity(oldNative, proveOwnership(oldNative));
+    if (!isDeepStrictEqual(current, confirmed))
+      throw new Error("Native recovery ownership changed before replacement");
+    assertUnchangedLease(directory, original);
+    assertUnchangedLease(directory, evidence, evidenceName);
+    replaceWindowsLeaseFile(directory, temporary);
+    renamed = true;
+    assertUnchangedLease(directory, evidence, evidenceName);
+    if (!readLeaseSnapshot(directory).bytes.equals(Buffer.from(record, "utf8")))
+      throw new Error("Native Windows replacement could not be verified");
+    return ownedLease(join(directory, "supervisor.lock"), record);
+  } finally {
+    if (!renamed) {
+      try {
+        unlinkSync(temporary);
+      } catch (error) {
+        if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
+      }
+    }
   }
 }
 

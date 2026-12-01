@@ -17,6 +17,7 @@ import {
   authorizeSystemdRecoveryRequest,
   consumeSystemdRecoveryRequest,
   recoverSystemdSupervisorLease,
+  recoverWindowsSupervisorLease,
   readSupervisorLeaseRecord,
 } from "../../src/remote/agent-supervisor-lease.js";
 
@@ -98,7 +99,7 @@ test("rejects a mismatched native cgroup before creating a bound lease", () => {
 });
 
 function recoveryFixture() {
-  const root = mkdtempSync(join(realpathSync(tmpdir()), "ssh-supervisor-recovery-"));
+  const root = mkdtempSync(join(realpathSync.native(tmpdir()), "ssh-supervisor-recovery-"));
   const marker = join(root, "supervisor.lock");
   const enrollment = { deviceId: "agt_fixture", fingerprint: "a".repeat(64) };
   const native = {
@@ -308,7 +309,7 @@ test.skipIf(process.platform !== "linux")(
 );
 
 test("Windows lease records retain native session identity and distinguish older unbound jobs", () => {
-  const root = mkdtempSync(join(realpathSync(tmpdir()), "ssh-windows-lease-session-"));
+  const root = mkdtempSync(join(realpathSync.native(tmpdir()), "ssh-windows-lease-session-"));
   const enrollment = { deviceId: "agt_fixture", fingerprint: "a".repeat(64) };
   const job = { kind: "windows-job" as const, jobName: "Local\\ssh-mcp-pro-" + "b".repeat(32) };
   const session = {
@@ -342,3 +343,160 @@ test("Windows lease records retain native session identity and distinguish older
     rmSync(root, { recursive: true, force: true });
   }
 }, 30000);
+
+test("Windows lease replacement cannot run on another platform", () => {
+  if (process.platform === "win32") return;
+  expect(() =>
+    recoverWindowsSupervisorLease(
+      "unused",
+      { deviceId: "fixture", fingerprint: "a".repeat(64) },
+      "unused",
+      () => {
+        throw new Error("proof must not run");
+      },
+    ),
+  ).toThrow("Native Windows recovery requires Windows");
+});
+
+function windowsRecoveryFixture() {
+  const root = mkdtempSync(join(realpathSync.native(tmpdir()), "ssh-windows-recovery-"));
+  const marker = join(root, "supervisor.lock");
+  const enrollment = { deviceId: "agt_fixture", fingerprint: "a".repeat(64) };
+  const native = {
+    kind: "windows-job" as const,
+    jobName: "Local\\ssh-mcp-pro-" + "a".repeat(32),
+    session: { sessionId: 2, authenticationId: "b".repeat(16), userSid: "S-1-5-21-100" },
+    logonProof: { ciphertext: "c".repeat(64), digest: "d".repeat(64) },
+  };
+  const current = {
+    ...native,
+    jobName: "Local\\ssh-mcp-pro-" + "e".repeat(32),
+    logonProof: { ciphertext: "f".repeat(64), digest: "1".repeat(64) },
+  };
+  const original = acquireSupervisorLease(root, {
+    deviceId: enrollment.deviceId,
+    enrollmentFingerprint: enrollment.fingerprint,
+    native,
+  });
+  const bytes = readFileSync(marker);
+  const id = JSON.parse(bytes.toString()).id as string;
+  return {
+    root,
+    marker,
+    enrollment,
+    native,
+    current,
+    original,
+    bytes,
+    id,
+    evidence: join(root, "supervisor-recovered-" + id + ".lock"),
+    cleanup: () => rmSync(root, { recursive: true, force: true }),
+  };
+}
+
+test.skipIf(process.platform !== "win32")(
+  "Windows replacement retains exact evidence and never opens an acquisition gap",
+  () => {
+    const f = windowsRecoveryFixture();
+    try {
+      let proofs = 0;
+      const lease = recoverWindowsSupervisorLease(f.root, f.enrollment, f.id, (previous) => {
+        expect(previous).toEqual(f.native);
+        expect(readFileSync(f.marker)).toEqual(f.bytes);
+        expect(() => acquireSupervisorLease(f.root)).toThrow(/recovery/i);
+        proofs++;
+        return f.current;
+      });
+      expect(proofs).toBe(2);
+      expect(readFileSync(f.evidence)).toEqual(f.bytes);
+      expect(readSupervisorLeaseRecord(f.root, f.enrollment)).toMatchObject({
+        binding: { native: f.current },
+      });
+      expect(() => f.original.release()).toThrow(/ownership changed/i);
+      lease.release();
+      expect(readdirSync(f.root)).toEqual(["supervisor-recovered-" + f.id + ".lock"]);
+    } finally {
+      f.cleanup();
+    }
+  },
+  60000,
+);
+
+test.skipIf(process.platform !== "win32")(
+  "Windows recovery refuses mismatched identity, second proof failure and conflicting evidence",
+  () => {
+    const f = windowsRecoveryFixture();
+    try {
+      for (const candidate of [
+        f.native,
+        { ...f.current, session: undefined },
+        { ...f.current, logonProof: undefined },
+        { ...f.current, session: { ...f.current.session, sessionId: 3 } },
+      ]) {
+        expect(() =>
+          recoverWindowsSupervisorLease(f.root, f.enrollment, f.id, () => candidate),
+        ).toThrow(/identity|binding/i);
+      }
+      expect(() =>
+        recoverWindowsSupervisorLease(f.root, f.enrollment, "wrong", () => f.current),
+      ).toThrow(/confirmation/i);
+      let count = 0;
+      expect(() =>
+        recoverWindowsSupervisorLease(f.root, f.enrollment, f.id, () => {
+          if (++count === 2) throw Error("proof unavailable");
+          return f.current;
+        }),
+      ).toThrow("proof unavailable");
+      expect(readFileSync(f.marker)).toEqual(f.bytes);
+      expect(readFileSync(f.evidence)).toEqual(f.bytes);
+      writeFileSync(f.evidence, "conflict");
+      expect(() =>
+        recoverWindowsSupervisorLease(f.root, f.enrollment, f.id, () => f.current),
+      ).toThrow(/evidence/i);
+      expect(readFileSync(f.marker)).toEqual(f.bytes);
+      expect(readdirSync(f.root).sort()).toEqual(
+        ["supervisor.lock", "supervisor-recovered-" + f.id + ".lock"].sort(),
+      );
+    } finally {
+      f.cleanup();
+    }
+  },
+  60000,
+);
+
+test.skipIf(process.platform !== "win32")(
+  "Windows recovery preserves a concurrently changed marker and rejects unsealed previous records",
+  () => {
+    const f = windowsRecoveryFixture();
+    try {
+      let count = 0;
+      expect(() =>
+        recoverWindowsSupervisorLease(f.root, f.enrollment, f.id, () => {
+          if (++count === 2) writeFileSync(f.marker, "changed");
+          return f.current;
+        }),
+      ).toThrow(/changed/i);
+      expect(readFileSync(f.marker, "utf8")).toBe("changed");
+      expect(readFileSync(f.evidence)).toEqual(f.bytes);
+      rmSync(f.marker);
+      const old = { ...f.native, logonProof: undefined };
+      const oldLease = acquireSupervisorLease(f.root, {
+        deviceId: f.enrollment.deviceId,
+        enrollmentFingerprint: f.enrollment.fingerprint,
+        native: old,
+      });
+      const bytes = readFileSync(f.marker);
+      const id = JSON.parse(bytes.toString()).id as string;
+      expect(() =>
+        recoverWindowsSupervisorLease(f.root, f.enrollment, id, () => {
+          throw Error("must not run");
+        }),
+      ).toThrow(/sealed Windows lease binding/i);
+      expect(readFileSync(f.marker)).toEqual(bytes);
+      oldLease.release();
+    } finally {
+      f.cleanup();
+    }
+  },
+  60000,
+);
