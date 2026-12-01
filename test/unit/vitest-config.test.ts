@@ -96,3 +96,10 @@ describe("Vitest suite pool configuration", () => {
     expect(pkg.scripts?.["test:perf"]).toContain("--project perf");
   });
 });
+
+test("test configuration has no runtime module dependencies during bundling", () => {
+  const source = readFileSync("vitest.config.ts", "utf8");
+  expect(source).not.toMatch(/^import (?!type\s)/mu);
+  expect(source).not.toContain("defineConfig(");
+  expect(source).toContain("satisfies ViteUserConfig");
+});
