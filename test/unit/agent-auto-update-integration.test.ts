@@ -113,7 +113,7 @@ test("an opted-in connected agent automatically installs a newer runtime with si
           tag_name: tag,
           draft: false,
           prerelease: false,
-          published_at: nowIso(),
+          published_at: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(),
           assets: [{ name: filename, size: newBytes.length, digest: "sha256:" + newSha }],
         });
       if (address === api + "/git/ref/tags/" + tag)

@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { createSystemdContainment } from "./agent-systemd-containment.js";
 import { runLocalSupervisor } from "./agent-supervisor-service.js";
 import { assertNoKnownAgents } from "./agent-systemd-process-scan.js";
-import { consumeSystemdRecoveryRequest } from "./agent-supervisor-lease.js";
+import { consumeSystemdRecoveryRequest } from "./agent-supervisor-recovery-request.js";
 import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
 import { parseSupervisorArguments } from "./agent-supervisor-arguments.js";

@@ -14,11 +14,12 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import {
   acquireSupervisorLease,
+  recoverSystemdSupervisorLease,
+} from "../../src/remote/agent-supervisor-lease.js";
+import {
   authorizeSystemdRecoveryRequest,
   consumeSystemdRecoveryRequest,
-  recoverSystemdSupervisorLease,
-  readSupervisorLeaseRecord,
-} from "../../src/remote/agent-supervisor-lease.js";
+} from "../../src/remote/agent-supervisor-recovery-request.js";
 
 test("exclusive supervisor lease survives a competing acquisition and releases explicitly", () => {
   const root = mkdtempSync(join(tmpdir(), "ssh-supervisor-lease-"));

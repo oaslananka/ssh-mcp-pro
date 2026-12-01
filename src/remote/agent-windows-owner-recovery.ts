@@ -2,10 +2,8 @@ import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { readAgentUpdateStatus } from "./agent-update-status.js";
 import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
-import {
-  authorizeWindowsRecoveryRequest,
-  readSupervisorLeaseRecord,
-} from "./agent-supervisor-lease.js";
+import { readSupervisorLeaseRecord } from "./agent-supervisor-lease.js";
+import { authorizeWindowsRecoveryRequest } from "./agent-supervisor-recovery-request.js";
 import {
   createWindowsTaskMaintenance,
   type WindowsTaskSnapshot,

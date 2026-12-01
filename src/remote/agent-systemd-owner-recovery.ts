@@ -2,10 +2,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { readAgentUpdateStatus } from "./agent-update-status.js";
 import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
-import {
-  authorizeSystemdRecoveryRequest,
-  readSupervisorLeaseRecord,
-} from "./agent-supervisor-lease.js";
+import { readSupervisorLeaseRecord } from "./agent-supervisor-lease.js";
+import { authorizeSystemdRecoveryRequest } from "./agent-supervisor-recovery-request.js";
 import { assertNoKnownAgents } from "./agent-systemd-process-scan.js";
 import { assertGroupEmpty, verifyWithSystemGh } from "./agent-systemd-migration-native.js";
 import {

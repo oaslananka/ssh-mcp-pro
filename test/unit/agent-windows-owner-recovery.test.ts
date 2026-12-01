@@ -8,11 +8,11 @@ import { generateEd25519PemKeyPair, nowIso } from "../../src/remote/crypto.js";
 import { createAgentPolicy } from "../../src/remote/policy.js";
 import { readSupervisorEnrollment } from "../../src/remote/agent-supervisor-enrollment.js";
 import { RuntimeUpdateJournal } from "../../src/remote/agent-update-journal.js";
+import { acquireSupervisorLease } from "../../src/remote/agent-supervisor-lease.js";
 import {
-  acquireSupervisorLease,
   authorizeWindowsRecoveryRequest,
   consumeWindowsRecoveryRequest,
-} from "../../src/remote/agent-supervisor-lease.js";
+} from "../../src/remote/agent-supervisor-recovery-request.js";
 import { prepareWindowsOwnerRecovery } from "../../src/remote/agent-windows-owner-recovery.js";
 import { buildWindowsTaskHost } from "../../src/remote/agent-windows-supervisor.js";
 import { readAgentUpdateStatus } from "../../src/remote/agent-update-status.js";

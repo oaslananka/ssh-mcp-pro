@@ -1,193 +1,17 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { expect, test } from "vitest";
 import {
-  createSystemdMigrationDependencies,
+  native,
+  device,
+  unit,
+  baseline,
+  oldNode,
+  oldEntry,
+  original,
+  fixture,
   journalReady,
-} from "../../src/remote/agent-systemd-migration-native.js";
-import { buildSystemdTrialDefinition } from "../../src/remote/agent-systemd-migration.js";
-
-const native = vi.hoisted(() => ({
-  exec: vi.fn(),
-  journal: vi.fn(),
-  evidence: vi.fn(),
-  enrollment: vi.fn(),
-  configSelection: vi.fn(),
-  verifyStage: vi.fn(),
-  inspectStage: vi.fn(),
-  trustedGh: vi.fn(),
-  verifyBackup: vi.fn(),
-  verifySource: vi.fn(),
-}));
-vi.mock("node:child_process", async (original) => ({
-  ...(await original<typeof import("node:child_process")>()),
-  execFileSync: native.exec,
-  spawnSync: native.journal,
-}));
-vi.mock("../../src/remote/agent-systemd-migration-preflight.js", async (original) => ({
-  ...(await original<typeof import("../../src/remote/agent-systemd-migration-preflight.js")>()),
-  nativeSystemdLegacyEvidence: native.evidence,
-}));
-vi.mock("../../src/remote/agent-supervisor-enrollment.js", () => ({
-  readSupervisorEnrollment: native.enrollment,
-}));
-vi.mock("../../src/remote/agent-systemd-enrollment-repair.js", () => ({
-  assertConfigSelection: native.configSelection,
-}));
-vi.mock("../../src/remote/agent-supervisor-store.js", () => ({
-  verifyStagedReference: native.verifyStage,
-}));
-vi.mock("../../src/remote/agent-update-stage.js", () => ({
-  inspectStagedRuntime: native.inspectStage,
-}));
-vi.mock("../../src/remote/agent-trusted-linux-tools.js", () => ({
-  assertTrustedSystemGh: native.trustedGh,
-  systemGhAttestationCommand: vi.fn(),
-}));
-vi.mock("../../src/remote/agent-legacy-package-backup.js", async (original) => ({
-  ...(await original<typeof import("../../src/remote/agent-legacy-package-backup.js")>()),
-  verifyLegacyPackage: native.verifyBackup,
-  verifyLegacySource: native.verifySource,
-}));
-
-const device = "agt_fixture";
-const unit = "ssh-mcp-pro-agent.service";
-const baseline = {
-  kind: "staged" as const,
-  version: "1.20.0",
-  sha256: "a".repeat(64),
-  sourceSha: "b".repeat(40),
-};
-const oldNode = "/opt/node/bin/node";
-const oldAgent = "/opt/node/bin/ssh-mcp-pro-agent";
-const oldEntry = "/opt/node/lib/node_modules/ssh-mcp-pro/dist/agent-bin.js";
-const original = Buffer.from(
-  '[Service]\nType=simple\nExecStart="' +
-    oldNode +
-    '" "' +
-    oldAgent +
-    '" run\nRestart=always\n[Install]\nWantedBy=default.target\n',
-);
-let root: string | undefined;
-beforeEach(() => {
-  vi.resetAllMocks();
-});
-afterEach(() => {
-  if (root) rmSync(root, { recursive: true, force: true });
-  root = undefined;
-});
-function fixture() {
-  root = mkdtempSync(join(tmpdir(), "ssh-native-adapter-"));
-  const config = join(root, "agent.json");
-  const fragment = join(root, unit);
-  const group = "/user.slice/" + root.split("/").at(-1) + "/" + unit;
-  const stage = join(root, "updates", baseline.version, "agent.mjs");
-  const node = join(root, "legacy-backup", "node");
-  writeFileSync(config, "{}", { mode: 0o600 });
-  writeFileSync(fragment, original, { mode: 0o600 });
-  mkdirSync(dirname(stage), { recursive: true, mode: 0o700 });
-  writeFileSync(stage, "fixture", { mode: 0o600 });
-  const props = {
-    Id: unit,
-    LoadState: "loaded",
-    ActiveState: "active",
-    SubState: "running",
-    Type: "simple",
-    FragmentPath: fragment,
-    DropInPaths: "",
-    UnitFileState: "enabled",
-    NeedDaemonReload: "no",
-    MainPID: "123",
-    InvocationID: "c".repeat(32),
-    ControlGroup: group,
-    KillMode: "control-group",
-    Delegate: "no",
-    ExitType: "main",
-    SendSIGKILL: "yes",
-  };
-  const opposite = { LoadState: "not-found", ActiveState: "inactive" };
-  const evidence = {
-    uid: 1000,
-    expectedFragment: fragment,
-    show: vi.fn((scope: string) =>
-      Object.entries(scope === "user" ? props : opposite)
-        .map(([key, value]) => key + "=" + value)
-        .join("\n"),
-    ),
-    readDefinition: vi.fn((path: string) => readFileSync(path)),
-    readProcess: vi.fn((_pid: number) => ({
-      uid: 1000,
-      executable: oldNode,
-      membership: "0::" + group,
-      argv: [oldNode, oldAgent, "run"],
-    })),
-    readGroup: vi.fn(() => [123]),
-    resolveExecutable: vi.fn((path: string) => (path === oldAgent ? oldEntry : oldNode)),
-    assertPrivateEnrollment: vi.fn(),
-  };
-  native.evidence.mockReturnValue(evidence);
-  native.enrollment.mockReturnValue({ deviceId: device, fingerprint: "d".repeat(64) });
-  native.verifyStage.mockResolvedValue({ runtimePath: stage });
-  native.inspectStage.mockResolvedValue({ ...baseline, runtimePath: stage });
-  native.verifyBackup.mockReturnValue({ version: "1.19.3", sha256: "e".repeat(64) });
-  native.exec.mockReturnValue("");
-  const scan = vi.fn();
-  const deps = createSystemdMigrationDependencies(config, device, baseline, unit, vi.fn(), scan);
-  const trial = buildSystemdTrialDefinition(config, node, stage, device, baseline);
-  const snapshot = deps.inspect();
-  function stopped() {
-    Object.assign(props, { ActiveState: "inactive", MainPID: "0", ControlGroup: "" });
-  }
-  function runningTrial() {
-    Object.assign(props, {
-      ActiveState: "active",
-      MainPID: "456",
-      InvocationID: "f".repeat(32),
-      ControlGroup: group,
-    });
-    evidence.readProcess.mockReturnValue({
-      uid: 1000,
-      executable: node,
-      membership: "0::" + group,
-      argv: [
-        node,
-        stage,
-        "supervise-systemd",
-        device,
-        baseline.version,
-        baseline.sha256,
-        baseline.sourceSha,
-      ],
-    });
-    native.journal.mockReturnValue({
-      status: 0,
-      stderr: "",
-      stdout: JSON.stringify({
-        _SYSTEMD_USER_UNIT: unit,
-        _SYSTEMD_INVOCATION_ID: props.InvocationID,
-        _PID: "456",
-        _UID: "1000",
-        MESSAGE: "Supervisor: ready",
-      }),
-    });
-  }
-  return {
-    config,
-    fragment,
-    group,
-    props,
-    opposite,
-    evidence,
-    stage,
-    trial,
-    snapshot,
-    deps,
-    scan,
-    stopped,
-    runningTrial,
-  };
-}
+} from "../helpers/systemd-migration-adapter-fixture.js";
 
 test.skipIf(process.platform !== "linux")(
   "native adapter keeps definition and enrollment bound through stop, replace, start and journal readiness",
@@ -334,3 +158,143 @@ test("journal proof requires exact current invocation, process, user and ready m
   });
   expect(journalReady(unit, current, 1000, "legacy", device)).toBe(true);
 });
+
+test.skipIf(process.platform !== "linux")(
+  "reconstructed fallback is independently verified and the legacy ready message must identify its exact current process",
+  async () => {
+    const f = fixture(true);
+    const retained = await f.deps.verifyBackup(f.snapshot);
+    expect(f.verify).toHaveBeenCalledWith(
+      join(f.backup, "package", "release.tgz"),
+      "1".repeat(64),
+      "2".repeat(40),
+    );
+    await f.deps.verifyOriginal(f.snapshot, retained.sha256);
+    expect(native.verifyAttestation).toHaveBeenCalledWith(
+      join(f.backup, "package", "release.tgz"),
+      "1".repeat(64),
+      "2".repeat(40),
+      { fixture: "attestation" },
+      expect.any(Function),
+    );
+    native.verifyReconstructed.mockReturnValueOnce({ ...retained, sha256: "0".repeat(64) });
+    await expect(f.deps.verifyOriginal(f.snapshot, retained.sha256)).rejects.toThrow(
+      "Reconstructed fallback changed",
+    );
+    await f.deps.verifyTarget(baseline);
+    const fallback = f.deps.reconstructedFallback!();
+    expect(fallback.node).toBe(f.node);
+    f.stopped();
+    f.deps.replace(original, fallback.definition);
+    f.deps.start();
+    f.runningTrial();
+    const legacyEntry = join(
+      f.backup,
+      "package",
+      "node_modules",
+      "ssh-mcp-pro",
+      "dist",
+      "agent-bin.js",
+    );
+    const processInfo = {
+      uid: 1000,
+      executable: f.node,
+      membership: "0::" + f.group,
+      argv: [f.node, legacyEntry, "run"],
+    };
+    for (const change of [
+      { uid: 999 },
+      { executable: oldNode },
+      { membership: "wrong" },
+      { argv: [] },
+    ]) {
+      f.evidence.readProcess.mockReturnValueOnce({ ...processInfo, ...change });
+      await expect(f.deps.confirm("legacy", f.snapshot)).rejects.toThrow(
+        "Reconstructed legacy process identity mismatch",
+      );
+    }
+    f.evidence.readProcess.mockReturnValue(processInfo);
+    native.journal.mockReturnValue({
+      status: 0,
+      stderr: "",
+      stdout: JSON.stringify({
+        _SYSTEMD_USER_UNIT: unit,
+        _SYSTEMD_INVOCATION_ID: f.props.InvocationID,
+        _PID: "456",
+        _UID: "1000",
+        MESSAGE: "Agent connected: " + device,
+      }),
+    });
+    await f.deps.confirm("legacy", f.snapshot);
+    expect(native.configSelection).toHaveBeenCalledWith(456, f.config);
+    expect(native.verifySource).not.toHaveBeenCalled();
+  },
+);
+
+test.skipIf(process.platform !== "linux")(
+  "readiness cannot be confirmed on an old invocation, foreign group, dirty unit, or incomplete startup",
+  async () => {
+    const f = fixture();
+    await f.deps.verifyTarget(baseline);
+    f.stopped();
+    f.deps.replace(original, f.trial);
+    f.runningTrial();
+    const valid = { ...f.props };
+    for (const change of [
+      { MainPID: "NaN" },
+      { MainPID: "0" },
+      { InvocationID: "bad" },
+      { InvocationID: f.snapshot.invocationId },
+      { ControlGroup: "/foreign" },
+      { NeedDaemonReload: "yes" },
+    ]) {
+      Object.assign(f.props, valid, change);
+      await expect(f.deps.confirm("trial", f.snapshot)).rejects.toThrow(
+        "Fresh native service invocation is not ready",
+      );
+    }
+    for (const change of [
+      { UnitFileState: "disabled" },
+      { DropInPaths: "/foreign.conf" },
+      { FragmentPath: "/foreign.service" },
+    ]) {
+      Object.assign(f.props, valid, change);
+      await expect(f.deps.confirm("trial", f.snapshot)).rejects.toThrow(
+        "Native service configuration changed",
+      );
+    }
+    Object.assign(f.props, valid, { ActiveState: "activating" });
+    await expect(f.deps.confirm("trial", f.snapshot)).rejects.toThrow(
+      "Native service readiness was not confirmed",
+    );
+    expect(native.delay).toHaveBeenCalledTimes(120);
+    expect(native.exec).not.toHaveBeenCalled();
+  },
+);
+
+test.skipIf(process.platform !== "linux")(
+  "migration refuses existing durable state, changed stage path or a definition changed during replacement",
+  async () => {
+    const f = fixture();
+    mkdirSync(join(dirname(f.config), "migration"), { mode: 0o700 });
+    expect(() => f.deps.assertFresh()).toThrow(/existing migration/i);
+    rmdirSync(join(dirname(f.config), "migration"));
+    mkdirSync(join(dirname(f.config), "updates", "supervisor"), { mode: 0o700 });
+    expect(() => f.deps.assertFresh()).toThrow(/existing migration/i);
+    await f.deps.verifyTarget(baseline);
+    for (const change of [{ sourceSha: "0".repeat(40) }, { runtimePath: "foreign" }]) {
+      native.inspectStage.mockResolvedValueOnce({ ...baseline, runtimePath: f.stage, ...change });
+      await expect(f.deps.assertTargetUnchanged(baseline, f.stage)).rejects.toThrow(
+        "Staged migration target changed",
+      );
+    }
+    f.stopped();
+    f.evidence.readDefinition
+      .mockReturnValueOnce(original)
+      .mockReturnValueOnce(Buffer.from("changed during replace"));
+    expect(() => f.deps.replace(original, f.trial)).toThrow("Native service definition changed");
+    expect(readFileSync(f.fragment)).toEqual(original);
+    f.deps.stop("legacy", f.snapshot, original);
+    expect(native.exec).not.toHaveBeenCalled();
+  },
+);

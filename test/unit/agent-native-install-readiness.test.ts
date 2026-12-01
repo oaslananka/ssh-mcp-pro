@@ -228,7 +228,8 @@ test.skipIf(process.platform !== "linux")(
   },
 );
 function windowsFixture() {
-  const config = join(tmpdir(), "synthetic-config", "agent.json");
+  root = mkdtempSync(join(realpathSync(tmpdir()), "ssh-win-install-fixture-"));
+  const config = join(root, "agent.json");
   const action = { execute: "powershell.exe", arguments: "fixture" };
   const task = { ...action, principalMatches: true, state: "Running", enginePid: 456 };
   const job = { flags: 0x2000, assigned: 3, pids: [456, 123, 789], consolePids: [] };

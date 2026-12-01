@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
@@ -82,6 +83,7 @@ export async function discoverRelease(
     tag,
     status: comparison === "same_as_server" ? ("current" as const) : ("available" as const),
     sourceSha: source.data.object.sha,
+    publishedAt: release.data.published_at,
     filename,
     ...asset,
   };
@@ -122,12 +124,35 @@ async function retainReleaseCandidate(
   return { ...staged, runtimeProvenance: "verified" as const };
 }
 
+/** Owner-opted-in devices enter deterministic release waves. No new service,
+ * device identifier disclosure or randomized retries. Manual staging is unaffected.
+ * Local clock and trusted release publication metadata determine eligibility;
+ * this is not a telemetry-driven fleet stop mechanism. */
+export function automaticRolloutEligible(
+  deviceId: string,
+  release: { offeredVersion: string; publishedAt: string },
+  now = Date.now(),
+): boolean {
+  const age = now - Date.parse(release.publishedAt);
+  if (!Number.isFinite(age) || age < 0) return false;
+  const day = 24 * 60 * 60 * 1000;
+  if (age >= 2 * day) return true;
+  const fraction = age < day ? 0.1 : 0.5;
+  const bucket =
+    createHash("sha256")
+      .update(JSON.stringify([deviceId, release.offeredVersion]))
+      .digest()
+      .readUInt32BE(0) / 0x100000000;
+  return bucket < fraction;
+}
+
 /** A stable offer is selected before downloading. Failed exact candidates
  * are not retried automatically; a newer release may still be offered. */
 export async function stageAutomaticRuntime(
   configPath: string,
   installedVersion: string,
   failed: { version: string; sha256: string; sourceSha: string } | undefined,
+  deviceId: string,
   fetcher: typeof fetch = fetch,
   verify: typeof verifyPublicReleaseAttestation = verifyPublicReleaseAttestation,
 ) {
@@ -139,6 +164,7 @@ export async function stageAutomaticRuntime(
   const candidate = await discoverRelease(installedVersion, fetcher, true);
   if (candidate.status === "current") return null;
   if (failed?.version === candidate.offeredVersion) return null;
+  if (!automaticRolloutEligible(deviceId, candidate)) return null;
   const directory = join(dirname(resolve(configPath)), "updates", candidate.offeredVersion);
   if (pathExists(directory)) {
     const staged = await inspectStagedRuntime(configPath, candidate.offeredVersion, true);

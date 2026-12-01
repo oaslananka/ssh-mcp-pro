@@ -19,6 +19,7 @@ import { createAgentPolicy } from "../../src/remote/policy.js";
 import { assertPrivateSupervisorPaths } from "../../src/remote/agent-supervisor-permissions.js";
 import { openSupervisorStore } from "../../src/remote/agent-supervisor-store.js";
 import { acquireSupervisorLease } from "../../src/remote/agent-supervisor-lease.js";
+import { createNativeMigrationRecord } from "../../src/remote/agent-native-migration-record.js";
 import { retainVerifiedRuntime } from "../../src/remote/agent-update-stage.js";
 
 const bytes = Buffer.from(
@@ -355,6 +356,91 @@ test.skipIf(process.platform !== "linux")(
         expect(readFileSync(f.marker)).toEqual(f.original);
       }
       expect(f.recovery.proveOwnership).not.toHaveBeenCalled();
+    } finally {
+      f.cleanup();
+    }
+  },
+  30000,
+);
+
+test.skipIf(process.platform !== "linux")(
+  "store recovery refuses changed confirmation, proof, native migration and enrollment before replacing the lease",
+  async () => {
+    const f = await recoveryFixture();
+    try {
+      const attempt = () =>
+        openSupervisorStore(f.config, "agt_fixture", baseline, f.verify, f.current, f.recovery);
+      await expect(
+        openSupervisorStore(f.config, "agt_fixture", baseline, f.verify, f.current, {
+          ...f.recovery,
+          expectedId: "wrong",
+        }),
+      ).rejects.toThrow(/confirmation/i);
+      f.recovery.proveOwnership.mockReturnValueOnce({ ...f.current, invocation: "d".repeat(32) });
+      await expect(attempt()).rejects.toThrow(/ownership changed/i);
+      const definition = Buffer.from("fixture original unit");
+      const record = createNativeMigrationRecord(f.config, {
+        deviceId: "agt_fixture",
+        baseline,
+        legacy: {
+          platform: "systemd-user",
+          definition: definition.toString("base64"),
+          definitionSha256: createHash("sha256").update(definition).digest("hex"),
+          enabled: true,
+        },
+      });
+      try {
+        await expect(attempt()).rejects.toThrow(/committed native migration/i);
+        for (const phase of [
+          "legacy_stopping",
+          "legacy_stopped",
+          "trial_starting",
+          "trial_ready",
+          "committing",
+          "committed",
+        ] as const)
+          record.advance(phase);
+      } finally {
+        record.close();
+      }
+      const original = readFileSync(f.config);
+      const altered = { ...JSON.parse(original.toString()), ...generateEd25519PemKeyPair() };
+      const verify = vi.fn(async () => {
+        writeFileSync(f.config, JSON.stringify(altered));
+      });
+      await expect(
+        openSupervisorStore(f.config, "agt_fixture", baseline, verify, f.current, f.recovery),
+      ).rejects.toThrow(/enrollment identity changed/i);
+      expect(readFileSync(f.marker)).toEqual(f.original);
+      writeFileSync(f.config, original);
+      const recovered = await attempt();
+      recovered.close();
+    } finally {
+      f.cleanup();
+    }
+  },
+  30000,
+);
+
+test.skipIf(process.platform !== "linux")(
+  "store recovery refuses a journal changed during verification without discarding the original lease",
+  async () => {
+    const f = await recoveryFixture();
+    try {
+      const path = join(f.directory, "runtime.db");
+      const verify = vi.fn(async () => {
+        const db = new DatabaseSync(path);
+        try {
+          db.exec("CREATE TABLE fixture_change (id INTEGER)");
+        } finally {
+          db.close();
+        }
+      });
+      await expect(
+        openSupervisorStore(f.config, "agt_fixture", baseline, verify, f.current, f.recovery),
+      ).rejects.toThrow(/journal changed/i);
+      expect(readFileSync(f.marker)).toEqual(f.original);
+      expect(existsSync(path)).toBe(true);
     } finally {
       f.cleanup();
     }

@@ -149,3 +149,66 @@ test("does not accept a definition that changed during inspection", () => {
     .mockReturnValueOnce(Buffer.concat([definition, Buffer.from("# changed\n")]));
   expect(() => captureSystemdLegacy(f.evidence)).toThrow(/definition changed/i);
 });
+
+test("rejects unsupported unit syntax and paths instead of guessing the installed launcher", () => {
+  for (const malformed of [
+    Buffer.from([0xff]),
+    Buffer.alloc(65537, 65),
+    Buffer.from(definition.toString().replace("[Service]", "[Unknown]")),
+    Buffer.from(definition.toString().replace("Type=simple", "Type=simple\nType=simple")),
+    Buffer.from(definition.toString().replace("Restart=always", "Restart=on-failure")),
+    Buffer.from(
+      definition.toString().replace("Restart=always", "Restart=always\nWorkingDirectory=relative"),
+    ),
+    Buffer.from(
+      definition.toString().replace("Restart=always", "Restart=always\nEnvironment=bad\\value"),
+    ),
+    Buffer.from(
+      definition.toString().replace("Restart=always", "Restart=always\nEnvironment=bad\0value"),
+    ),
+    Buffer.from(definition.toString().replace('"' + node + '"', node)),
+    Buffer.from(definition.toString().replace(node, "/opt/../node")),
+    Buffer.from(definition.toString().replace(node, "/opt/bin/other")),
+    Buffer.from(definition.toString().replace(agent, "/opt/bin/other")),
+    Buffer.from(definition.toString().replace(agent, "/opt/bad path/ssh-mcp-pro-agent")),
+  ]) {
+    const f = fixture();
+    vi.mocked(f.evidence.readDefinition).mockReturnValue(malformed);
+    expect(() => captureSystemdLegacy(f.evidence)).toThrow(/definition/i);
+    expect(f.evidence.readProcess).not.toHaveBeenCalled();
+  }
+});
+
+test("rejects every mismatched native process identity and malformed invocation evidence", () => {
+  const processInfo = {
+    argv: [node, agent, "run"],
+    executable: node,
+    membership: "0::" + group,
+    uid: 1000,
+  };
+  for (const change of [
+    { uid: 1001 },
+    { membership: "0::/foreign" },
+    { executable: "/foreign/node" },
+    { argv: [node, agent, "other"] },
+  ]) {
+    const f = fixture();
+    vi.mocked(f.evidence.readProcess).mockReturnValue({ ...processInfo, ...change });
+    expect(() => captureSystemdLegacy(f.evidence)).toThrow(/process identity/i);
+  }
+  const unknown = fixture();
+  vi.mocked(unknown.evidence.resolveExecutable).mockImplementation((path) =>
+    path === node ? node : "/foreign/agent-bin.js",
+  );
+  expect(() => captureSystemdLegacy(unknown.evidence)).toThrow(/process identity/i);
+  for (const change of [
+    { MainPID: "NaN" },
+    { InvocationID: "bad" },
+    { ControlGroup: "/user.slice/other.service" },
+    { ControlGroup: "/user.slice/../" + unit },
+  ]) {
+    const f = fixture();
+    Object.assign(f.props, change);
+    expect(() => captureSystemdLegacy(f.evidence)).toThrow(/ownership evidence/i);
+  }
+});

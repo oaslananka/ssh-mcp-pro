@@ -208,3 +208,71 @@ test("recognizes only the exact generated native task action for recovery", () =
     inspectWindowsRecoveryAction(action, "C:\\other\\agent.json", args[0]!, root),
   ).toThrow(/definition/i);
 });
+
+test("invalid native host or private enrollment is rejected before any recovery request is consumed", async () => {
+  const f = recoveryFixture();
+  const consumeRecovery = vi.fn(() => recoveryId);
+  for (const job of [undefined, "Local\\foreign"]) {
+    await expect(
+      runWindowsSupervisor(args, { ...f.deps, jobName: () => job, consumeRecovery }),
+    ).rejects.toThrow(/job identity/i);
+  }
+  expect(consumeRecovery).not.toHaveBeenCalled();
+  f.deps.assertPrivate.mockImplementationOnce(() => {
+    throw Error("private enrollment required");
+  });
+  await expect(runWindowsSupervisor(args, { ...f.deps, consumeRecovery })).rejects.toThrow(
+    "private enrollment required",
+  );
+  expect(consumeRecovery).not.toHaveBeenCalled();
+  expect(f.run).not.toHaveBeenCalled();
+});
+test("native supervisor publishes only states belonging to its exact enrollment and stops watching on failure", async () => {
+  const f = recoveryFixture();
+  const publishState = vi.fn();
+  const run = vi.fn(
+    async (
+      options: Parameters<NonNullable<Parameters<typeof runWindowsSupervisor>[1]>["run"]>[0],
+    ) => {
+      options.report("connecting");
+      options.report("ready");
+      throw Error("supervisor failure");
+    },
+  );
+  await expect(runWindowsSupervisor(args, { ...f.deps, publishState, run })).rejects.toThrow(
+    "supervisor failure",
+  );
+  for (const phase of ["connecting", "ready"]) {
+    expect(publishState).toHaveBeenCalledWith("fixture/agent.json", {
+      schema: 1,
+      deviceId: args[0],
+      baseline: { kind: "staged", version: args[1], sha256: args[2], sourceSha: args[3] },
+      jobName: f.current.jobName,
+      pid: process.pid,
+      hostPid: process.ppid,
+      phase,
+    });
+  }
+  expect(f.stop).toHaveBeenCalledTimes(1);
+});
+test("owner recovery parser refuses non-generated, oversized, and legacy task actions", () => {
+  const root = "C:\\Windows",
+    config = "C:\\fixture\\agent.json",
+    node = "C:\\fixture\\node.exe";
+  const original = buildWindowsTaskHost(node, "C:\\fixture\\agent.mjs", args, root, config);
+  for (const candidate of [
+    { ...original, arguments: "-EncodedCommand fixture" },
+    { ...original, arguments: original.arguments + "x".repeat(30001) },
+    buildWindowsTaskHost(node, "C:\\fixture\\agent-bin.js", args, root, config),
+    {
+      ...original,
+      arguments:
+        "-NoLogo -NoProfile -NonInteractive -EncodedCommand " +
+        Buffer.from("no command", "utf16le").toString("base64"),
+    },
+  ]) {
+    expect(() => inspectWindowsRecoveryAction(candidate, config, args[0]!, root)).toThrow(
+      /definition/i,
+    );
+  }
+});

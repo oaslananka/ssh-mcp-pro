@@ -28,7 +28,7 @@ import {
   RuntimeUpdateJournal,
   readRuntimeUpdateJournal,
 } from "../../dist/remote/agent-update-journal.js";
-import { authorizeSystemdRecoveryRequest } from "../../dist/remote/agent-supervisor-lease.js";
+import { authorizeSystemdRecoveryRequest } from "../../dist/remote/agent-supervisor-recovery-request.js";
 import { readSupervisorEnrollment } from "../../dist/remote/agent-supervisor-enrollment.js";
 import { buildSystemdTrialDefinition } from "../../dist/remote/agent-systemd-migration.js";
 import { prepareSystemdOwnerRecovery } from "../../dist/remote/agent-systemd-owner-recovery.js";

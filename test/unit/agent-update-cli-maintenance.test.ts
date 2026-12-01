@@ -6,6 +6,7 @@ const deps = vi.hoisted(() => ({
   inspect: vi.fn(),
   backup: vi.fn(),
   recover: vi.fn(),
+  recoverWindows: vi.fn(),
   migrateLinux: vi.fn(),
   migrateWindows: vi.fn(),
   inspectWindows: vi.fn(),
@@ -30,6 +31,9 @@ const deps = vi.hoisted(() => ({
   controller: vi.fn(),
   buildTask: vi.fn(),
   verifyAttestation: vi.fn(),
+}));
+vi.mock("../../src/remote/agent-windows-owner-recovery.js", () => ({
+  prepareWindowsOwnerRecovery: deps.recoverWindows,
 }));
 vi.mock("../../src/remote/agent-systemd-owner-recovery.js", () => ({
   prepareSystemdOwnerRecovery: deps.recover,
@@ -293,4 +297,96 @@ test("fresh Windows installation refuses existing tasks before staging", async (
   await expect(run("install-windows")).rejects.toThrow("Existing agent task");
   expect(deps.discover).not.toHaveBeenCalled();
   expect(deps.installWindows).not.toHaveBeenCalled();
+});
+
+test("Windows maintenance requires explicit lease confirmation and reports authorization rather than readiness", async () => {
+  for (const args of [
+    ["recover-windows"],
+    ["recover-windows", "--force", lease],
+    ["recover-windows", "--maintenance", ""],
+    ["recover-windows", "--maintenance", lease, "extra"],
+  ]) {
+    await expect(run(...args)).rejects.toThrow(/Usage:/);
+  }
+  expect(deps.recoverWindows).not.toHaveBeenCalled();
+  deps.recoverWindows.mockResolvedValue({
+    recovery: "authorized",
+    leaseId: lease,
+    connection: "not_verified",
+  });
+  expect(await run("recover-windows", "--maintenance", lease)).toEqual({
+    recovery: "authorized",
+    leaseId: lease,
+    connection: "not_verified",
+  });
+  expect(deps.recoverWindows).toHaveBeenCalledWith(config, lease);
+  expect(deps.setAuto).not.toHaveBeenCalled();
+});
+test("historical reconstruction does not accept nonstable versions or unnecessary arguments", async () => {
+  for (const args of [
+    ["verify-legacy"],
+    ["reconstruct-legacy", version, "extra"],
+    ["reconstruct-legacy", "latest"],
+    ["upgrade-systemd", "--maintenance", ""],
+  ]) {
+    await expect(run(...args)).rejects.toThrow(/Usage:|non-stable/);
+  }
+  expect(deps.reconstruct).not.toHaveBeenCalled();
+  const tools = { node: "fixture-node", npm: vi.fn() };
+  deps.linuxTools.mockReturnValue(tools);
+  deps.windowsTools.mockReturnValue(tools);
+  deps.reconstruct.mockResolvedValue({ version, fallback: "verified" });
+  expect(await run("reconstruct-legacy", version)).toEqual({ version, fallback: "verified" });
+  expect(deps.reconstruct).toHaveBeenCalledWith(
+    config,
+    version,
+    expect.objectContaining({ ...tools, acquire: expect.any(Function) }),
+  );
+  expect(deps.setAuto).not.toHaveBeenCalled();
+});
+test("migration preparation checks existing updates and a native journal appearing during verification", async () => {
+  deps.exists.mockImplementation((path: string) => path.endsWith("updates"));
+  await run("prepare-migration");
+  expect(deps.privatePaths).toHaveBeenCalledWith([
+    { path: join(dirname(config), "updates"), kind: "directory" },
+  ]);
+  deps.exists.mockReturnValue(false);
+  deps.retain.mockImplementationOnce(async () => {
+    deps.exists.mockImplementation((path: string) => path.endsWith("migration"));
+    return stage;
+  });
+  await expect(run("prepare-migration")).rejects.toThrow("appeared during migration preparation");
+});
+test("Windows task preparation rechecks the exact staged artifact before setting preferences", async () => {
+  const original = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { configurable: true, value: "win32" });
+  try {
+    for (const altered of [{ sha256: "0".repeat(64) }, { sourceSha: "0".repeat(40) }]) {
+      deps.inspectStage.mockResolvedValueOnce({ ...stage, ...altered });
+      await expect(run("prepare-windows-task")).rejects.toThrow(
+        "Prepared runtime identity changed",
+      );
+    }
+    expect(deps.setAuto).not.toHaveBeenCalled();
+    expect(await run("prepare-windows-task")).toMatchObject({
+      deviceId: device,
+      version: baseline.version,
+      baseline,
+      automaticUpdates: true,
+      activation: "not_performed",
+    });
+    expect(await run("install-windows")).toEqual(installed);
+    expect(deps.installWindows).toHaveBeenCalledWith(
+      config,
+      device,
+      baseline,
+      expect.objectContaining({ execute: "powershell.exe", arguments: "fixture" }),
+      expect.any(Function),
+      expect.anything(),
+    );
+    vi.stubEnv("SystemRoot", undefined);
+    await expect(run("prepare-windows-task")).rejects.toThrow("requires Windows");
+  } finally {
+    Object.defineProperty(process, "platform", original);
+  }
 });

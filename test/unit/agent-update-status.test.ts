@@ -367,3 +367,54 @@ test("owner recovery requires explicit maintenance and an exact lease ID", async
     f.cleanup();
   }
 }, 30000);
+
+test("status distinguishes sealed Windows leases and other native identities without implying live ownership", async () => {
+  const f = fixture();
+  try {
+    const { db } = f.open();
+    db.close();
+    const marker = join(f.directory, "supervisor.lock");
+    const id = randomUUID();
+    const windows = {
+      kind: "windows-job",
+      jobName: "Local\\ssh-mcp-pro-" + "a".repeat(32),
+      session: { sessionId: 1, authenticationId: "b".repeat(16), userSid: "S-1-5-21-100" },
+      logonProof: { ciphertext: "c".repeat(64), digest: "d".repeat(64) },
+    };
+    const linux = {
+      kind: "systemd",
+      scope: "user",
+      unit: "ssh-mcp-pro-agent.service",
+      group: "/user.slice/ssh-mcp-pro-agent.service",
+      invocation: "b".repeat(32),
+    };
+    for (const [native, expected] of [
+      [windows, id],
+      [{ ...windows, session: undefined }, null],
+      [{ ...windows, logonProof: undefined }, null],
+      [{ ...linux, scope: "system" }, null],
+      [{ ...linux, unit: "other.service", group: "/user.slice/other.service" }, null],
+    ]) {
+      const bytes = JSON.stringify({
+        id,
+        pid: 123,
+        startedAt: nowIso(),
+        schema: 2,
+        binding: {
+          deviceId: "agt_fixture",
+          enrollmentFingerprint: readSupervisorEnrollment(f.config).fingerprint,
+          native,
+        },
+      });
+      writeFileSync(marker, bytes, { mode: 0o600 });
+      expect(await f.status()).toMatchObject({
+        leaseBinding: "native_bound",
+        recoveryLeaseId: expected,
+        connection: "not_verified",
+      });
+      expect(readFileSync(marker, "utf8")).toBe(bytes);
+    }
+  } finally {
+    f.cleanup();
+  }
+}, 30000);

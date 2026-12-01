@@ -15,10 +15,8 @@ import { generateEd25519PemKeyPair, nowIso } from "../../src/remote/crypto.js";
 import { createAgentPolicy } from "../../src/remote/policy.js";
 import { readSupervisorEnrollment } from "../../src/remote/agent-supervisor-enrollment.js";
 import { RuntimeUpdateJournal } from "../../src/remote/agent-update-journal.js";
-import {
-  acquireSupervisorLease,
-  consumeSystemdRecoveryRequest,
-} from "../../src/remote/agent-supervisor-lease.js";
+import { acquireSupervisorLease } from "../../src/remote/agent-supervisor-lease.js";
+import { consumeSystemdRecoveryRequest } from "../../src/remote/agent-supervisor-recovery-request.js";
 import { buildSystemdTrialDefinition } from "../../src/remote/agent-systemd-migration.js";
 import { prepareSystemdOwnerRecovery } from "../../src/remote/agent-systemd-owner-recovery.js";
 
@@ -167,6 +165,72 @@ test.skipIf(process.platform !== "linux")(
       await expect(prepareSystemdOwnerRecovery(f.config, f.id, f.deps)).rejects.toThrow(/stopped/i);
       expect(existsSync(request)).toBe(false);
       expect(readFileSync(join(f.directory, "supervisor.lock"))).toEqual(f.marker);
+    } finally {
+      f.cleanup();
+    }
+  },
+);
+
+test.skipIf(process.platform !== "linux")(
+  "owner authorization rejects every unsupported unit state, identity and changed staged entry",
+  async () => {
+    const f = fixture();
+    try {
+      const valid = { ...f.properties };
+      for (const change of [
+        { SubState: "running" },
+        { UnitFileState: "masked" },
+        { ControlGroup: "/foreign" },
+        { MainPID: "123" },
+        { DropInPaths: "/foreign.conf" },
+        { NeedDaemonReload: "yes" },
+      ]) {
+        Object.assign(f.properties, valid, change);
+        await expect(prepareSystemdOwnerRecovery(f.config, f.id, f.deps)).rejects.toThrow(
+          /stopped/i,
+        );
+      }
+      Object.assign(f.properties, valid);
+      f.evidence.show.mockReturnValueOnce("LoadState=loaded\nActiveState=inactive");
+      await expect(prepareSystemdOwnerRecovery(f.config, f.id, f.deps)).rejects.toThrow(
+        /system agent service/i,
+      );
+      f.evidence.show.mockReturnValueOnce("LoadState=not-found\nActiveState=active");
+      await expect(prepareSystemdOwnerRecovery(f.config, f.id, f.deps)).rejects.toThrow(
+        /system agent service/i,
+      );
+      const definition = f.definition.toString();
+      for (const altered of [
+        definition.replace(/^ExecStart=.*$/m, ""),
+        definition + definition.split("\n").find((line) => line.startsWith("ExecStart=")) + "\n",
+        definition.replace(" supervise-systemd ", " run "),
+        definition.replace('"/usr/bin/node"', '"/usr/bin/other"'),
+        definition.replace(" supervise-systemd agt_fixture ", " supervise-systemd agt_other "),
+      ]) {
+        f.evidence.readDefinition.mockReturnValueOnce(Buffer.from(altered));
+        await expect(prepareSystemdOwnerRecovery(f.config, f.id, f.deps)).rejects.toThrow(
+          /definition|Usage:/i,
+        );
+      }
+      f.evidence.resolveExecutable.mockReturnValueOnce("/foreign/node");
+      await expect(prepareSystemdOwnerRecovery(f.config, f.id, f.deps)).rejects.toThrow(
+        /definition/i,
+      );
+      f.deps.verify.mockResolvedValueOnce({ runtimePath: "foreign" });
+      await expect(prepareSystemdOwnerRecovery(f.config, f.id, f.deps)).rejects.toThrow(
+        /staged entry/i,
+      );
+      f.deps.verify.mockImplementationOnce(async () => {
+        f.evidence.readDefinition.mockReturnValueOnce(
+          Buffer.concat([f.definition, Buffer.from("# changed\n")]),
+        );
+        return { runtimePath: f.entry };
+      });
+      await expect(prepareSystemdOwnerRecovery(f.config, f.id, f.deps)).rejects.toThrow(
+        /changed during authorization/i,
+      );
+      expect(existsSync(join(f.directory, "supervisor-recovery-request.json"))).toBe(false);
+      expect(readFileSync(f.config, "utf8")).toBe(f.identity);
     } finally {
       f.cleanup();
     }

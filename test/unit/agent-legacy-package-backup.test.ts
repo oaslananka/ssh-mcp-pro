@@ -6,6 +6,8 @@ import {
   readFileSync,
   rmSync,
   existsSync,
+  chmodSync,
+  linkSync,
   symlinkSync,
   realpathSync,
 } from "node:fs";
@@ -15,6 +17,10 @@ import {
   preserveLegacyPackage,
   verifyLegacyPackage,
   verifyLegacySource,
+  readLegacyPrivateFile,
+  retainReconstructedTree,
+  inspectReconstructedTree,
+  reconstructedNodeName,
 } from "../../src/remote/agent-legacy-package-backup.js";
 
 function fixture() {
@@ -140,6 +146,106 @@ test("rollback refuses an original package that no longer matches the backup", (
     expect(() =>
       verifyLegacySource(f.destination, f.node, f.entry, f.binding, result.sha256),
     ).toThrow(/no longer matches/i);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test.skipIf(process.platform === "win32")(
+  "backup refuses writable paths, hardlinked executables and non-runnable Node",
+  () => {
+    const f = fixture();
+    try {
+      chmodSync(f.pkg, 0o777);
+      expect(() => preserveLegacyPackage(f.destination, f.node, f.entry, f.binding)).toThrow(
+        /owner controlled/i,
+      );
+      chmodSync(f.pkg, 0o700);
+      chmodSync(f.node, 0o600);
+      expect(() => preserveLegacyPackage(f.destination, f.node, f.entry, f.binding)).toThrow(
+        /runnable/i,
+      );
+      chmodSync(f.node, 0o700);
+      const linked = join(f.root, "node-link");
+      linkSync(f.node, linked);
+      expect(() => preserveLegacyPackage(f.destination, f.node, f.entry, f.binding)).toThrow(
+        /executable/i,
+      );
+      rmSync(linked);
+      expect(() =>
+        preserveLegacyPackage(join(f.pkg, "backup"), f.node, f.entry, f.binding),
+      ).toThrow(/location/i);
+      expect(existsSync(f.destination)).toBe(false);
+      chmodSync(f.root, 0o755);
+      expect(() => preserveLegacyPackage(f.destination, f.node, f.entry, f.binding)).toThrow(
+        /owner controlled/i,
+      );
+    } finally {
+      f.cleanup();
+    }
+  },
+);
+test("backup refuses wrong manifests and wrong requested rollback digest", () => {
+  const f = fixture();
+  try {
+    const result = preserveLegacyPackage(f.destination, f.node, f.entry, f.binding);
+    expect(() =>
+      verifyLegacySource(f.destination, f.node, f.entry, f.binding, "0".repeat(64)),
+    ).toThrow(/digest differs/i);
+    expect(() => verifyLegacyPackage(f.destination, { ...f.binding, deviceId: "other" })).toThrow(
+      /binding/i,
+    );
+    expect(() =>
+      verifyLegacyPackage(f.destination, { ...f.binding, definitionSha256: "0".repeat(64) }),
+    ).toThrow(/binding/i);
+    const extra = join(f.destination, "unexpected");
+    writeFileSync(extra, "unexpected", { mode: 0o600 });
+    expect(() => verifyLegacyPackage(f.destination, f.binding)).toThrow(/integrity/i);
+    rmSync(extra);
+    const manifest = join(f.destination, "manifest.json");
+    for (const changed of [
+      { files: result.files + 1 },
+      { bytes: result.bytes + 1 },
+      { version: "1.19.4" },
+    ]) {
+      writeFileSync(manifest, JSON.stringify({ ...result, ...changed }));
+      expect(() => verifyLegacyPackage(f.destination, f.binding)).toThrow(/integrity/i);
+    }
+  } finally {
+    f.cleanup();
+  }
+});
+test("reconstructed fallback preserves hoisted dependencies, rejects altered or existing trees, and verifies bounded private files", () => {
+  const f = fixture();
+  try {
+    const project = join(f.root, "project");
+    const dist = join(project, "node_modules", "ssh-mcp-pro", "dist");
+    mkdirSync(dist, { recursive: true, mode: 0o700 });
+    writeFileSync(join(dist, "agent-bin.js"), "runtime", { mode: 0o600 });
+    const hoisted = join(project, "node_modules", "hoisted");
+    mkdirSync(hoisted, { mode: 0o700 });
+    writeFileSync(join(hoisted, "index.js"), "dependency", { mode: 0o600 });
+    const artifact = join(project, "release.tgz");
+    writeFileSync(artifact, "artifact", { mode: 0o600 });
+    const retained = retainReconstructedTree(f.destination, f.node, project);
+    expect(inspectReconstructedTree(f.destination)).toEqual(retained);
+    expect(readFileSync(join(f.destination, reconstructedNodeName), "utf8")).toBe(
+      "fixture executable",
+    );
+    expect(readLegacyPrivateFile(join(f.destination, "package", "release.tgz"), 8).toString()).toBe(
+      "artifact",
+    );
+    expect(() => readLegacyPrivateFile(join(f.destination, "package", "release.tgz"), 7)).toThrow(
+      /invalid legacy backup file/i,
+    );
+    expect(() => retainReconstructedTree(f.destination, f.node, project)).toThrow(
+      /existing reconstructed/i,
+    );
+    expect(() => retainReconstructedTree(join(project, "inside"), f.node, project)).toThrow(
+      /location/i,
+    );
+    writeFileSync(join(f.destination, "package", "node_modules", "hoisted", "index.js"), "changed");
+    expect(inspectReconstructedTree(f.destination).sha256).not.toBe(retained.sha256);
   } finally {
     f.cleanup();
   }

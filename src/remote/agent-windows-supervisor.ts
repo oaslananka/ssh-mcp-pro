@@ -1,4 +1,4 @@
-import { consumeWindowsRecoveryRequest } from "./agent-supervisor-lease.js";
+import { consumeWindowsRecoveryRequest } from "./agent-supervisor-recovery-request.js";
 import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
 import { createWindowsTaskMaintenance } from "./agent-windows-task-maintenance.js";
 import { publishWindowsSupervisorState } from "./agent-windows-status.js";

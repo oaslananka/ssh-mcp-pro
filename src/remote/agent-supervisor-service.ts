@@ -211,6 +211,7 @@ export async function runLocalSupervisor(options: LocalSupervisorOptions): Promi
                     options.configPath,
                     version,
                     failed,
+                    driver.enrollment.deviceId,
                     options.updateFetcher ?? fetch,
                     driver.verify,
                   );
