@@ -98,3 +98,14 @@ test("expired owner authorization fixture is created exclusively rather than rew
   expect(fixture).toContain("authorizeSystemdRecoveryRequest(");
   expect(fixture).not.toContain("writeFileSync(request,");
 });
+
+test("native Windows proof executes real named job membership checks on a hosted runner", () => {
+  const workflow = readText(".github/workflows/agent-runtime-config.yml");
+  const fixture = readText("test/helpers/native-windows-job-recovery.mjs");
+  expect(workflow).toContain("name: Native Windows recovery proof");
+  expect(workflow).toContain("runs-on: windows-2022");
+  expect(workflow).toContain("node test/helpers/native-windows-job-recovery.mjs");
+  expect(fixture).toContain("createWindowsContainment()");
+  expect(fixture).toContain("assertRecoveryOwnership");
+  expect(fixture).toContain("PASS: Windows native job recovery proof");
+});

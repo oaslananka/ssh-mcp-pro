@@ -14,6 +14,7 @@ on:
       - "src/agent-bin.ts"
       - "src/remote/agent-*.ts"
       - "test/helpers/native-systemd-recovery*.mjs"
+      - "test/helpers/native-windows-job-recovery.mjs"
       - "pnpm-lock.yaml"
       - ".github/workflows/agent-runtime-config.yml"
   push:
@@ -30,6 +31,7 @@ on:
       - "src/agent-bin.ts"
       - "src/remote/agent-*.ts"
       - "test/helpers/native-systemd-recovery*.mjs"
+      - "test/helpers/native-windows-job-recovery.mjs"
       - "pnpm-lock.yaml"
       - ".github/workflows/agent-runtime-config.yml"
 
@@ -102,3 +104,28 @@ jobs:
           export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
           systemctl --user show-environment >/dev/null
           node test/helpers/native-systemd-recovery.mjs
+
+  native-windows-proof:
+    name: Native Windows recovery proof
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1 (Node 24)
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: 26.3.0
+          package-manager-cache: false
+      - name: Enable pnpm
+        shell: bash
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare pnpm@11.29.0 --activate
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build fixture runtime
+        run: pnpm run build
+      - name: Native job membership and previous ownership proof
+        run: node test/helpers/native-windows-job-recovery.mjs
