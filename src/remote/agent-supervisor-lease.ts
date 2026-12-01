@@ -255,8 +255,9 @@ function preserveRecoveryEvidence(directory: string, id: string, bytes: Buffer):
 function assertUnchangedLease(
   directory: string,
   original: ReturnType<typeof readLeaseSnapshot>,
+  filename = "supervisor.lock",
 ): void {
-  const checked = readLeaseSnapshot(directory);
+  const checked = readLeaseSnapshot(directory, filename);
   if (
     checked.info.dev !== original.info.dev ||
     checked.info.ino !== original.info.ino ||
@@ -304,4 +305,85 @@ export function recoverSystemdSupervisorLease(
   } finally {
     if (!renamed) unlinkSync(temporary);
   }
+}
+
+const recoveryRequestFilename = "supervisor-recovery-request.json";
+const recoveryRequestLifetimeMs = 300_000;
+const recoveryRequestSchema = z.strictObject({
+  schema: z.literal(1),
+  expectedId: z.uuid(),
+  deviceId: z.string().min(1).max(256),
+  fingerprint: z.string().regex(/^[a-f0-9]{64}$/u),
+  issuedAt: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(Number.MAX_SAFE_INTEGER - recoveryRequestLifetimeMs),
+});
+
+/** Called only after the local owner has established stopped native service
+ * ownership and excluded other launches. Authorization is not recovery proof. */
+export function authorizeSystemdRecoveryRequest(
+  directory: string,
+  enrollment: EnrollmentIdentity,
+  expectedId: string,
+  now = Date.now(),
+): number {
+  if (process.platform !== "linux") throw new Error("Native recovery requires Linux");
+  const previous = readSupervisorLeaseRecord(directory, enrollment);
+  if (previous.id !== expectedId) throw new Error("Recovery lease confirmation does not match");
+  if (
+    !("binding" in previous) ||
+    previous.binding.native.kind !== "systemd" ||
+    previous.binding.native.scope !== "user" ||
+    previous.binding.native.unit !== "ssh-mcp-pro-agent.service"
+  )
+    throw new Error("Recovery requires a bound Linux user-service lease");
+  const request = recoveryRequestSchema.parse({
+    schema: 1,
+    expectedId,
+    deviceId: enrollment.deviceId,
+    fingerprint: enrollment.fingerprint,
+    issuedAt: now,
+  });
+  try {
+    writeExclusive(join(directory, recoveryRequestFilename), JSON.stringify(request) + "\n");
+  } catch (error) {
+    if (isExisting(error))
+      throw new Error(
+        "Recovery request already exists; start the stopped service to consume it before requesting another",
+      );
+    throw error;
+  }
+  syncLeaseDirectory(directory);
+  return now + recoveryRequestLifetimeMs;
+}
+
+/** Only the freshly established native owner may consume this request.
+ * It is removed before recovery starts, including on an expired request.
+ * A failed or interrupted recovery requires another explicit authorization. */
+export function consumeSystemdRecoveryRequest(
+  directory: string,
+  enrollment: () => EnrollmentIdentity,
+  now = Date.now(),
+): string | undefined {
+  if (process.platform !== "linux") throw new Error("Native recovery requires Linux");
+  const path = join(directory, recoveryRequestFilename);
+  try {
+    lstatSync(path);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return undefined;
+    throw error;
+  }
+  const original = readLeaseSnapshot(directory, recoveryRequestFilename);
+  const request = recoveryRequestSchema.parse(JSON.parse(original.bytes.toString("utf8")));
+  const identity = enrollment();
+  if (request.deviceId !== identity.deviceId || request.fingerprint !== identity.fingerprint)
+    throw new Error("Recovery request enrollment identity changed");
+  assertUnchangedLease(directory, original, recoveryRequestFilename);
+  unlinkSync(path);
+  syncLeaseDirectory(directory);
+  return now >= request.issuedAt && now < request.issuedAt + recoveryRequestLifetimeMs
+    ? request.expectedId
+    : undefined;
 }

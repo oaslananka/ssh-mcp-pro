@@ -351,3 +351,19 @@ test("status refuses a WAL migration journal without creating sidecars", async (
     f.cleanup();
   }
 }, 30000);
+
+test("owner recovery requires explicit maintenance and an exact lease ID", async () => {
+  const f = fixture();
+  try {
+    for (const args of [
+      ["update", "recover-systemd"],
+      ["update", "recover-systemd", "--force", "all"],
+      ["update", "recover-systemd", "--maintenance"],
+    ]) {
+      await expect(runAgentUpdateCommand(args, "1.19.3", f.config)).rejects.toThrow(/usage/i);
+    }
+    expect(existsSync(join(f.root, "updates"))).toBe(false);
+  } finally {
+    f.cleanup();
+  }
+}, 30000);

@@ -144,7 +144,36 @@ hides its abandoned trial selection. Use `update check` for the offered release
 and the device dashboard for its authenticated connection/version. If status
 indicates recovery is required, preserve the files and inspect the native
 service before taking action; never delete the supervisor lease based on age.
-Invalid, incomplete or mismatched local state is rejected rather than repaired. Status refuses WAL-mode or unsettled supervisor and migration journals before SQLite opens them; it never creates or removes journal sidecars. Retry after the current transaction finishes, or preserve the files for recovery if the condition persists.
+Invalid, incomplete or mismatched local state is rejected rather than repaired.
+
+### Recover a stopped Linux supervisor
+
+Run `ssh-mcp-pro-agent update status` on the enrolled device. If the native
+service has crashed, inspect its local systemd status and establish exclusive
+maintenance (no running agent or other launcher). Do not delete the lease.
+The status field `recoveryLeaseId` is a recorded identifier, not proof that
+recovery is safe. For a stopped, unchanged supported Linux user service:
+
+~~~bash
+ssh-mcp-pro-agent update recover-systemd --maintenance LEASE_ID
+systemctl --user start ssh-mcp-pro-agent.service
+~~~
+
+Replace `LEASE_ID` with the exact identifier from status. The first command
+validates the stopped native service, recorded journal, enrollment and verified
+service entry, then writes a private authorization valid for five minutes. It
+does not start or stop a service or report a connection. Start the service
+only after that command exits. The next native invocation consumes the request
+once, independently verifies the selected runtime and native ownership, and
+requires signed readiness. If the request expires, the next start consumes it
+without recovery; the retained lease prevents ordinary acquisition. Inspect the
+result before requesting recovery again. A failed or interrupted recovery may
+require a new authorization for the newly recorded lease ID. Never reuse an old
+ID or remove the retained evidence. Other known or ambiguous agent processes
+block recovery; unsupported or modified service definitions require inspection.
+Verify the authenticated connection and effective version in the device
+dashboard. Windows and legacy unbound leases are not supported by this command.
+ Status refuses WAL-mode or unsettled supervisor and migration journals before SQLite opens them; it never creates or removes journal sidecars. Retry after the current transaction finishes, or preserve the files for recovery if the condition persists.
 
 These commands control the local preference; an existing legacy service
 must first migrate to the supervised runtime. A foreground legacy agent or bridge
@@ -392,7 +421,7 @@ The control plane now sends an optional signed `agent.ready.proof` inside its ex
 
 The local supervisor driver currently accepts only independently verified, staged runtime references. It checks the selected version, source commit and SHA-256 before preparing a launch, then rechecks the staged bytes immediately before starting a private Node child process. It refuses overlapping launches and does not release its device-local lease while a child has not exited. It never accepts an arbitrary runtime command or path.
 
-The supervisor journal is stored in the enrolled configuration directory under `updates/supervisor/`. The configuration, update directories and database must be private to the device user. On POSIX, ownership and permission bits are checked. On Windows, native ACL checks reject access granted to principals other than the running user, SYSTEM and Administrators. Redirected paths and hard-linked files are rejected. New native leases bind the enrolled device and public identity fingerprint to the verified systemd invocation and cgroup or Windows Job Object. These private records contain no signing keys and do not themselves prove that a previous process has exited. Linux recovery must establish a different native invocation of the same user unit and cgroup, reject remaining or other known agent processes, and recheck ownership after the external process scan. This internal proof does not itself reclaim a lease or rule out arbitrary external launches. The internal Linux replacement primitive requires the exact previous lease ID and fresh proof before and after retaining the original record in a private evidence file. It atomically replaces the sentinel without a missing-lock interval. It refuses legacy unbound leases, conflicting evidence and changed markers. The internal Linux supervisor accepts an explicit --recover-lease=UUID as its final argument, after optional --offline. It checks the existing settled journal and independently verifies its selected staged runtime before replacing the lease; a failed verification leaves the old marker untouched. It repeats native and enrollment checks at replacement, and never repairs an unfinished migration or a missing journal. The existing signed readiness path remains mandatory. This is an internal maintenance entrypoint, not yet a supported owner workflow; remove the one-time recovery argument before a normal restart. Native crash acceptance and an owner-facing recovery command remain required. A stale lease is not automatically removed based on its PID or age; explicit native process containment and recovery are required before reuse. This is a development-stage internal driver, not a public service migration or automatic update command. A trusted OS user and administrators remain outside the adversarial file-access boundary.
+The supervisor journal is stored in the enrolled configuration directory under `updates/supervisor/`. The configuration, update directories and database must be private to the device user. On POSIX, ownership and permission bits are checked. On Windows, native ACL checks reject access granted to principals other than the running user, SYSTEM and Administrators. Redirected paths and hard-linked files are rejected. New native leases bind the enrolled device and public identity fingerprint to the verified systemd invocation and cgroup or Windows Job Object. These private records contain no signing keys and do not themselves prove that a previous process has exited. Linux recovery must establish a different native invocation of the same user unit and cgroup, reject remaining or other known agent processes, and recheck ownership after the external process scan. This internal proof does not itself reclaim a lease or rule out arbitrary external launches. The internal Linux replacement primitive requires the exact previous lease ID and fresh proof before and after retaining the original record in a private evidence file. It atomically replaces the sentinel without a missing-lock interval. It refuses legacy unbound leases, conflicting evidence and changed markers. The internal Linux supervisor accepts an explicit --recover-lease=UUID as its final argument, after optional --offline. It checks the existing settled journal and independently verifies its selected staged runtime before replacing the lease; a failed verification leaves the old marker untouched. It repeats native and enrollment checks at replacement, and never repairs an unfinished migration or a missing journal. The existing signed readiness path remains mandatory. The internal argument is reserved for native maintenance; the owner workflow uses a single-use authorization instead of changing the service definition. A stale lease is not automatically removed based on its PID or age; explicit native process containment and recovery are required before reuse. This is a development-stage internal driver, not a public service migration or automatic update command. A trusted OS user and administrators remain outside the adversarial file-access boundary.
 
 Before initializing the local journal, the supervisor validates the enrolled device identifier, Ed25519 key pair, control-plane public key, policy schema and same-origin WebSocket destination. The journal stores a fingerprint of the public signing identities and enrolled connection destination, not the private key. A changed signing identity or endpoint requires explicit recovery rather than silent reuse of an existing journal. Normal policy changes do not replace this enrollment binding.
 

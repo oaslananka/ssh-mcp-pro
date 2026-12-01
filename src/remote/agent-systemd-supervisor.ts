@@ -1,9 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createSystemdContainment } from "./agent-systemd-containment.js";
 import { runLocalSupervisor } from "./agent-supervisor-service.js";
 import { assertNoKnownAgents } from "./agent-systemd-process-scan.js";
+import { consumeSystemdRecoveryRequest } from "./agent-supervisor-lease.js";
+import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
+import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
 import { parseSupervisorArguments } from "./agent-supervisor-arguments.js";
 
 const unit = "ssh-mcp-pro-agent.service";
@@ -32,9 +35,20 @@ function assertNoSystemService(): void {
     throw new Error("A system agent service exists; resolve native ownership before migration");
 }
 
+function consumeRecovery(configPath: string, deviceId: string): string | undefined {
+  return consumeSystemdRecoveryRequest(join(dirname(configPath), "updates", "supervisor"), () => {
+    assertPrivateSupervisorPaths([
+      { path: dirname(configPath), kind: "directory" },
+      { path: configPath, kind: "file" },
+    ]);
+    return readSupervisorEnrollment(configPath, deviceId);
+  });
+}
+
 const defaults = {
   createContainment: createSystemdContainment,
   assertNoSystemService,
+  consumeRecovery,
   assertNoOtherAgents: () => {
     const uid = process.getuid?.();
     if (uid === undefined) throw new Error("Native Linux user identity unavailable");
@@ -65,6 +79,12 @@ export async function runSystemdSupervisor(argv: string[], deps = defaults): Pro
   );
   const containment = deps.createContainment("user", unit);
   deps.assertNoSystemService();
+  const configPath = resolve(
+    process.env.SSHAUTOMATOR_AGENT_CONFIG ?? join(homedir(), ".sshautomator", "agent.json"),
+  );
+  const requested = deps.consumeRecovery(configPath, options.deviceId);
+  if (requested && explicitRecovery) throw new Error("Conflicting recovery authorizations");
+  const expectedId = requested ?? explicitRecovery;
   const controller = new AbortController();
   const stop = () => controller.abort();
   process.on("SIGTERM", stop);
@@ -72,14 +92,13 @@ export async function runSystemdSupervisor(argv: string[], deps = defaults): Pro
   try {
     await deps.run({
       ...options,
-      configPath:
-        process.env.SSHAUTOMATOR_AGENT_CONFIG ?? join(homedir(), ".sshautomator", "agent.json"),
+      configPath,
       containment,
-      ...(explicitRecovery === undefined
+      ...(expectedId === undefined
         ? {}
         : {
             recovery: {
-              expectedId: explicitRecovery,
+              expectedId,
               proveOwnership: (previous) =>
                 containment.assertRecoveryOwnership(previous, () => {
                   deps.assertNoSystemService();

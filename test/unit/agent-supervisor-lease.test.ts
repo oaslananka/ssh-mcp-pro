@@ -14,6 +14,8 @@ import { join } from "node:path";
 import { expect, test } from "vitest";
 import {
   acquireSupervisorLease,
+  authorizeSystemdRecoveryRequest,
+  consumeSystemdRecoveryRequest,
   recoverSystemdSupervisorLease,
 } from "../../src/remote/agent-supervisor-lease.js";
 
@@ -241,6 +243,63 @@ test.skipIf(process.platform !== "linux")(
       const recovered = recoverSystemdSupervisorLease(f.root, f.enrollment, f.id, () => f.current);
       recovered.release();
       expect(readFileSync(evidence)).toEqual(f.bytes);
+    } finally {
+      f.cleanup();
+    }
+  },
+);
+
+test.skipIf(process.platform !== "linux")(
+  "owner recovery authorization is exact, private and consumed once",
+  () => {
+    const f = recoveryFixture();
+    try {
+      const request = join(f.root, "supervisor-recovery-request.json");
+      expect(() => authorizeSystemdRecoveryRequest(f.root, f.enrollment, "wrong", 1000)).toThrow(
+        /confirmation/i,
+      );
+      expect(existsSync(request)).toBe(false);
+      const expiresAt = authorizeSystemdRecoveryRequest(f.root, f.enrollment, f.id, 1000);
+      expect(expiresAt).toBe(301000);
+      expect(() => authorizeSystemdRecoveryRequest(f.root, f.enrollment, f.id, 2000)).toThrow(
+        /already exists/i,
+      );
+      expect(() =>
+        consumeSystemdRecoveryRequest(
+          f.root,
+          () => ({ ...f.enrollment, fingerprint: "b".repeat(64) }),
+          2000,
+        ),
+      ).toThrow(/enrollment/i);
+      expect(existsSync(request)).toBe(true);
+      expect(consumeSystemdRecoveryRequest(f.root, () => f.enrollment, 2000)).toBe(f.id);
+      expect(existsSync(request)).toBe(false);
+      expect(
+        consumeSystemdRecoveryRequest(
+          f.root,
+          () => {
+            throw Error("no request");
+          },
+          2000,
+        ),
+      ).toBeUndefined();
+      expect(readFileSync(f.marker)).toEqual(f.bytes);
+    } finally {
+      f.cleanup();
+    }
+  },
+);
+
+test.skipIf(process.platform !== "linux")(
+  "expired or future-dated authorization cannot recover a lease",
+  () => {
+    const f = recoveryFixture();
+    try {
+      authorizeSystemdRecoveryRequest(f.root, f.enrollment, f.id, 1000);
+      expect(consumeSystemdRecoveryRequest(f.root, () => f.enrollment, 301001)).toBeUndefined();
+      authorizeSystemdRecoveryRequest(f.root, f.enrollment, f.id, 1000);
+      expect(consumeSystemdRecoveryRequest(f.root, () => f.enrollment, 999)).toBeUndefined();
+      expect(readFileSync(f.marker)).toEqual(f.bytes);
     } finally {
       f.cleanup();
     }

@@ -24,13 +24,22 @@ function fixture() {
   const run = vi.fn(async (_options: unknown) => {});
   const report = vi.fn();
   const assertNoOtherAgents = vi.fn();
-  const deps = { createContainment, assertNoSystemService, assertNoOtherAgents, run, report };
+  const consumeRecovery = vi.fn<() => string | undefined>(() => undefined);
+  const deps = {
+    createContainment,
+    assertNoSystemService,
+    assertNoOtherAgents,
+    consumeRecovery,
+    run,
+    report,
+  };
   return {
     deps,
     containment,
     createContainment,
     assertNoSystemService,
     assertNoOtherAgents,
+    consumeRecovery,
     run,
     report,
     native,
@@ -107,5 +116,35 @@ test("invalid recovery confirmation fails before checking native ownership", asy
     /usage/i,
   );
   expect(f.createContainment).not.toHaveBeenCalled();
+  expect(f.run).not.toHaveBeenCalled();
+});
+
+test("a one-time owner recovery request is consumed only after native ownership checks", async () => {
+  const f = fixture();
+  const id = "12345678-1234-4234-8234-123456789abc";
+  f.consumeRecovery.mockReturnValueOnce(id);
+  await runSystemdSupervisor(args, f.deps);
+  expect(f.consumeRecovery).toHaveBeenCalledTimes(1);
+  expect(f.run).toHaveBeenCalledWith(
+    expect.objectContaining({ recovery: expect.objectContaining({ expectedId: id }) }),
+  );
+  f.run.mockClear();
+  await runSystemdSupervisor(args, f.deps);
+  expect(f.run.mock.calls[0]![0]).not.toHaveProperty("recovery");
+  f.consumeRecovery.mockClear();
+  f.assertNoSystemService.mockImplementationOnce(() => {
+    throw Error("system service exists");
+  });
+  await expect(runSystemdSupervisor(args, f.deps)).rejects.toThrow("system service exists");
+  expect(f.consumeRecovery).not.toHaveBeenCalled();
+});
+
+test("two simultaneous recovery authorization sources fail closed", async () => {
+  const f = fixture();
+  const id = "12345678-1234-4234-8234-123456789abc";
+  f.consumeRecovery.mockReturnValueOnce(id);
+  await expect(runSystemdSupervisor([...args, "--recover-lease=" + id], f.deps)).rejects.toThrow(
+    /conflicting/i,
+  );
   expect(f.run).not.toHaveBeenCalled();
 });

@@ -64,7 +64,7 @@ export function absent(path: string): boolean {
 export const verifyWithSystemGh: Verifier = (filename, sha256, sourceSha, fetcher) =>
   verifyPublicReleaseAttestation(filename, sha256, sourceSha, fetcher, systemGhAttestationCommand);
 
-function assertGroupEmpty(group: string): void {
+export function assertGroupEmpty(group: string): void {
   const root = join("/sys/fs/cgroup", group);
   if (absent(root)) return;
   if (

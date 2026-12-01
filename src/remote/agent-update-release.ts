@@ -1,3 +1,4 @@
+import { prepareSystemdOwnerRecovery } from "./agent-systemd-owner-recovery.js";
 import { readAgentUpdateStatus } from "./agent-update-status.js";
 import {
   inspectWindowsLegacyMigration,
@@ -355,6 +356,10 @@ export async function runAgentUpdateCommand(
   configPath: string,
 ) {
   switch (argv[1]) {
+    case "recover-systemd":
+      if (argv.length !== 4 || argv[2] !== "--maintenance" || !argv[3])
+        throw new Error("Usage: ssh-mcp-pro-agent update recover-systemd --maintenance LEASE_ID");
+      return prepareSystemdOwnerRecovery(configPath, argv[3]);
     case "verify-legacy":
     case "reconstruct-legacy":
       return runHistoricalUpdateCommand(argv, configPath);
