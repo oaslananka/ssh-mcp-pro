@@ -1,10 +1,22 @@
-import { closeSync, mkdirSync, openSync, lstatSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, lstatSync, readSync, fstatSync, constants } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
-import { acquireSupervisorLease, type NativeLeaseIdentity } from "./agent-supervisor-lease.js";
+import {
+  acquireSupervisorLease,
+  readSupervisorLeaseRecord,
+  recoverSystemdSupervisorLease,
+  type NativeLeaseIdentity,
+  type SupervisorLease,
+} from "./agent-supervisor-lease.js";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
-import { RuntimeUpdateJournal, type StagedReference } from "./agent-update-journal.js";
+import {
+  RuntimeUpdateJournal,
+  readRuntimeUpdateJournal,
+  type StagedReference,
+} from "./agent-update-journal.js";
+import { readNativeMigrationRecord } from "./agent-native-migration-record.js";
 import { readStagedRuntime } from "./agent-update-stage.js";
 import {
   captureVerifiedReleaseAttestation,
@@ -90,6 +102,157 @@ function acquireBoundLease(
   );
 }
 
+export interface SystemdRecovery {
+  expectedId: string;
+  proveOwnership(previous: NativeLeaseIdentity): NativeLeaseIdentity;
+}
+
+function assertRollbackHeader(path: string): void {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = fstatSync(fd);
+    const entry = lstatSync(path);
+    const header = Buffer.alloc(20);
+    if (
+      !stat.isFile() ||
+      stat.nlink !== 1 ||
+      stat.ino !== entry.ino ||
+      stat.dev !== entry.dev ||
+      readSync(fd, header, 0, header.length, 0) !== header.length ||
+      header.subarray(0, 16).toString("ascii") !== "SQLite format 3\0" ||
+      header[18] !== 1 ||
+      header[19] !== 1
+    )
+      throw new Error("Recovery requires the default rollback journal mode");
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function assertRecoveryDatabase(path: string): void {
+  if (!hasDatabase(path)) throw new Error("Recovery requires an existing supervisor journal");
+  assertPrivateSupervisorPaths([{ path, kind: "file" }]);
+  if (hasDatabase(path + "-wal") || hasDatabase(path + "-shm") || hasDatabase(path + "-journal"))
+    throw new Error("Recovery requires a settled supervisor journal without sidecars");
+  assertRollbackHeader(path);
+}
+
+function assertRecoveryMigration(configPath: string): void {
+  if (hasDatabase(join(dirname(configPath), "migration"))) {
+    assertRecoveryDatabase(join(dirname(configPath), "migration", "recovery.db"));
+    const migration = readNativeMigrationRecord(configPath);
+    if (migration.phase !== "committed" || migration.legacy.platform !== "systemd-user")
+      throw new Error("Recovery requires a committed native Linux migration");
+  }
+}
+
+function readOnlyVerifier(
+  db: DatabaseSync,
+  verification: SupervisorVerification,
+): typeof verifyPublicReleaseAttestation {
+  if (typeof verification === "function") return verification;
+  if (verification.mode === "offline") {
+    const cache = new SupervisorAttestationCache(db, verification);
+    return (filename, sha256, sourceSha) => cache.verify(filename, sha256, sourceSha);
+  }
+  return (filename, sha256, sourceSha) =>
+    verifyPublicReleaseAttestation(
+      filename,
+      sha256,
+      sourceSha,
+      verification.fetcher,
+      verification.command,
+    );
+}
+
+async function acquireRecoveryLease(
+  configPath: string,
+  directory: string,
+  enrollment: ReturnType<typeof readSupervisorEnrollment>,
+  verification: SupervisorVerification,
+  nativeIdentity: NativeLeaseIdentity | undefined,
+  recovery: SystemdRecovery,
+) {
+  if (process.platform !== "linux") throw new Error("Native systemd recovery requires Linux");
+  const original = readSupervisorLeaseRecord(directory, enrollment);
+  if (original.id !== recovery.expectedId)
+    throw new Error("Recovery lease confirmation does not match");
+  if (!("binding" in original) || original.binding.native.kind !== "systemd")
+    throw new Error("Native recovery requires a bound systemd lease");
+  const oldNative = original.binding.native;
+  const prove = (previous: NativeLeaseIdentity) => {
+    const current = recovery.proveOwnership(previous);
+    if (!isDeepStrictEqual(current, nativeIdentity))
+      throw new Error("Native recovery ownership changed");
+    return current;
+  };
+  prove(oldNative);
+  assertRecoveryMigration(configPath);
+  const path = join(directory, "runtime.db");
+  assertRecoveryDatabase(path);
+  const originalFile = lstatSync(path);
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    db.exec("PRAGMA busy_timeout = 5000; PRAGMA query_only = ON;");
+    if (db.prepare("PRAGMA journal_mode").get()?.journal_mode !== "delete")
+      throw new Error("Recovery requires the default rollback journal mode");
+    const read = () => readRuntimeUpdateJournal(db, enrollment.deviceId, enrollment.fingerprint);
+    const state = read();
+    if (state.active.kind !== "staged")
+      throw new Error("Recovery requires a verified staged runtime");
+    await verifyStagedReference(configPath, state.active, readOnlyVerifier(db, verification));
+    return recoverSystemdSupervisorLease(directory, enrollment, recovery.expectedId, (previous) => {
+      const current = prove(previous);
+      assertRecoveryDatabase(path);
+      assertRecoveryMigration(configPath);
+      const file = lstatSync(path);
+      if (
+        file.dev !== originalFile.dev ||
+        file.ino !== originalFile.ino ||
+        file.mtimeMs !== originalFile.mtimeMs ||
+        file.ctimeMs !== originalFile.ctimeMs ||
+        !isDeepStrictEqual(state, read())
+      )
+        throw new Error("Supervisor journal changed during recovery");
+      if (
+        readSupervisorEnrollment(configPath, enrollment.deviceId).fingerprint !==
+        enrollment.fingerprint
+      )
+        throw new Error("Supervisor enrollment identity changed");
+      return current;
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function openLease(
+  configPath: string,
+  directory: string,
+  enrollment: ReturnType<typeof readSupervisorEnrollment>,
+  verification: SupervisorVerification,
+  nativeIdentity?: NativeLeaseIdentity,
+  recovery?: SystemdRecovery,
+) {
+  if (recovery) {
+    assertPrivateSupervisorPaths([{ path: directory, kind: "directory" }]);
+    return acquireRecoveryLease(
+      configPath,
+      directory,
+      enrollment,
+      verification,
+      nativeIdentity,
+      recovery,
+    );
+  }
+  ensureDirectory(directory);
+  return acquireBoundLease(directory, enrollment, nativeIdentity);
+}
+
+function releaseFailedStore(lease: SupervisorLease, recovery?: SystemdRecovery): void {
+  if (!recovery) lease.release();
+}
+
 /** Opens local metadata under exclusive ownership. A new journal requires online
  * verification; offline recovery may only reopen an existing selected runtime.
  * The caller must stop and observe all child exits before close().
@@ -100,6 +263,7 @@ export async function openSupervisorStore(
   baseline: StagedReference,
   verification: SupervisorVerification = { mode: "online" },
   nativeIdentity?: NativeLeaseIdentity,
+  recovery?: SystemdRecovery,
 ) {
   const updates = join(dirname(configPath), "updates");
   assertPrivateSupervisorPaths([
@@ -109,8 +273,14 @@ export async function openSupervisorStore(
   ]);
   const enrollment = readSupervisorEnrollment(configPath, deviceId);
   const directory = join(updates, "supervisor");
-  ensureDirectory(directory);
-  const lease = acquireBoundLease(directory, enrollment, nativeIdentity);
+  const lease = await openLease(
+    configPath,
+    directory,
+    enrollment,
+    verification,
+    nativeIdentity,
+    recovery,
+  );
   let db: DatabaseSync | undefined;
   try {
     const path = join(directory, "runtime.db");
@@ -175,7 +345,7 @@ export async function openSupervisorStore(
     };
   } catch (error) {
     db?.close();
-    lease.release();
+    releaseFailedStore(lease, recovery);
     throw error;
   }
 }

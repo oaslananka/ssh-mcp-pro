@@ -1,3 +1,4 @@
+import type { SystemdRecovery } from "./agent-supervisor-store.js";
 import { createHash } from "node:crypto";
 import { stageAutomaticRuntime } from "./agent-runtime-release.js";
 import { automaticUpdateEnabled } from "./agent-auto-update-preference.js";
@@ -161,6 +162,7 @@ interface LocalSupervisorOptions {
   baseline: StagedReference;
   verification?: SupervisorVerification;
   containment?: NativeContainment;
+  recovery?: SystemdRecovery;
   signal: AbortSignal;
   report: (state: ServiceState) => void;
   pause?: (ms: number, signal: AbortSignal) => Promise<void>;
@@ -180,6 +182,7 @@ export async function runLocalSupervisor(options: LocalSupervisorOptions): Promi
     options.baseline,
     options.verification,
     options.containment,
+    options.recovery,
   );
   try {
     const supervisor = new RuntimeSupervisor(

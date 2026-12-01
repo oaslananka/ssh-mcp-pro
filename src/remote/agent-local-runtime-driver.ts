@@ -2,7 +2,11 @@ import type { NativeContainment } from "./agent-systemd-containment.js";
 import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
 import { fork, type ChildProcess } from "node:child_process";
 import { dirname, resolve } from "node:path";
-import { openSupervisorStore, verifyStagedReference } from "./agent-supervisor-store.js";
+import {
+  openSupervisorStore,
+  verifyStagedReference,
+  type SystemdRecovery,
+} from "./agent-supervisor-store.js";
 import { inspectStagedRuntime } from "./agent-update-stage.js";
 import type { SupervisorVerification } from "./agent-supervisor-attestation-cache.js";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
@@ -32,6 +36,7 @@ export async function openLocalRuntimeDriver(
   baseline: StagedReference,
   verification: SupervisorVerification = { mode: "online" },
   containment?: NativeContainment,
+  recovery?: SystemdRecovery,
 ): Promise<
   RuntimeDriver & {
     journal: RuntimeUpdateJournal;
@@ -49,6 +54,7 @@ export async function openLocalRuntimeDriver(
     baseline,
     verification,
     containment?.leaseIdentity?.(),
+    recovery,
   );
   let child: ChildProcess | undefined;
   let launching = false;

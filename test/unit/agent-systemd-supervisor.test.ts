@@ -3,13 +3,38 @@ import { runSystemdSupervisor } from "../../src/remote/agent-systemd-supervisor.
 
 const args = ["agt_fixture", "1.20.0", "a".repeat(64), "b".repeat(40)];
 function fixture() {
-  const containment = { assertIdle: vi.fn(), assertRelease: vi.fn() };
+  const native = {
+    kind: "systemd" as const,
+    scope: "user" as const,
+    unit: "ssh-mcp-pro-agent.service",
+    group: "/user.slice/ssh-mcp-pro-agent.service",
+    invocation: "a".repeat(32),
+  };
+  const containment = {
+    assertIdle: vi.fn(),
+    assertRelease: vi.fn(),
+    leaseIdentity: vi.fn(() => native),
+    assertRecoveryOwnership: vi.fn((_previous: unknown, scan: () => void) => {
+      scan();
+      return native;
+    }),
+  };
   const createContainment = vi.fn(() => containment);
   const assertNoSystemService = vi.fn();
-  const run = vi.fn(async () => {});
+  const run = vi.fn(async (_options: unknown) => {});
   const report = vi.fn();
-  const deps = { createContainment, assertNoSystemService, run, report };
-  return { deps, containment, createContainment, assertNoSystemService, run, report };
+  const assertNoOtherAgents = vi.fn();
+  const deps = { createContainment, assertNoSystemService, assertNoOtherAgents, run, report };
+  return {
+    deps,
+    containment,
+    createContainment,
+    assertNoSystemService,
+    assertNoOtherAgents,
+    run,
+    report,
+    native,
+  };
 }
 test("starts only the fixed user service with an exact staged reference", async () => {
   const f = fixture();
@@ -55,5 +80,32 @@ test("an existing system service or unproven native ownership blocks the launche
     throw new Error("no ownership");
   });
   await expect(runSystemdSupervisor(args, f.deps)).rejects.toThrow("no ownership");
+  expect(f.run).not.toHaveBeenCalled();
+});
+
+test("explicit exact lease confirmation routes only through native Linux recovery proof", async () => {
+  const f = fixture();
+  const id = "12345678-1234-4234-8234-123456789abc";
+  await runSystemdSupervisor([...args, "--recover-lease=" + id], f.deps);
+  const options = f.run.mock.calls[0]![0] as {
+    recovery: { expectedId: string; proveOwnership(previous: unknown): unknown };
+  };
+  expect(options.recovery.expectedId).toBe(id);
+  const previous = { ...f.native, invocation: "b".repeat(32) };
+  expect(options.recovery.proveOwnership(previous)).toEqual(f.native);
+  expect(f.containment.assertRecoveryOwnership).toHaveBeenCalledWith(
+    previous,
+    expect.any(Function),
+  );
+  expect(f.assertNoOtherAgents).toHaveBeenCalledTimes(1);
+  expect(f.assertNoSystemService).toHaveBeenCalledTimes(2);
+});
+
+test("invalid recovery confirmation fails before checking native ownership", async () => {
+  const f = fixture();
+  await expect(runSystemdSupervisor([...args, "--recover-lease=all"], f.deps)).rejects.toThrow(
+    /usage/i,
+  );
+  expect(f.createContainment).not.toHaveBeenCalled();
   expect(f.run).not.toHaveBeenCalled();
 });

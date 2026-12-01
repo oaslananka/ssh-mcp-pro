@@ -1,3 +1,5 @@
+import { assertNoKnownAgents } from "./agent-systemd-process-scan.js";
+export { assertNoKnownAgents } from "./agent-systemd-process-scan.js";
 import { assertConfigSelection } from "./agent-systemd-enrollment-repair.js";
 import { verifyReconstructedLegacy } from "./agent-legacy-reconstruction.js";
 import { readLegacyPrivateFile } from "./agent-legacy-package-backup.js";
@@ -16,7 +18,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { createNativeMigrationRecord } from "./agent-native-migration-record.js";
 import {
@@ -70,30 +72,6 @@ function assertGroupEmpty(group: string): void {
     readFileSync(join(root, "cgroup.procs"), "utf8").trim()
   )
     throw new Error("Native cgroup still contains processes");
-}
-
-/** Detect known same-user agent launch paths. This is deliberately not a
- * claim that an arbitrary renamed or externally delegated process is absent.
- * The device owner must separately establish maintenance exclusivity. */
-export function assertNoKnownAgents(uid: number, allowedPid?: number): void {
-  for (const name of readdirSync("/proc")) {
-    if (!/^[0-9]+$/u.test(name)) continue;
-    const pid = Number(name);
-    if (pid === process.pid || pid === allowedPid) continue;
-    try {
-      const root = "/proc/" + name;
-      if (lstatSync(root).uid !== uid) continue;
-      const args = readFileSync(join(root, "cmdline")).toString("utf8").split("\0");
-      if (
-        args.some((arg) =>
-          ["ssh-mcp-pro-agent", "agent-bin.js", "agent.mjs"].includes(basename(arg)),
-        )
-      )
-        throw new Error("Another known agent process exists");
-    } catch (error) {
-      if (!missing(error)) throw error;
-    }
-  }
 }
 
 export function syncDirectory(path: string): void {
