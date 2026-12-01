@@ -1,4 +1,4 @@
-import type { SystemdRecovery } from "./agent-supervisor-store.js";
+import type { NativeRecovery } from "./agent-supervisor-store.js";
 import { createHash } from "node:crypto";
 import { stageAutomaticRuntime } from "./agent-runtime-release.js";
 import { automaticUpdateEnabled } from "./agent-auto-update-preference.js";
@@ -162,7 +162,7 @@ interface LocalSupervisorOptions {
   baseline: StagedReference;
   verification?: SupervisorVerification;
   containment?: NativeContainment;
-  recovery?: SystemdRecovery;
+  recovery?: NativeRecovery;
   signal: AbortSignal;
   report: (state: ServiceState) => void;
   pause?: (ms: number, signal: AbortSignal) => Promise<void>;

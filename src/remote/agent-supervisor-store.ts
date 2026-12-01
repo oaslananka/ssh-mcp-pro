@@ -8,6 +8,7 @@ import {
   acquireSupervisorLease,
   readSupervisorLeaseRecord,
   recoverSystemdSupervisorLease,
+  recoverWindowsSupervisorLease,
   type NativeLeaseIdentity,
   type SupervisorLease,
 } from "./agent-supervisor-lease.js";
@@ -103,7 +104,7 @@ function acquireBoundLease(
   );
 }
 
-export interface SystemdRecovery {
+export interface NativeRecovery {
   expectedId: string;
   proveOwnership(previous: NativeLeaseIdentity): NativeLeaseIdentity;
 }
@@ -113,12 +114,27 @@ function assertRecoveryDatabase(path: string): void {
   assertSettledSupervisorDatabase(path);
 }
 
-function assertRecoveryMigration(configPath: string): void {
+type RecoveryPlatform = "systemd-user" | "windows-task";
+
+function recoveryPlatform(identity: NativeLeaseIdentity | undefined): RecoveryPlatform {
+  if (process.platform === "linux" && identity?.kind === "systemd" && identity.scope === "user")
+    return "systemd-user";
+  if (
+    process.platform === "win32" &&
+    identity?.kind === "windows-job" &&
+    identity.session &&
+    identity.logonProof
+  )
+    return "windows-task";
+  throw new Error("Invalid native recovery platform or current ownership identity");
+}
+
+function assertRecoveryMigration(configPath: string, platform: RecoveryPlatform): void {
   if (hasDatabase(join(dirname(configPath), "migration"))) {
     assertRecoveryDatabase(join(dirname(configPath), "migration", "recovery.db"));
     const migration = readNativeMigrationRecord(configPath);
-    if (migration.phase !== "committed" || migration.legacy.platform !== "systemd-user")
-      throw new Error("Recovery requires a committed native Linux migration");
+    if (migration.phase !== "committed" || migration.legacy.platform !== platform)
+      throw new Error("Recovery requires a committed native migration for this platform");
   }
 }
 
@@ -147,14 +163,15 @@ async function acquireRecoveryLease(
   enrollment: ReturnType<typeof readSupervisorEnrollment>,
   verification: SupervisorVerification,
   nativeIdentity: NativeLeaseIdentity | undefined,
-  recovery: SystemdRecovery,
+  recovery: NativeRecovery,
 ) {
-  if (process.platform !== "linux") throw new Error("Native systemd recovery requires Linux");
+  const platform = recoveryPlatform(nativeIdentity);
   const original = readSupervisorLeaseRecord(directory, enrollment);
   if (original.id !== recovery.expectedId)
     throw new Error("Recovery lease confirmation does not match");
-  if (!("binding" in original) || original.binding.native.kind !== "systemd")
-    throw new Error("Native recovery requires a bound systemd lease");
+  if (!("binding" in original)) throw new Error("Native recovery requires a bound lease");
+  if (recoveryPlatform(original.binding.native) !== platform)
+    throw new Error("Native recovery platform does not match previous lease");
   const oldNative = original.binding.native;
   const prove = (previous: NativeLeaseIdentity) => {
     const current = recovery.proveOwnership(previous);
@@ -163,7 +180,7 @@ async function acquireRecoveryLease(
     return current;
   };
   prove(oldNative);
-  assertRecoveryMigration(configPath);
+  assertRecoveryMigration(configPath, platform);
   const path = join(directory, "runtime.db");
   assertRecoveryDatabase(path);
   const originalFile = lstatSync(path);
@@ -177,10 +194,12 @@ async function acquireRecoveryLease(
     if (state.active.kind !== "staged")
       throw new Error("Recovery requires a verified staged runtime");
     await verifyStagedReference(configPath, state.active, readOnlyVerifier(db, verification));
-    return recoverSystemdSupervisorLease(directory, enrollment, recovery.expectedId, (previous) => {
+    const replace =
+      platform === "systemd-user" ? recoverSystemdSupervisorLease : recoverWindowsSupervisorLease;
+    return replace(directory, enrollment, recovery.expectedId, (previous: NativeLeaseIdentity) => {
       const current = prove(previous);
       assertRecoveryDatabase(path);
-      assertRecoveryMigration(configPath);
+      assertRecoveryMigration(configPath, platform);
       const file = lstatSync(path);
       if (
         file.dev !== originalFile.dev ||
@@ -208,7 +227,7 @@ async function openLease(
   enrollment: ReturnType<typeof readSupervisorEnrollment>,
   verification: SupervisorVerification,
   nativeIdentity?: NativeLeaseIdentity,
-  recovery?: SystemdRecovery,
+  recovery?: NativeRecovery,
 ) {
   if (recovery) {
     assertPrivateSupervisorPaths([{ path: directory, kind: "directory" }]);
@@ -225,7 +244,7 @@ async function openLease(
   return acquireBoundLease(directory, enrollment, nativeIdentity);
 }
 
-function releaseFailedStore(lease: SupervisorLease, recovery?: SystemdRecovery): void {
+function releaseFailedStore(lease: SupervisorLease, recovery?: NativeRecovery): void {
   if (!recovery) lease.release();
 }
 
@@ -239,7 +258,7 @@ export async function openSupervisorStore(
   baseline: StagedReference,
   verification: SupervisorVerification = { mode: "online" },
   nativeIdentity?: NativeLeaseIdentity,
-  recovery?: SystemdRecovery,
+  recovery?: NativeRecovery,
 ) {
   const updates = join(dirname(configPath), "updates");
   assertPrivateSupervisorPaths([

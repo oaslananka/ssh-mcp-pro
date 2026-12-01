@@ -338,3 +338,26 @@ test.skipIf(process.platform !== "linux")(
   },
   30_000,
 );
+
+test.skipIf(process.platform !== "linux")(
+  "recovery cannot cross native platform boundaries or proceed without a current identity",
+  async () => {
+    const f = await recoveryFixture();
+    try {
+      const other = {
+        kind: "windows-job" as const,
+        jobName: "Local\\ssh-mcp-pro-" + "a".repeat(32),
+      };
+      for (const native of [undefined, other]) {
+        await expect(
+          openSupervisorStore(f.config, "agt_fixture", baseline, f.verify, native, f.recovery),
+        ).rejects.toThrow(/native recovery platform/i);
+        expect(readFileSync(f.marker)).toEqual(f.original);
+      }
+      expect(f.recovery.proveOwnership).not.toHaveBeenCalled();
+    } finally {
+      f.cleanup();
+    }
+  },
+  30000,
+);

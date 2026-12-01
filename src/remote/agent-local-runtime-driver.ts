@@ -5,7 +5,7 @@ import { dirname, resolve } from "node:path";
 import {
   openSupervisorStore,
   verifyStagedReference,
-  type SystemdRecovery,
+  type NativeRecovery,
 } from "./agent-supervisor-store.js";
 import { inspectStagedRuntime } from "./agent-update-stage.js";
 import type { SupervisorVerification } from "./agent-supervisor-attestation-cache.js";
@@ -36,7 +36,7 @@ export async function openLocalRuntimeDriver(
   baseline: StagedReference,
   verification: SupervisorVerification = { mode: "online" },
   containment?: NativeContainment,
-  recovery?: SystemdRecovery,
+  recovery?: NativeRecovery,
 ): Promise<
   RuntimeDriver & {
     journal: RuntimeUpdateJournal;
