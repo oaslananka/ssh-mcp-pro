@@ -1,0 +1,255 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { migrateWindowsLegacyTask } from "../../src/remote/agent-windows-migration-native.js";
+
+const native = vi.hoisted(() => ({
+  privatePaths: vi.fn(),
+  enrollment: vi.fn(),
+  createController: vi.fn(),
+  createMaintenance: vi.fn(),
+  retained: vi.fn(),
+  readLegacy: vi.fn(),
+  verifyStage: vi.fn(),
+  trial: vi.fn(),
+  fallback: vi.fn(),
+  record: vi.fn(),
+  readiness: vi.fn(),
+  preference: vi.fn(),
+}));
+vi.mock("../../src/remote/agent-supervisor-permissions.js", () => ({
+  assertPrivateSupervisorPaths: native.privatePaths,
+}));
+vi.mock("../../src/remote/agent-supervisor-enrollment.js", () => ({
+  readSupervisorEnrollment: native.enrollment,
+}));
+vi.mock("../../src/remote/agent-windows-install.js", () => ({
+  createWindowsTaskController: native.createController,
+  waitForWindowsReadiness: native.readiness,
+}));
+vi.mock("../../src/remote/agent-windows-task-maintenance.js", () => ({
+  createWindowsTaskMaintenance: native.createMaintenance,
+}));
+vi.mock("../../src/remote/agent-legacy-reconstruction.js", () => ({
+  verifyReconstructedLegacy: native.retained,
+}));
+vi.mock("../../src/remote/agent-legacy-package-backup.js", () => ({
+  readLegacyPrivateFile: native.readLegacy,
+}));
+vi.mock("../../src/remote/agent-supervisor-store.js", () => ({
+  verifyStagedReference: native.verifyStage,
+}));
+vi.mock("../../src/remote/agent-windows-supervisor.js", () => ({
+  buildWindowsTaskHost: native.trial,
+  buildWindowsLegacyTaskHost: native.fallback,
+}));
+vi.mock("../../src/remote/agent-native-migration-record.js", () => ({
+  createNativeMigrationRecord: native.record,
+}));
+vi.mock("../../src/remote/agent-auto-update-preference.js", () => ({
+  setAutomaticUpdate: native.preference,
+}));
+
+const device = "agt_fixture";
+const version = "1.19.3";
+const baseline = {
+  kind: "staged" as const,
+  version: "1.20.0",
+  sha256: "a".repeat(64),
+  sourceSha: "b".repeat(40),
+};
+const legacy = { execute: "cmd.exe", arguments: "legacy" };
+const trial = { execute: "powershell.exe", arguments: "trial" };
+const fallback = { execute: "powershell.exe", arguments: "verified fallback" };
+const jobName = "Local\\ssh-mcp-pro-" + "a".repeat(32);
+let root: string | undefined;
+beforeEach(() => vi.resetAllMocks());
+afterEach(() => {
+  if (root) rmSync(root, { recursive: true, force: true });
+  root = undefined;
+  vi.unstubAllEnvs();
+});
+function fixture() {
+  root = mkdtempSync(join(tmpdir(), "ssh-win-migration-adapter-"));
+  const config = join(root, "agent.json");
+  const entry = join(root, "legacy", "dist", "agent-bin.js");
+  const node = join(root, "node.exe");
+  const stage = join(root, "updates", "agent.mjs");
+  const identity = { node, entry };
+  const retained = {
+    version,
+    sha256: "c".repeat(64),
+    releaseSha256: "d".repeat(64),
+    sourceSha: "e".repeat(40),
+  };
+  let state = {
+    action: legacy,
+    enabled: true,
+    state: "Running",
+    enginePid: 123,
+    definition: "b2xk",
+    definitionSha256: "f".repeat(64),
+  };
+  const maintenance = {
+    capture: vi.fn(() => ({ ...state })),
+    stop: vi.fn((_snapshot: unknown, _identity?: unknown) => {
+      state = { ...state, enabled: false, state: "Disabled", enginePid: 0 };
+    }),
+    replace: vi.fn((_snapshot: unknown, action: typeof legacy) => {
+      state = { ...state, action };
+    }),
+    start: vi.fn((_snapshot: unknown) => {
+      state = { ...state, enabled: true, state: "Running", enginePid: 456 };
+    }),
+  };
+  const controller = {
+    inspect: vi.fn(() => ({ ...state, ...state.action, principalMatches: true })),
+    inspectJob: vi.fn(() => ({
+      pids: [456, 457, 458],
+      consolePids: [458],
+      flags: 0x2000,
+      assigned: 3,
+    })),
+    assertNoKnownAgents: vi.fn(),
+  };
+  const record = { advance: vi.fn(), close: vi.fn() };
+  native.enrollment.mockReturnValue({ deviceId: device, fingerprint: "1".repeat(64) });
+  native.createController.mockReturnValue(controller);
+  native.createMaintenance.mockReturnValue(maintenance);
+  native.retained.mockReturnValue(retained);
+  native.readLegacy.mockImplementation((path: string) =>
+    Buffer.from(
+      JSON.stringify(
+        basename(path) === "package.json"
+          ? { name: "ssh-mcp-pro", version }
+          : basename(path) === "windows-legacy-ready.json"
+            ? { deviceId: device, hostPid: 456, jobName }
+            : { fixture: "attestation" },
+      ),
+    ),
+  );
+  native.verifyStage.mockResolvedValue({ runtimePath: stage });
+  native.trial.mockReturnValue(trial);
+  native.fallback.mockReturnValue(fallback);
+  native.record.mockReturnValue(record);
+  native.readiness.mockResolvedValue(undefined);
+  vi.stubEnv("SystemRoot", "C:\\Windows");
+  const verify = vi.fn();
+  const verifyFallbackAttestation = vi.fn();
+  const options = {
+    legacy: { action: legacy, identity },
+    verify,
+    verifyFallbackAttestation,
+    timeoutMs: 1000,
+  };
+  return {
+    config,
+    stage,
+    identity,
+    maintenance,
+    controller,
+    record,
+    options,
+    run: () => migrateWindowsLegacyTask(config, version, baseline, options),
+    change: (changes: Partial<typeof state>) => {
+      state = { ...state, ...changes };
+    },
+    fallbackMarker: () =>
+      writeFileSync(join(root!, "windows-legacy-ready.json"), "fixture", {
+        flag: "wx",
+        mode: 0o600,
+      }),
+  };
+}
+test("Windows native cutover preserves original selection and only enables automatic updates after verified readiness", async () => {
+  const f = fixture();
+  expect(await f.run()).toMatchObject({
+    migration: "migrated",
+    automaticUpdates: true,
+    deviceId: device,
+  });
+  expect(native.record).toHaveBeenCalledWith(
+    f.config,
+    expect.objectContaining({
+      deviceId: device,
+      baseline,
+      legacy: expect.objectContaining({
+        platform: "windows-task",
+        definition: "b2xk",
+        backupSha256: "c".repeat(64),
+      }),
+    }),
+  );
+  expect(native.record).toHaveBeenCalledBefore(f.maintenance.stop);
+  expect(f.options.verifyFallbackAttestation).toHaveBeenCalledBefore(f.maintenance.stop);
+  expect(f.maintenance.stop).toHaveBeenCalledWith(
+    expect.objectContaining({ action: legacy }),
+    f.identity,
+  );
+  expect(f.maintenance.replace).toHaveBeenCalledWith(
+    expect.objectContaining({ action: legacy, state: "Disabled" }),
+    trial,
+  );
+  expect(native.readiness).toHaveBeenCalledTimes(2);
+  expect(native.readiness).toHaveBeenCalledBefore(native.preference);
+  expect(native.preference).toHaveBeenCalledWith(f.config, true);
+  expect(f.record.advance.mock.calls.flat()).toContain("committed");
+  expect(f.record.close).toHaveBeenCalledTimes(1);
+});
+test("a failed trial restores only the verified reconstructed fallback, not the old arbitrary action", async () => {
+  const f = fixture();
+  native.readiness.mockRejectedValueOnce(Error("signed readiness rejected"));
+  f.maintenance.start
+    .mockImplementationOnce(() => {
+      f.change({ enabled: true, state: "Running", enginePid: 456 });
+    })
+    .mockImplementationOnce(() => {
+      f.change({ enabled: true, state: "Running", enginePid: 456 });
+      f.fallbackMarker();
+    });
+  expect(await f.run()).toMatchObject({
+    migration: "rolled_back",
+    automaticUpdates: false,
+    legacyReadiness: "legacy_acknowledgement",
+  });
+  expect(f.maintenance.stop).toHaveBeenLastCalledWith(
+    expect.objectContaining({ action: trial }),
+    undefined,
+  );
+  expect(f.maintenance.replace).toHaveBeenLastCalledWith(
+    expect.objectContaining({ action: trial, state: "Disabled" }),
+    fallback,
+  );
+  expect(f.controller.inspectJob).toHaveBeenCalledWith(jobName);
+  expect(f.options.verifyFallbackAttestation).toHaveBeenCalledTimes(2);
+  expect(native.preference).not.toHaveBeenCalled();
+  expect(f.record.advance.mock.calls.at(-1)).toEqual(["rolled_back"]);
+  expect(f.record.close).toHaveBeenCalledTimes(1);
+});
+test("unverified stage, wrong legacy version and changed enrollment cannot begin cutover", async () => {
+  const f = fixture();
+  native.verifyStage.mockRejectedValueOnce(Error("unverified staged artifact"));
+  await expect(f.run()).rejects.toThrow("unverified staged artifact");
+  native.readLegacy.mockReturnValueOnce(
+    Buffer.from(JSON.stringify({ name: "ssh-mcp-pro", version: "1.18.0" })),
+  );
+  await expect(f.run()).rejects.toThrow("Requested legacy version does not match");
+  native.enrollment
+    .mockReturnValueOnce({ deviceId: device, fingerprint: "1".repeat(64) })
+    .mockReturnValueOnce({ deviceId: device, fingerprint: "2".repeat(64) });
+  await expect(f.run()).rejects.toThrow("Enrollment changed");
+  expect(native.record).not.toHaveBeenCalled();
+  expect(f.maintenance.stop).not.toHaveBeenCalled();
+  expect(f.maintenance.start).not.toHaveBeenCalled();
+});
+test("ambiguous native stop leaves durable recovery evidence and never starts a second agent", async () => {
+  const f = fixture();
+  f.maintenance.stop.mockImplementationOnce(() => {});
+  await expect(f.run()).rejects.toThrow("Native migration requires explicit recovery");
+  expect(f.record.advance.mock.calls.at(-1)).toEqual(["recovery_required"]);
+  expect(f.maintenance.replace).not.toHaveBeenCalled();
+  expect(f.maintenance.start).not.toHaveBeenCalled();
+  expect(native.preference).not.toHaveBeenCalled();
+  expect(f.record.close).toHaveBeenCalledTimes(1);
+});

@@ -1,14 +1,4 @@
-import { execFileSync } from "node:child_process";
-import {
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-  existsSync,
-  realpathSync,
-  readdirSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, writeFileSync, existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { createHash } from "node:crypto";
@@ -16,48 +6,13 @@ import { generateEd25519PemKeyPair, nowIso } from "../../src/remote/crypto.js";
 import { createAgentPolicy } from "../../src/remote/policy.js";
 import { retainVerifiedRuntime } from "../../src/remote/agent-update-stage.js";
 import { openSupervisorStore } from "../../src/remote/agent-supervisor-store.js";
-import { assertPrivateSupervisorPaths } from "../../src/remote/agent-supervisor-permissions.js";
 import {
   acquireSupervisorLease,
   recoverWindowsSupervisorLease,
   readSupervisorLeaseRecord,
 } from "../../src/remote/agent-supervisor-lease.js";
 
-// A fixture must establish the same private directory contract as the product.
-function privateLeaseFixture(prefix: string): string {
-  const root = mkdtempSync(join(realpathSync.native(tmpdir()), prefix));
-  try {
-    if (process.platform === "win32") {
-      const script = [
-        "$ErrorActionPreference='Stop'",
-        "$path=$env:SSH_MCP_TEST_LEASE_ROOT",
-        "$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User",
-        "$acl=[Security.AccessControl.DirectorySecurity]::new()",
-        "$acl.SetOwner($sid)",
-        "$acl.SetAccessRuleProtection($true,$false)",
-        "foreach($principal in @($sid,[Security.Principal.SecurityIdentifier]::new('S-1-5-18'),[Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))){",
-        " $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($principal,'FullControl','ContainerInherit,ObjectInherit','None','Allow'))",
-        "}",
-        "[IO.Directory]::SetAccessControl($path,$acl)",
-      ].join("\n");
-      execFileSync(
-        join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
-        ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
-        {
-          env: { ...process.env, SSH_MCP_TEST_LEASE_ROOT: root },
-          timeout: 10_000,
-          windowsHide: true,
-          stdio: "pipe",
-        },
-      );
-    }
-    assertPrivateSupervisorPaths([{ path: root, kind: "directory" }]);
-    return root;
-  } catch (error) {
-    rmSync(root, { recursive: true, force: true });
-    throw error;
-  }
-}
+import { privateLeaseFixture } from "../helpers/private-supervisor-fixture.js";
 
 test("Windows lease records retain native session identity and distinguish older unbound jobs", () => {
   const root = privateLeaseFixture("ssh-windows-lease-session-");

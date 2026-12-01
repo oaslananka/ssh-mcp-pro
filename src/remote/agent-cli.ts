@@ -470,6 +470,7 @@ function printAgentUsage(): void {
   output("  ssh-mcp-pro-agent uninstall-service");
   output("  ssh-mcp-pro-agent update status (read-only local update state)");
   output("  ssh-mcp-pro-agent update recover-systemd --maintenance LEASE_ID");
+  output("  ssh-mcp-pro-agent update recover-windows --maintenance LEASE_ID");
   output("  ssh-mcp-pro-agent update check");
   output("  ssh-mcp-pro-agent update auto-enable|auto-disable|auto-status (local owner)");
   output("  ssh-mcp-pro-agent update install-systemd (enrolled Linux device without a service)");

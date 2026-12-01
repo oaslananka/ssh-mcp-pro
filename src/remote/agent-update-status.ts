@@ -31,9 +31,10 @@ function readLeaseDetails(
   return {
     leaseBinding: "native_bound" as const,
     recoveryLeaseId:
-      native.kind === "systemd" &&
-      native.scope === "user" &&
-      native.unit === "ssh-mcp-pro-agent.service"
+      (native.kind === "systemd" &&
+        native.scope === "user" &&
+        native.unit === "ssh-mcp-pro-agent.service") ||
+      (native.kind === "windows-job" && native.session && native.logonProof)
         ? record.id
         : null,
   };

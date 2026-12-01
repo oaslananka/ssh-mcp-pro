@@ -1,3 +1,4 @@
+import { prepareWindowsOwnerRecovery } from "./agent-windows-owner-recovery.js";
 import { prepareSystemdOwnerRecovery } from "./agent-systemd-owner-recovery.js";
 import { readAgentUpdateStatus } from "./agent-update-status.js";
 import {
@@ -356,6 +357,10 @@ export async function runAgentUpdateCommand(
   configPath: string,
 ) {
   switch (argv[1]) {
+    case "recover-windows":
+      if (argv.length !== 4 || argv[2] !== "--maintenance" || !argv[3])
+        throw new Error("Usage: ssh-mcp-pro-agent update recover-windows --maintenance LEASE_ID");
+      return prepareWindowsOwnerRecovery(configPath, argv[3]);
     case "recover-systemd":
       if (argv.length !== 4 || argv[2] !== "--maintenance" || !argv[3])
         throw new Error("Usage: ssh-mcp-pro-agent update recover-systemd --maintenance LEASE_ID");

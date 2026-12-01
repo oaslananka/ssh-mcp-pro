@@ -1,6 +1,7 @@
 import { expect, test, vi } from "vitest";
 import {
   buildWindowsTaskHost,
+  inspectWindowsRecoveryAction,
   runWindowsSupervisor,
   watchWindowsStop,
 } from "../../src/remote/agent-windows-supervisor.js";
@@ -155,4 +156,55 @@ test("ordinary Windows supervisor does not implicitly recover a lease", async ()
   expect(f.run.mock.calls[0]![0]).not.toHaveProperty("recovery");
   expect(f.containment.assertRecoveryOwnership).not.toHaveBeenCalled();
   expect(f.deps.assertNoOtherAgents).not.toHaveBeenCalled();
+});
+
+test("owner authorization is consumed only after establishing the native host", async () => {
+  const f = recoveryFixture();
+  const consumeRecovery = vi.fn(() => recoveryId);
+  await runWindowsSupervisor(args, { ...f.deps, consumeRecovery });
+  expect(f.deps.createContainment).toHaveBeenCalledBefore(consumeRecovery);
+  expect(consumeRecovery).toHaveBeenCalledWith("fixture/agent.json", args[0]);
+  expect(f.run.mock.calls[0]![0]).toMatchObject({ recovery: { expectedId: recoveryId } });
+  await expect(
+    runWindowsSupervisor([...args, "--recover-lease=" + recoveryId], {
+      ...f.deps,
+      consumeRecovery,
+    }),
+  ).rejects.toThrow(/conflicting recovery/i);
+});
+
+test("recognizes only the exact generated native task action for recovery", () => {
+  const config = "C:\\Owner's files\\agent.json";
+  const entry = "C:\\Owner's files\\updates\\agent.mjs";
+  const node = "C:\\Program Files\\nodejs\\node.exe";
+  const root = "C:\\Windows";
+  const action = buildWindowsTaskHost(node, entry, args, root, config);
+  expect(inspectWindowsRecoveryAction(action, config, args[0]!, root)).toEqual({
+    node,
+    entry,
+    baseline: { kind: "staged", version: args[1], sha256: args[2], sourceSha: args[3] },
+  });
+  const altered = Buffer.from(action.arguments.split(" ").at(-1)!, "base64")
+    .toString("utf16le")
+    .replace("exit $LASTEXITCODE", "exit 0");
+  for (const candidate of [
+    { ...action, arguments: action.arguments.slice(0, -1) },
+    {
+      ...action,
+      arguments:
+        "-NoLogo -NoProfile -NonInteractive -EncodedCommand " +
+        Buffer.from(altered, "utf16le").toString("base64"),
+    },
+    { ...action, execute: "C:\\untrusted\\powershell.exe" },
+    buildWindowsTaskHost(node, entry, [...args, "--offline"], root, config),
+  ])
+    expect(() => inspectWindowsRecoveryAction(candidate, config, args[0]!, root)).toThrow(
+      /definition/i,
+    );
+  expect(() => inspectWindowsRecoveryAction(action, config, "other-device", root)).toThrow(
+    /definition/i,
+  );
+  expect(() =>
+    inspectWindowsRecoveryAction(action, "C:\\other\\agent.json", args[0]!, root),
+  ).toThrow(/definition/i);
 });

@@ -1,0 +1,296 @@
+import { resolve, dirname, join } from "node:path";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { runAgentUpdateCommand } from "../../src/remote/agent-update-release.js";
+
+const deps = vi.hoisted(() => ({
+  inspect: vi.fn(),
+  backup: vi.fn(),
+  recover: vi.fn(),
+  migrateLinux: vi.fn(),
+  migrateWindows: vi.fn(),
+  inspectWindows: vi.fn(),
+  record: vi.fn(),
+  status: vi.fn(),
+  auto: vi.fn(),
+  setAuto: vi.fn(),
+  retained: vi.fn(),
+  reconstruct: vi.fn(),
+  linuxTools: vi.fn(),
+  windowsTools: vi.fn(),
+  secure: vi.fn(),
+  exists: vi.fn(),
+  discover: vi.fn(),
+  fetchAsset: vi.fn(),
+  retain: vi.fn(),
+  inspectStage: vi.fn(),
+  enrollment: vi.fn(),
+  privatePaths: vi.fn(),
+  installLinux: vi.fn(),
+  installWindows: vi.fn(),
+  controller: vi.fn(),
+  buildTask: vi.fn(),
+  verifyAttestation: vi.fn(),
+}));
+vi.mock("../../src/remote/agent-systemd-owner-recovery.js", () => ({
+  prepareSystemdOwnerRecovery: deps.recover,
+}));
+vi.mock("../../src/remote/agent-systemd-migration-preflight.js", () => ({
+  inspectSystemdMigration: deps.inspect,
+  backupSystemdMigration: deps.backup,
+}));
+vi.mock("../../src/remote/agent-systemd-migration-native.js", () => ({
+  migrateSystemdUserService: deps.migrateLinux,
+}));
+vi.mock("../../src/remote/agent-windows-migration-native.js", () => ({
+  inspectWindowsLegacyMigration: deps.inspectWindows,
+  migrateWindowsLegacyTask: deps.migrateWindows,
+}));
+vi.mock("../../src/remote/agent-native-migration-record.js", () => ({
+  readNativeMigrationRecord: deps.record,
+}));
+vi.mock("../../src/remote/agent-update-status.js", () => ({ readAgentUpdateStatus: deps.status }));
+vi.mock("../../src/remote/agent-auto-update-preference.js", () => ({
+  automaticUpdateEnabled: deps.auto,
+  setAutomaticUpdate: deps.setAuto,
+}));
+vi.mock("../../src/remote/agent-legacy-reconstruction.js", () => ({
+  verifyReconstructedLegacy: deps.retained,
+  prepareReconstructedLegacy: deps.reconstruct,
+}));
+vi.mock("../../src/remote/agent-trusted-linux-tools.js", () => ({
+  createLinuxReconstructionTools: deps.linuxTools,
+  systemGhAttestationCommand: vi.fn(),
+}));
+vi.mock("../../src/remote/agent-trusted-windows-tools.js", () => ({
+  createWindowsReconstructionTools: deps.windowsTools,
+  windowsGhAttestationCommand: vi.fn(),
+}));
+vi.mock("../../src/remote/agent-systemd-enrollment-repair.js", () => ({
+  secureExistingSystemdEnrollment: deps.secure,
+}));
+vi.mock("../../src/remote/agent-runtime-release.js", () => ({
+  pathExists: deps.exists,
+  discoverRelease: deps.discover,
+  stageAgentRuntimeUpdate: vi.fn(),
+}));
+vi.mock("../../src/remote/agent-update-http.js", () => ({
+  fetchGitHubReleaseAsset: deps.fetchAsset,
+  fetchMetadata: vi.fn(),
+  fetchBounded: vi.fn(),
+}));
+vi.mock("../../src/remote/agent-update-stage.js", () => ({
+  retainVerifiedRuntime: deps.retain,
+  inspectStagedRuntime: deps.inspectStage,
+}));
+vi.mock("../../src/remote/agent-supervisor-enrollment.js", () => ({
+  readSupervisorEnrollment: deps.enrollment,
+}));
+vi.mock("../../src/remote/agent-supervisor-permissions.js", () => ({
+  assertPrivateSupervisorPaths: deps.privatePaths,
+}));
+vi.mock("../../src/remote/agent-systemd-install.js", () => ({
+  installFreshSystemdSupervisor: deps.installLinux,
+}));
+vi.mock("../../src/remote/agent-windows-install.js", () => ({
+  createWindowsTaskController: deps.controller,
+  installFreshWindowsSupervisor: deps.installWindows,
+}));
+vi.mock("../../src/remote/agent-windows-supervisor.js", () => ({
+  buildWindowsTaskHost: deps.buildTask,
+}));
+vi.mock("../../src/remote/agent-update-attestation.js", () => ({
+  verifyPublicReleaseAttestation: deps.verifyAttestation,
+  captureVerifiedReleaseAttestation: vi.fn(),
+}));
+
+const config = resolve("fixture", "agent.json");
+const version = "1.19.3";
+const device = "agt_fixture";
+const lease = "12345678-1234-4234-8234-123456789abc";
+const baseline = {
+  kind: "staged" as const,
+  version: "1.20.0",
+  sha256: "a".repeat(64),
+  sourceSha: "b".repeat(40),
+};
+const stage = { ...baseline, runtimePath: join(dirname(config), "updates", "agent.mjs") };
+const installed = { service: "connected", version: baseline.version, automaticUpdates: true };
+const run = (...argv: string[]) => runAgentUpdateCommand(["update", ...argv], version, config);
+const enrollment = { deviceId: device, fingerprint: "c".repeat(64) };
+beforeEach(() => {
+  vi.resetAllMocks();
+  deps.enrollment.mockReturnValue(enrollment);
+  deps.exists.mockImplementation((path: string) => path.endsWith("legacy-reconstruction"));
+  deps.retained.mockReturnValue({ version, sha256: "d".repeat(64) });
+  deps.discover.mockResolvedValue({
+    ...baseline,
+    offeredVersion: baseline.version,
+    tag: "fixture",
+    filename: "agent.mjs",
+    size: 7,
+  });
+  deps.fetchAsset.mockResolvedValue(Buffer.from("fixture"));
+  deps.retain.mockResolvedValue(stage);
+  deps.inspectStage.mockResolvedValue(stage);
+  deps.auto.mockReturnValue(false);
+  deps.setAuto.mockImplementation((_path, automaticUpdates) => ({
+    automaticUpdates,
+    activation: "not_performed",
+  }));
+  deps.migrateLinux.mockResolvedValue({ migration: "migrated" });
+  deps.migrateWindows.mockResolvedValue({ migration: "migrated", automaticUpdates: true });
+  deps.installLinux.mockImplementation(async (_path, _id, _baseline, enable) => {
+    enable();
+    return installed;
+  });
+  deps.installWindows.mockResolvedValue(installed);
+  deps.controller.mockReturnValue({ inspect: vi.fn(() => null), assertNoKnownAgents: vi.fn() });
+  deps.buildTask.mockReturnValue({ execute: "powershell.exe", arguments: "fixture" });
+  vi.stubEnv("SystemRoot", "C:\\Windows");
+});
+afterEach(() => vi.unstubAllEnvs());
+test("local status and opt-in preferences never imply a connection or activation", async () => {
+  deps.status.mockReturnValue({ connection: "not_verified", deviceId: device });
+  expect(await run("status")).toEqual({ connection: "not_verified", deviceId: device });
+  expect(deps.status).toHaveBeenCalledWith(config, version);
+  expect(await run("auto-status")).toEqual({ automaticUpdates: false, channel: "stable" });
+  expect(await run("auto-enable")).toEqual({ automaticUpdates: true, activation: "not_performed" });
+  expect(await run("auto-disable")).toEqual({
+    automaticUpdates: false,
+    activation: "not_performed",
+  });
+  expect(deps.setAuto.mock.calls).toEqual([
+    [config, true],
+    [config, false],
+  ]);
+  deps.record.mockReturnValue({
+    deviceId: device,
+    phase: "recovery_required",
+    recoveryFrom: "trial_stopping",
+    legacy: { platform: "windows-task" },
+    baseline,
+  });
+  expect(await run("migration-status")).toEqual({
+    deviceId: device,
+    phase: "recovery_required",
+    recoveryFrom: "trial_stopping",
+    platform: "windows-task",
+    baseline,
+    serviceState: "not_verified",
+  });
+});
+test("maintenance commands require explicit exact arguments before touching native services", async () => {
+  for (const args of [
+    ["recover-systemd", "--force", lease],
+    ["upgrade-systemd", version],
+    ["upgrade-windows", "--maintenance", "latest"],
+    ["migrate-systemd", "--maintenance", device],
+    ["auto-enable", "extra"],
+    ["unknown"],
+  ]) {
+    await expect(run(...args)).rejects.toThrow(/Usage:/);
+  }
+  expect(deps.recover).not.toHaveBeenCalled();
+  expect(deps.migrateLinux).not.toHaveBeenCalled();
+  expect(deps.migrateWindows).not.toHaveBeenCalled();
+  expect(deps.setAuto).not.toHaveBeenCalled();
+  await run("recover-systemd", "--maintenance", lease);
+  expect(deps.recover).toHaveBeenCalledWith(config, lease);
+  await run(
+    "migrate-systemd",
+    "--maintenance",
+    device,
+    baseline.version,
+    baseline.sha256,
+    baseline.sourceSha,
+  );
+  expect(deps.migrateLinux).toHaveBeenCalledWith(config, device, baseline);
+  await run("inspect-systemd");
+  await run("backup-systemd");
+  await run("reconstruction-status");
+  expect(deps.inspect).toHaveBeenCalledWith(config);
+  expect(deps.backup).toHaveBeenCalledWith(config);
+  expect(deps.retained).toHaveBeenCalledWith(config);
+});
+test("migration preparation verifies staged identity without activating and refuses changed enrollment or existing state", async () => {
+  expect(await run("prepare-migration")).toEqual({
+    deviceId: device,
+    baseline,
+    runtimeProvenance: "verified",
+    migration: "not_performed",
+    nativeOwnership: "not_verified",
+  });
+  expect(deps.retain).toHaveBeenCalledWith(
+    config,
+    expect.anything(),
+    Buffer.from("fixture"),
+    expect.any(Function),
+    true,
+  );
+  expect(deps.setAuto).not.toHaveBeenCalled();
+  deps.exists.mockImplementation((path: string) => path.endsWith("migration"));
+  await expect(run("prepare-migration")).rejects.toThrow("Existing native migration record");
+  deps.exists.mockImplementation((path: string) => path.endsWith("supervisor"));
+  await expect(run("prepare-migration")).rejects.toThrow("Existing supervisor state");
+  deps.exists.mockReturnValue(false);
+  deps.enrollment
+    .mockReturnValueOnce(enrollment)
+    .mockReturnValueOnce({ ...enrollment, fingerprint: "0".repeat(64) });
+  await expect(run("prepare-migration")).rejects.toThrow("Enrollment identity changed");
+  deps.retain.mockImplementationOnce(async () => {
+    deps.exists.mockImplementation((path: string) => path.endsWith("supervisor"));
+    return stage;
+  });
+  await expect(run("prepare-migration")).rejects.toThrow("appeared during migration preparation");
+});
+test("owner Linux upgrade verifies tools first and never opts in after a rolled-back migration", async () => {
+  deps.migrateLinux.mockResolvedValueOnce({ migration: "rolled_back" });
+  expect(await run("upgrade-systemd", "--maintenance", version)).toEqual({
+    migration: "rolled_back",
+    automaticUpdates: false,
+    fallback: "reconstructed",
+  });
+  expect(deps.linuxTools).toHaveBeenCalledBefore(deps.secure);
+  expect(deps.migrateLinux).toHaveBeenCalledWith(config, device, baseline, true);
+  expect(deps.setAuto).not.toHaveBeenCalled();
+  expect(await run("upgrade-systemd", "--maintenance", version)).toMatchObject({
+    migration: "migrated",
+    automaticUpdates: true,
+  });
+  expect(deps.setAuto).toHaveBeenCalledWith(config, true);
+  deps.retained.mockReturnValueOnce({ version: "1.18.0" });
+  await expect(run("upgrade-systemd", "--maintenance", version)).rejects.toThrow(
+    "Retained fallback version",
+  );
+});
+test("owner Windows upgrade inspects native task before choosing the verified fallback", async () => {
+  expect(await run("upgrade-windows", "--maintenance", version)).toEqual({
+    migration: "migrated",
+    automaticUpdates: true,
+  });
+  expect(deps.inspectWindows).toHaveBeenCalledBefore(deps.retained);
+  expect(deps.migrateWindows).toHaveBeenCalledWith(config, version, baseline);
+  deps.retained.mockReturnValueOnce({ version: "1.18.0" });
+  await expect(run("upgrade-windows", "--maintenance", version)).rejects.toThrow(
+    "Retained fallback version",
+  );
+  expect(deps.migrateWindows).toHaveBeenCalledTimes(1);
+});
+test.skipIf(process.platform !== "linux")(
+  "fresh Linux CLI reports the installer result, not staged verification alone",
+  async () => {
+    expect(await run("install-systemd")).toEqual(installed);
+    expect(deps.installLinux).toHaveBeenCalledWith(config, device, baseline, expect.any(Function));
+    expect(deps.setAuto).toHaveBeenCalledWith(config, true);
+    await expect(run("prepare-windows-task")).rejects.toThrow("requires Windows");
+  },
+);
+test("fresh Windows installation refuses existing tasks before staging", async () => {
+  deps.controller.mockReturnValueOnce({
+    inspect: () => ({ state: "Running" }),
+    assertNoKnownAgents: vi.fn(),
+  });
+  await expect(run("install-windows")).rejects.toThrow("Existing agent task");
+  expect(deps.discover).not.toHaveBeenCalled();
+  expect(deps.installWindows).not.toHaveBeenCalled();
+});

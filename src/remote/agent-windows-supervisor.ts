@@ -1,3 +1,6 @@
+import { consumeWindowsRecoveryRequest } from "./agent-supervisor-lease.js";
+import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
+import { createWindowsTaskMaintenance } from "./agent-windows-task-maintenance.js";
 import { publishWindowsSupervisorState } from "./agent-windows-status.js";
 import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
@@ -65,6 +68,37 @@ export function buildWindowsTaskHost(
   };
 }
 
+/** Read only the exact generated task action. Never execute decoded text. */
+export function inspectWindowsRecoveryAction(
+  action: { execute: string; arguments: string },
+  configPath: string,
+  deviceId: string,
+  systemRoot: string,
+) {
+  const error = () => new Error("Unsupported or changed native supervisor task definition");
+  const prefix = "-NoLogo -NoProfile -NonInteractive -EncodedCommand ";
+  if (action.arguments.length > 30000 || !action.arguments.startsWith(prefix)) throw error();
+  const script = Buffer.from(action.arguments.slice(prefix.length), "base64").toString("utf16le");
+  const line = script.split("\n").at(-2) ?? "";
+  const values = [...line.matchAll(/'((?:[^']|'')*)'/gu)].map((match) =>
+    match[1]!.replaceAll("''", "'"),
+  );
+  const [node, entry, command, ...argv] = values;
+  if (
+    !node ||
+    !entry ||
+    command !== "supervise-windows" ||
+    argv.length !== 4 ||
+    argv[0] !== deviceId ||
+    win32.basename(entry).toLowerCase() !== "agent.mjs"
+  )
+    throw error();
+  const { baseline } = parseSupervisorArguments(argv, "recover-windows");
+  const expected = buildWindowsTaskHost(node, entry, argv, systemRoot, configPath);
+  if (expected.execute !== action.execute || expected.arguments !== action.arguments) throw error();
+  return { node, entry, baseline };
+}
+
 /** A unique per-invocation marker, only within the private enrollment directory.
  * No file contents are read and redirected or nonempty markers are ignored. */
 export function watchWindowsStop(path: string, controller: AbortController): () => void {
@@ -80,6 +114,19 @@ export function watchWindowsStop(path: string, controller: AbortController): () 
   return () => clearInterval(timer);
 }
 
+function consumeRecovery(configPath: string, deviceId: string): string | undefined {
+  return consumeWindowsRecoveryRequest(
+    join(dirname(configPath), "updates", "supervisor"),
+    () => readSupervisorEnrollment(configPath, deviceId),
+    () => {
+      const task = createWindowsTaskMaintenance().capture();
+      if (task.state !== "Running" || !task.enabled || task.enginePid !== process.ppid)
+        throw new Error("Recovery requires the authorized native task instance");
+      return task.definitionSha256;
+    },
+  );
+}
+
 const defaults = {
   createContainment: createWindowsContainment,
   jobName: () => process.env.SSHAUTOMATOR_JOB_NAME,
@@ -91,6 +138,7 @@ const defaults = {
   report: (state: string) => process.stdout.write("Supervisor: " + state + "\n"),
   publishState: publishWindowsSupervisorState,
   assertNoOtherAgents: () => assertNoExternalWindowsAgents(),
+  consumeRecovery,
 };
 
 function parseWindowsRecoveryArguments(argv: string[]) {
@@ -120,12 +168,13 @@ function parseWindowsRecoveryArguments(argv: string[]) {
  * Ordinary scheduled task actions never embed recovery authorization. */
 export async function runWindowsSupervisor(
   argv: string[],
-  deps: Omit<typeof defaults, "publishState" | "assertNoOtherAgents"> & {
+  deps: Omit<typeof defaults, "publishState" | "assertNoOtherAgents" | "consumeRecovery"> & {
     publishState?: typeof publishWindowsSupervisorState;
+    consumeRecovery?: typeof consumeRecovery;
     assertNoOtherAgents?: typeof defaults.assertNoOtherAgents;
   } = defaults,
 ): Promise<void> {
-  const { options, expectedId } = parseWindowsRecoveryArguments(argv);
+  const { options, expectedId: explicitRecovery } = parseWindowsRecoveryArguments(argv);
   const containment = deps.createContainment();
   const job = deps.jobName();
   if (!validJobName(job)) throw new Error("Invalid native Windows job identity");
@@ -134,6 +183,9 @@ export async function runWindowsSupervisor(
     { path: dirname(configPath), kind: "directory" },
     { path: configPath, kind: "file" },
   ]);
+  const requested = deps.consumeRecovery?.(configPath, options.deviceId);
+  if (requested && explicitRecovery) throw new Error("Conflicting recovery authorizations");
+  const expectedId = requested ?? explicitRecovery;
   const request = join(dirname(configPath), ".supervisor-stop-" + job.slice(-32));
   const controller = new AbortController();
   const stopWatching = deps.watchStop(request, controller);

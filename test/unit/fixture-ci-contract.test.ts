@@ -130,7 +130,7 @@ test("Windows fixture canonicalizes native short path aliases while retaining it
 
 test("Windows ACL checks and fixtures do not require PowerShell Security module autoload", () => {
   const permissions = readText("src/remote/agent-supervisor-permissions.ts");
-  const fixture = readText("test/unit/agent-windows-lease-recovery.test.ts");
+  const fixture = readText("test/helpers/private-supervisor-fixture.ts");
   const workflow = readText(".github/workflows/agent-runtime-config.yml");
   expect(permissions).toContain("[IO.Directory]::GetAccessControl");
   expect(permissions).toContain("[IO.File]::GetAccessControl");
@@ -138,4 +138,5 @@ test("Windows ACL checks and fixtures do not require PowerShell Security module 
   expect(fixture).toContain("[IO.Directory]::SetAccessControl");
   expect(fixture).not.toContain("Set-Acl");
   expect(workflow).toContain("test/unit/agent-windows-lease-recovery.test.ts");
+  expect(workflow).toContain("test/unit/agent-windows-owner-recovery.test.ts");
 });
