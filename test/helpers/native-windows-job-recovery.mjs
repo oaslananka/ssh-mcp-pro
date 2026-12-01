@@ -22,11 +22,12 @@ const quote = (value) => "'" + value.replaceAll("'", "''") + "'";
 
 const fixturePrefix = "ssh-native-job-proof-";
 function fixtureRoot(path) {
-  const actual = realpathSync(path);
-  const temp = realpathSync(tmpdir());
+  assert(lstatSync(path).isDirectory(), "Fixture root must be a real directory");
+  const actual = realpathSync.native(path);
+  const temp = realpathSync.native(tmpdir());
   const leaf = basename(actual);
   assert.equal(dirname(actual).toLowerCase(), temp.toLowerCase());
-  assert.equal(actual.toLowerCase(), resolve(path).toLowerCase());
+  assert.equal(leaf.toLowerCase(), basename(resolve(path)).toLowerCase());
   assert(leaf.startsWith(fixturePrefix) && leaf.length === fixturePrefix.length + 6);
   assert(lstatSync(actual).isDirectory());
   return actual;
@@ -156,7 +157,7 @@ async function testExternalProcess(root) {
 }
 
 async function run() {
-  const root = fixtureRoot(mkdtempSync(join(realpathSync(tmpdir()), fixturePrefix)));
+  const root = fixtureRoot(mkdtempSync(join(realpathSync.native(tmpdir()), fixturePrefix)));
   const holding = startHost(root, "hold");
   // Attach a rejection handler immediately; the result is still awaited below.
   holding.catch(() => {});

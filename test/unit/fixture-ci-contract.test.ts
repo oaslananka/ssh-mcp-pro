@@ -118,3 +118,12 @@ test("native Windows fixture never accepts a filesystem root from CLI arguments"
   expect(fixture).toContain("inspectExternalWindowsAgents()");
   expect(fixture).toContain("PASS: external agent process exclusion");
 });
+
+test("Windows fixture canonicalizes native short path aliases while retaining its temporary directory boundary", () => {
+  const fixture = readText("test/helpers/native-windows-job-recovery.mjs");
+  expect(fixture).toContain("realpathSync.native(tmpdir())");
+  expect(fixture).toContain("realpathSync.native(path)");
+  expect(fixture).toContain("lstatSync(path).isDirectory()");
+  expect(fixture).toContain("dirname(actual).toLowerCase(), temp.toLowerCase()");
+  expect(fixture).toContain("leaf.length === fixturePrefix.length + 6");
+});
