@@ -38,6 +38,23 @@ test("configured policy remains unknown until an authenticated device acknowledg
   expect(live.status(original).state).toBe("unknown");
   const ack = acknowledge(challenge)!;
   expect(ack).not.toBeNull();
+  // Only the allowlisted public evidence fields are transmitted; neither the
+  // policy body nor either private key is present in the acknowledgement.
+  expect(Object.keys(ack!).sort()).toEqual(
+    [
+      "agent_id",
+      "challenge_nonce",
+      "hello_nonce",
+      "issued_at",
+      "policy_digest",
+      "policy_version",
+      "signature",
+      "type",
+    ].sort(),
+  );
+  expect(JSON.stringify(ack)).not.toContain(agent.privateKeyPem);
+  expect(JSON.stringify(ack)).not.toContain(controller.privateKeyPem);
+
   expect(live.accept(ack, now)).toBe(true);
   expect(live.status(original)).toEqual({
     state: "applied",

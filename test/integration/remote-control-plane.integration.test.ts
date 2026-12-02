@@ -190,6 +190,20 @@ function signedHello(
   return hello;
 }
 
+/** Verify the signed ready proof or the complete signed control message before
+ * dispatching any fixture message. The policy challenge has its own signature. */
+function verifyFixtureMessage(message: Record<string, unknown>, serverKey: string): void {
+  const signed = message.type === "agent.ready" ? message.ready_proof : message;
+  if (
+    !signed ||
+    typeof signed !== "object" ||
+    Array.isArray(signed) ||
+    !verifyEnvelope(signed as Record<string, unknown>, serverKey)
+  ) {
+    throw new Error("Fixture received an unauthenticated control-plane message");
+  }
+}
+
 function connectAgent(
   websocketUrl: string,
   agentId: string,
@@ -400,6 +414,7 @@ describe("remote control plane and outbound agent flow", () => {
         ws.onmessage = (event) => {
           void (async () => {
             const payload = JSON.parse(String(event.data)) as Record<string, unknown>;
+            verifyFixtureMessage(payload, controlPlanePublicKey);
             if (payload.type === "agent.ready" || payload.type === "policy.challenge") {
               const ack = createAppliedPolicyAck(
                 payload.type === "agent.ready" ? payload.policy_challenge : payload,
@@ -417,11 +432,6 @@ describe("remote control plane and outbound agent flow", () => {
               return;
             }
             const envelope = parseControlPlaneEnvelope(payload);
-            if (
-              !verifyEnvelope(envelope as unknown as Record<string, unknown>, controlPlanePublicKey)
-            ) {
-              throw new Error("control-plane envelope signature verification failed");
-            }
             if (envelope.type === "policy.update") {
               const update = envelope;
               policy = update.policy;
@@ -741,7 +751,7 @@ describe("remote control plane and outbound agent flow", () => {
         const response = await jsonFetch(`${baseUrl}/api/agents/enroll`, {
           method: "POST",
           body: JSON.stringify({
-            token: enrollment.enrollment_token,
+            token: String(enrollment.enrollment_token),
             public_key: keys.publicKeyPem,
             host: defaultHostMetadata(),
           }),
@@ -793,6 +803,7 @@ describe("remote control plane and outbound agent flow", () => {
           socket.onmessage = (event) => {
             void (async () => {
               const message = JSON.parse(String(event.data)) as Record<string, unknown>;
+              verifyFixtureMessage(message, device.serverKey);
               if (message.type === "agent.ready") {
                 ack = createAppliedPolicyAck(
                   message.policy_challenge,
@@ -808,11 +819,7 @@ describe("remote control plane and outbound agent flow", () => {
                 resolve();
               } else if (message.type === "action.request") {
                 const envelope = parseControlPlaneEnvelope(message);
-                if (
-                  envelope.type !== "action.request" ||
-                  !verifyEnvelope(message, device.serverKey)
-                )
-                  throw new Error("Invalid action");
+                if (envelope.type !== "action.request") throw new Error("Invalid action");
                 dispatched++;
                 const result = await executor.execute(envelope);
                 expect(
@@ -914,21 +921,18 @@ describe("remote control plane and outbound agent flow", () => {
       expect((await call(b.headers, second.id)).result).toBeDefined();
       expect(replacement.dispatched()).toBe(2);
       expect(controlPlane.store.revokeOAuthConnection(owner, a.connection.id, nowIso())).toBe(true);
-      expect((await fetch(`${baseUrl}/api/agents`, { headers: a.headers })).status).toBe(401);
-      expect(
-        (
-          await fetch(`${baseUrl}/mcp`, {
-            headers: a.headers,
-            method: "POST",
-            body: JSON.stringify({
-              jsonrpc: "2.0",
-              id: 1,
-              method: "tools/call",
-              params: { name: "get_system_status", arguments: { agent_id_or_alias: first.id } },
-            }),
-          })
-        ).status,
-      ).toBe(401);
+      await jsonFetch(`${baseUrl}/api/agents`, { headers: a.headers, expectedStatus: 401 });
+      await jsonFetch(`${baseUrl}/mcp`, {
+        headers: a.headers,
+        method: "POST",
+        expectedStatus: 401,
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "get_system_status", arguments: { agent_id_or_alias: first.id } },
+        }),
+      });
       expect(one.dispatched()).toBe(1);
       expect((await call(b.headers, second.id)).result).toBeDefined();
       expect(replacement.dispatched()).toBe(3);
