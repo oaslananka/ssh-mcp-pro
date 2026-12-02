@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 export function createReleaseApi({ repo, token, fetcher = fetch }) {
@@ -35,6 +35,14 @@ export function createReleaseApi({ repo, token, fetcher = fetch }) {
     if (!Number.isSafeInteger(id) || id <= 0) throw new Error("Invalid release ID");
     return "/releases/" + id;
   }
+  async function peelTag(object, depth = 0) {
+    if (depth >= 8) throw new Error("Tag nesting limit exceeded");
+    if (!object || !/^[a-f0-9]{40}$/.test(object.sha)) throw new Error("Invalid tag object");
+    if (object.type === "commit") return object.sha;
+    if (object.type !== "tag") throw new Error("Tag does not resolve to a commit");
+    const next = await request(root + "/git/tags/" + object.sha);
+    return peelTag(next.object, depth + 1);
+  }
   return {
     listReleases: () => pages("/releases"),
     findRelease: async (tag) => {
@@ -51,14 +59,7 @@ export function createReleaseApi({ repo, token, fetcher = fetch }) {
       const exact = refs.filter((ref) => ref.ref === "refs/tags/" + tag);
       if (exact.length === 0) return null;
       if (exact.length !== 1) throw new Error("Ambiguous tag ref");
-      let object = exact[0].object;
-      for (let depth = 0; depth < 8; depth++) {
-        if (!object || !/^[a-f0-9]{40}$/.test(object.sha)) throw new Error("Invalid tag object");
-        if (object.type === "commit") return object.sha;
-        if (object.type !== "tag") throw new Error("Tag does not resolve to a commit");
-        object = (await request(root + "/git/tags/" + object.sha)).object;
-      }
-      throw new Error("Tag nesting limit exceeded");
+      return peelTag(exact[0].object);
     },
     upload: (id, asset) =>
       request(
@@ -93,8 +94,14 @@ export function loadReleaseAssets(dir, version) {
   ];
   const assets = names.map((name) => {
     const path = join(dir, name);
-    if (!lstatSync(path).isFile()) throw new Error("Not a regular release asset: " + name);
-    const bytes = readFileSync(path);
+    const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    let bytes;
+    try {
+      if (!fstatSync(fd).isFile()) throw new Error("Not a regular release asset: " + name);
+      bytes = readFileSync(fd);
+    } finally {
+      closeSync(fd);
+    }
     if (!bytes.length) throw new Error("Empty release asset: " + name);
     return {
       name,

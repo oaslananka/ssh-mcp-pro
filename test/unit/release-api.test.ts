@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { createReleaseApi, loadReleaseAssets } from "../../scripts/lib/release-api.mjs";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync, symlinkSync, unlinkSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
@@ -84,6 +84,17 @@ describe("release REST adapter", () => {
       }
       writeFileSync(join(dir, names[2] + ".sigstore.json"), "{}");
       expect(loadReleaseAssets(dir, "1.21.0")).toHaveLength(7);
+      if (process.platform !== "win32") {
+        const runtimeBundle = join(dir, names[2] + ".sigstore.json");
+        unlinkSync(runtimeBundle);
+        symlinkSync(join(dir, names[0]), runtimeBundle);
+        expect(() => loadReleaseAssets(dir, "1.21.0")).toThrow();
+        unlinkSync(runtimeBundle);
+        mkdirSync(runtimeBundle);
+        expect(() => loadReleaseAssets(dir, "1.21.0")).toThrow();
+        rmSync(runtimeBundle, { recursive: true });
+        writeFileSync(runtimeBundle, "{}");
+      }
       writeFileSync(
         join(dir, names[0] + ".sha256"),
         createHash("sha256").update(names[0]).digest("hex") + "  wrong-name\n",

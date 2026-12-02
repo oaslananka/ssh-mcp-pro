@@ -42,7 +42,9 @@ jobs:
         id: detect
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/finalize-release.mjs detect
+        run: |
+          set -euo pipefail
+          node scripts/finalize-release.mjs detect >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         if: ${{ steps.detect.outputs.candidate == 'true' }}
         with:
@@ -147,7 +149,9 @@ jobs:
         id: detect
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node scripts/finalize-release.mjs detect
+        run: |
+          set -euo pipefail
+          node scripts/finalize-release.mjs detect >> "$GITHUB_OUTPUT"
       - name: Run release-please
         if: ${{ needs.release-preflight.outputs.candidate == 'false' || (steps.detect.outputs.candidate == 'true' && steps.detect.outputs.draft_exists == 'false') }}
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7

@@ -14,6 +14,13 @@ function section(text: string, start: string, end: string) {
 }
 
 describe("gated release lifecycle", () => {
+  test("writes detection outputs through the runner shell, not a dynamic filesystem path in JS", () => {
+    const cli = fs.readFileSync("scripts/finalize-release.mjs", "utf8");
+    expect(cli).not.toContain("appendFileSync");
+    expect(cli).not.toContain("GITHUB_OUTPUT");
+    expect(release).toContain('node scripts/finalize-release.mjs detect >> "$GITHUB_OUTPUT"');
+  });
+
   test("avoids duplicate feature branch push and PR CI runs", () => {
     const triggers = section(ci, "on:\n", "permissions:\n");
     expect(triggers).toContain("  pull_request:");

@@ -66,13 +66,19 @@ export async function finalizeDraft(api, { tag, source, assets }) {
     return { draft: release.draft, existing };
   }
 
-  for (const asset of assets) {
+  // Every upload depends on the prior upload being confirmed. Re-read the
+  // server state rather than issuing concurrent writes to a draft.
+  async function uploadMissing(index = 0) {
+    if (index === assets.length) return;
     const state = await snapshot();
     if (!state.draft) return;
+    const asset = assets[index];
     if (!state.existing.has(asset.name)) {
       verifyAsset(await api.upload(id, asset), asset);
     }
+    await uploadMissing(index + 1);
   }
+  await uploadMissing();
   const ready = await snapshot();
   if (ready.existing.size !== expected.size) throw new Error("Release assets incomplete");
   if (ready.draft) await api.publish(id);

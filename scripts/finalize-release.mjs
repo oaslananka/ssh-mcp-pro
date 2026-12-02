@@ -1,32 +1,27 @@
 #!/usr/bin/env node
-import { appendFileSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { selectRelease, finalizeDraft } from "./lib/release-draft.mjs";
 import { createReleaseApi, loadReleaseAssets } from "./lib/release-api.mjs";
 
-const {
-  GITHUB_REPOSITORY: repo,
-  GITHUB_SHA: source,
-  GH_TOKEN: token,
-  GITHUB_OUTPUT: output,
-} = process.env;
+const repo = process.env.GITHUB_REPOSITORY;
+const source = process.env.GITHUB_SHA;
+const credential = process.env.GH_TOKEN;
 const version = JSON.parse(readFileSync("package.json", "utf8")).version;
 const manifest = JSON.parse(readFileSync(".release-please-manifest.json", "utf8"))["."];
 if (
   repo !== "oaslananka/ssh-mcp-pro" ||
   !/^[a-f0-9]{40}$/.test(source ?? "") ||
-  !token ||
+  !credential ||
   !/^\d+\.\d+\.\d+$/.test(version) ||
   manifest !== version
 ) {
   throw new Error("Invalid release repository, source or version");
 }
 const tag = "ssh-mcp-pro-v" + version;
-const api = createReleaseApi({ repo, token });
+const api = createReleaseApi({ repo, token: credential });
 if (process.argv[2] === "detect") {
-  if (!output) throw new Error("Missing GITHUB_OUTPUT");
   const state = selectRelease(await api.listReleases(), tag, source);
-  appendFileSync(
-    output,
+  process.stdout.write(
     "version=" +
       version +
       "\ncandidate=" +
