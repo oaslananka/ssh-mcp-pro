@@ -1,4 +1,5 @@
 import { request } from "node:http";
+import { LOCAL_ENROLLMENT_HANDOFF_TIMEOUT_MS } from "../../src/remote/dashboard-enrollment-feedback-script.js";
 
 /** Fixture only: send the approval to a numeric port on IPv4 loopback.
  * The callback never accepts a URL, hostname, path or redirect target.
@@ -33,7 +34,7 @@ export async function postFixtureEnrollment(
           "Content-Length": Buffer.byteLength(body),
           Origin: origin,
         },
-        timeout: 10000,
+        signal: AbortSignal.timeout(LOCAL_ENROLLMENT_HANDOFF_TIMEOUT_MS),
       },
       (response) => {
         response.on("error", reject);
@@ -42,7 +43,6 @@ export async function postFixtureEnrollment(
       },
     );
     req.on("error", reject);
-    req.on("timeout", () => req.destroy(new Error("Loopback callback timed out")));
     req.end(body);
   });
 }
