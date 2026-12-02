@@ -17,6 +17,8 @@ describe("packed agent approval callback", () => {
     "0x50",
     "000080",
     "８０",
+    "𝟠𝟘",
+    "\ud800",
   ])("rejects an invalid port %s before opening a connection", async (port) => {
     await expect(postFixtureEnrollment(port, "http://127.0.0.1:1234", {})).rejects.toThrow(
       "Invalid loopback callback port",

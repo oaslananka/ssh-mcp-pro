@@ -14,7 +14,7 @@ export async function postFixtureEnrollment(
   }
   let port = 0;
   for (const character of rawPort) {
-    const digit = character.charCodeAt(0) - 48;
+    const digit = (character.codePointAt(0) ?? -1) - 48;
     if (digit < 0 || digit > 9) throw new Error("Invalid loopback callback port");
     port = port * 10 + digit;
   }
