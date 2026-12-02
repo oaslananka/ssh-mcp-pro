@@ -15,6 +15,45 @@ you're looking for why Dependabot doesn't also open npm PRs, this is why; it's a
 choice, not an oversight (see the corresponding row in
 [docs/repo-maturity-report.md](../repo-maturity-report.md)).
 
+## Release-age policy
+
+Routine npm updates use a seven-day (10,080-minute) minimum release age in both
+[Renovate](../../renovate.json) and [pnpm](../../pnpm-workspace.yaml).
+Renovate delegates lockfile resolution to the package manager, so the native
+pnpm policy also covers transitive versions selected during lockfile maintenance.
+Strict resolution rejects a version range with no eligible release rather than
+silently choosing a younger version. Frozen installs verify the locked graph.
+The existing manual review for lockfile maintenance and all audit and CI gates
+remain in place.
+
+During the December 2026 rollout, two exact versions already accepted on main
+are temporarily allowed so that enabling the policy does not invalidate the
+existing frozen lockfile:
+
+| Existing version | Reason | Remove exception after (UTC) |
+| --- | --- | --- |
+| `hono@4.13.23` | Previously reviewed dependency update (#433) | 2026-12-03 21:19:07 |
+| `cross-spawn@7.1.2` | Previously reviewed security remediation (#427) | 2026-12-06 03:57:00 |
+
+These are not vulnerability audit exceptions. Remove each entry from
+`minimumReleaseAgeExclude` once its date has passed, or earlier if the exact
+version leaves the lockfile. Remove the list when it is empty. Do not broaden
+an exact exception to a package name, scope, or version range.
+
+For urgent vulnerability remediation before the seven-day cutoff, document the
+advisory, affected and fixed versions, registry integrity, risk of waiting,
+and removal date in the reviewed dependency PR. If necessary, add only the
+specific fixed version to `minimumReleaseAgeExclude`. Keep frozen installation,
+strict resolution, audit, license, and all required checks enabled. Remove the
+exception after the release has aged seven days. Never use a global age-policy
+override or trust the lockfile to make a routine update pass.
+
+Before merging lockfile changes, verify the exact graph with
+`pnpm install --frozen-lockfile --lockfile-only --ignore-scripts` and review the
+dependency and security results. See the official
+[pnpm supply-chain controls](https://pnpm.io/settings/dependency-resolution#minimumreleaseage)
+and [Renovate minimum release age](https://docs.renovatebot.com/key-concepts/minimum-release-age/).
+
 ## Vulnerability response
 
 - `pnpm audit --audit-level moderate` (the `audit` script) runs as part of
