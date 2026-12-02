@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { startLocalBrowserEnrollment } from "../../src/remote/agent-browser-enrollment.js";
 
 const fixtureEnrollmentToken = `enr_${"x".repeat(43)}`;
@@ -118,6 +118,38 @@ describe("same-device browser enrollment handshake", () => {
       session.close();
     }
   });
+
+  test.each([
+    [
+      "Windows enrollment directory creation timed out",
+      "Windows enrollment directory creation timed out",
+    ],
+    ["private token fixture-secret-value", "Check local storage and server connectivity"],
+  ])(
+    "reports a safe terminal failure without leaking callback details",
+    async (failure, diagnostic) => {
+      const log = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+      const session = await startLocalBrowserEnrollment(origin, "fixture", async () => {
+        throw new Error(failure);
+      });
+      try {
+        const state = new URL(session.verificationUrl).searchParams.get("local_enroll_state");
+        const response = await fetch(session.callbackUrl, {
+          method: "POST",
+          headers: { Origin: origin, "Content-Type": "application/json" },
+          body: handoffBody(state, fixtureEnrollmentToken),
+        });
+        expect(response.status).toBe(502);
+        expect(await response.text()).not.toContain(failure);
+        expect(log).toHaveBeenCalledWith("Local enrollment failed: " + diagnostic + "\n");
+        expect(JSON.stringify(log.mock.calls)).not.toContain("fixture-secret-value");
+        expect(JSON.stringify(log.mock.calls)).not.toContain(fixtureEnrollmentToken);
+      } finally {
+        session.close();
+        log.mockRestore();
+      }
+    },
+  );
 
   test("rejects untrusted public-server URLs before opening the loopback listener", async () => {
     await expect(

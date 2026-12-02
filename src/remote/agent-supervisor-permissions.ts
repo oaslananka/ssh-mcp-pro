@@ -35,7 +35,10 @@ function assertWindowsAcl(paths: string[]): void {
         stdio: "pipe",
       },
     );
-  } catch {
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "ETIMEDOUT") {
+      throw new Error("Windows private ACL verification timed out");
+    }
     throw new Error("Windows supervisor path must have a private owner-controlled ACL");
   }
 }

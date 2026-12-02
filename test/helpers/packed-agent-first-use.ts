@@ -7,6 +7,7 @@ import { type as osType } from "node:os";
 import { expect } from "vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { nowIso } from "../../src/remote/crypto.js";
+import { safeLocalEnrollmentFailure } from "../../src/remote/agent-browser-enrollment.js";
 import { postFixtureEnrollment } from "./packed-agent-callback.js";
 import type { RemoteControlPlane } from "../../src/remote/control-plane.js";
 
@@ -42,8 +43,21 @@ export async function exercisePackedAgentFirstUse(
       ),
     ),
   );
+  // Keep an isolated profile while supplying the normal Windows application
+  // data directories expected by native tools. Do not inherit user app data.
+  const windowsProfile =
+    process.platform === "win32"
+      ? {
+          APPDATA: path.join(isolatedHome, "AppData", "Roaming"),
+          LOCALAPPDATA: path.join(isolatedHome, "AppData", "Local"),
+        }
+      : {};
+  for (const directory of Object.values(windowsProfile)) {
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+  }
   const env = {
     ...platformEnv,
+    ...windowsProfile,
     HOME: isolatedHome,
     USERPROFILE: isolatedHome,
     TMPDIR: root,
@@ -92,6 +106,7 @@ export async function exercisePackedAgentFirstUse(
     }
   }
   let client: Client | undefined;
+  let readEnrollmentOutput: (() => string) | undefined;
   try {
     expect((await run("--version")).stdout.trim()).toBe(expectedVersion);
     expect((await run("status")).stdout).toContain("not enrolled");
@@ -99,6 +114,7 @@ export async function exercisePackedAgentFirstUse(
     console.log("ACCEPT: installed executable starts without an existing enrollment");
     const authorization = { Authorization: "Bearer " + token };
     const pending = launch("remote", "--server", baseUrl, "--alias", "packed-first-user");
+    readEnrollmentOutput = pending.read;
     const url = await waitFor(
       async () => pending.read().match(/http:\/\/127\.0\.0\.1:\d+\/dashboard\?[^\s]+/)?.[0],
       Boolean,
@@ -229,6 +245,24 @@ export async function exercisePackedAgentFirstUse(
     expect(JSON.stringify(revoked)).toContain("AGENT_NOT_FOUND");
     console.log("PACKED_CLI_PASS: offline, reconnect, new signed result, grant removal");
   } catch (error) {
+    const prefix = "Local enrollment failed: ";
+    const diagnostic = readEnrollmentOutput?.()
+      .split(/\r?\n/u)
+      .find((line) => line.startsWith(prefix));
+    if (diagnostic) {
+      console.log(
+        "Packed enrollment diagnostic:",
+        safeLocalEnrollmentFailure(new Error(diagnostic.slice(prefix.length))),
+      );
+    }
+    console.log(
+      "Packed enrollment storage:",
+      JSON.stringify({
+        directory: existsSync(path.dirname(localConfig)),
+        key: existsSync(path.join(path.dirname(localConfig), "agent-ed25519.json")),
+        config: existsSync(localConfig),
+      }),
+    );
     // Only report predefined activity-event counts; never raw logs, paths,
     // tokens, native command output or private device details.
     const logPath = path.join(path.dirname(localConfig), "logs", "agent-activity.jsonl");

@@ -41,7 +41,10 @@ function prepareWindowsDirectory(directory: string): void {
           stdio: ["ignore", "pipe", "pipe"],
         },
       );
-    } catch {
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error && error.code === "ETIMEDOUT") {
+        throw new Error("Windows enrollment directory creation timed out");
+      }
       throw new Error("Could not create a private Windows enrollment directory");
     }
   }

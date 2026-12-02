@@ -301,8 +301,9 @@ jobs:
           corepack enable
           corepack prepare pnpm@11.29.0 --activate
 
+      # Windows native realpath may resolve hardlinks to extensionless store paths.
       - name: Install
-        run: pnpm install --frozen-lockfile --ignore-scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts --config.package-import-method=copy
 
       - name: Run Windows command-path tests and verify execution
         run: |

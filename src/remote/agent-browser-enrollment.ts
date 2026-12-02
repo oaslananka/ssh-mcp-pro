@@ -5,6 +5,25 @@ import type { AddressInfo } from "node:net";
 const MAX_BODY_BYTES = 4_096;
 const DEFAULT_TIMEOUT_MS = 600_000;
 
+// Only fixed local diagnostics may reach the terminal. Server response bodies,
+// request details, paths and native stderr may contain sensitive data.
+const SAFE_ENROLLMENT_FAILURES = new Set([
+  "Windows enrollment directory creation timed out",
+  "Could not create a private Windows enrollment directory",
+  "Windows private ACL verification timed out",
+  "Windows supervisor path must have a private owner-controlled ACL",
+  "Enrollment requires an existing, non-redirected parent directory",
+  "Windows system directory unavailable",
+  "Redirected supervisor path",
+  "Supervisor path must be a real file",
+  "Supervisor path must be a real directory",
+]);
+
+export function safeLocalEnrollmentFailure(error: unknown): string {
+  if (error instanceof Error && SAFE_ENROLLMENT_FAILURES.has(error.message)) return error.message;
+  return "Check local storage and server connectivity";
+}
+
 export interface LocalBrowserEnrollment {
   verificationUrl: string;
   callbackUrl: string;
@@ -168,8 +187,9 @@ export async function startLocalBrowserEnrollment(
       send(res, 200, "Enrollment accepted", origin);
       complete();
       listener.close();
-    } catch {
+    } catch (error) {
       enrolled = false;
+      process.stderr.write("Local enrollment failed: " + safeLocalEnrollmentFailure(error) + "\n");
       send(res, 502, "Device enrollment failed; check the agent terminal", origin);
     }
   }

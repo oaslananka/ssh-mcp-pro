@@ -117,7 +117,8 @@ try {
     }
   }
   // A packed consumer does not install workspace-only development patches.
-  run("pnpm", ["add", tarball, "--config.allow-unused-patches=true"], workspace);
+  const importOptions = process.platform === "win32" ? ["--config.package-import-method=copy"] : [];
+  run("pnpm", ["add", tarball, "--config.allow-unused-patches=true", ...importOptions], workspace);
   run("node", ["node_modules/ssh-mcp-pro/dist/index.js", "--version"], workspace);
   if (await verifyPackedStdioMcp(workspace)) {
     verifyPackedAgent(workspace);
