@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import net from "node:net";
 import os from "node:os";
@@ -19,6 +19,7 @@ import {
 import { RemoteControlPlane } from "../../src/remote/control-plane.js";
 import { parseControlPlaneEnvelope } from "../../src/remote/schemas.js";
 import type { AgentHelloEnvelope, AgentPolicy, RemoteConfig } from "../../src/remote/types.js";
+import { exercisePackedAgentFirstUse } from "../helpers/packed-agent-first-use.js";
 import { writeTestHttpError } from "../helpers/http-error.js";
 
 interface RuntimeWebSocket {
@@ -110,14 +111,17 @@ function config(baseUrl: string, dir: string, overrides: Partial<RemoteConfig> =
   };
 }
 
-async function startHarness(overrides: Partial<RemoteConfig> = {}): Promise<{
+async function startHarness(
+  overrides: Partial<RemoteConfig> = {},
+  fixtureDirectory?: string,
+): Promise<{
   baseUrl: string;
   controlPlane: RemoteControlPlane;
   server: ReturnType<typeof createServer>;
 }> {
   const port = await freePort();
   const baseUrl = `http://127.0.0.1:${port}`;
-  const dir = mkdtempSync(path.join(os.tmpdir(), "sshautomator-remote-"));
+  const dir = fixtureDirectory ?? mkdtempSync(path.join(os.tmpdir(), "sshautomator-remote-"));
   const controlPlane = new RemoteControlPlane(config(baseUrl, dir, overrides));
   await controlPlane.initialize();
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -1295,4 +1299,34 @@ describe("remote control plane and outbound agent flow", () => {
       controlPlane.close();
     }
   }, 15_000);
+  test.skipIf(!process.env.SSH_MCP_PACKED_CONSUMER)(
+    "installed package first-use loopback acceptance",
+    async () => {
+      const workspace = process.env.SSH_MCP_PACKED_CONSUMER!;
+      const root = mkdtempSync(path.join(workspace, "agent-first-use-"));
+      try {
+        const { baseUrl, controlPlane, server } = await startHarness({}, root);
+        try {
+          const token = await issueTestAccessToken(
+            baseUrl,
+            "agents:read agents:admin status:read shell:exec",
+          );
+          await exercisePackedAgentFirstUse(
+            workspace,
+            root,
+            baseUrl,
+            controlPlane,
+            token,
+            jsonFetch,
+          );
+        } finally {
+          controlPlane.close();
+          await new Promise<void>((resolve) => server.close(() => resolve()));
+        }
+      } finally {
+        rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+      }
+    },
+    120000,
+  );
 });

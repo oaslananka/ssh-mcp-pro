@@ -311,6 +311,9 @@ jobs:
         env:
           RUN_WINDOWS_SSH_INTEGRATION: "1"
 
+      - name: Verify installed package first-use on Windows
+        run: pnpm run pack:install-smoke
+
       - name: Upload Windows command-path JUnit results
         if: ${{ always() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a

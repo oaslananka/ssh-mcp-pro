@@ -6,6 +6,12 @@ Release Please v5 prepares Conventional Commit-driven version updates on `main`.
 
 When an unreleased version reaches `main`, the `Release` workflow preflights the **frozen dependency installation, full quality check, dependency freshness, package build, SBOM, checksums and GitHub artifact attestations** before Release Please creates the tag. It then attaches that exact prebuilt package and SBOM to the GitHub Release and dispatches an immutable-tag GHCR build. Ordinary main pushes without a new version do not repeat the heavy preflight.
 
+## Installed agent acceptance
+
+Run `pnpm run pack:install-smoke` to build and install the package in a temporary consumer directory. Alongside modern and legacy stdio negotiation, it exercises the installed agent's first-run browser handoff protocol, signed readiness, explicit device access, real native system status, policy denial, audit, local update status, offline/reconnect and removed-grant denial. The Linux package gate and Windows command-path job run the same scenario. A missing or skipped scenario fails the smoke check.
+
+The control plane, OAuth identity, approval callback and device grant are isolated test fixtures. This is not evidence of an actual third-party hosted browser login, dashboard approval, native service installation, update or rollback. No production account, device or service is used.
+
 ## Automatic npm publication
 
 **Merge the Release Please PR** to publish the new version automatically. After preflight checks, Release Please creates the immutable GitHub Release, attaches the verified assets, and the dependent `publish-npm` job publishes that exact artifact. No separate manual workflow or npm approval step is part of the normal path. `Actions → Release → Run workflow → main` remains available as an idempotent recovery action for a release that has already been created.

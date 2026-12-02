@@ -1,18 +1,28 @@
 #!/usr/bin/env node
-import { copyFileSync, cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { Client } from "@modelcontextprotocol/client";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { parsePnpmPackOutput } from "./pack-json.mjs";
-import { capture, failFromResult, printResultOutput } from "./lib/command.mjs";
+import { capture, printResultOutput } from "./lib/command.mjs";
 
-function run(command, args, cwd, { printSuccess = false } = {}) {
-  const result = capture(command, args, {
-    cwd,
-  });
-  if (result.status !== 0) {
-    failFromResult(result, command);
+function run(command, args, cwd, { printSuccess = false, env, timeout } = {}) {
+  const result = capture(command, args, { cwd, env, timeout });
+  if (result.status !== 0 || result.error) {
+    printResultOutput(result);
+    throw new Error(command + " failed during package installation acceptance", {
+      cause: result.error,
+    });
   }
   if (printSuccess) {
     printResultOutput(result);
@@ -58,7 +68,33 @@ async function verifyPackedStdioMcp(workspace) {
   }
 }
 
-const workspace = mkdtempSync(join(tmpdir(), "ssh-mcp-pro-install-smoke-"));
+function verifyPackedAgent(workspace) {
+  const output = run(
+    "pnpm",
+    [
+      "exec",
+      "vitest",
+      "run",
+      "--project",
+      "integration",
+      "test/integration/remote-control-plane.integration.test.ts",
+      "-t",
+      "installed package first-use loopback acceptance",
+      "--reporter=default",
+    ],
+    process.cwd(),
+    {
+      env: { ...process.env, SSH_MCP_PACKED_CONSUMER: workspace },
+      timeout: 180_000,
+      printSuccess: true,
+    },
+  );
+  if (!output.includes("PACKED_CLI_PASS:")) {
+    throw new Error("Packed agent acceptance did not execute to completion");
+  }
+}
+
+const workspace = realpathSync.native(mkdtempSync(join(tmpdir(), "ssh-mcp-pro-install-smoke-")));
 try {
   const packOutput = run(
     "pnpm",
@@ -68,9 +104,10 @@ try {
   const packed = parsePnpmPackOutput(packOutput);
   const tarball = isAbsolute(packed.filename) ? packed.filename : join(workspace, packed.filename);
 
+  const { packageManager } = JSON.parse(readFileSync("package.json", "utf8"));
   writeFileSync(
     join(workspace, "package.json"),
-    `${JSON.stringify({ name: "ssh-mcp-pro-install-smoke", version: "0.0.0", private: true }, null, 2)}\n`,
+    `${JSON.stringify({ name: "ssh-mcp-pro-install-smoke", version: "0.0.0", private: true, packageManager }, null, 2)}\n`,
   );
   const workspaceYaml = join(process.cwd(), "pnpm-workspace.yaml");
   if (existsSync(workspaceYaml)) {
@@ -84,10 +121,13 @@ try {
   run("pnpm", ["add", tarball, "--config.allow-unused-patches=true"], workspace);
   run("node", ["node_modules/ssh-mcp-pro/dist/index.js", "--version"], workspace);
   if (await verifyPackedStdioMcp(workspace)) {
-    console.log("check-package-install-smoke: package installs and CLI starts.");
+    verifyPackedAgent(workspace);
+    console.log(
+      "check-package-install-smoke: package installs, CLI starts and first-use acceptance passed.",
+    );
   } else {
     process.exitCode = 1;
   }
 } finally {
-  rmSync(workspace, { recursive: true, force: true });
+  rmSync(workspace, { recursive: true, force: true, maxRetries: 3 });
 }

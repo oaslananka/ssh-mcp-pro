@@ -1,0 +1,235 @@
+import { spawn, execFile } from "node:child_process";
+import { statSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { promisify } from "node:util";
+import { setTimeout as sleep } from "node:timers/promises";
+import path from "node:path";
+import { type as osType } from "node:os";
+import { expect } from "vitest";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { nowIso } from "../../src/remote/crypto.js";
+import type { RemoteControlPlane } from "../../src/remote/control-plane.js";
+
+type FixtureFetch = (
+  url: string,
+  init?: RequestInit & { expectedStatus?: number },
+) => Promise<Record<string, unknown>>;
+
+/** Run the installed CLI against an isolated loopback control plane. Provider login
+ * and owner grant are fixture interactions; native commands and agent are real. */
+export async function exercisePackedAgentFirstUse(
+  workspace: string,
+  root: string,
+  baseUrl: string,
+  controlPlane: RemoteControlPlane,
+  token: string,
+  jsonFetch: FixtureFetch,
+): Promise<void> {
+  const packageRoot = path.join(workspace, "node_modules", "ssh-mcp-pro");
+  const cli = path.join(packageRoot, "dist", "agent-bin.js");
+  const expectedVersion = JSON.parse(readFileSync("package.json", "utf8")).version;
+  expect(JSON.parse(readFileSync(path.join(packageRoot, "package.json"), "utf8")).version).toBe(
+    expectedVersion,
+  );
+  expect(existsSync(cli)).toBe(true);
+  const isolatedHome = path.join(root, "first-user");
+  mkdirSync(isolatedHome, { mode: 0o700 });
+  const localConfig = path.join(isolatedHome, ".sshautomator", "agent.json");
+  const platformEnv = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) =>
+      /^(path|systemroot|systemdrive|windir|comspec|pathext|computername|username|user|os|lang|lc_all|processor_architecture|psmodulepath)$/iu.test(
+        name,
+      ),
+    ),
+  );
+  const env = {
+    ...platformEnv,
+    HOME: isolatedHome,
+    USERPROFILE: isolatedHome,
+    TMPDIR: root,
+    TEMP: root,
+    TMP: root,
+    SSHAUTOMATOR_AGENT_CONFIG: localConfig,
+  };
+  const children: ReturnType<typeof spawn>[] = [];
+  const run = (...args: string[]) =>
+    promisify(execFile)(process.execPath, [cli, ...args], { env, timeout: 20000 });
+  async function waitFor<T>(
+    read: () => Promise<T>,
+    yes: (value: T) => boolean,
+    description: string,
+  ) {
+    for (let i = 0; i < 200; i++) {
+      const value = await read();
+      if (yes(value)) return value;
+      await sleep(100);
+    }
+    throw new Error("Fixture acceptance deadline exceeded: " + description);
+  }
+  function launch(...args: string[]) {
+    const child = spawn(process.execPath, [cli, ...args], {
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    children.push(child);
+    let text = "";
+    child.stdout!.on("data", (x) => {
+      text = (text + String(x)).slice(-65536);
+    });
+    child.stderr!.on("data", (x) => {
+      text = (text + String(x)).slice(-65536);
+    });
+    return { child, read: () => text };
+  }
+  async function stop(child: ReturnType<typeof spawn>) {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    const exit = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+    child.kill("SIGTERM");
+    await Promise.race([exit, sleep(5000, undefined, { ref: false })]);
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGKILL");
+      await exit;
+    }
+  }
+  let client: Client | undefined;
+  try {
+    expect((await run("--version")).stdout.trim()).toBe(expectedVersion);
+    expect((await run("status")).stdout).toContain("not enrolled");
+    expect(existsSync(localConfig)).toBe(false);
+    console.log("ACCEPT: installed executable starts without an existing enrollment");
+    const authorization = { Authorization: "Bearer " + token };
+    const pending = launch("remote", "--server", baseUrl, "--alias", "packed-first-user");
+    const url = await waitFor(
+      async () => pending.read().match(/http:\/\/127\.0\.0\.1:\d+\/dashboard\?[^\s]+/)?.[0],
+      Boolean,
+      "browser handoff URL",
+    );
+    const link = new URL(url!);
+    expect(link.origin).toBe(baseUrl);
+    expect(link.searchParams.get("local_enroll_alias")).toBe("packed-first-user");
+    expect(existsSync(localConfig)).toBe(false);
+    const issued = await jsonFetch(baseUrl + "/api/agents/enrollment-tokens", {
+      method: "POST",
+      headers: authorization,
+      body: JSON.stringify({ alias: "packed-first-user", requested_profile: "read-only" }),
+      expectedStatus: 201,
+    });
+    const oneTime = String(issued.enrollment_token);
+    expect(url!.includes(oneTime)).toBe(false);
+    const callback = "http://127.0.0.1:" + link.searchParams.get("local_enroll_port") + "/enroll";
+    const handoff = await fetch(callback, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: baseUrl },
+      body: JSON.stringify({ state: link.searchParams.get("local_enroll_state"), token: oneTime }),
+    });
+    expect(handoff.status).toBe(200);
+    await waitFor(
+      async () => pending.read(),
+      (s) => s.includes("Signed readiness confirmed"),
+      "signed readiness",
+    );
+    expect(existsSync(localConfig)).toBe(true);
+    if (process.platform !== "win32") expect(statSync(localConfig).mode & 0o777).toBe(0o600);
+    expect((await run("status")).stdout).toContain("Profile: read-only");
+    expect((await run("status")).stdout).toContain("Alias: packed-first-user");
+    console.log("ACCEPT: actual CLI browser-handoff protocol, signed ready, fresh configuration");
+    client = new Client(
+      { name: "isolated-first-user-client", version: "1" },
+      { versionNegotiation: { mode: { pin: "2026-07-28" } } },
+    );
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(baseUrl + "/mcp"), {
+        requestInit: { headers: authorization },
+      }),
+    );
+    const list = async () =>
+      (await client!.callTool({ name: "list_agents", arguments: {} })).structuredContent as {
+        agents: Array<Record<string, unknown>>;
+      };
+    expect((await list()).agents).toEqual([]);
+    const agentId = String(issued.agent_id);
+    const connection = controlPlane.store.listUserOAuthConnections("github:169144131")[0]!;
+    expect(connection).toBeDefined();
+    controlPlane.store.setOAuthConnectionDevices(
+      "github:169144131",
+      connection.id,
+      [agentId],
+      nowIso(),
+    );
+    await waitFor(
+      list,
+      (r) =>
+        r.agents[0]?.status === "online" && r.agents[0]?.policy_application_state === "applied",
+      "granted device and applied policy",
+    );
+    const inspect = () =>
+      client!.callTool({
+        name: "get_system_status",
+        arguments: { agent_id_or_alias: "packed-first-user" },
+      });
+    const result = await inspect();
+    expect(result.structuredContent).toMatchObject({ action: { status: "ok", exit_code: 0 } });
+    const stdout = (result.structuredContent as { action: { stdout: string } }).action.stdout;
+    if (process.platform === "win32") {
+      expect(JSON.parse(stdout)).toMatchObject({
+        OsName: expect.stringMatching(/Windows/i),
+        OsVersion: expect.any(String),
+      });
+    } else {
+      expect(stdout).toContain(osType());
+    }
+    const rpc = async (name: string, args: Record<string, unknown>) =>
+      jsonFetch(baseUrl + "/mcp", {
+        method: "POST",
+        headers: authorization,
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name, arguments: args },
+        }),
+        expectedStatus: 200,
+      });
+    const denied = await rpc("run_shell", {
+      agent_id_or_alias: agentId,
+      command: "node --version",
+    });
+    expect(denied.result).toBeUndefined();
+    expect(JSON.stringify(denied)).toContain("CAPABILITY_DENIED");
+    const audit = await rpc("get_audit_events", { agent_id_or_alias: agentId });
+    expect(JSON.stringify(audit)).toContain("action_completed");
+    const update = await run("update", "status");
+    expect(JSON.parse(update.stdout)).toMatchObject({
+      cliVersion: expectedVersion,
+      connection: "not_verified",
+      nextAction: "check",
+    });
+    console.log("ACCEPT: native system status, policy denial, audit, local update status");
+    await stop(pending.child);
+    await waitFor(list, (r) => r.agents[0]?.status === "offline", "offline");
+    const offline = await rpc("get_system_status", { agent_id_or_alias: agentId });
+    expect(JSON.stringify(offline)).toContain("AGENT_OFFLINE");
+    const reconnect = launch("run");
+    await waitFor(
+      async () => reconnect.read(),
+      (s) => s.includes("Signed readiness confirmed"),
+      "reconnect",
+    );
+    await waitFor(
+      list,
+      (r) =>
+        r.agents[0]?.status === "online" && r.agents[0]?.policy_application_state === "applied",
+      "reconnect applied policy",
+    );
+    expect((await inspect()).structuredContent).toMatchObject({
+      action: { status: "ok", exit_code: 0 },
+    });
+    controlPlane.store.setOAuthConnectionDevices("github:169144131", connection.id, [], nowIso());
+    expect((await list()).agents).toEqual([]);
+    const revoked = await rpc("get_system_status", { agent_id_or_alias: agentId });
+    expect(JSON.stringify(revoked)).toContain("AGENT_NOT_FOUND");
+    console.log("PACKED_CLI_PASS: offline, reconnect, new signed result, grant removal");
+  } finally {
+    for (const child of children) await stop(child);
+    await client?.close();
+  }
+}
