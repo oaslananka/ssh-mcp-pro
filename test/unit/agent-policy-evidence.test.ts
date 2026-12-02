@@ -90,7 +90,11 @@ test("a signed acknowledgement of a different policy digest is not proof of the 
       ) as typeof original.capabilities,
     }),
   ).toBe(policyDigest(original));
-  expect(live.accept(acknowledge(challenge, wrong), now)).toBe(true);
+  const mismatchAck = acknowledge(challenge, wrong)!;
+  expect(mismatchAck.policy_digest).toBe(policyDigest(wrong));
+  expect(JSON.stringify(mismatchAck)).not.toContain("/different");
+  expect(JSON.stringify(mismatchAck)).not.toContain("allowPaths");
+  expect(live.accept(mismatchAck, now)).toBe(true);
   expect(live.status(original)).toEqual({
     state: "pending",
     configuredVersion: 1,

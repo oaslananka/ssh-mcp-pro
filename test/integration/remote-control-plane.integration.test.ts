@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { AgentReadyTracker } from "../../src/remote/agent-ready-proof.js";
 import { createAppliedPolicyAck } from "../../src/remote/agent-policy-evidence.js";
 import { AgentExecutor, defaultHostMetadata } from "../../src/remote/agent-executor.js";
 import {
@@ -800,41 +801,60 @@ describe("remote control plane and outbound agent flow", () => {
             clearTimeout(timeout);
             reject(new Error(String(error)));
           };
+          const readiness = new AgentReadyTracker(device.serverKey);
+          readiness.recordHello(hello);
+          // Separate the handshake from action dispatch. After verified readiness,
+          // every incoming message must be a complete signed action for this device.
           socket.onmessage = (event) => {
-            void (async () => {
+            try {
               const message = JSON.parse(String(event.data)) as Record<string, unknown>;
-              verifyFixtureMessage(message, device.serverKey);
-              if (message.type === "agent.ready") {
-                ack = createAppliedPolicyAck(
-                  message.policy_challenge,
-                  device.id,
-                  hello.nonce,
-                  executor.appliedPolicy,
-                  device.serverKey,
-                  device.keys.privateKeyPem,
-                );
-                if (!ack) throw new Error("Invalid fixture policy challenge");
-                if (acknowledge) socket.send(JSON.stringify(ack));
-                clearTimeout(timeout);
-                resolve();
-              } else if (message.type === "action.request") {
-                const envelope = parseControlPlaneEnvelope(message);
-                if (envelope.type !== "action.request") throw new Error("Invalid action");
-                dispatched++;
-                const result = await executor.execute(envelope);
-                expect(
-                  verifyEnvelope(
-                    result as unknown as Record<string, unknown>,
-                    device.keys.publicKeyPem,
-                  ),
-                ).toBe(true);
-                socket.send(JSON.stringify(result));
+              if (
+                message.type !== "agent.ready" ||
+                readiness.accept(message.ready_proof) !== "verified"
+              ) {
+                throw new Error("Invalid fixture readiness proof");
               }
-            })().catch((error) => {
+              ack = createAppliedPolicyAck(
+                message.policy_challenge,
+                device.id,
+                hello.nonce,
+                executor.appliedPolicy,
+                device.serverKey,
+                device.keys.privateKeyPem,
+              );
+              if (!ack) throw new Error("Invalid fixture policy challenge");
+              socket.onmessage = (actionEvent) => {
+                void (async () => {
+                  const message = JSON.parse(String(actionEvent.data)) as Record<string, unknown>;
+                  if (!verifyEnvelope(message, device.serverKey)) {
+                    throw new Error("Invalid action signature");
+                  }
+                  const envelope = parseControlPlaneEnvelope(message);
+                  if (envelope.type !== "action.request" || envelope.agent_id !== device.id) {
+                    throw new Error("Unexpected fixture action");
+                  }
+                  dispatched++;
+                  const result = await executor.execute(envelope);
+                  expect(
+                    verifyEnvelope(
+                      result as unknown as Record<string, unknown>,
+                      device.keys.publicKeyPem,
+                    ),
+                  ).toBe(true);
+                  socket.send(JSON.stringify(result));
+                })().catch((error) => {
+                  reject(error);
+                  socket.close();
+                });
+              };
+              if (acknowledge) socket.send(JSON.stringify(ack));
+              clearTimeout(timeout);
+              resolve();
+            } catch (error) {
               clearTimeout(timeout);
               reject(error);
               socket.close();
-            });
+            }
           };
         });
         return { socket, ack: () => ack, dispatched: () => dispatched };
