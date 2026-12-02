@@ -311,6 +311,9 @@ jobs:
         env:
           RUN_WINDOWS_SSH_INTEGRATION: "1"
 
+      - name: Verify native private enrollment storage
+        run: pnpm exec vitest run --project unit test/unit/agent-private-enrollment.test.ts
+
       - name: Verify installed package first-use on Windows
         run: pnpm run pack:install-smoke
 
