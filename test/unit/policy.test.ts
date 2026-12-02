@@ -49,6 +49,20 @@ describe("PolicyEngine", () => {
     ).toThrow("Raw sudo command execution is disabled by policy");
   });
 
+  test("explains the safe next step when root login is denied", () => {
+    const decision = policy().check({
+      action: "ssh.open",
+      host: "example.com",
+      username: "root",
+    });
+    expect(decision).toMatchObject({
+      allowed: false,
+      reason: "Root SSH login is disabled by policy",
+      hint: expect.stringContaining("unprivileged user"),
+    });
+    expect(decision.hint).toContain("approved ensure tools");
+  });
+
   test("enforces host, command, and path allow/deny controls", () => {
     const engine = policy({
       allowedHosts: ["^prod-[0-9]+\\.example\\.com$"],
@@ -101,6 +115,19 @@ describe("PolicyEngine", () => {
         destructive: true,
       }),
     ).toThrow("outside allowed prefixes");
+  });
+
+  test("does not treat adjacent directory names as allowed remote subtrees", () => {
+    const engine = policy({ pathAllowPrefixes: ["/work/project"] });
+    expect(engine.check({ action: "fs.remove", path: "/work/project/cache" })).toMatchObject({
+      allowed: true,
+    });
+    expect(engine.check({ action: "fs.remove", path: "/work/project-backup/cache" })).toMatchObject(
+      {
+        allowed: false,
+        reason: expect.stringContaining("outside allowed prefixes"),
+      },
+    );
   });
 
   test("canonicalizes deny prefixes before segment-boundary checks", () => {
@@ -294,6 +321,34 @@ describe("PolicyEngine", () => {
         path: "/tmp/allowed/blocked/file.txt",
       }),
     ).toThrow("denied by policy");
+  });
+
+  test("permits transfers in either independently allowed local directory", () => {
+    const root = path.join(os.tmpdir(), "ssh-mcp-policy-prefix-fixture");
+    const first = path.join(root, "first");
+    const second = path.join(root, "second");
+    const engine = policy({
+      localPathAllowPrefixes: [first, second],
+      localPathDenyPrefixes: [path.join(second, "private")],
+    });
+
+    for (const directory of [first, second]) {
+      expect(
+        engine.check({ action: "transfer.local.read", path: path.join(directory, "file.txt") }),
+      ).toMatchObject({ allowed: true });
+    }
+    expect(
+      engine.check({ action: "transfer.local.read", path: path.join(root, "outside", "file.txt") }),
+    ).toMatchObject({
+      allowed: false,
+      reason: expect.stringContaining("outside allowed prefixes"),
+    });
+    expect(
+      engine.check({
+        action: "transfer.local.read",
+        path: path.join(second, "private", "file.txt"),
+      }),
+    ).toMatchObject({ allowed: false, reason: expect.stringContaining("denied by policy") });
   });
 
   test("resolves local transfer symlinks before allow and deny prefix checks", () => {
