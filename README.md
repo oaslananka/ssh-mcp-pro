@@ -38,10 +38,10 @@ ssh-mcp-pro is a secure Model Context Protocol (MCP) server for SSH automation. 
 
 ## Prerequisites
 
-- Node.js `>=22.22.2` or `>=24.15.0` or `>=26.3.0`
-- pnpm `^11.29.0` (use Corepack for development)
+- Supported Node.js versions: 22 (22.22.2+), 24 (24.15.0+), or 26 (26.3.0+)
+- npm/npx for npm-based installation, or pnpm for pnpm-based installation; development uses pnpm `^11.29.0` (via Corepack)
 - SSH access to the target hosts
-- Docker, only for local integration tests and container image builds
+- Docker, only for container-based use, local integration tests, or image builds
 
 ## Installation
 
@@ -66,10 +66,11 @@ For pnpm-only environments, use:
 pnpm dlx ssh-mcp-pro
 ```
 
-Container images are published to GitHub Container Registry for release tags:
+Container images are published to GitHub Container Registry for release tags.
+Choose the version from the [latest published release](https://github.com/oaslananka/ssh-mcp-pro/releases/latest). For example, to check version 1.20.1:
 
 ```bash
-docker run --rm ghcr.io/oaslananka/ssh-mcp-pro:1.4.1 --version
+docker run --rm ghcr.io/oaslananka/ssh-mcp-pro:1.20.1 --version
 ```
 
 Images are published for `linux/amd64` and `linux/arm64` with exact semver and
