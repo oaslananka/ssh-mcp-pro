@@ -287,7 +287,18 @@ export class AgentExecutor {
   private getSystemStatus(timeoutSeconds: number): Promise<ExecResult> {
     const command =
       process.platform === "win32"
-        ? "[PSCustomObject]@{CsName=$env:COMPUTERNAME;OsName=(Get-CimInstance Win32_OperatingSystem).Caption;OsVersion=(Get-CimInstance Win32_OperatingSystem).Version;CsTotalPhysicalMemory=(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory} | ConvertTo-Json -Compress"
+        ? [
+            "$ErrorActionPreference='Stop'",
+            // Use the host's own Windows PowerShell modules, not inherited
+            // PowerShell 7, user-profile or network module search paths.
+            String.raw`$env:PSModulePath=$PSHOME+'\Modules'`,
+            "$PSModuleAutoLoadingPreference='None'",
+            String.raw`Import-Module ($PSHOME+'\Modules\CimCmdlets\CimCmdlets.psd1')`,
+            String.raw`Import-Module ($PSHOME+'\Modules\Microsoft.PowerShell.Utility\Microsoft.PowerShell.Utility.psd1')`,
+            "$osInfo=Get-CimInstance Win32_OperatingSystem",
+            "$computer=Get-CimInstance Win32_ComputerSystem",
+            "[PSCustomObject]@{CsName=$env:COMPUTERNAME;OsName=$osInfo.Caption;OsVersion=$osInfo.Version;CsTotalPhysicalMemory=$computer.TotalPhysicalMemory} | ConvertTo-Json -Compress",
+          ].join("; ")
         : [
             "uname -a",
             String.raw`{ if command -v uptime >/dev/null 2>&1; then uptime; elif [ -r /proc/uptime ]; then read -r seconds _ < /proc/uptime && printf 'Uptime: %s seconds\n' "$seconds"; else printf 'Uptime unavailable\n' >&2; exit 1; fi; }`,
