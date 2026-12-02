@@ -2,6 +2,14 @@ import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+function isGitObjectId(value) {
+  return (
+    typeof value === "string" &&
+    value.length === 40 &&
+    [...value].every((digit) => "0123456789abcdef".includes(digit))
+  );
+}
+
 export function createReleaseApi({ repo, token, fetcher = fetch }) {
   if (repo !== "oaslananka/ssh-mcp-pro" || !token)
     throw new Error("Invalid release API configuration");
@@ -37,7 +45,7 @@ export function createReleaseApi({ repo, token, fetcher = fetch }) {
   }
   async function peelTag(object, depth = 0) {
     if (depth >= 8) throw new Error("Tag nesting limit exceeded");
-    if (!object || !/^[a-f0-9]{40}$/.test(object.sha)) throw new Error("Invalid tag object");
+    if (!object || !isGitObjectId(object.sha)) throw new Error("Invalid tag object");
     if (object.type === "commit") return object.sha;
     if (object.type !== "tag") throw new Error("Tag does not resolve to a commit");
     const next = await request(root + "/git/tags/" + object.sha);

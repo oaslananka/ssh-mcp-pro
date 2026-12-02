@@ -70,6 +70,18 @@ describe("release REST adapter", () => {
     await expect(denied.findRelease(tag)).rejects.toThrow("HTTP 403");
   });
 
+  test("rejects nonstring, oversized and malformed tag object IDs without following them", async () => {
+    for (const invalid of [[sha], sha + "\n", "a".repeat(100_000), "g".repeat(40), null]) {
+      const api = createReleaseApi({
+        repo,
+        token: "fixture-token",
+        fetcher: async () =>
+          Response.json([{ ref: "refs/tags/" + tag, object: { type: "commit", sha: invalid } }]),
+      });
+      await expect(api.tagCommit(tag)).rejects.toThrow("Invalid tag object");
+    }
+  });
+
   test("binds the three checksum files to their exact expected filenames and bytes", () => {
     const dir = mkdtempSync(join(tmpdir(), "release-assets-"));
     try {
