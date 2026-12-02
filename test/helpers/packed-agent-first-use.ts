@@ -7,6 +7,7 @@ import { type as osType } from "node:os";
 import { expect } from "vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { nowIso } from "../../src/remote/crypto.js";
+import { postFixtureEnrollment } from "./packed-agent-callback.js";
 import type { RemoteControlPlane } from "../../src/remote/control-plane.js";
 
 type FixtureFetch = (
@@ -115,13 +116,12 @@ export async function exercisePackedAgentFirstUse(
     });
     const oneTime = String(issued.enrollment_token);
     expect(url!.includes(oneTime)).toBe(false);
-    const callback = "http://127.0.0.1:" + link.searchParams.get("local_enroll_port") + "/enroll";
-    const handoff = await fetch(callback, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Origin: baseUrl },
-      body: JSON.stringify({ state: link.searchParams.get("local_enroll_state"), token: oneTime }),
-    });
-    expect(handoff.status).toBe(200);
+    const handoff = await postFixtureEnrollment(
+      link.searchParams.get("local_enroll_port"),
+      baseUrl,
+      { state: link.searchParams.get("local_enroll_state"), token: oneTime },
+    );
+    expect(handoff).toBe(200);
     await waitFor(
       async () => pending.read(),
       (s) => s.includes("Signed readiness confirmed"),

@@ -70,10 +70,9 @@ async function verifyPackedStdioMcp(workspace) {
 
 function verifyPackedAgent(workspace) {
   const output = run(
-    "pnpm",
+    process.execPath,
     [
-      "exec",
-      "vitest",
+      join(process.cwd(), "node_modules", "vitest", "vitest.mjs"),
       "run",
       "--project",
       "integration",

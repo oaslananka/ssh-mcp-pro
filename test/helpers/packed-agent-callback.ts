@@ -1,0 +1,40 @@
+import { request } from "node:http";
+
+/** Fixture only: send the approval to a numeric port on IPv4 loopback.
+ * The callback never accepts a URL, hostname, path or redirect target.
+ */
+export async function postFixtureEnrollment(
+  rawPort: string | null,
+  origin: string,
+  payload: object,
+): Promise<number> {
+  const port = Number(rawPort);
+  if (!rawPort || !/^[0-9]{1,5}$/u.test(rawPort) || port < 1 || port > 65535) {
+    throw new Error("Invalid loopback callback port");
+  }
+  const body = JSON.stringify(payload);
+  return new Promise<number>((resolve, reject) => {
+    const req = request(
+      {
+        hostname: "127.0.0.1",
+        port,
+        path: "/enroll",
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": Buffer.byteLength(body),
+          Origin: origin,
+        },
+        timeout: 10000,
+      },
+      (response) => {
+        response.on("error", reject);
+        response.on("end", () => resolve(response.statusCode ?? 0));
+        response.resume();
+      },
+    );
+    req.on("error", reject);
+    req.on("timeout", () => req.destroy(new Error("Loopback callback timed out")));
+    req.end(body);
+  });
+}
