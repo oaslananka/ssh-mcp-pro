@@ -32,7 +32,8 @@ function assertWindowsAcl(paths: string[]): void {
         env: { ...process.env, SSH_MCP_PRIVATE_PATHS: JSON.stringify(paths) },
         timeout: 10_000,
         windowsHide: true,
-        stdio: "pipe",
+        // No interactive input is needed; do not leave a redirected stdin pipe open.
+        stdio: ["ignore", "pipe", "pipe"],
       },
     );
   } catch (error) {

@@ -1,0 +1,113 @@
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+  prepareAgentEnrollmentKey,
+  assertWindowsEnrollmentStorage,
+} from "../../src/remote/agent-enrollment-storage.js";
+import { assertPrivateSupervisorPaths } from "../../src/remote/agent-supervisor-permissions.js";
+
+const native = vi.hoisted(() => ({ exec: vi.fn() }));
+vi.mock("node:child_process", async (original) => ({
+  ...(await original<typeof import("node:child_process")>()),
+  execFileSync: native.exec,
+}));
+
+const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+let root: string;
+let config: string;
+let key: string;
+beforeEach(() => {
+  root = mkdtempSync(join(realpathSync.native(tmpdir()), "ssh-native-enrollment-boundary-"));
+  config = join(root, "agent", "agent.json");
+  key = join(root, "agent", "agent-ed25519.json");
+  Object.defineProperty(process, "platform", { configurable: true, value: "win32" });
+  vi.stubEnv("SystemRoot", root);
+  native.exec.mockReset();
+  native.exec.mockImplementation((_command, _args, options) => {
+    if (options.env.SSH_MCP_ENROLLMENT_DIRECTORY) {
+      mkdirSync(options.env.SSH_MCP_ENROLLMENT_DIRECTORY, { mode: 0o700 });
+    }
+    return Buffer.alloc(0);
+  });
+});
+afterEach(() => {
+  Object.defineProperty(process, "platform", platform);
+  vi.unstubAllEnvs();
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("checks the new directory and files using noninteractive native processes with no stdin", () => {
+  prepareAgentEnrollmentKey(config, key);
+  writeFileSync(config, "fixture", { mode: 0o600 });
+  assertWindowsEnrollmentStorage(config, key);
+  expect(native.exec).toHaveBeenCalledTimes(4);
+  for (const [command, args, options] of native.exec.mock.calls) {
+    expect(command).toBe(join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"));
+    expect(args.slice(0, 4)).toEqual(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"]);
+    expect(options).toMatchObject({
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: 10000,
+      windowsHide: true,
+    });
+  }
+  expect(JSON.parse(native.exec.mock.calls[1]![2].env.SSH_MCP_PRIVATE_PATHS)).toEqual([
+    join(root, "agent"),
+  ]);
+  expect(JSON.parse(native.exec.mock.calls[3]![2].env.SSH_MCP_PRIVATE_PATHS)).toEqual([
+    join(root, "agent"),
+    key,
+    config,
+  ]);
+});
+
+test.each([
+  [
+    Object.assign(new Error("private native stderr"), { code: "ETIMEDOUT" }),
+    "Windows private ACL verification timed out",
+  ],
+  [
+    new Error("private native stderr"),
+    "Windows supervisor path must have a private owner-controlled ACL",
+  ],
+  [null, "Windows supervisor path must have a private owner-controlled ACL"],
+])("fails closed before writing credentials when native verification fails", (failure, message) => {
+  mkdirSync(join(root, "agent"), { mode: 0o700 });
+  native.exec.mockImplementationOnce(() => {
+    throw failure;
+  });
+  expect(() => prepareAgentEnrollmentKey(config, key)).toThrow(message);
+  expect(existsSync(key)).toBe(false);
+  expect(existsSync(config)).toBe(false);
+});
+
+test.each([
+  [
+    Object.assign(new Error("private native stderr"), { code: "ETIMEDOUT" }),
+    "Windows enrollment directory creation timed out",
+  ],
+  [new Error("private native stderr"), "Could not create a private Windows enrollment directory"],
+  [null, "Could not create a private Windows enrollment directory"],
+])("fails closed on native creation failure", (failure, message) => {
+  native.exec.mockImplementationOnce(() => {
+    throw failure;
+  });
+  expect(() => prepareAgentEnrollmentKey(config, key)).toThrow(message);
+  expect(existsSync(key)).toBe(false);
+  expect(existsSync(config)).toBe(false);
+});
+
+test.each([undefined, "relative"])(
+  "rejects an unavailable or relative Windows system directory",
+  (systemRoot) => {
+    vi.stubEnv("SystemRoot", systemRoot);
+    expect(() => prepareAgentEnrollmentKey(config, key)).toThrow(
+      "Windows system directory unavailable",
+    );
+    expect(() => assertPrivateSupervisorPaths([{ path: root, kind: "directory" }])).toThrow(
+      "Windows system directory unavailable",
+    );
+    expect(native.exec).not.toHaveBeenCalled();
+  },
+);
