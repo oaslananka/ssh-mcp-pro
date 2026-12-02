@@ -401,9 +401,10 @@ Once configured, you can use natural language commands with GitHub Copilot:
 ## Prerequisites
 
 ### System Requirements
-- Node.js `22.22.2+` or `24.15.0+`
-- VS Code with GitHub Copilot extension
-- SSH access to target systems
+- Supported Node.js versions: 22 (22.22.2+), 24 (24.15.0+), or 26 (26.3.0+)
+- npm/npx or pnpm, depending on your chosen installation method
+- An MCP-compatible client (VS Code with GitHub Copilot is one option, not a requirement)
+- SSH access to target systems for direct SSH use
 
 ### SSH Authentication Setup
 

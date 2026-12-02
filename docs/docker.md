@@ -1,17 +1,18 @@
 # Docker Usage
 
-Published release images are available from GitHub Container Registry:
+Published release images are available from GitHub Container Registry. Choose
+the version from the [latest published release](https://github.com/oaslananka/ssh-mcp-pro/releases/latest); the commands below use 1.20.1 as an example.
 
 ```bash
-docker pull ghcr.io/oaslananka/ssh-mcp-pro:1.4.1
-docker run --rm ghcr.io/oaslananka/ssh-mcp-pro:1.4.1 --version
+docker pull ghcr.io/oaslananka/ssh-mcp-pro:1.20.1
+docker run --rm ghcr.io/oaslananka/ssh-mcp-pro:1.20.1 --version
 ```
 
 Each release publishes a multi-platform OCI image for `linux/amd64` and
 `linux/arm64`. The release workflow publishes two exact tags:
 
-- `ghcr.io/oaslananka/ssh-mcp-pro:<semver>` such as `1.4.1`
-- `ghcr.io/oaslananka/ssh-mcp-pro:<git-tag>` such as `ssh-mcp-pro-v1.4.1`
+- `ghcr.io/oaslananka/ssh-mcp-pro:<semver>` such as `1.20.1`
+- `ghcr.io/oaslananka/ssh-mcp-pro:<git-tag>` such as `ssh-mcp-pro-v1.20.1`
 
 The project does not publish a mutable `latest` tag. Prefer digest-pinned
 references in production so container deployments match the npm package,
