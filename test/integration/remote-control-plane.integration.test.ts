@@ -63,7 +63,7 @@ function wsCtor(): RuntimeWebSocketConstructor {
 
 async function jsonFetch(
   url: string,
-  init: RequestInit & { expectedStatus?: number } = {},
+  init: RequestInit & { expectedStatus?: number; expectedCacheControl?: string } = {},
 ): Promise<Record<string, unknown>> {
   const response = await fetch(url, {
     ...init,
@@ -72,6 +72,9 @@ async function jsonFetch(
       ...(init.headers ?? {}),
     },
   });
+  if (init.expectedCacheControl) {
+    expect(response.headers.get("cache-control")).toBe(init.expectedCacheControl);
+  }
   const payload = (await response.json()) as unknown;
   if (init.expectedStatus && response.status !== init.expectedStatus) {
     throw new Error(
@@ -959,6 +962,168 @@ describe("remote control plane and outbound agent flow", () => {
     } finally {
       for (const socket of sockets) socket.close();
       for (const executor of executors) executor.dispose();
+      controlPlane.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }, 15_000);
+
+  test("modern tool discovery is private and scope-specific; malformed requests never invoke tools", async () => {
+    const { baseUrl, controlPlane, server } = await startHarness();
+    const clients: Client[] = [];
+    try {
+      const narrow = await issueTestAccessToken(baseUrl, "agents:read status:read");
+      const broader = await issueTestAccessToken(
+        baseUrl,
+        "agents:read agents:admin status:read shell:exec",
+      );
+      const connect = async (token: string) => {
+        const client = new Client(
+          { name: "contract-fixture", version: "1.0.0" },
+          {
+            versionNegotiation: { mode: { pin: "2026-07-28" } },
+          },
+        );
+        clients.push(client);
+        await client.connect(
+          new StreamableHTTPClientTransport(new URL(`${baseUrl}/mcp`), {
+            requestInit: { headers: { Authorization: `Bearer ${token}` } },
+          }),
+        );
+        expect(client.getProtocolEra()).toBe("modern");
+        expect(client.getServerVersion()?.name).toBe("ssh-mcp-pro");
+        return client;
+      };
+      const a = await connect(narrow);
+      const b = await connect(broader);
+      const [narrowList, broadList] = await Promise.all([a.listTools(), b.listTools()]);
+      expect(narrowList).toMatchObject({ ttlMs: 0, cacheScope: "private" });
+      expect(broadList).toMatchObject({ ttlMs: 0, cacheScope: "private" });
+      expect(narrowList.tools.map((t) => t.name)).toEqual(["list_agents", "get_system_status"]);
+      expect(broadList.tools.map((t) => t.name)).toContain("run_shell");
+      expect(
+        narrowList.tools.find((t) => t.name === "get_system_status")?.annotations,
+      ).toMatchObject({
+        readOnlyHint: true,
+        openWorldHint: true,
+        title: "Get System Status",
+      });
+      const listed = await a.callTool({ name: "list_agents", arguments: {} });
+      expect(listed.structuredContent).toEqual({ agents: [] });
+      const meta = {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {},
+      };
+      const headers = {
+        Authorization: `Bearer ${broader}`,
+        Accept: "application/json, text/event-stream",
+        "MCP-Protocol-Version": "2026-07-28",
+        "Mcp-Method": "tools/call",
+        "Mcp-Name": "create_enrollment_token",
+      };
+      const body = JSON.stringify({
+        jsonrpc: "2.0",
+        id: 41,
+        method: "tools/call",
+        params: {
+          name: "create_enrollment_token",
+          arguments: { alias: "must-not-exist" },
+          _meta: meta,
+        },
+      });
+      for (const override of [
+        { "Mcp-Method": "tools/list" },
+        { "Mcp-Name": "run_shell" },
+        { "MCP-Protocol-Version": "2025-11-25" },
+      ]) {
+        const rejection = await jsonFetch(`${baseUrl}/mcp`, {
+          method: "POST",
+          headers: { ...headers, ...override },
+          body,
+          expectedStatus: 400,
+        });
+        expect(rejection).toMatchObject({ error: { code: -32020 } });
+      }
+      const { "Mcp-Name": _name, ...noName } = headers;
+      const missingName = await jsonFetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: noName,
+        body,
+        expectedStatus: 400,
+      });
+      expect(missingName).toMatchObject({ error: { code: -32020 } });
+      const noMeta = await jsonFetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers,
+        expectedStatus: 400,
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 42,
+          method: "tools/call",
+          params: { name: "list_agents", arguments: {} },
+        }),
+      });
+      expect(noMeta).toMatchObject({ error: { code: -32602 } });
+      expect(controlPlane.store.listAgents("github:169144131")).toEqual([]);
+      const legacyHeaders = { Authorization: `Bearer ${narrow}` };
+      const legacyList = await jsonFetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: legacyHeaders,
+        body: JSON.stringify({ jsonrpc: "2.0", id: 43, method: "tools/list" }),
+        expectedStatus: 200,
+        expectedCacheControl: "no-store",
+      });
+      expect(legacyList.result).not.toHaveProperty("ttlMs");
+      expect(legacyList.result).not.toHaveProperty("cacheScope");
+      for (const name of ["constructor", "__proto__", "toString"]) {
+        const legacyUnknown = await jsonFetch(`${baseUrl}/mcp`, {
+          method: "POST",
+          headers: legacyHeaders,
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 44,
+            method: "tools/call",
+            params: { name, arguments: {} },
+          }),
+          expectedStatus: 200,
+        });
+        expect(legacyUnknown).toMatchObject({ error: { code: -32602 } });
+      }
+      const privateModernList = await jsonFetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${narrow}`,
+          Accept: headers.Accept,
+          "MCP-Protocol-Version": "2026-07-28",
+          "Mcp-Method": "tools/list",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 46,
+          method: "tools/list",
+          params: { _meta: meta },
+        }),
+        expectedStatus: 200,
+        expectedCacheControl: "no-store",
+      });
+      expect(privateModernList.result).toMatchObject({ ttlMs: 0, cacheScope: "private" });
+      const denied = await jsonFetch(`${baseUrl}/mcp`, {
+        method: "POST",
+        headers: { ...headers, Authorization: `Bearer ${narrow}`, "Mcp-Name": "run_shell" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 45,
+          method: "tools/call",
+          params: {
+            name: "run_shell",
+            arguments: { agent_id_or_alias: "missing", command: "node --version" },
+            _meta: meta,
+          },
+        }),
+        expectedStatus: 200,
+      });
+      expect(denied).toHaveProperty("error");
+    } finally {
+      await Promise.all(clients.map((client) => client.close()));
       controlPlane.close();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

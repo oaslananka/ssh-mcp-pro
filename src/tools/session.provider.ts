@@ -127,6 +127,7 @@ export class SessionToolProvider implements ToolProvider {
           title: "List SSH Sessions",
           readOnly: true,
           idempotent: true,
+          openWorld: false,
         }),
         outputSchema: SESSION_LIST_OUTPUT_SCHEMA,
         inputSchema: {

@@ -139,7 +139,7 @@ export class ConnectorToolProvider implements ToolProvider {
           title: "Inspect SSH Host",
           readOnly: true,
           idempotent: false,
-          openWorld: false,
+          openWorld: true,
         }),
         outputSchema: HOST_INSPECT_OUTPUT_SCHEMA,
         inputSchema: {

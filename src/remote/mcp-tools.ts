@@ -1,11 +1,7 @@
 import type { RemoteCapability, RemotePrincipal, RemoteToolName } from "./types.js";
 import { REMOTE_TOOLS, TOOL_CAPABILITY_MAP } from "./types.js";
-
-export interface ToolAnnotations {
-  readOnlyHint?: boolean;
-  destructiveHint?: boolean;
-  openWorldHint?: boolean;
-}
+import { buildRemoteToolAnnotations, type ToolAnnotations } from "./mcp-tool-annotations.js";
+export { type ToolAnnotations } from "./mcp-tool-annotations.js";
 
 interface RemoteToolDescriptor {
   name: RemoteToolName;
@@ -104,19 +100,24 @@ const REMOTE_OUTPUT_SCHEMAS: Partial<Record<RemoteToolName, Record<string, unkno
 
 const descriptors: Record<
   RemoteToolName,
-  Omit<RemoteToolDescriptor, "name" | "capability" | "outputSchema">
+  Omit<RemoteToolDescriptor, "name" | "capability" | "outputSchema" | "annotations"> & {
+    title: string;
+  }
 > = {
   list_hosts: {
+    title: "List Hosts",
     description:
       "List host aliases visible to the authenticated account; reviewer sandbox returns synthetic sample hosts.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   list_agents: {
+    title: "List Devices",
     description:
       "List agents visible to the authenticated account; reviewer sandbox returns synthetic sample devices.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   create_enrollment_token: {
+    title: "Create Enrollment Token",
     description: "Create a one-time token and install command for enrolling a new outbound agent.",
     inputSchema: {
       type: "object",
@@ -134,6 +135,7 @@ const descriptors: Record<
     },
   },
   get_agent_install_command: {
+    title: "Get Device Install Command",
     description: "Return npm-based install/run commands for a pending or enrolled agent.",
     inputSchema: {
       type: "object",
@@ -143,6 +145,7 @@ const descriptors: Record<
     },
   },
   get_system_status: {
+    title: "Get System Status",
     description:
       "Collect basic OS, uptime, load, and disk status from an online agent; reviewer sandbox returns synthetic sample status.",
     inputSchema: {
@@ -153,6 +156,7 @@ const descriptors: Record<
     },
   },
   tail_logs: {
+    title: "Read Recent Logs",
     description: "Tail a configured system service unit or allowed log file through the agent.",
     inputSchema: {
       type: "object",
@@ -166,6 +170,7 @@ const descriptors: Record<
     },
   },
   restart_service: {
+    title: "Restart Service",
     description: "Restart an allowlisted service through the agent local policy.",
     inputSchema: {
       type: "object",
@@ -175,6 +180,7 @@ const descriptors: Record<
     },
   },
   docker_ps: {
+    title: "List Docker Containers",
     description: "List Docker containers on an agent host when Docker is available.",
     inputSchema: {
       type: "object",
@@ -184,6 +190,7 @@ const descriptors: Record<
     },
   },
   docker_logs: {
+    title: "Read Docker Logs",
     description: "Read bounded Docker logs for an allowlisted container.",
     inputSchema: {
       type: "object",
@@ -197,6 +204,7 @@ const descriptors: Record<
     },
   },
   docker_restart: {
+    title: "Restart Docker Container",
     description: "Restart an allowlisted Docker container through the agent local policy.",
     inputSchema: {
       type: "object",
@@ -206,6 +214,7 @@ const descriptors: Record<
     },
   },
   file_search: {
+    title: "Find Files",
     description:
       "Find file names in locally allowed folders without reading file contents. Optional root_path narrows the search; results and scan depth are bounded.",
     inputSchema: {
@@ -233,6 +242,7 @@ const descriptors: Record<
     },
   },
   file_content_search: {
+    title: "Search File Contents",
     description:
       "Find which allowed text files contain a literal phrase, with the first matching line and short snippet. " +
       "Defaults to all names; optional name_pattern narrows files. Case-insensitive by default. " +
@@ -268,6 +278,7 @@ const descriptors: Record<
     },
   },
   file_inspect: {
+    title: "Inspect File or Folder",
     description:
       "Inspect an existing file/directory (stat) or list its immediate children (list). " +
       "Works on Linux, macOS, and Windows through the owner's enrolled agent.",
@@ -288,6 +299,7 @@ const descriptors: Record<
     },
   },
   file_manage: {
+    title: "Manage Files and Folders",
     description:
       "Create directories, copy/move files, or remove files/directories on an owned device. " +
       "Use run_shell for arbitrary installed applications; this generic file tool needs no app-specific connector.",
@@ -322,6 +334,7 @@ const descriptors: Record<
     },
   },
   file_read: {
+    title: "Read File",
     description: "Read an allowed text file; optional byte offsets and limits page large files.",
     inputSchema: {
       type: "object",
@@ -336,6 +349,7 @@ const descriptors: Record<
     },
   },
   file_write: {
+    title: "Write File",
     description: "Write text content to an allowed path when files.write is enabled.",
     inputSchema: {
       type: "object",
@@ -350,6 +364,7 @@ const descriptors: Record<
     },
   },
   file_replace: {
+    title: "Replace File Content",
     description:
       "Preview or apply one exact text replacement in an allowed existing file. Preview first (default); apply requires expected_sha256 from preview. Both files.read and files.write must be granted.",
     inputSchema: {
@@ -367,6 +382,7 @@ const descriptors: Record<
     },
   },
   run_shell: {
+    title: "Run Shell Command",
     description: "Run a bounded shell command. Disabled unless shell.exec is explicitly granted.",
     inputSchema: {
       type: "object",
@@ -381,6 +397,7 @@ const descriptors: Record<
     },
   },
   process_start: {
+    title: "Start Process",
     description:
       "Start a bounded interactive shell process on an enrolled agent. Use process_read to view output and process_stop to cancel. Requires shell.exec.",
     inputSchema: {
@@ -396,6 +413,7 @@ const descriptors: Record<
     },
   },
   process_read: {
+    title: "Read Process Output",
     description:
       "Read cursor-paged output and status for a managed shell process owned by the current user.",
     inputSchema: {
@@ -411,6 +429,7 @@ const descriptors: Record<
     },
   },
   process_input: {
+    title: "Send Process Input",
     description: "Send limited text to stdin of a running shell process owned by the current user.",
     inputSchema: {
       type: "object",
@@ -425,6 +444,7 @@ const descriptors: Record<
     },
   },
   process_stop: {
+    title: "Stop Process",
     description: "Terminate a managed shell process owned by the current user.",
     inputSchema: {
       type: "object",
@@ -437,6 +457,7 @@ const descriptors: Record<
     },
   },
   run_shell_as_root: {
+    title: "Run Privileged Shell Command",
     description:
       "Run a bounded privileged command. Disabled unless sudo.exec is explicitly granted.",
     inputSchema: {
@@ -452,6 +473,7 @@ const descriptors: Record<
     },
   },
   update_agent_policy: {
+    title: "Update Device Permissions",
     description: "Update an agent capability profile and local policy.",
     inputSchema: {
       type: "object",
@@ -464,6 +486,7 @@ const descriptors: Record<
     },
   },
   revoke_agent: {
+    title: "Revoke Device Access",
     description: "Revoke an agent so no new actions can be dispatched.",
     inputSchema: {
       type: "object",
@@ -473,6 +496,7 @@ const descriptors: Record<
     },
   },
   get_audit_events: {
+    title: "Read Audit Events",
     description: "Read recent control-plane audit events for the authenticated user.",
     inputSchema: {
       type: "object",
@@ -484,51 +508,6 @@ const descriptors: Record<
     },
   },
 };
-
-const READ_ONLY_REMOTE_TOOLS = new Set<RemoteToolName>([
-  "list_hosts",
-  "list_agents",
-  "get_agent_install_command",
-  "get_system_status",
-  "tail_logs",
-  "docker_ps",
-  "docker_logs",
-  "file_search",
-  "file_content_search",
-  "file_read",
-  "file_inspect",
-  "process_read",
-  "get_audit_events",
-]);
-
-// These hints communicate potential impact to AI clients, not the permission
-// decision. Arbitrary shell commands and administrative enrollment/policy
-// changes can mutate state even when an individual invocation does not.
-const DESTRUCTIVE_REMOTE_TOOLS = new Set<RemoteToolName>([
-  "create_enrollment_token",
-  "run_shell",
-  "process_start",
-  "process_input",
-  "process_stop",
-  "run_shell_as_root",
-  "update_agent_policy",
-  "revoke_agent",
-  "file_write",
-  "file_replace",
-  "file_manage",
-  "restart_service",
-  "docker_restart",
-]);
-
-export function remoteToolAnnotations(name: RemoteToolName): ToolAnnotations {
-  const isReadOnly = READ_ONLY_REMOTE_TOOLS.has(name);
-  const isDestructive = DESTRUCTIVE_REMOTE_TOOLS.has(name);
-  return {
-    readOnlyHint: isReadOnly,
-    destructiveHint: isDestructive,
-    openWorldHint: !isReadOnly,
-  };
-}
 
 // Existing signed Docker actions remain dispatchable for v1.x clients. New clients
 // discover generic shell/process operations instead of product-specific shortcuts.
@@ -544,6 +523,10 @@ export const REVIEWER_DEMO_TOOL_NAMES: ReadonlySet<RemoteToolName> = new Set([
   "get_system_status",
 ]);
 
+export function remoteToolAnnotations(name: RemoteToolName): ToolAnnotations {
+  return buildRemoteToolAnnotations(name, descriptors[name].title);
+}
+
 export function listRemoteToolDescriptors(
   capabilities: readonly RemoteCapability[],
   provider?: RemotePrincipal["provider"],
@@ -556,11 +539,14 @@ export function listRemoteToolDescriptors(
       !LEGACY_APP_SPECIFIC_TOOL_NAMES.has(name) &&
       allowed.has(TOOL_CAPABILITY_MAP[name]) &&
       (name !== "file_replace" || allowed.has("files.read")),
-  ).map((name) => ({
-    name,
-    capability: TOOL_CAPABILITY_MAP[name],
-    outputSchema: REMOTE_OUTPUT_SCHEMAS[name] ?? ACTION_OUTPUT_SCHEMA,
-    annotations: remoteToolAnnotations(name),
-    ...descriptors[name],
-  }));
+  ).map((name) => {
+    const { title, ...descriptor } = descriptors[name];
+    return {
+      name,
+      capability: TOOL_CAPABILITY_MAP[name],
+      outputSchema: REMOTE_OUTPUT_SCHEMAS[name] ?? ACTION_OUTPUT_SCHEMA,
+      annotations: buildRemoteToolAnnotations(name, title),
+      ...descriptor,
+    };
+  });
 }

@@ -159,6 +159,40 @@ async function invoke(
 }
 
 describe("remote-agent MCP real HTTP authorization boundary", () => {
+  test("rejects same-key tokens bound to a different issuer or resource in both protocol eras", async () => {
+    const harness = await startHarness();
+    const keys = await loadJwtKeyPair(harness.config.jwtSigningKeyPath);
+    const identity = { id: "github:1", githubId: "1", githubLogin: "boundary-test" };
+    const valid = await issueAccessToken(harness.config, keys, identity, ["hosts:read"]);
+    expect((await invoke(harness, "tools/list", {}, valid.token)).status).toBe(200);
+    for (const override of [
+      { publicBaseUrl: "https://other-issuer.invalid" },
+      { mcpResourceUrl: "https://other-resource.invalid/mcp" },
+    ]) {
+      const invalid = await issueAccessToken({ ...harness.config, ...override }, keys, identity, [
+        "hosts:read",
+      ]);
+      expect((await invoke(harness, "tools/list", {}, invalid.token)).status).toBe(401);
+      const modern = new Client(
+        { name: "wrong-binding", version: "1.0.0" },
+        {
+          versionNegotiation: { mode: { pin: "2026-07-28" } },
+        },
+      );
+      try {
+        await expect(
+          modern.connect(
+            new StreamableHTTPClientTransport(new URL(harness.endpoint), {
+              requestInit: { headers: { Authorization: "Bearer " + invalid.token } },
+            }),
+          ),
+        ).rejects.toThrow();
+      } finally {
+        await modern.close();
+      }
+    }
+  });
+
   test("rejects missing tokens and exposes only tools granted by each JWT scope", async () => {
     const harness = await startHarness();
     const unauthorized = await invoke(harness, "tools/list", {});

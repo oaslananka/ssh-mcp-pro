@@ -1,4 +1,4 @@
-import Ajv from "ajv";
+import Ajv from "ajv/dist/2020.js";
 import { afterEach, describe, expect, test } from "vitest";
 import { ConfigManager, DEFAULT_CONFIG } from "../../src/config.js";
 import { TOOL_PROFILES, type ToolProfile } from "../../src/connector-profile.js";
@@ -100,6 +100,27 @@ afterEach(async () => {
 });
 
 describe("MCP tool contracts", () => {
+  test("distinguishes brokered remote inspections from local-only discovery", () => {
+    const tools = createRegistryForProfile("full").getAllTools();
+    const byName = new Map(tools.map((tool) => [tool.name, tool]));
+    expect(byName.get("ssh_host_inspect")?.annotations).toMatchObject({
+      readOnlyHint: true,
+      destructiveHint: false,
+      openWorldHint: true,
+    });
+    for (const name of [
+      "ssh_list_sessions",
+      "tunnel_list",
+      "ssh_list_configured_hosts",
+      "connector_status",
+    ]) {
+      expect(byName.get(name)?.annotations, name).toMatchObject({
+        readOnlyHint: true,
+        openWorldHint: false,
+      });
+    }
+  });
+
   test.each(TOOL_PROFILES)("profile %s exposes the expected tool count", (profile) => {
     const registry = createRegistryForProfile(profile);
 
