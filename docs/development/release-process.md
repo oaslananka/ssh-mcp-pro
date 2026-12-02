@@ -10,6 +10,8 @@ When an unreleased version reaches `main`, the `Release` workflow preflights the
 
 Run `pnpm run pack:install-smoke` to build and install the package in a temporary consumer directory. Alongside modern and legacy stdio negotiation, it exercises the installed agent's first-run browser handoff protocol, signed readiness, explicit device access, real native system status, policy denial, audit, local update status, offline/reconnect and removed-grant denial. The Linux package gate and Windows command-path job run the same scenario. A missing or skipped scenario fails the smoke check.
 
+On Windows, the outbound agent's `get_system_status` returns JSON host name, OS family (`Windows_NT`), native OS release and total system memory in bytes using Node.js operating system APIs. The existing four field names are retained; `OsName` no longer promises a WMI edition caption. The basic status operation requires neither PowerShell module discovery nor WMI. Output limits and device authorization remain in force.
+
 The control plane, OAuth identity, approval callback and device grant are isolated test fixtures. This is not evidence of an actual third-party hosted browser login, dashboard approval, native service installation, update or rollback. No production account, device or service is used.
 
 ## Automatic npm publication

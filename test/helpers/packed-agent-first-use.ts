@@ -3,7 +3,7 @@ import { statSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { promisify } from "node:util";
 import { setTimeout as sleep } from "node:timers/promises";
 import path from "node:path";
-import { type as osType } from "node:os";
+import { hostname, release, totalmem, type as osType } from "node:os";
 import { expect } from "vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { nowIso } from "../../src/remote/crypto.js";
@@ -187,8 +187,10 @@ export async function exercisePackedAgentFirstUse(
     const stdout = (result.structuredContent as { action: { stdout: string } }).action.stdout;
     if (process.platform === "win32") {
       expect(JSON.parse(stdout)).toMatchObject({
-        OsName: expect.stringMatching(/Windows/i),
-        OsVersion: expect.any(String),
+        CsName: hostname(),
+        OsName: osType(),
+        OsVersion: release(),
+        CsTotalPhysicalMemory: totalmem(),
       });
     } else {
       expect(stdout).toContain(osType());

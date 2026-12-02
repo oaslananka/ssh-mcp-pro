@@ -1,3 +1,4 @@
+import os from "node:os";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { AgentExecutor } from "../../src/remote/agent-executor.js";
 import { generateEd25519PemKeyPair, verifyEnvelope } from "../../src/remote/crypto.js";
@@ -13,8 +14,16 @@ const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
 beforeEach(() => {
   Object.defineProperty(process, "platform", { configurable: true, value: "win32" });
   native.run.mockReset();
+  native.run.mockRejectedValue(new Error("System status must not launch a shell"));
+  vi.spyOn(os, "hostname").mockReturnValue("fixture");
+  vi.spyOn(os, "type").mockReturnValue("Windows_NT");
+  vi.spyOn(os, "release").mockReturnValue("10.0.20348");
+  vi.spyOn(os, "totalmem").mockReturnValue(8589934592);
 });
-afterEach(() => Object.defineProperty(process, "platform", platform));
+afterEach(() => {
+  Object.defineProperty(process, "platform", platform);
+  vi.restoreAllMocks();
+});
 
 function request(): ActionRequestEnvelope {
   return {
@@ -33,34 +42,56 @@ function request(): ActionRequestEnvelope {
   };
 }
 
-test("uses only Windows PowerShell system modules and queries OS once, keeping signed output and bounds", async () => {
+test("returns native Windows facts with the existing JSON fields and signed result without invoking a shell", async () => {
   const key = generateEd25519PemKeyPair();
-  const policy = createAgentPolicy("read-only");
-  const executor = new AgentExecutor(policy, key.privateKeyPem);
-  const stdout = JSON.stringify({
-    CsName: "fixture",
-    OsName: "Microsoft Windows Server",
-    OsVersion: "10.0.20348",
-    CsTotalPhysicalMemory: 8589934592,
-  });
-  native.run.mockResolvedValue({ exitCode: 0, stdout, stderr: "", truncated: false });
+  const executor = new AgentExecutor(createAgentPolicy("read-only"), key.privateKeyPem);
   try {
     const result = await executor.execute(request());
-    expect(native.run).toHaveBeenCalledTimes(1);
-    const [binary, args, options] = native.run.mock.calls[0]!;
-    expect(binary).toBe("powershell.exe");
-    expect(args.slice(0, 4)).toEqual(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"]);
-    expect(args[4]).toContain("$env:PSModulePath=$PSHOME+'\\Modules'");
-    expect(args[4]).toContain("$PSModuleAutoLoadingPreference='None'");
-    expect(args[4]).toContain("CimCmdlets.psd1");
-    expect(args[4]).toContain("Microsoft.PowerShell.Utility.psd1");
-    expect(args[4].match(/Get-CimInstance Win32_OperatingSystem/gu)).toHaveLength(1);
-    expect(args[4]).toContain("Win32_ComputerSystem");
-    expect(options).toEqual({ timeoutSeconds: 30, maxOutputBytes: policy.maxOutputBytes });
-    expect(result).toMatchObject({ status: "ok", exit_code: 0, stdout });
+    expect(result).toMatchObject({ status: "ok", exit_code: 0, stderr: "", truncated: false });
+    expect(JSON.parse(result.stdout!)).toEqual({
+      CsName: "fixture",
+      OsName: "Windows_NT",
+      OsVersion: "10.0.20348",
+      CsTotalPhysicalMemory: 8589934592,
+    });
+    expect(native.run).not.toHaveBeenCalled();
     expect(verifyEnvelope(result as unknown as Record<string, unknown>, key.publicKeyPem)).toBe(
       true,
     );
+  } finally {
+    executor.dispose();
+  }
+});
+
+test.each([0, 64])("retains the output limit of %i bytes", async (limit) => {
+  const key = generateEd25519PemKeyPair();
+  const executor = new AgentExecutor(
+    { ...createAgentPolicy("read-only"), maxOutputBytes: limit },
+    key.privateKeyPem,
+  );
+  try {
+    const result = await executor.execute(request());
+    expect(result).toMatchObject({ status: "ok", exit_code: 0, truncated: true, stderr: "" });
+    expect(Buffer.byteLength(result.stdout!)).toBeLessThanOrEqual(limit);
+    expect(native.run).not.toHaveBeenCalled();
+  } finally {
+    executor.dispose();
+  }
+});
+
+test("retains capability checks before collecting native system facts", async () => {
+  const key = generateEd25519PemKeyPair();
+  const policy = createAgentPolicy("read-only");
+  policy.capabilities["system.read"] = false;
+  const executor = new AgentExecutor(policy, key.privateKeyPem);
+  try {
+    expect(await executor.execute(request())).toMatchObject({
+      status: "error",
+      error_code: "CAPABILITY_DENIED",
+    });
+    expect(os.hostname).not.toHaveBeenCalled();
+    expect(os.totalmem).not.toHaveBeenCalled();
+    expect(native.run).not.toHaveBeenCalled();
   } finally {
     executor.dispose();
   }
