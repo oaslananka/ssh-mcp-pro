@@ -1,6 +1,6 @@
 # Release Integrity
 
-Use the published GitHub Release, immutable tag and signed attestations to
+Use the published GitHub Release, verified source tag and signed attestations to
 verify a distribution before installation. See [Release Process](../development/release-process.md)
 for the publication workflow.
 
@@ -60,6 +60,10 @@ the signed SBOM matched the downloaded JSON, and the npm and GitHub tarballs
 had identical SHA-256 values. GHCR and MCP Registry also listed the release.
 See the [release workflow run](https://github.com/oaslananka/ssh-mcp-pro/actions/runs/45616735770).
 Repeat verification for each new release rather than relying on this example.
+
+## Platform-enforced immutability
+
+Cryptographic verification is not the same as GitHub release immutability. The repository setting must be enabled separately; verify the release API reports `immutable: true` for a new published release. Releases published before enabling the setting (including v1.20.0) are not retroactively immutable. The draft-first workflow prepares and verifies all release assets before publication, without overwriting any existing asset. Do not publish a draft manually or modify release assets during automation.
 
 ## What this does not claim
 

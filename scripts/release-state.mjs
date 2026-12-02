@@ -58,8 +58,8 @@ function inspectWorkflow(workflow) {
     hasOidcPermission: workflow.includes("id-token: write"),
     usesNpmPublish: workflow.includes("npm publish"),
     automaticallyPublishesOnRelease:
-      workflow.includes("needs: [release, release-assets]") &&
-      workflow.includes("needs.release.outputs.release_created == 'true'") &&
+      workflow.includes("needs: [release-preflight, release-assets]") &&
+      workflow.includes("needs.release-preflight.outputs.candidate == 'true'") &&
       workflow.includes("needs.release-assets.result == 'success'"),
     allowsManualRecovery: workflow.includes("github.event_name == 'workflow_dispatch'"),
     verifiesReleasedArtifact: workflow.includes("gh attestation verify"),

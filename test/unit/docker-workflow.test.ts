@@ -61,6 +61,15 @@ describe("Docker release workflow", () => {
     }
   });
 
+  test("patches all BusyBox runtime packages in both pinned Alpine images", () => {
+    for (const dockerfile of ["Dockerfile", "Dockerfile.coolify"]) {
+      const source = readText(dockerfile);
+      for (const name of ["busybox", "busybox-binsh", "ssl_client"]) {
+        expect(source, dockerfile).toContain("'" + name + ">=1.37.0-r32'");
+      }
+    }
+  });
+
   test("blocks fixable high and critical image vulnerabilities while retaining SARIF evidence", () => {
     const workflow = readText(dockerWorkflowPath);
 
