@@ -93,6 +93,7 @@ export class TunnelToolProvider implements ToolProvider {
           title: "List SSH Tunnels",
           readOnly: true,
           idempotent: true,
+          openWorld: false,
         }),
         outputSchema: TUNNEL_LIST_OUTPUT_SCHEMA,
         inputSchema: {

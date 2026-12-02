@@ -1,4 +1,4 @@
-import Ajv from "ajv";
+import Ajv from "ajv/dist/2020.js";
 import { describe, expect, test } from "vitest";
 import { listRemoteToolDescriptors } from "../../src/remote/mcp-tools.js";
 import { REMOTE_CAPABILITIES, REMOTE_TOOLS, TOOL_CAPABILITY_MAP } from "../../src/remote/types.js";
@@ -186,6 +186,56 @@ describe("remote MCP tool descriptors", () => {
         }),
       }),
     );
+  });
+
+  test("uses accurate risk hints for external reads and explicit tool titles", () => {
+    const tools = listRemoteToolDescriptors(REMOTE_CAPABILITIES);
+    const ajv = new Ajv();
+    for (const tool of tools) {
+      expect(ajv.validateSchema(tool.inputSchema), tool.name).toBe(true);
+      expect(ajv.validateSchema(tool.outputSchema), tool.name).toBe(true);
+      expect(tool.annotations?.title, tool.name).toMatch(/\S/u);
+      expect(typeof tool.annotations?.idempotentHint, tool.name).toBe("boolean");
+    }
+    const byName = new Map(tools.map((tool) => [tool.name, tool]));
+    for (const name of [
+      "get_system_status",
+      "tail_logs",
+      "file_search",
+      "file_content_search",
+      "file_read",
+      "file_inspect",
+      "process_read",
+    ] as const) {
+      expect(byName.get(name)?.annotations, name).toMatchObject({
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: true,
+      });
+    }
+    for (const name of [
+      "list_agents",
+      "list_hosts",
+      "get_audit_events",
+      "get_agent_install_command",
+    ] as const) {
+      expect(byName.get(name)?.annotations, name).toMatchObject({
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: false,
+      });
+    }
+    for (const name of [
+      "run_shell",
+      "process_start",
+      "process_input",
+      "restart_service",
+      "create_enrollment_token",
+      "update_agent_policy",
+      "file_manage",
+    ] as const) {
+      expect(byName.get(name)?.annotations?.idempotentHint, name).toBe(false);
+    }
   });
 
   test("retains read-only metadata for inspection tools", () => {

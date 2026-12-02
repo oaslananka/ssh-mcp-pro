@@ -1,11 +1,7 @@
 import type { RemoteCapability, RemotePrincipal, RemoteToolName } from "./types.js";
 import { REMOTE_TOOLS, TOOL_CAPABILITY_MAP } from "./types.js";
-
-export interface ToolAnnotations {
-  readOnlyHint?: boolean;
-  destructiveHint?: boolean;
-  openWorldHint?: boolean;
-}
+import { remoteToolAnnotations, type ToolAnnotations } from "./mcp-tool-annotations.js";
+export { remoteToolAnnotations, type ToolAnnotations } from "./mcp-tool-annotations.js";
 
 interface RemoteToolDescriptor {
   name: RemoteToolName;
@@ -484,51 +480,6 @@ const descriptors: Record<
     },
   },
 };
-
-const READ_ONLY_REMOTE_TOOLS = new Set<RemoteToolName>([
-  "list_hosts",
-  "list_agents",
-  "get_agent_install_command",
-  "get_system_status",
-  "tail_logs",
-  "docker_ps",
-  "docker_logs",
-  "file_search",
-  "file_content_search",
-  "file_read",
-  "file_inspect",
-  "process_read",
-  "get_audit_events",
-]);
-
-// These hints communicate potential impact to AI clients, not the permission
-// decision. Arbitrary shell commands and administrative enrollment/policy
-// changes can mutate state even when an individual invocation does not.
-const DESTRUCTIVE_REMOTE_TOOLS = new Set<RemoteToolName>([
-  "create_enrollment_token",
-  "run_shell",
-  "process_start",
-  "process_input",
-  "process_stop",
-  "run_shell_as_root",
-  "update_agent_policy",
-  "revoke_agent",
-  "file_write",
-  "file_replace",
-  "file_manage",
-  "restart_service",
-  "docker_restart",
-]);
-
-export function remoteToolAnnotations(name: RemoteToolName): ToolAnnotations {
-  const isReadOnly = READ_ONLY_REMOTE_TOOLS.has(name);
-  const isDestructive = DESTRUCTIVE_REMOTE_TOOLS.has(name);
-  return {
-    readOnlyHint: isReadOnly,
-    destructiveHint: isDestructive,
-    openWorldHint: !isReadOnly,
-  };
-}
 
 // Existing signed Docker actions remain dispatchable for v1.x clients. New clients
 // discover generic shell/process operations instead of product-specific shortcuts.

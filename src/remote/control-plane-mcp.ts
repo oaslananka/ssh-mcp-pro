@@ -38,6 +38,9 @@ export class RemoteMcpRequestHandler {
       this.sendUnauthorized(res);
       return;
     }
+    // Results and errors can contain account-specific data. Neither legacy
+    // clients nor intermediaries may cache authenticated MCP responses.
+    res.setHeader("Cache-Control", "no-store");
     let principal: RemotePrincipal;
     try {
       principal = await this.authenticate(req);
@@ -154,7 +157,9 @@ export class RemoteMcpRequestHandler {
     );
 
     try {
-      await sendMcpWebResponse(response, await handler.fetch(request));
+      const result = await handler.fetch(request);
+      result.headers.set("Cache-Control", "no-store");
+      await sendMcpWebResponse(response, result);
     } finally {
       await handler.close();
     }
@@ -169,7 +174,7 @@ export class RemoteMcpRequestHandler {
     const params = isRecord(body.params) ? body.params : {};
     const name = asString(params.name) as RemoteToolName | undefined;
     const args = isRecord(params.arguments) ? params.arguments : {};
-    if (!name || !(name in TOOL_CAPABILITY_MAP)) {
+    if (!name || !Object.hasOwn(TOOL_CAPABILITY_MAP, name)) {
       jsonResponse(res, 200, {
         jsonrpc: "2.0",
         id: rpcId,

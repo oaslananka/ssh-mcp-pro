@@ -13,7 +13,13 @@ This repository uses the official TypeScript v2 MCP SDK. The canonical SSH tool 
 
 The existing HTTP router enforces authentication, origin policy, request-size limits, and public-boundary controls before dispatching either protocol era. The remote authorization server also includes the RFC 9207 issuer parameter on authorization-code redirects and advertises issuer-identification support in OAuth metadata. The modern SDK supplies header/body consistency validation, protocol discovery, default private/no-cache hints, and 2026 transport behavior. Do not use user-provided MCP metadata to authorize SSH host access; the existing authenticated identity and host policy remain authoritative.
 
-Tool output schemas, structured results and annotations are preserved. New Tasks, Skills, interactive elicitation, and custom cache TTLs are not enabled without a concrete use case; protocol support does not require them.
+Tool names, input parameters and capability requirements remain stable across the protocol eras. Hosted and SSH descriptors are checked against JSON Schema 2020-12. A remote device inspection can be read-only while still being open-world; local inventory reads are closed-world. Mutating tools use conservative retry and destructive hints. Annotations describe risk to clients, not permission to execute.
+
+Scope-dependent hosted discovery advertises the SDK's zero TTL and private cache scope. Both hosted eras return HTTP `Cache-Control: no-store` to protect discovery and account-specific tool results from intermediary caching. Keep the SDK's standard request-header validation; do not advertise custom `x-mcp-header` parameters without an actual routing requirement.
+
+JWT validation requires the expected issuer and MCP resource audience, including when the signature is valid. DCR remains available for existing clients with registered redirect URIs and PKCE. Client ID Metadata Documents (CIMD) are the modern migration direction, but accepting arbitrary URL-based client identifiers would require a separate, reviewed metadata-fetch and redirect-validation design plus real host compatibility tests. The server does not advertise CIMD support today. Existing issuer and audience checks remain mandatory.
+
+The SDK supports W3C trace context for modern requests. Existing OpenTelemetry is opt-in via configured OTLP export; end-to-end tracing across the hosted control plane and outbound agent is not established by protocol negotiation alone. Do not attach bearer tokens, command arguments, file contents or policy material to tracing metadata. No new exporter, custom headers, Tasks, Skills or interactive elicitation are enabled by this compatibility change.
 
 ## Acceptance
 
@@ -24,7 +30,7 @@ Tool output schemas, structured results and annotations are preserved. New Tasks
 - `pnpm exec vitest run --project unit test/unit/mcp-v2-transport.test.ts`
 - `pnpm exec vitest run --project integration test/integration/remote-mcp-auth-boundary.integration.test.ts`
 
-The standard HTTP boundary tests exercise modern SDK client discovery/tool calls, malformed modern header rejection, existing legacy session lifecycle, bearer/OAuth rejection and opt-in SSE routing. The stdio-era tests exercise both modern and legacy clients against the same tool contract. The remote-agent acceptance test separately covers JWT-scoped modern discovery and calls, a pinned 2026 client, explicit legacy initialization, forged version headers, unauthenticated rejection and cross-tenant tool isolation.
+The standard HTTP boundary tests exercise modern SDK client discovery/tool calls, malformed modern header rejection, existing legacy session lifecycle, bearer/OAuth rejection and opt-in SSE routing. The stdio-era tests exercise both modern and legacy clients against the same tool contract. The remote-agent acceptance tests separately cover JWT-scoped modern discovery and calls, a pinned 2026 client, explicit legacy initialization, forged version headers, unauthenticated rejection and cross-tenant tool isolation. The outbound-agent integration additionally exercises independently issued OAuth tokens, scope-specific discovery, private zero-TTL responses, HTTP no-store, missing and mismatched modern headers, and rejection of prototype property names as legacy tool names.
 
 Official migration references:
 
