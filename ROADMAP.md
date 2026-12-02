@@ -9,7 +9,7 @@ for shipped versions.
 ## Near term
 
 - **Release and branch protection foundations established.** The project has
-  published v1.17.1 and enforces the active `main-standard` ruleset with 13
+  published versioned, attested releases and enforces the active `main-standard` ruleset with 13
   required checks. Keep the version-controlled snapshot and live ruleset aligned.
 - **Converge dependency and supply-chain updates.** Keep current security
   patches, reviewed lockfile changes, and immutable build inputs consistent;
@@ -32,10 +32,11 @@ for shipped versions.
   OpenSSF Scorecard "Code-Review" check and on moving past a bus factor of 1.
 - **Re-evaluate OpenSSF Scorecard `publish_results`.** Currently disabled
   because several workflows use global `env:`/`defaults:` blocks the
-  Scorecard API rejects; either fix those workflows or adjust the README
-  badge to avoid implying a published score that doesn't exist.
-- **Decide on a formal deprecation/backward-compatibility policy** beyond
-  what's implied by `engines` in `package.json` and `MIGRATION.md`.
+  Scorecard API rejects. The workflow retains SARIF evidence; the README does not
+  advertise a public Scorecard score.
+- **Maintain the [deprecation policy](docs/development/deprecation-policy.md)**
+  and [API stability guidance](docs/development/api-stability.md) as compatibility
+  contracts evolve.
 
 ## Longer term
 

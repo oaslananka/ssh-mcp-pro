@@ -1,19 +1,26 @@
 # Dependency Management
 
-## Two update bots, two ecosystems, by design
+## Update ownership
 
-- **[renovate.json](../../renovate.json)** manages the `npm` ecosystem (production and
-  dev dependencies). Patch/minor devDependency updates automerge; the MCP SDK
-  (`@modelcontextprotocol/server`, `@modelcontextprotocol/core`, and related v2 packages) is explicitly excluded from automerge given how central
-  it is; typescript-eslint packages are grouped.
-- **[.github/dependabot.yml](../../.github/dependabot.yml)** manages the
-  `github-actions` ecosystem only, weekly, capped at 5 open PRs.
+- **[Renovate](../../renovate.json)** owns scheduled non-security updates for npm,
+  GitHub Actions, container images, and the configured runtime and package-manager
+  pins. Its Dependency Dashboard tracks proposals, including those requiring
+  approval.
+- **GitHub Dependabot** owns vulnerability alerts and security-update pull requests.
+  Do not enable a second non-security version-update schedule in Dependabot.
 
-npm dependencies are deliberately **not** duplicated into `dependabot.yml` — running two
-bots against the same ecosystem tends to produce competing PRs for the same bump. If
-you're looking for why Dependabot doesn't also open npm PRs, this is why; it's a design
-choice, not an oversight (see the corresponding row in
-[docs/repo-maturity-report.md](../repo-maturity-report.md)).
+Renovate labels eligible patch, digest, pin, and stable minor development-dependency
+updates for the [Mergify queue](../../.mergify.yml). Renovate does not merge
+directly. Mergify excludes security, runtime-risk, manual-review, and protected
+automation-file changes from automatic queuing; all merges still require the
+applicable branch-protection checks. Major versions, the MCP SDK, SSH/runtime
+dependencies, and Node runtime changes require explicit review under the
+Renovate package rules.
+
+When both bots propose the same package, prefer the Dependabot PR only if it
+addresses an active vulnerability alert; otherwise retain the Renovate PR.
+See [Dependency Automation](../../CONTRIBUTING.md#dependency-automation) for
+the contributor workflow.
 
 ## Release-age policy
 
@@ -67,10 +74,10 @@ and [Renovate minimum release age](https://docs.renovatebot.com/key-concepts/min
 - The same job enforces the repository license allowlist. The allowlist is kept identical
   to [scripts/check-licenses.mjs](../../scripts/check-licenses.mjs) by a regression test;
   changing either policy requires a reviewed pull request that updates both surfaces.
-- GitHub Dependabot alerts (vulnerability scanning, distinct from the version-update
-  bot config above) apply automatically on a public GitHub repository. Whether
-  "Dependabot security updates" (automatic fix PRs) is enabled is a repository Settings
-  toggle — see the manual actions list in the maturity report.
+- Keep the GitHub dependency graph, Dependabot alerts, and Dependabot security
+  updates enabled in repository security settings. These controls are independent
+  of Renovate's scheduled version updates; verify their live status rather than
+  relying on historical audit snapshots.
 
 ### Published artifact verification
 
@@ -96,4 +103,4 @@ producing `artifacts/dependency-freshness.{json,md}`. It's advisory unless a pin
 version is unsupported, EOL, deprecated, or vulnerable — see
 [CONTRIBUTING.md](../../CONTRIBUTING.md) for the exact policy and
 [docs/audit/2026-06-05-ecosystem-audit.md](../audit/2026-06-05-ecosystem-audit.md) for
-the most recent full audit.
+a historical ecosystem audit.
