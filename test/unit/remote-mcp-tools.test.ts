@@ -1,6 +1,6 @@
 import Ajv from "ajv/dist/2020.js";
 import { describe, expect, test } from "vitest";
-import { listRemoteToolDescriptors } from "../../src/remote/mcp-tools.js";
+import { listRemoteToolDescriptors, remoteToolAnnotations } from "../../src/remote/mcp-tools.js";
 import { REMOTE_CAPABILITIES, REMOTE_TOOLS, TOOL_CAPABILITY_MAP } from "../../src/remote/types.js";
 
 describe("remote MCP tool descriptors", () => {
@@ -186,6 +186,37 @@ describe("remote MCP tool descriptors", () => {
         }),
       }),
     );
+  });
+
+  test("keeps human-facing titles stable for protocol identifiers", () => {
+    expect(REMOTE_TOOLS.map((name) => remoteToolAnnotations(name).title)).toEqual([
+      "List Hosts",
+      "List Devices",
+      "Create Enrollment Token",
+      "Get Device Install Command",
+      "Get System Status",
+      "Read Recent Logs",
+      "Restart Service",
+      "List Docker Containers",
+      "Read Docker Logs",
+      "Restart Docker Container",
+      "Find Files",
+      "Search File Contents",
+      "Read File",
+      "Write File",
+      "Replace File Content",
+      "Inspect File or Folder",
+      "Manage Files and Folders",
+      "Run Shell Command",
+      "Start Process",
+      "Read Process Output",
+      "Send Process Input",
+      "Stop Process",
+      "Run Privileged Shell Command",
+      "Update Device Permissions",
+      "Revoke Device Access",
+      "Read Audit Events",
+    ]);
   });
 
   test("uses accurate risk hints for external reads and explicit tool titles", () => {
