@@ -1,6 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { createAppliedPolicyAck } from "../../src/remote/agent-policy-evidence.js";
 import { AgentWebSocketHandler, type AgentConnection } from "../../src/remote/agent-handler.js";
 import { generateEd25519PemKeyPair, nowIso, signEnvelope } from "../../src/remote/crypto.js";
 import { createAgentPolicy } from "../../src/remote/policy.js";
@@ -113,6 +114,7 @@ interface HandlerHarness {
 }
 
 interface TestHarness {
+  serverKeys: ReturnType<typeof generateEd25519PemKeyPair>;
   handler: AgentWebSocketHandler;
   internals: HandlerHarness;
   store: RemoteStore;
@@ -124,6 +126,7 @@ function createHarness(overrides: Partial<RemoteConfig> = {}): TestHarness {
   const store = new RemoteStore(":memory:");
   const audits: Array<Omit<AuditEvent, "id" | "createdAt">> = [];
   const agentConnections = new Map<string, AgentConnection>();
+  const serverKeys = generateEd25519PemKeyPair();
   const handler = new AgentWebSocketHandler(
     {
       agentWsPath: "/api/agents/connect",
@@ -139,9 +142,10 @@ function createHarness(overrides: Partial<RemoteConfig> = {}): TestHarness {
     new Map(),
     new Map(),
     (event) => audits.push(event),
-    generateEd25519PemKeyPair().privateKeyPem,
+    serverKeys.privateKeyPem,
   );
   return {
+    serverKeys,
     handler,
     internals: handler as unknown as HandlerHarness,
     store,
@@ -322,6 +326,92 @@ describe("agent WebSocket lifecycle limits", () => {
       ).toBe(true);
       expect(shutdownEnd).toHaveBeenCalledWith(expect.stringContaining("503 Service Unavailable"));
       expect(harness.audits).toHaveLength(auditCount);
+    } finally {
+      harness.handler.close();
+      harness.store.close();
+    }
+  });
+
+  test("negotiates policy evidence without sending new messages to legacy agents and refreshes a raced first acknowledgement", async () => {
+    const harness = createHarness();
+    const keys = generateEd25519PemKeyPair();
+    const agent = insertAgent(harness.store, "agt_policy", keys.publicKeyPem);
+    const connection = new FakeConnection();
+    const nonce = "policy-fixture-hello-00000000";
+    const ack = (challenge: unknown, policy = agent.policy) =>
+      createAppliedPolicyAck(
+        challenge,
+        agent.id,
+        nonce,
+        policy,
+        harness.serverKeys.publicKeyPem,
+        keys.privateKeyPem,
+      );
+    try {
+      harness.internals.attachConnection(connection, NOW);
+      await harness.internals.handleAgentHello(
+        connection,
+        signedHello(agent.id, keys.privateKeyPem, nonce),
+      );
+      const ready = connection.sentJson.at(-1) as Record<string, unknown>;
+      expect(ready.type).toBe("agent.ready");
+      const oldAck = ack(ready.policy_challenge);
+      expect(oldAck).not.toBeNull();
+      const policy = { ...createAgentPolicy("operations"), version: 2 };
+      const updated: RemoteAgentRecord = {
+        ...harness.store.getAgent(agent.id)!,
+        profile: policy.profile,
+        policy,
+        policyVersion: 2,
+      };
+      harness.store.updateAgent(updated);
+      harness.handler.sendPolicyUpdate(updated, connection);
+      expect(
+        connection.sentJson.map((message) => (message as Record<string, unknown>).type),
+      ).toEqual(["agent.ready", "policy.update"]);
+      expect(harness.handler.describeAgent(updated)).toMatchObject({
+        policy_application_state: "unknown",
+      });
+
+      // The in-flight first acknowledgement proves support but reports v1.
+      await harness.internals.handleAgentMessage(connection, JSON.stringify(oldAck));
+      expect(harness.handler.describeAgent(updated)).toMatchObject({
+        policy_application_state: "pending",
+        applied_policy_version: 1,
+      });
+      const next = connection.sentJson.at(-1) as Record<string, unknown>;
+      expect(next).toMatchObject({ type: "policy.challenge", policy_version: 2 });
+      const nextAck = ack(next, policy);
+      expect(nextAck).not.toBeNull();
+      await harness.internals.handleAgentMessage(connection, JSON.stringify(nextAck));
+      expect(harness.handler.describeAgent(updated)).toMatchObject({
+        policy_application_state: "applied",
+        applied_policy_version: 2,
+      });
+
+      // Subsequent signed updates include a standalone challenge only after support was proved.
+      const newerPolicy = { ...policy, version: 3 };
+      const newer = { ...updated, policy: newerPolicy, policyVersion: 3 };
+      harness.store.updateAgent(newer);
+      harness.handler.sendPolicyUpdate(newer, connection);
+      expect(
+        connection.sentJson.slice(-2).map((message) => (message as Record<string, unknown>).type),
+      ).toEqual(["policy.update", "policy.challenge"]);
+      expect(harness.handler.describeAgent(newer)).toMatchObject({
+        policy_application_state: "pending",
+        applied_policy_version: 2,
+      });
+      await harness.internals.handleAgentMessage(connection, JSON.stringify(nextAck));
+      expect(harness.handler.describeAgent(newer)).toMatchObject({
+        policy_application_state: "pending",
+      });
+
+      harness.store.updateAgent({ ...newer, status: "revoked" });
+      harness.handler.disconnectRevokedAgent(agent.id);
+      expect(harness.handler.describeAgent({ ...newer, status: "revoked" })).toMatchObject({
+        policy_application_state: "unknown",
+        applied_policy_version: null,
+      });
     } finally {
       harness.handler.close();
       harness.store.close();

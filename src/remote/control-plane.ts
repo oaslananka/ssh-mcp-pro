@@ -22,7 +22,6 @@ import {
   safeError,
   isValidEd25519PublicKey,
   readJson,
-  sanitizeAgent,
 } from "./http-util.js";
 import { parseAgentHostMetadata } from "./schemas.js";
 import { hasCapability } from "./scopes.js";
@@ -281,7 +280,9 @@ export class RemoteControlPlane {
         throw safeError("INVALID_SCOPE", "agents:read scope is required", 403);
       }
       jsonResponse(res, 200, {
-        agents: this.visibleAgents(principal).map(sanitizeAgent),
+        agents: this.visibleAgents(principal).map((agent) =>
+          this.agentHandler.describeAgent(agent),
+        ),
       });
       return;
     }
@@ -322,18 +323,22 @@ export class RemoteControlPlane {
         if (!hasCapability(principal.capabilities, "agents.read")) {
           throw safeError("INVALID_SCOPE", "agents:read scope is required", 403);
         }
-        jsonResponse(res, 200, { agent: sanitizeAgent(agent) });
+        jsonResponse(res, 200, { agent: this.agentHandler.describeAgent(agent) });
         return true;
       }
       if ((!agentMatch[2] || agentMatch[2] === "policy") && req.method === "PATCH") {
         const body = await readJson(req);
         jsonResponse(res, 200, {
-          agent: sanitizeAgent(this.updateAgentPolicy(principal, agent, body.policy)),
+          agent: this.agentHandler.describeAgent(
+            this.updateAgentPolicy(principal, agent, body.policy),
+          ),
         });
         return true;
       }
       if (agentMatch[2] === "revoke" && req.method === "POST") {
-        jsonResponse(res, 200, { agent: sanitizeAgent(this.revokeAgent(principal, agent)) });
+        jsonResponse(res, 200, {
+          agent: this.agentHandler.describeAgent(this.revokeAgent(principal, agent)),
+        });
         return true;
       }
     }

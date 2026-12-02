@@ -1,5 +1,5 @@
 import { id, nowIso, randomToken, signEnvelope, type PemKeyPair } from "./crypto.js";
-import { asString, isRecord, safeError, sanitizeAgent } from "./http-util.js";
+import { asString, isRecord, safeError } from "./http-util.js";
 import { REVIEWER_DEMO_TOOL_NAMES } from "./mcp-tools.js";
 import { reviewerDemoToolResult } from "./reviewer-demo-fixtures.js";
 import { mergeCustomPolicy } from "./policy.js";
@@ -124,7 +124,11 @@ export class RemoteAgentOperations {
       };
     }
     if (tool === "list_agents") {
-      return { agents: this.visibleAgents(principal).map(sanitizeAgent) };
+      return {
+        agents: this.visibleAgents(principal).map((agent) =>
+          this.agentHandler.describeAgent(agent),
+        ),
+      };
     }
     if (tool === "create_enrollment_token") {
       return this.enrollment.createEnrollmentToken(principal, args);
@@ -135,11 +139,15 @@ export class RemoteAgentOperations {
     }
     if (tool === "update_agent_policy") {
       const agent = this.requireAgent(principal, args);
-      return { agent: sanitizeAgent(this.updateAgentPolicy(principal, agent, args.policy)) };
+      return {
+        agent: this.agentHandler.describeAgent(
+          this.updateAgentPolicy(principal, agent, args.policy),
+        ),
+      };
     }
     if (tool === "revoke_agent") {
       const agent = this.requireAgent(principal, args);
-      return { agent: sanitizeAgent(this.revokeAgent(principal, agent)) };
+      return { agent: this.agentHandler.describeAgent(this.revokeAgent(principal, agent)) };
     }
     if (tool === "get_audit_events") {
       const agentId = asString(args.agent_id_or_alias)

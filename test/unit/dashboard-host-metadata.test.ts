@@ -30,6 +30,8 @@ describe("dashboard device metadata contract", () => {
     expect(apiDevice).toMatchObject({
       alias: "msi",
       policy_version: 1,
+      applied_policy_version: null,
+      policy_application_state: "unknown",
       agent_version: "0.1.0",
       agent_update_status: "older_than_server",
       host_metadata: { hostname: "msi", os: "Linux", arch: "x64", platform: "linux" },
@@ -49,6 +51,8 @@ describe("dashboard device metadata contract", () => {
       "dev.host_metadata?.arch",
       "dev.host_metadata?.platform",
       "dev.policy_version",
+      "dev.applied_policy_version",
+      "dev.policy_application_state",
       "dev.agent_version",
       "dev.agent_update_status",
     ]) {

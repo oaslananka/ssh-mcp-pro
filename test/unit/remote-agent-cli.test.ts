@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, vi, test } from "vitest";
 import { runAgentCli, runAgentCliWithReconnect } from "../../src/remote/agent-cli.js";
+import { AgentPolicyEvidence, policyDigest } from "../../src/remote/agent-policy-evidence.js";
 import { AgentActivityLog, readAgentActivity } from "../../src/remote/agent-activity-log.js";
 import {
   generateEd25519PemKeyPair,
@@ -797,6 +798,35 @@ describe("remote agent CLI", () => {
         return envelope;
       }
 
+      const hello = JSON.parse(socket?.sent[0] ?? "{}") as { nonce: string };
+      const evidence = new AgentPolicyEvidence(
+        "agt_policy_update",
+        hello.nonce,
+        agentKeys.publicKeyPem,
+      );
+      const challenge = evidence.challenge(updatedPolicy, controlPlaneKeys.privateKeyPem);
+      socket?.onmessage?.({
+        data: JSON.stringify({ type: "agent.ready", agent_id: "agt_policy_update" }),
+      });
+      expect(socket?.sent).toHaveLength(1);
+      socket?.onmessage?.({ data: JSON.stringify({ ...challenge, signature: "forged" }) });
+      expect(socket?.sent).toHaveLength(1);
+      socket?.onmessage?.({
+        data: JSON.stringify({
+          type: "agent.ready",
+          agent_id: "agt_policy_update",
+          policy_challenge: challenge,
+        }),
+      });
+      await waitFor(() => (socket?.sent.length ?? 0) === 2);
+      const before = JSON.parse(socket?.sent.pop() ?? "{}") as Record<string, unknown>;
+      expect(before).toMatchObject({
+        policy_version: 1,
+        policy_digest: policyDigest(initialPolicy),
+      });
+      expect(evidence.accept(before)).toBe(true);
+      expect(evidence.status(updatedPolicy).state).toBe("pending");
+
       const sensitivePolicyPath = "/private/policy/material-must-not-be-logged";
       const rejectedPolicy: AgentPolicy = {
         ...updatedPolicy,
@@ -849,6 +879,16 @@ describe("remote agent CLI", () => {
       );
       socket?.onmessage?.({ data: JSON.stringify(olderUpdate) });
       await waitFor(() => stderr.read().split("policy_version_not_newer").length >= 3);
+      const nextChallenge = evidence.challenge(updatedPolicy, controlPlaneKeys.privateKeyPem);
+      socket?.onmessage?.({ data: JSON.stringify(nextChallenge) });
+      await waitFor(() => (socket?.sent.length ?? 0) === 2);
+      const after = JSON.parse(socket?.sent.pop() ?? "{}") as Record<string, unknown>;
+      expect(after).toMatchObject({
+        policy_version: 2,
+        policy_digest: policyDigest(updatedPolicy),
+      });
+      expect(evidence.accept(after)).toBe(true);
+      expect(evidence.status(updatedPolicy).state).toBe("applied");
       const afterDeniedUpdates = JSON.parse(readFileSync(configPath, "utf8")) as {
         policy: AgentPolicy;
       };

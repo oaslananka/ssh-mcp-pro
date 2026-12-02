@@ -25,6 +25,7 @@ import {
 } from "./crypto.js";
 import { installedPackageVersion } from "./package-version.js";
 import { runAgentUpdateCommand } from "./agent-update-release.js";
+import { acknowledgePolicyChallenge } from "./agent-policy-evidence.js";
 import { AgentReadyTracker, handleAgentControlMessage } from "./agent-ready-proof.js";
 import {
   rememberAcceptedPolicyUpdate,
@@ -228,8 +229,8 @@ function applyAgentPolicyUpdate(
   }
   saveConfig({ ...config, policy: update.policy });
   rememberAcceptedPolicyUpdate(seenPolicyUpdateNonces, update.nonce);
-  config.policy = update.policy;
   executor.updatePolicy(update.policy);
+  config.policy = update.policy;
   activity.event(
     "ok",
     "policy_updated",
@@ -317,16 +318,19 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
           activity.event("warn", "message_rejected", "Malformed control-plane message ignored.");
           return;
         }
+        const message = payload as Record<string, unknown>;
+        const ack = acknowledgePolicyChallenge(
+          message,
+          config,
+          readyTracker.helloNonce,
+          executor.appliedPolicy,
+        );
+        if (ack) ws.send(JSON.stringify(ack));
         if (
-          handleAgentControlMessage(
-            payload as Record<string, unknown>,
-            config.agentId,
-            activity,
-            readyTracker,
-          )
-        ) {
+          message.type === "policy.challenge" ||
+          handleAgentControlMessage(message, config.agentId, activity, readyTracker)
+        )
           return;
-        }
         let envelope: ReturnType<typeof parseControlPlaneEnvelope>;
         try {
           envelope = parseControlPlaneEnvelope(payload);
