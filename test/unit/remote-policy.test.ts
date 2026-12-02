@@ -73,6 +73,21 @@ describe("remote agent policy", () => {
     expect(isPathAllowed(denyRoot, "relative.txt")).toBe(false);
   });
 
+  test("POSIX root-only allow rules do not grant access to Windows network shares", () => {
+    const policy = mergeCustomPolicy({ allowPaths: ["/"], denyPaths: [] });
+    expect(isPathAllowed(policy, "/")).toBe(true);
+    expect(isPathAllowed(policy, "//fixture-server/fixture-share/example.txt")).toBe(false);
+  });
+
+  test("POSIX root-only deny rules preserve independently allowed Windows network shares", () => {
+    const policy = mergeCustomPolicy({
+      allowPaths: ["//fixture-server/fixture-share"],
+      denyPaths: ["/"],
+    });
+    expect(isPathAllowed(policy, "/")).toBe(false);
+    expect(isPathAllowed(policy, "//fixture-server/fixture-share/example.txt")).toBe(true);
+  });
+
   test("explicit path prefixes match the directory itself without matching adjacent names", () => {
     const policy = mergeCustomPolicy({
       allowPaths: ["/srv/app"],
