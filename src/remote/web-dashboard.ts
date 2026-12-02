@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { JwtKeyPair } from "./crypto.js";
-import { addNoStore, readJson, safeError, sanitizeAgent } from "./http-util.js";
+import { addNoStore, readJson, safeError } from "./http-util.js";
 import type { OAuthHandler } from "./oauth-handler.js";
 import type { AgentWebSocketHandler } from "./agent-handler.js";
 import { RemoteStore } from "./store.js";
@@ -343,7 +343,7 @@ export class WebDashboardHandler {
     const agents = this.deps.store.listAgents(principal.userId);
     const connections = this.deps.store.listUserOAuthConnections(principal.userId);
     const enriched = agents.map((agent) => {
-      const sanitized = sanitizeAgent(agent);
+      const sanitized = this.deps.agentHandler.describeAgent(agent);
       const isOnline = this.deps.agentHandler.isAgentOnline(agent.id);
       return {
         ...sanitized,
@@ -425,7 +425,7 @@ export class WebDashboardHandler {
     if (!owned) return;
     const body = await readJson(req);
     const updated = this.deps.updateAgentPolicy(owned.principal, owned.agent, body.policy);
-    jsonResponse(res, 200, { device: sanitizeAgent(updated) }, addNoStore());
+    jsonResponse(res, 200, { device: this.deps.agentHandler.describeAgent(updated) }, addNoStore());
   }
 
   /** Revoke access without deleting the inventory or the retained audit trail. */
@@ -437,7 +437,7 @@ export class WebDashboardHandler {
       owned.agent.status === "revoked"
         ? owned.agent
         : this.deps.revokeAgent(owned.principal, owned.agent);
-    jsonResponse(res, 200, { device: sanitizeAgent(revoked) }, addNoStore());
+    jsonResponse(res, 200, { device: this.deps.agentHandler.describeAgent(revoked) }, addNoStore());
   }
 
   private async handleApiRemoveDevice(

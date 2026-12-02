@@ -101,6 +101,10 @@ export class AgentExecutor {
     private readonly privateKeyPem: string,
   ) {}
 
+  get appliedPolicy(): AgentPolicy {
+    return this.policy;
+  }
+
   updatePolicy(policy: AgentPolicy): void {
     if (!policy.capabilities["shell.exec"]) this.processes.stopAll();
     this.policy = policy;

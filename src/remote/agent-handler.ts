@@ -1,6 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { AgentConnectionLifecycle } from "./agent-connection-lifecycle.js";
+import { AgentPolicyEvidence } from "./agent-policy-evidence.js";
 import { createAgentReadyProof } from "./agent-ready-proof.js";
 import { nowIso, randomToken, signEnvelope, verifyEnvelope } from "./crypto.js";
 import {
@@ -9,6 +10,7 @@ import {
   pruneNonceWindow,
   hasSeenNonce,
   rememberNonce,
+  sanitizeAgent,
 } from "./http-util.js";
 import { RemoteStore } from "./store.js";
 import { parseActionResultEnvelope, parseAgentHelloEnvelope } from "./schemas.js";
@@ -28,6 +30,7 @@ export interface AgentConnection {
   agent: RemoteAgentRecord;
   connection: WebSocketConnection;
   seenNonces: Map<string, number>;
+  policyEvidence?: AgentPolicyEvidence;
 }
 
 export interface PendingAction {
@@ -122,6 +125,10 @@ export class AgentWebSocketHandler {
       this.lifecycle.closeConnection(connection, 1008, "agent hello required");
       return;
     }
+    if (payload.type === "policy.applied") {
+      this.handlePolicyApplied(connection, payload);
+      return;
+    }
     if (payload.type === "action.result") {
       await this.handleActionResult(connection, parseActionResultEnvelope(payload));
       return;
@@ -211,7 +218,8 @@ export class AgentWebSocketHandler {
 
     const seenNonces = new Map<string, number>();
     rememberNonce(seenNonces, hello.nonce, now);
-    this.agentConnections.set(agent.id, { agent, connection, seenNonces });
+    const policyEvidence = new AgentPolicyEvidence(agent.id, hello.nonce, agent.publicKey);
+    this.agentConnections.set(agent.id, { agent, connection, seenNonces, policyEvidence });
     this.lifecycle.markAuthenticated(connection, agent.id);
     this.replaceExistingConnection(existingConnection, agent);
 
@@ -243,6 +251,7 @@ export class AgentWebSocketHandler {
       agent_id: agent.id,
       policy: agent.policy,
       ready_proof: createAgentReadyProof(hello, this.controlPlaneSigningKey),
+      policy_challenge: policyEvidence.challenge(agent.policy, this.controlPlaneSigningKey),
     });
   }
 
@@ -262,6 +271,47 @@ export class AgentWebSocketHandler {
       this.controlPlaneSigningKey,
     );
     connection.sendJson(envelope);
+    const live = this.agentConnections.get(agent.id);
+    const evidence = this.livePolicyEvidence(agent);
+    // A valid acknowledgement proves protocol support. Never send a new
+    // standalone message to a legacy agent that cannot understand it.
+    if (live?.connection === connection && evidence?.hasAcknowledged) {
+      connection.sendJson(evidence.challenge(agent.policy, this.controlPlaneSigningKey));
+    }
+  }
+
+  private livePolicyEvidence(agent: RemoteAgentRecord): AgentPolicyEvidence | undefined {
+    const live = this.agentConnections.get(agent.id);
+    if (
+      agent.status === "revoked" ||
+      !live?.connection.isOpen ||
+      !agent.publicKey ||
+      live.agent.publicKey !== agent.publicKey
+    )
+      return undefined;
+    return live.policyEvidence;
+  }
+
+  private handlePolicyApplied(
+    connection: WebSocketConnection,
+    payload: Record<string, unknown>,
+  ): void {
+    if (typeof payload.agent_id !== "string") return;
+    const agent = this.store.getAgent(payload.agent_id);
+    if (!agent || this.agentConnections.get(agent.id)?.connection !== connection) return;
+    const evidence = this.livePolicyEvidence(agent);
+    if (!evidence) return;
+    const targetsCurrent = evidence.challengeTargets(agent.policy);
+    if (!evidence.accept(payload)) return;
+    // A configuration update may have raced the first acknowledgement.
+    // Request proof of the current policy once support is established.
+    if (!targetsCurrent) {
+      connection.sendJson(evidence.challenge(agent.policy, this.controlPlaneSigningKey));
+    }
+  }
+
+  describeAgent(agent: RemoteAgentRecord): Record<string, unknown> {
+    return sanitizeAgent(agent, this.livePolicyEvidence(agent)?.status(agent.policy));
   }
 
   private isStaleHello(hello: AgentHelloEnvelope): boolean {

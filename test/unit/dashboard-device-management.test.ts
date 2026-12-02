@@ -110,6 +110,22 @@ describe("device management browser workflow", () => {
     expect(f.context.devicesError).toBe("unavailable");
   });
 
+  test("distinguishes a saved permission profile from verified application", async () => {
+    const f = fixture();
+    const device = { ...sample, profile: "operations", policy_application_state: "pending" };
+    f.fetch.mockResolvedValueOnce(response({ device }));
+    f.fetch.mockResolvedValueOnce(response({ devices: [device] }));
+    await f.run<Promise<void>>("changePolicy('agt_sample', 'operations')");
+    expect(f.context.deviceNotice).toBe(
+      "Permission profile saved on the server. Device application is not yet verified.",
+    );
+    const verified = { ...device, policy_application_state: "applied" };
+    f.fetch.mockResolvedValueOnce(response({ device: verified }));
+    f.fetch.mockResolvedValueOnce(response({ devices: [verified] }));
+    await f.run<Promise<void>>("changePolicy('agt_sample', 'operations')");
+    expect(f.context.deviceNotice).toBe("Permission profile updated and verified on the device.");
+  });
+
   test("locks duplicate confirmation while a request is pending", async () => {
     const f = fixture();
     f.run("removeDevice('agt_sample')");

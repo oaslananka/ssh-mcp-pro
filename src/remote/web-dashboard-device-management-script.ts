@@ -132,7 +132,9 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
         if (!res.ok) throw new Error('Request failed (HTTP ' + res.status + ').');
         const detail = await res.json();
         if (detail.device?.id !== id || detail.device.profile !== profile) throw new Error('The server did not confirm the profile.');
-        deviceNotice = 'Permission profile updated.';
+        deviceNotice = detail.device.policy_application_state === 'applied'
+          ? 'Permission profile updated and verified on the device.'
+          : 'Permission profile saved on the server. Device application is not yet verified.';
       } catch (e) {
         deviceNotice = 'Could not confirm the permission change. ' + e.message;
       }

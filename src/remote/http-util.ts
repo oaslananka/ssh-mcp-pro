@@ -184,7 +184,10 @@ export function scopeList(scope: string): RemoteScope[] {
   return scopes.length > 0 ? scopes : ["hosts:read", "agents:read", "status:read", "logs:read"];
 }
 
-export function sanitizeAgent(agent: RemoteAgentRecord): Record<string, unknown> {
+export function sanitizeAgent(
+  agent: RemoteAgentRecord,
+  application?: import("./agent-policy-evidence.js").AppliedPolicyStatus,
+): Record<string, unknown> {
   const serverVersion = installedPackageVersion();
   const host = agent.hostMetadata;
   const agentVersion = host?.agentVersion;
@@ -194,6 +197,8 @@ export function sanitizeAgent(agent: RemoteAgentRecord): Record<string, unknown>
     status: agent.status,
     profile: agent.profile,
     policy_version: agent.policyVersion,
+    applied_policy_version: application?.appliedVersion ?? null,
+    policy_application_state: application?.state ?? "unknown",
     agent_version: agentVersion,
     server_version: serverVersion,
     agent_update_status: compareAgentVersion(agentVersion, serverVersion),

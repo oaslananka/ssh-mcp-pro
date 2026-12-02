@@ -329,13 +329,21 @@ its ready acknowledgement. An agent running the strict policy-version check
 rejects requests for any version it has not applied. The unsigned ready
 message itself never authorizes a policy change.
 
-Upgrade the control plane first, then the agents, before relying on this
-reconnect protection across a mixed-version fleet. The dashboard version is
-the server's configured version, not an acknowledgement that a particular
-agent saved it. Confirm the agent's local policy and activity log; an
-already-current agent can reject a resent snapshot as not newer without
-changing its policy. If the versions differ, investigate and reconnect the
-agent rather than increasing permissions to make an action work.
+Upgrade the control plane first, then the agents. The dashboard distinguishes
+the configured policy version from the last signed report of the policy
+actually loaded by the agent. **Verified applied** means both the version and
+the policy digest match on the current authenticated connection. **Not yet
+verified** means the last report differs; **Application unknown** means no
+valid report is available (including offline or older agents). Reconnection
+requires fresh evidence. The API and \`list_agents\` report
+\`policy_version\`, \`applied_policy_version\` (null if unknown), and
+\`policy_application_state\` (\`applied\`, \`pending\`, or \`unknown\`).
+
+An older agent can continue using its existing signed update protocol, but
+cannot prove application to the server. Check the local activity log, update
+or reconnect the agent if needed; do not increase permissions to make an
+action work. An already-current agent may reject a resent snapshot as not
+newer without changing its policy.
 
 > Do not edit `data/sshautomator.db` directly to change capabilities. The
 > database is an implementation detail; the API and tools are the supported

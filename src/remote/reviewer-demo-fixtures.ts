@@ -63,7 +63,7 @@ export function reviewerDemoToolResult(
   }
   if (tool === "list_agents") {
     return {
-      agents: SAMPLE_AGENTS.map(sanitizeAgent),
+      agents: SAMPLE_AGENTS.map((agent) => sanitizeAgent(agent)),
       sample_data: true,
       source: "synthetic",
     };

@@ -41,6 +41,9 @@ export class AgentReadyTracker {
     this.hello = hello;
     this.verified = false;
   }
+  get helloNonce(): string | undefined {
+    return this.hello?.nonce;
+  }
   accept(value: unknown): "verified" | "legacy" | "rejected" | "duplicate" {
     if (!this.hello) return "rejected";
     if (value === undefined) return this.verified ? "duplicate" : "legacy";

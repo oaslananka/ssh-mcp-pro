@@ -6,6 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { AgentReadyTracker } from "../../src/remote/agent-ready-proof.js";
+import { createAppliedPolicyAck } from "../../src/remote/agent-policy-evidence.js";
 import { AgentExecutor, defaultHostMetadata } from "../../src/remote/agent-executor.js";
 import {
   generateEd25519PemKeyPair,
@@ -187,6 +189,20 @@ function signedHello(
   };
   hello.signature = signEnvelope(hello as unknown as Record<string, unknown>, privateKeyPem);
   return hello;
+}
+
+/** Verify the signed ready proof or the complete signed control message before
+ * dispatching any fixture message. The policy challenge has its own signature. */
+function verifyFixtureMessage(message: Record<string, unknown>, serverKey: string): void {
+  const signed = message.type === "agent.ready" ? message.ready_proof : message;
+  if (
+    !signed ||
+    typeof signed !== "object" ||
+    Array.isArray(signed) ||
+    !verifyEnvelope(signed as Record<string, unknown>, serverKey)
+  ) {
+    throw new Error("Fixture received an unauthenticated control-plane message");
+  }
 }
 
 function connectAgent(
@@ -375,6 +391,7 @@ describe("remote control plane and outbound agent flow", () => {
       await new Promise<void>((resolve, reject) => {
         const ws = new (wsCtor())(String(enrollResponse.websocket_url));
         const timeout = setTimeout(() => reject(new Error("agent connection timed out")), 5000);
+        let helloNonce = "";
         ws.onopen = () => {
           const hello: AgentHelloEnvelope = {
             type: "agent.hello",
@@ -392,22 +409,30 @@ describe("remote control plane and outbound agent flow", () => {
             hello as unknown as Record<string, unknown>,
             agentKeys.privateKeyPem,
           );
+          helloNonce = hello.nonce;
           ws.send(JSON.stringify(hello));
         };
         ws.onmessage = (event) => {
           void (async () => {
             const payload = JSON.parse(String(event.data)) as Record<string, unknown>;
-            if (payload.type === "agent.ready") {
+            verifyFixtureMessage(payload, controlPlanePublicKey);
+            if (payload.type === "agent.ready" || payload.type === "policy.challenge") {
+              const ack = createAppliedPolicyAck(
+                payload.type === "agent.ready" ? payload.policy_challenge : payload,
+                agentId,
+                helloNonce,
+                policy,
+                controlPlanePublicKey,
+                agentKeys.privateKeyPem,
+              );
+              if (!ack) throw new Error("Missing or invalid signed policy challenge");
+              ws.send(JSON.stringify(ack));
+              if (payload.type === "policy.challenge") return;
               clearTimeout(timeout);
               resolve();
               return;
             }
             const envelope = parseControlPlaneEnvelope(payload);
-            if (
-              !verifyEnvelope(envelope as unknown as Record<string, unknown>, controlPlanePublicKey)
-            ) {
-              throw new Error("control-plane envelope signature verification failed");
-            }
             if (envelope.type === "policy.update") {
               const update = envelope;
               policy = update.policy;
@@ -416,9 +441,26 @@ describe("remote control plane and outbound agent flow", () => {
             }
             const action = envelope;
             ws.send(JSON.stringify(await executor.execute(action)));
-          })().catch(reject);
+          })().catch((error) => {
+            ws.close();
+            clearTimeout(timeout);
+            reject(error);
+          });
         };
         ws.onerror = (error) => reject(new Error(String(error)));
+      });
+
+      const readPolicyState = async () =>
+        (
+          await jsonFetch(`${baseUrl}/api/agents/${agentId}`, {
+            headers: { Authorization: `Bearer ${accessToken}` },
+            expectedStatus: 200,
+          })
+        ).agent;
+      await expect.poll(readPolicyState).toMatchObject({
+        policy_version: 1,
+        applied_policy_version: 1,
+        policy_application_state: "applied",
       });
 
       const statusResult = await jsonFetch(`${baseUrl}/mcp`, {
@@ -456,11 +498,22 @@ describe("remote control plane and outbound agent flow", () => {
       expect(deniedShell.result).toBeUndefined();
       expect(JSON.stringify(deniedShell)).toContain("CAPABILITY_DENIED");
 
-      await jsonFetch(`${baseUrl}/api/agents/${agentId}/policy`, {
+      const policyChange = await jsonFetch(`${baseUrl}/api/agents/${agentId}/policy`, {
         method: "PATCH",
         headers: { Authorization: `Bearer ${accessToken}` },
         body: JSON.stringify({ policy: { profile: "full-admin" } }),
         expectedStatus: 200,
+      });
+
+      expect(policyChange.agent).toMatchObject({
+        policy_version: 2,
+        applied_policy_version: 1,
+        policy_application_state: "pending",
+      });
+      await expect.poll(readPolicyState).toMatchObject({
+        policy_version: 2,
+        applied_policy_version: 2,
+        policy_application_state: "applied",
       });
 
       let allowedShell: Record<string, unknown> | undefined;
@@ -523,8 +576,8 @@ describe("remote control plane and outbound agent flow", () => {
       expect(revokedResult.result).toBeUndefined();
       expect(JSON.stringify(revokedResult)).toContain("AGENT_NOT_FOUND");
     } finally {
-      await new Promise<void>((resolve) => server.close(() => resolve()));
       controlPlane.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   }, 30_000);
 
@@ -626,7 +679,11 @@ describe("remote control plane and outbound agent flow", () => {
         headers: { Authorization: `Bearer ${accessToken}` },
         expectedStatus: 200,
       });
-      expect((current.agent as Record<string, unknown>).status).toBe("online");
+      expect(current.agent).toMatchObject({
+        status: "online",
+        policy_application_state: "unknown",
+        applied_policy_version: null,
+      });
 
       await new Promise<void>((resolve, reject) => {
         const timeout = setTimeout(
@@ -657,6 +714,256 @@ describe("remote control plane and outbound agent flow", () => {
       controlPlane.close();
     }
   }, 30_000);
+  test("isolates independent OAuth clients and accounts with signed actions, revocation and fresh reconnect evidence", async () => {
+    const { baseUrl, controlPlane, server } = await startHarness();
+    const sockets: RuntimeWebSocket[] = [];
+    const executors: AgentExecutor[] = [];
+    const owner = "github:169144131";
+    const otherOwner = "github:169144132";
+    const scope = "agents:read agents:admin status:read shell:exec";
+    try {
+      async function register(userId: string, scopes: string) {
+        const before = new Set(
+          controlPlane.store.listUserOAuthConnections(userId).map((c) => c.id),
+        );
+        const token = await issueTestAccessToken(baseUrl, scopes);
+        const connection = controlPlane.store
+          .listUserOAuthConnections(userId)
+          .find((c) => !before.has(c.id));
+        expect(connection).toBeDefined();
+        return { headers: { Authorization: `Bearer ${token}` }, connection: connection! };
+      }
+      const a = await register(owner, scope);
+      const b = await register(owner, "agents:read agents:admin status:read");
+      process.env.SSHAUTOMATOR_TEST_GITHUB_ID = "169144132";
+      process.env.SSHAUTOMATOR_TEST_GITHUB_LOGIN = "other-fixture";
+      const c = await register(otherOwner, scope);
+      expect(
+        new Set([a.connection.clientId, b.connection.clientId, c.connection.clientId]).size,
+      ).toBe(3);
+      async function enroll(headers: Record<string, string>, alias: string, profile: string) {
+        const enrollment = await jsonFetch(`${baseUrl}/api/agents/enrollment-tokens`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ alias, requested_profile: profile }),
+          expectedStatus: 201,
+        });
+        const keys = generateEd25519PemKeyPair();
+        const response = await jsonFetch(`${baseUrl}/api/agents/enroll`, {
+          method: "POST",
+          body: JSON.stringify({
+            token: String(enrollment.enrollment_token),
+            public_key: keys.publicKeyPem,
+            host: defaultHostMetadata(),
+          }),
+          expectedStatus: 200,
+        });
+        return {
+          keys,
+          id: String(response.agent_id),
+          url: String(response.websocket_url),
+          policy: response.policy as AgentPolicy,
+          serverKey: String(response.control_plane_public_key),
+        };
+      }
+      const first = await enroll(a.headers, "first-fixture", "read-only");
+      const second = await enroll(b.headers, "second-fixture", "full-admin");
+      const third = await enroll(c.headers, "third-fixture", "read-only");
+      const list = (headers: Record<string, string>) =>
+        jsonFetch(`${baseUrl}/api/agents`, { headers, expectedStatus: 200 });
+      expect((await list(a.headers)).agents).toEqual([]);
+      expect((await list(b.headers)).agents).toEqual([]);
+      expect((await list(c.headers)).agents).toEqual([]);
+      controlPlane.store.setOAuthConnectionDevices(owner, a.connection.id, [first.id], nowIso());
+      controlPlane.store.setOAuthConnectionDevices(owner, b.connection.id, [second.id], nowIso());
+      controlPlane.store.setOAuthConnectionDevices(
+        otherOwner,
+        c.connection.id,
+        [third.id],
+        nowIso(),
+      );
+      expect(() =>
+        controlPlane.store.setOAuthConnectionDevices(owner, b.connection.id, [third.id], nowIso()),
+      ).toThrow();
+
+      async function open(device: typeof first, acknowledge: boolean) {
+        const socket = new (wsCtor())(device.url);
+        sockets.push(socket);
+        const executor = new AgentExecutor(device.policy, device.keys.privateKeyPem);
+        executors.push(executor);
+        const hello = signedHello(device.id, device.keys.privateKeyPem, device.policy);
+        let ack: ReturnType<typeof createAppliedPolicyAck> = null;
+        let dispatched = 0;
+        await new Promise<void>((resolve, reject) => {
+          const timeout = setTimeout(() => reject(new Error("Fixture handshake timed out")), 5000);
+          socket.onopen = () => socket.send(JSON.stringify(hello));
+          socket.onerror = (error) => {
+            clearTimeout(timeout);
+            reject(new Error(String(error)));
+          };
+          const readiness = new AgentReadyTracker(device.serverKey);
+          readiness.recordHello(hello);
+          // Separate the handshake from action dispatch. After verified readiness,
+          // every incoming message must be a complete signed action for this device.
+          socket.onmessage = (event) => {
+            try {
+              const message = JSON.parse(String(event.data)) as Record<string, unknown>;
+              if (
+                message.type !== "agent.ready" ||
+                readiness.accept(message.ready_proof) !== "verified"
+              ) {
+                throw new Error("Invalid fixture readiness proof");
+              }
+              ack = createAppliedPolicyAck(
+                message.policy_challenge,
+                device.id,
+                hello.nonce,
+                executor.appliedPolicy,
+                device.serverKey,
+                device.keys.privateKeyPem,
+              );
+              if (!ack) throw new Error("Invalid fixture policy challenge");
+              socket.onmessage = (actionEvent) => {
+                void (async () => {
+                  const message = JSON.parse(String(actionEvent.data)) as Record<string, unknown>;
+                  if (!verifyEnvelope(message, device.serverKey)) {
+                    throw new Error("Invalid action signature");
+                  }
+                  const envelope = parseControlPlaneEnvelope(message);
+                  if (envelope.type !== "action.request" || envelope.agent_id !== device.id) {
+                    throw new Error("Unexpected fixture action");
+                  }
+                  dispatched++;
+                  const result = await executor.execute(envelope);
+                  expect(
+                    verifyEnvelope(
+                      result as unknown as Record<string, unknown>,
+                      device.keys.publicKeyPem,
+                    ),
+                  ).toBe(true);
+                  socket.send(JSON.stringify(result));
+                })().catch((error) => {
+                  reject(error);
+                  socket.close();
+                });
+              };
+              if (acknowledge) socket.send(JSON.stringify(ack));
+              clearTimeout(timeout);
+              resolve();
+            } catch (error) {
+              clearTimeout(timeout);
+              reject(error);
+              socket.close();
+            }
+          };
+        });
+        return { socket, ack: () => ack, dispatched: () => dispatched };
+      }
+      const one = await open(first, true);
+      const two = await open(second, true);
+      const three = await open(third, true);
+      const state = async (headers: Record<string, string>, agentId: string) =>
+        (await jsonFetch(`${baseUrl}/api/agents/${agentId}`, { headers, expectedStatus: 200 }))
+          .agent;
+      for (const [client, device] of [
+        [a, first],
+        [b, second],
+        [c, third],
+      ] as const) {
+        await expect
+          .poll(() => state(client.headers, device.id))
+          .toMatchObject({ policy_application_state: "applied" });
+        expect((await list(client.headers)).agents).toEqual([
+          expect.objectContaining({ id: device.id }),
+        ]);
+      }
+      const call = (headers: Record<string, string>, agentId: string, tool = "get_system_status") =>
+        jsonFetch(`${baseUrl}/mcp`, {
+          method: "POST",
+          headers,
+          expectedStatus: 200,
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "tools/call",
+            params: {
+              name: tool,
+              arguments: {
+                agent_id_or_alias: agentId,
+                ...(tool === "run_shell" ? { command: "node --version" } : {}),
+              },
+            },
+          }),
+        });
+      expect((await call(a.headers, first.id)).result).toBeDefined();
+      expect((await call(b.headers, second.id)).result).toBeDefined();
+      expect((await call(c.headers, third.id)).result).toBeDefined();
+      for (const [client, target] of [
+        [a, second],
+        [b, first],
+        [a, third],
+        [c, second],
+      ] as const) {
+        await jsonFetch(`${baseUrl}/api/agents/${target.id}`, {
+          headers: client.headers,
+          expectedStatus: 404,
+        });
+        expect(JSON.stringify(await call(client.headers, target.id))).toContain("AGENT_NOT_FOUND");
+      }
+      expect(JSON.stringify(await call(a.headers, first.id, "run_shell"))).toContain(
+        "CAPABILITY_DENIED",
+      );
+      expect(JSON.stringify(await call(b.headers, second.id, "run_shell"))).toContain(
+        "INVALID_SCOPE",
+      );
+      expect([one.dispatched(), two.dispatched(), three.dispatched()]).toEqual([1, 1, 1]);
+
+      // A previous connection's valid acknowledgement cannot certify the replacement.
+      const oldAck = two.ack();
+      const replacement = await open(second, false);
+      await expect
+        .poll(() => state(b.headers, second.id))
+        .toMatchObject({
+          status: "online",
+          policy_application_state: "unknown",
+          applied_policy_version: null,
+        });
+      replacement.socket.send(JSON.stringify(oldAck));
+      // A completed signed action is an ordering barrier on the same socket.
+      expect((await call(b.headers, second.id)).result).toBeDefined();
+      expect(await state(b.headers, second.id)).toMatchObject({
+        policy_application_state: "unknown",
+      });
+      replacement.socket.send(JSON.stringify(replacement.ack()));
+      await expect
+        .poll(() => state(b.headers, second.id))
+        .toMatchObject({ policy_application_state: "applied" });
+      expect((await call(b.headers, second.id)).result).toBeDefined();
+      expect(replacement.dispatched()).toBe(2);
+      expect(controlPlane.store.revokeOAuthConnection(owner, a.connection.id, nowIso())).toBe(true);
+      await jsonFetch(`${baseUrl}/api/agents`, { headers: a.headers, expectedStatus: 401 });
+      await jsonFetch(`${baseUrl}/mcp`, {
+        headers: a.headers,
+        method: "POST",
+        expectedStatus: 401,
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "get_system_status", arguments: { agent_id_or_alias: first.id } },
+        }),
+      });
+      expect(one.dispatched()).toBe(1);
+      expect((await call(b.headers, second.id)).result).toBeDefined();
+      expect(replacement.dispatched()).toBe(3);
+    } finally {
+      for (const socket of sockets) socket.close();
+      for (const executor of executors) executor.dispose();
+      controlPlane.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }, 15_000);
+
   test.each(["legacy", "modern"] as const)(
     "reports an interrupted action to a %s MCP client",
     async (transportKind) => {
