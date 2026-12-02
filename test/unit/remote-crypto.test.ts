@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { SignJWT } from "jose";
@@ -131,6 +131,42 @@ describe("remote crypto helpers", () => {
     expect(principal.capabilities).toEqual(
       expect.arrayContaining(["hosts.read", "agents.read", "system.read"]),
     );
+  });
+
+  test("rejects signed access tokens missing any required claim", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "ssh-mcp-required-claims-"));
+    try {
+      const config = testConfig(dir);
+      const keyPair = await loadJwtKeyPair(config.jwtSigningKeyPath);
+      const now = Math.floor(Date.now() / 1000);
+      const claims = {
+        iss: config.publicBaseUrl,
+        aud: config.mcpResourceUrl,
+        exp: now + 300,
+        iat: now,
+        sub: "github:synthetic-test",
+        jti: "synthetic-token-id",
+        scope: "hosts:read",
+      };
+      const sign = (payload: Record<string, unknown>) =>
+        new SignJWT(payload).setProtectedHeader({ alg: "EdDSA" }).sign(keyPair.privateKey);
+
+      const validToken = await sign(claims);
+      await expect(
+        verifyRemoteAccessToken(`Bearer ${validToken}`, config, keyPair),
+      ).resolves.toMatchObject({ userId: claims.sub, tokenId: claims.jti });
+
+      for (const claim of ["iss", "aud", "exp", "iat", "sub", "jti"] as const) {
+        const incomplete: Partial<typeof claims> = { ...claims };
+        delete incomplete[claim];
+        const token = await sign(incomplete);
+        await expect(
+          verifyRemoteAccessToken(`Bearer ${token}`, config, keyPair),
+        ).rejects.toMatchObject({ code: "ERR_JWT_CLAIM_VALIDATION_FAILED", claim });
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("rejects non-scalar GitHub identity claims in signed JWTs", async () => {
