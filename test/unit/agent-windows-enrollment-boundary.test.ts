@@ -52,10 +52,10 @@ test("checks the new directory and files using noninteractive native processes w
       windowsHide: true,
     });
   }
-  expect(JSON.parse(native.exec.mock.calls[1]![2].env.SSH_MCP_PRIVATE_PATHS)).toEqual([
+  expect(native.exec.mock.calls[1]![2].env.SSH_MCP_PRIVATE_PATHS.split("\n")).toEqual([
     join(root, "agent"),
   ]);
-  expect(JSON.parse(native.exec.mock.calls[3]![2].env.SSH_MCP_PRIVATE_PATHS)).toEqual([
+  expect(native.exec.mock.calls[3]![2].env.SSH_MCP_PRIVATE_PATHS.split("\n")).toEqual([
     join(root, "agent"),
     key,
     config,
@@ -107,6 +107,32 @@ test.each([undefined, "relative"])(
     );
     expect(() => assertPrivateSupervisorPaths([{ path: root, kind: "directory" }])).toThrow(
       "Windows system directory unavailable",
+    );
+    expect(native.exec).not.toHaveBeenCalled();
+  },
+);
+
+test("passes literal Unicode paths as data without loading PowerShell utility modules", () => {
+  const file = join(root, "Türkçe & [fixture] ' file.json");
+  writeFileSync(file, "fixture", { mode: 0o600 });
+  assertPrivateSupervisorPaths([
+    { path: root, kind: "directory" },
+    { path: file, kind: "file" },
+  ]);
+  const [, args, options] = native.exec.mock.calls[0]!;
+  expect(args[4]).toContain("$PSModuleAutoLoadingPreference='None'");
+  expect(args[4]).not.toContain("ConvertFrom-Json");
+  expect(args[4]).not.toContain(file);
+  expect(options.env.SSH_MCP_PRIVATE_PATHS.split("\n")).toEqual([root, file]);
+});
+
+test.skipIf(process.platform === "win32")(
+  "rejects ambiguous path delimiters before invoking native verification",
+  () => {
+    const file = join(root, "invalid\npath");
+    writeFileSync(file, "fixture", { mode: 0o600 });
+    expect(() => assertPrivateSupervisorPaths([{ path: file, kind: "file" }])).toThrow(
+      "Invalid Windows ACL path",
     );
     expect(native.exec).not.toHaveBeenCalled();
   },

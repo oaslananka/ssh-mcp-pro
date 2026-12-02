@@ -37,7 +37,7 @@ test.skipIf(process.platform === "win32")(
 test("agent enrollment prepares a private signing key directory", () => {
   const root = mkdtempSync(join(realpathSync.native(tmpdir()), "ssh-enrollment-storage-"));
   try {
-    const dir = join(root, ".sshautomator");
+    const dir = join(root, "private Türkçe & [fixture] ' storage");
     const config = join(dir, "agent.json");
     const key = join(dir, "agent-ed25519.json");
     const pair = prepareAgentEnrollmentKey(config, key);
