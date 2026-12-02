@@ -1824,6 +1824,36 @@ describe("remote control plane remote-agent contracts", () => {
     }
   });
 
+  test("rejects revocation without admin permission at the shared control-plane boundary", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "ssh-mcp-revocation-boundary-"));
+    const controlPlane = new RemoteControlPlane(testConfig(dir));
+    try {
+      await controlPlane.initialize();
+      const agent = agentRecord({ id: "agt_revoke_fixture", alias: "revoke-fixture" });
+      const harness = controlPlane as unknown as {
+        store: RemoteControlPlane["store"];
+        revokeAgent(principal: RemotePrincipal, agent: RemoteAgentRecord): RemoteAgentRecord;
+      };
+      harness.store.insertAgent(agent);
+
+      expect(() => harness.revokeAgent(principal(["hosts.read"]), agent)).toThrow(
+        expect.objectContaining({
+          code: "INVALID_SCOPE",
+          status: 403,
+          message: "agents:admin scope is required",
+        }),
+      );
+      expect(harness.store.getAgent(agent.id)).toMatchObject({
+        status: agent.status,
+        updatedAt: agent.updatedAt,
+      });
+      expect(harness.store.listAudit(agent.userId, agent.id, 10)).toEqual([]);
+    } finally {
+      controlPlane.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("rejects unauthorized remote tools and offline dispatches with safe errors", async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "sshautomator-control-plane-"));
     const controlPlane = new RemoteControlPlane(testConfig(dir));
@@ -1899,6 +1929,7 @@ describe("remote control plane remote-agent contracts", () => {
       ).rejects.toMatchObject({
         code: "INVALID_SCOPE",
         status: 403,
+        message: "Copy requires files.read and files.write",
       });
 
       // The extra read permission applies to copies, not all write operations.

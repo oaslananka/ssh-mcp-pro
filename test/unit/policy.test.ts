@@ -557,6 +557,23 @@ describe("PolicyEngine", () => {
     ).toEqual(expect.objectContaining({ allowed: true }));
   });
 
+  test("preserves bind-host deny rules when the optional allow list is empty", () => {
+    const engine = policy({
+      tunnelAllowBindHosts: [],
+      tunnelDenyBindHosts: ["0.0.0.0", "::"],
+    });
+
+    expect(engine.check({ action: "tunnel.local", localBindHost: "127.0.0.1" })).toMatchObject({
+      allowed: true,
+    });
+    for (const bindHost of ["0.0.0.0", "::"]) {
+      expect(engine.check({ action: "tunnel.local", localBindHost: bindHost })).toMatchObject({
+        allowed: false,
+        reason: expect.stringContaining("is denied by policy"),
+      });
+    }
+  });
+
   test("uses default destructive prefixes when no custom remote prefixes are configured", () => {
     const engine = policy({ pathAllowPrefixes: [], pathDenyPrefixes: [] });
 
