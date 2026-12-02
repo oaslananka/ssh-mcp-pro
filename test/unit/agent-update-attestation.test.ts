@@ -1,0 +1,126 @@
+import { describe, expect, test, vi } from "vitest";
+import { existsSync, readFileSync } from "node:fs";
+import {
+  verifyPublicReleaseAttestation,
+  captureVerifiedReleaseAttestation,
+  verifyRetainedReleaseAttestation,
+  type AttestationCommand,
+} from "../../src/remote/agent-update-attestation.js";
+
+const sourceSha = "a".repeat(40);
+const sha256 = "b".repeat(64);
+const api = "https://api.github.com/repos/oaslananka/ssh-mcp-pro/attestations/sha256:" + sha256;
+const bundle = { mediaType: "application/vnd.dev.sigstore.bundle.v0.3+json" };
+const verified = [
+  {
+    verificationResult: {
+      signature: {
+        certificate: {
+          sourceRepositoryIdentifier: "1283304039",
+          sourceRepositoryOwnerIdentifier: "285490571",
+        },
+      },
+    },
+  },
+];
+function fixture() {
+  const fetcher = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+    expect(String(url)).toBe(api);
+    expect(init?.redirect).toBe("error");
+    expect(new Headers(init?.headers).has("authorization")).toBe(false);
+    return Response.json({ attestations: [{ bundle }] });
+  });
+  const command = vi.fn<AttestationCommand>(async (args, env) => {
+    expect(env.GH_CONFIG_DIR).toBeTruthy();
+    expect(env.GH_TOKEN).toBeUndefined();
+    expect(env.GITHUB_TOKEN).toBeUndefined();
+    expect(env.GH_ENTERPRISE_TOKEN).toBeUndefined();
+    expect(env.GITHUB_ENTERPRISE_TOKEN).toBeUndefined();
+    expect(env.GH_PROMPT_DISABLED).toBe("1");
+    if (args[1] === "trusted-root") return '{"fixture":"independent root"}\n';
+    expect(args).toContain("--bundle");
+    expect(args).toContain("--custom-trusted-root");
+    expect(args).toContain("--deny-self-hosted-runners");
+    expect(args).toContain("--source-digest");
+    expect(args).toContain(sourceSha);
+    expect(args).toContain("refs/heads/main");
+    expect(args).toContain("oaslananka/ssh-mcp-pro/.github/workflows/release.yml");
+    expect(readFileSync(args[args.indexOf("--bundle") + 1]!, "utf8")).toContain(bundle.mediaType);
+    expect(readFileSync(args[args.indexOf("--custom-trusted-root") + 1]!, "utf8")).toContain(
+      "independent root",
+    );
+    return JSON.stringify(verified);
+  });
+  return { fetcher, command };
+}
+
+describe("credential-free public release attestations", () => {
+  test("uses independent trust roots and public bundles in an isolated configuration", async () => {
+    const f = fixture();
+    await verifyPublicReleaseAttestation("fixture.mjs", sha256, sourceSha, f.fetcher, f.command);
+    expect(f.fetcher).toHaveBeenCalledTimes(1);
+    expect(f.command).toHaveBeenCalledTimes(2);
+    expect(existsSync(f.command.mock.calls[0]![1].GH_CONFIG_DIR!)).toBe(false);
+  });
+  test("rejects a valid signature from a different repository identity", async () => {
+    const f = fixture();
+    f.command
+      .mockImplementationOnce(async () => "{}")
+      .mockResolvedValueOnce(
+        JSON.stringify([
+          {
+            verificationResult: {
+              signature: {
+                certificate: {
+                  sourceRepositoryIdentifier: "1",
+                  sourceRepositoryOwnerIdentifier: "285490571",
+                },
+              },
+            },
+          },
+        ]),
+      );
+    await expect(
+      verifyPublicReleaseAttestation("fixture.mjs", sha256, sourceSha, f.fetcher, f.command),
+    ).rejects.toThrow(/repository identity/i);
+  });
+  test("rejects missing attestations before invoking the verifier", async () => {
+    const f = fixture();
+    f.fetcher.mockResolvedValueOnce(Response.json({ attestations: [] }));
+    await expect(
+      verifyPublicReleaseAttestation("fixture.mjs", sha256, sourceSha, f.fetcher, f.command),
+    ).rejects.toThrow(/attestation/i);
+    expect(f.command).not.toHaveBeenCalled();
+  });
+  test("rejects a failed verifier and removes isolated temporary files", async () => {
+    const f = fixture();
+    f.command
+      .mockImplementationOnce(async () => "{}")
+      .mockRejectedValueOnce(new Error("fixture failure"));
+    await expect(
+      verifyPublicReleaseAttestation("fixture.mjs", sha256, sourceSha, f.fetcher, f.command),
+    ).rejects.toThrow(/fixture failure/i);
+    expect(existsSync(f.command.mock.calls[0]![1].GH_CONFIG_DIR!)).toBe(false);
+  });
+});
+
+test("retains verified evidence for a later offline cryptographic replay without fetching or reacquiring trust", async () => {
+  const f = fixture();
+  const snapshot = await captureVerifiedReleaseAttestation(
+    "fixture.mjs",
+    sha256,
+    sourceSha,
+    f.fetcher,
+    f.command,
+  );
+  expect(snapshot).toMatchObject({ sha256, sourceSha, schema: 1 });
+  const commandsBefore = f.command.mock.calls.length;
+  await verifyRetainedReleaseAttestation("fixture.mjs", sha256, sourceSha, snapshot, f.command);
+  expect(f.fetcher).toHaveBeenCalledTimes(1);
+  expect(f.command).toHaveBeenCalledTimes(commandsBefore + 1);
+  expect(f.command.mock.calls.at(-1)?.[0][1]).toBe("verify");
+  await expect(
+    verifyRetainedReleaseAttestation("fixture.mjs", "c".repeat(64), sourceSha, snapshot, f.command),
+  ).rejects.toThrow(/identity/i);
+  expect(f.command).toHaveBeenCalledTimes(commandsBefore + 1);
+});

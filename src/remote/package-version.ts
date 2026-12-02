@@ -1,9 +1,12 @@
 import { readFileSync } from "node:fs";
 
+declare const __SSH_MCP_AGENT_BUNDLE_VERSION__: string | undefined;
+
 let cachedVersion: string | undefined;
 
 /** Read the installed package, not the caller's npm lifecycle environment. */
 export function installedPackageVersion(): string {
+  if (typeof __SSH_MCP_AGENT_BUNDLE_VERSION__ === "string") return __SSH_MCP_AGENT_BUNDLE_VERSION__;
   if (cachedVersion !== undefined) return cachedVersion;
   try {
     const metadata = JSON.parse(
@@ -26,9 +29,22 @@ export type AgentUpdateStatus =
   "unknown" | "older_than_server" | "same_as_server" | "newer_than_server";
 
 function stableVersionParts(version: string | undefined): number[] | undefined {
-  if (!version || !/^(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})\.(0|[1-9]\d{0,8})$/u.test(version))
+  if (!version || version.length > 29) return undefined;
+  const parts = version.split(".");
+  if (parts.length !== 3) return undefined;
+  const values = parts.map(Number);
+  if (
+    values.some(
+      (value, index) =>
+        !Number.isSafeInteger(value) ||
+        value < 0 ||
+        value > 999_999_999 ||
+        String(value) !== parts[index],
+    )
+  ) {
     return undefined;
-  return version.split(".").map(Number);
+  }
+  return values;
 }
 
 /** This is a comparison with the deployed server, not the newest registry release. */

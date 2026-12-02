@@ -1,0 +1,358 @@
+import { createHash } from "node:crypto";
+import { lstatSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { z } from "zod";
+import { compareAgentVersion } from "./package-version.js";
+import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
+import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
+import {
+  createNativeMigrationRecord,
+  type MigrationPhase,
+} from "./agent-native-migration-record.js";
+import { verifyReconstructedLegacy } from "./agent-legacy-reconstruction.js";
+import { readLegacyPrivateFile } from "./agent-legacy-package-backup.js";
+import {
+  verifyPublicReleaseAttestation,
+  verifyRetainedReleaseAttestation,
+} from "./agent-update-attestation.js";
+import { windowsGhAttestationCommand } from "./agent-trusted-windows-tools.js";
+import { verifyStagedReference } from "./agent-supervisor-store.js";
+import { buildWindowsTaskHost, buildWindowsLegacyTaskHost } from "./agent-windows-supervisor.js";
+import {
+  createWindowsTaskController,
+  waitForWindowsReadiness,
+  type WindowsTaskAction,
+} from "./agent-windows-install.js";
+import {
+  createWindowsTaskMaintenance,
+  type WindowsTaskSnapshot,
+  type WindowsLegacyIdentity,
+} from "./agent-windows-task-maintenance.js";
+import { runWindowsMaintenance } from "./agent-windows-migration.js";
+import { setAutomaticUpdate } from "./agent-auto-update-preference.js";
+import type { StagedReference } from "./agent-update-journal.js";
+
+type Verify = typeof verifyPublicReleaseAttestation;
+const verifyWithWindowsGh: Verify = (file, sha, source, fetcher) =>
+  verifyPublicReleaseAttestation(file, sha, source, fetcher, windowsGhAttestationCommand);
+function sameAction(a: WindowsTaskAction, b: WindowsTaskAction): boolean {
+  return a.execute === b.execute && a.arguments === b.arguments;
+}
+function exists(path: string): boolean {
+  try {
+    lstatSync(path);
+    return true;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return false;
+    throw error;
+  }
+}
+function assertFresh(parent: string): void {
+  for (const path of [
+    "migration",
+    "updates/supervisor",
+    "windows-supervisor-state.json",
+    "windows-legacy-ready.json",
+  ])
+    if (exists(join(parent, path)))
+      throw new Error("Existing native migration or supervisor state requires explicit recovery");
+}
+function standardLegacy(config: string) {
+  if (!process.env.APPDATA || !process.env.SystemRoot)
+    throw new Error("Windows user environment unavailable");
+  if (config.toLowerCase() !== resolve(homedir(), ".sshautomator", "agent.json").toLowerCase())
+    throw new Error("Standard legacy task migration requires the default enrolled configuration");
+  const shim = join(process.env.APPDATA, "npm", "ssh-mcp-pro-agent.cmd");
+  if (/["%\r\n]/u.test(shim)) throw new Error("Unsupported legacy npm path");
+  const entry = join(dirname(shim), "node_modules", "ssh-mcp-pro", "dist", "agent-bin.js");
+  return {
+    action: { execute: "cmd.exe", arguments: '/d /s /c ""' + shim + '" run"' },
+    identity: { node: process.execPath, entry },
+  };
+}
+function assertLegacy(
+  snapshot: WindowsTaskSnapshot,
+  action: WindowsTaskAction,
+  identity: WindowsLegacyIdentity,
+  version: string,
+): void {
+  if (
+    snapshot.action.execute.toLowerCase() !== action.execute.toLowerCase() ||
+    snapshot.action.arguments !== action.arguments ||
+    !snapshot.enabled
+  )
+    throw new Error("Existing task is not the supported enabled legacy npm agent");
+  const metadata = z
+    .object({ name: z.literal("ssh-mcp-pro"), version: z.string() })
+    .parse(
+      JSON.parse(
+        readLegacyPrivateFile(
+          join(dirname(dirname(identity.entry)), "package.json"),
+          1024 * 1024,
+          false,
+        ).toString("utf8"),
+      ),
+    );
+  if (metadata.version !== version)
+    throw new Error("Requested legacy version does not match installed package");
+}
+export function inspectWindowsLegacyMigration(configPath: string, version: string) {
+  const config = resolve(configPath),
+    legacy = standardLegacy(config);
+  const snapshot = createWindowsTaskMaintenance().capture();
+  assertLegacy(snapshot, legacy.action, legacy.identity, version);
+  assertPrivateSupervisorPaths([
+    { path: dirname(config), kind: "directory" },
+    { path: config, kind: "file" },
+  ]);
+  assertFresh(dirname(config));
+  return { version, deviceId: readSupervisorEnrollment(config).deviceId, state: snapshot.state };
+}
+const legacyReadySchema = z.strictObject({
+  deviceId: z.string(),
+  hostPid: z.number().int().positive(),
+  jobName: z.string().regex(/^Local\\ssh-mcp-pro-[a-f0-9]{32}$/u),
+});
+type Controller = ReturnType<typeof createWindowsTaskController>;
+function isRunningLegacyTask(
+  task: ReturnType<Controller["inspect"]>,
+  action: WindowsTaskAction,
+  expectedPid?: number,
+): task is NonNullable<ReturnType<Controller["inspect"]>> {
+  return (
+    !!task &&
+    task.principalMatches &&
+    sameAction(task, action) &&
+    task.state === "Running" &&
+    task.enginePid !== 0 &&
+    (expectedPid === undefined || task.enginePid === expectedPid)
+  );
+}
+function legacyReady(
+  config: string,
+  deviceId: string,
+  action: WindowsTaskAction,
+  controller: Controller,
+): boolean {
+  const task = controller.inspect();
+  if (!isRunningLegacyTask(task, action)) return false;
+  const marker = join(dirname(config), "windows-legacy-ready.json");
+  if (!exists(marker)) return false;
+  assertPrivateSupervisorPaths([{ path: marker, kind: "file" }]);
+  const state = legacyReadySchema.parse(
+    JSON.parse(readLegacyPrivateFile(marker, 4096).toString("utf8")),
+  );
+  if (state.deviceId !== deviceId || state.hostPid !== task.enginePid) return false;
+  const job = controller.inspectJob(state.jobName);
+  const pids = new Set(job.pids);
+  if (job.flags !== 0x2000 || pids.size !== job.assigned || !pids.has(task.enginePid)) return false;
+  const workers = job.pids.filter(
+    (pid) => pid !== task.enginePid && !job.consolePids.includes(pid),
+  );
+  return workers.length === 1 && isRunningLegacyTask(controller.inspect(), action, task.enginePid);
+}
+interface MigrationOptions {
+  name?: string;
+  legacy?: { action: WindowsTaskAction; identity: WindowsLegacyIdentity };
+  verify?: Verify;
+  verifyFallbackAttestation?: typeof verifyRetainedReleaseAttestation;
+  scan?: () => void;
+  timeoutMs?: number;
+}
+/** Only the standard local task is exposed by the CLI. Alternate native
+ * fixture names and verifier injection are for isolated integration tests. */
+export async function migrateWindowsLegacyTask(
+  configPath: string,
+  legacyVersion: string,
+  baseline: StagedReference,
+  options: MigrationOptions = {},
+) {
+  const config = resolve(configPath),
+    parent = dirname(config),
+    backup = join(parent, "legacy-reconstruction");
+  assertPrivateSupervisorPaths([
+    { path: parent, kind: "directory" },
+    { path: config, kind: "file" },
+  ]);
+  assertFresh(parent);
+  const enrollment = readSupervisorEnrollment(config);
+  const controller = createWindowsTaskController(options.name);
+  const maintenance = createWindowsTaskMaintenance(options.name);
+  const legacy = options.legacy ?? standardLegacy(config);
+  const original = maintenance.capture();
+  assertLegacy(original, legacy.action, legacy.identity, legacyVersion);
+  const retained = verifyReconstructedLegacy(config);
+  if (
+    retained.version !== legacyVersion ||
+    !["same_as_server", "older_than_server"].includes(
+      compareAgentVersion(legacyVersion, baseline.version),
+    )
+  )
+    throw new Error(
+      "Verified Windows fallback does not match the legacy version or would downgrade",
+    );
+  const verify = options.verify ?? verifyWithWindowsGh;
+  const stage = await verifyStagedReference(config, baseline, verify);
+  const node = join(backup, "node.exe"),
+    entry = join(backup, "package", "node_modules", "ssh-mcp-pro", "dist", "agent-bin.js");
+  const trial = buildWindowsTaskHost(
+    node,
+    stage.runtimePath,
+    [enrollment.deviceId, baseline.version, baseline.sha256, baseline.sourceSha],
+    process.env.SystemRoot!,
+    config,
+  );
+  const fallback = buildWindowsLegacyTaskHost(
+    node,
+    entry,
+    config,
+    enrollment.deviceId,
+    process.env.SystemRoot!,
+  );
+  const fallbackDefinition = Buffer.from(JSON.stringify(fallback));
+  const scan = options.scan ?? controller.assertNoKnownAgents;
+  let record: ReturnType<typeof createNativeMigrationRecord> | undefined;
+  function assertEnrollment() {
+    if (
+      readSupervisorEnrollment(config, enrollment.deviceId).fingerprint !== enrollment.fingerprint
+    )
+      throw new Error("Enrollment changed during migration");
+  }
+  function current(action: WindowsTaskAction) {
+    const state = maintenance.capture();
+    if (!sameAction(state.action, action)) throw new Error("Native task selection changed");
+    return state;
+  }
+  function assertStopped() {
+    const state = maintenance.capture();
+    if (state.enabled || state.state !== "Disabled" || state.enginePid !== 0)
+      throw new Error("Native task stop not confirmed");
+    scan();
+  }
+  async function verifyFallback() {
+    assertEnrollment();
+    const verified = verifyReconstructedLegacy(config);
+    if (verified.sha256 !== retained.sha256) throw new Error("Verified Windows fallback changed");
+    const evidence = JSON.parse(
+      readLegacyPrivateFile(
+        join(backup, "package", "release-attestation.json"),
+        8 * 1024 * 1024,
+      ).toString("utf8"),
+    );
+    await (options.verifyFallbackAttestation ?? verifyRetainedReleaseAttestation)(
+      join(backup, "package", "release.tgz"),
+      retained.releaseSha256,
+      retained.sourceSha,
+      evidence,
+      windowsGhAttestationCommand,
+    );
+  }
+  async function verifyTrial() {
+    assertEnrollment();
+    const verified = await verifyStagedReference(config, baseline, verify);
+    if (verified.runtimePath !== stage.runtimePath)
+      throw new Error("Verified Windows stage changed");
+  }
+  const confirmTrial = async () => {
+    await waitForWindowsReadiness(
+      config,
+      enrollment.deviceId,
+      baseline,
+      trial,
+      controller,
+      options.timeoutMs,
+    );
+  };
+  try {
+    const migration = await runWindowsMaintenance(
+      {
+        async preflight() {
+          assertFresh(parent);
+          assertEnrollment();
+          const state = current(original.action);
+          if (
+            state.definitionSha256 !== original.definitionSha256 ||
+            state.enginePid !== original.enginePid
+          )
+            throw new Error("Legacy task changed during preparation");
+        },
+        async preserve() {
+          record = createNativeMigrationRecord(config, {
+            deviceId: enrollment.deviceId,
+            baseline,
+            legacy: {
+              platform: "windows-task",
+              definition: original.definition,
+              definitionSha256: original.definitionSha256,
+              enabled: original.enabled,
+              backupSha256: retained.sha256,
+              reconstructedFallback: {
+                definition: fallbackDefinition.toString("base64"),
+                definitionSha256: createHash("sha256").update(fallbackDefinition).digest("hex"),
+              },
+            },
+          });
+        },
+        async advance(phase: MigrationPhase) {
+          if (!record) throw new Error("Migration record unavailable");
+          record.advance(phase);
+        },
+        async stop(action) {
+          const state = current(action);
+          if (
+            sameAction(action, original.action) &&
+            state.enabled &&
+            state.definitionSha256 !== original.definitionSha256
+          )
+            throw new Error("Legacy task definition changed");
+          maintenance.stop(
+            state,
+            sameAction(action, original.action) ? legacy.identity : undefined,
+          );
+        },
+        async assertStopped() {
+          assertStopped();
+        },
+        async select(expected, action) {
+          assertStopped();
+          maintenance.replace(current(expected), action);
+        },
+        async start(action) {
+          assertStopped();
+          maintenance.start(current(action));
+        },
+        confirmTrial,
+        async confirmFallback() {
+          const end = Date.now() + (options.timeoutMs ?? 90_000);
+          while (Date.now() < end) {
+            if (legacyReady(config, enrollment.deviceId, fallback, controller)) return;
+            await delay(500);
+          }
+          throw new Error("Reconstructed legacy acknowledgement not confirmed");
+        },
+        verifyTrial,
+        verifyFallback,
+        async commit() {
+          await confirmTrial();
+          setAutomaticUpdate(config, true);
+        },
+        selected: () => maintenance.capture().action,
+      },
+      original.action,
+      trial,
+      fallback,
+    );
+    return {
+      migration,
+      deviceId: enrollment.deviceId,
+      baseline,
+      automaticUpdates: migration === "migrated",
+      fallback: "reconstructed" as const,
+      legacyReadiness: migration === "rolled_back" ? "legacy_acknowledgement" : "not_used",
+    };
+  } finally {
+    record?.close();
+  }
+}

@@ -78,7 +78,7 @@ export function ensurePemKeyPair(filePath: string): PemKeyPair {
       throw error;
     }
     const keyPair = generateEd25519PemKeyPair();
-    mkdirSync(path.dirname(filePath), { recursive: true });
+    mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
     writeFileSync(filePath, JSON.stringify(keyPair, null, 2), { mode: 0o600 });
     return keyPair;
   }

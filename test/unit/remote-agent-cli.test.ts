@@ -11,6 +11,7 @@ import {
   verifyEnvelope,
 } from "../../src/remote/crypto.js";
 import { createAgentPolicy } from "../../src/remote/policy.js";
+import { installedPackageVersion } from "../../src/remote/package-version.js";
 import type {
   ActionRequestEnvelope,
   AgentPolicy,
@@ -588,10 +589,11 @@ describe("remote agent CLI", () => {
     }
     (globalThis as { WebSocket?: unknown }).WebSocket = FakeWebSocket;
     const stdout = captureStdout();
+    const onVerifiedReady = vi.fn();
     let runPromise: Promise<void> | undefined;
     let socket: FakeWebSocket | undefined;
     try {
-      runPromise = runAgentCli(["run"]);
+      runPromise = runAgentCli(["run"], { onVerifiedReady });
       socket = FakeWebSocket.instances[0];
       expect(socket).toBeDefined();
       expect(socket?.url).toBe("wss://sshautomator.example/api/agents/connect");
@@ -620,6 +622,33 @@ describe("remote agent CLI", () => {
         data: JSON.stringify({ type: "agent.ready", agent_id: "agt_online" }),
       });
       await waitFor(() => stdout.read().includes("Agent connected: agt_online"));
+      expect(onVerifiedReady).not.toHaveBeenCalled();
+      const proof = {
+        type: "agent.ready.proof",
+        agent_id: "agt_online",
+        hello_nonce: hello.nonce,
+        agent_version: hello.agent_version,
+        issued_at: nowIso(),
+        signature: "",
+      };
+      proof.signature = signEnvelope(proof, controlPlaneKeys.privateKeyPem);
+      const stale = { ...proof, hello_nonce: "stale-hello-nonce-000" };
+      stale.signature = signEnvelope(stale, controlPlaneKeys.privateKeyPem);
+      const wrongVersion = { ...proof, agent_version: "999.0.0" };
+      wrongVersion.signature = signEnvelope(wrongVersion, controlPlaneKeys.privateKeyPem);
+      const forged = { ...proof, signature: "forged" };
+      for (const ready_proof of [stale, wrongVersion, forged]) {
+        socket?.onmessage?.({
+          data: JSON.stringify({ type: "agent.ready", agent_id: "agt_online", ready_proof }),
+        });
+      }
+      expect(onVerifiedReady).not.toHaveBeenCalled();
+      for (let index = 0; index < 2; index++) {
+        socket?.onmessage?.({
+          data: JSON.stringify({ type: "agent.ready", agent_id: "agt_online", ready_proof: proof }),
+        });
+      }
+      expect(onVerifiedReady).toHaveBeenCalledExactlyOnceWith(proof);
 
       const action: ActionRequestEnvelope = {
         type: "action.request",
@@ -924,4 +953,81 @@ describe("remote agent CLI", () => {
       stderr.restore();
     }
   });
+});
+
+describe("local agent update commands", () => {
+  test("stage rejects a release without a runtime before touching enrollment", async () => {
+    const config = agentConfigPath();
+    const original = "fixture identity";
+    writeFileSync(config, original);
+    const fetcher = vi.fn(async () =>
+      Response.json({
+        tag_name: "ssh-mcp-pro-v999.0.0",
+        draft: false,
+        prerelease: false,
+        published_at: "2026-11-29T00:00:00Z",
+        assets: [],
+      }),
+    );
+    globalThis.fetch = fetcher;
+    await expect(runAgentCli(["update", "stage"])).rejects.toThrow(/runtime release asset/i);
+    expect(readFileSync(config, "utf8")).toBe(original);
+    expect(existsSync(path.join(path.dirname(config), "updates"))).toBe(false);
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  test("reports stable release discovery without reading enrollment or activating an update", async () => {
+    const current = installedPackageVersion();
+    const version = "999.0.0";
+    const filename = "ssh-mcp-pro-" + version + ".tgz";
+    const original = captureStdout();
+    const fetcher = vi.fn(async (input: string | URL | Request) => {
+      const url = String(input);
+      if (url.endsWith("/releases/latest"))
+        return Response.json({
+          tag_name: "ssh-mcp-pro-v" + version,
+          draft: false,
+          prerelease: false,
+          published_at: "2026-11-29T00:00:00Z",
+          assets: [{ name: filename, digest: "sha256:" + "a".repeat(64), size: 1024 }],
+        });
+      if (url.endsWith("/git/ref/tags/ssh-mcp-pro-v" + version))
+        return Response.json({
+          ref: "refs/tags/ssh-mcp-pro-v" + version,
+          object: { type: "commit", sha: "a".repeat(40) },
+        });
+      return Response.json({
+        name: "ssh-mcp-pro",
+        version,
+        dist: {
+          integrity: "sha512-" + "A".repeat(86) + "==",
+          tarball: "https://registry.npmjs.org/ssh-mcp-pro/-/" + filename,
+        },
+      });
+    });
+    globalThis.fetch = fetcher;
+    try {
+      await runAgentCli(["update", "check"]);
+      expect(JSON.parse(original.read())).toMatchObject({
+        installedVersion: current,
+        offeredVersion: version,
+        status: "available",
+        packageProvenance: "not_verified",
+        activation: "not_performed",
+      });
+      expect(fetcher).toHaveBeenCalledTimes(3);
+    } finally {
+      original.restore();
+    }
+  });
+
+  test.each([["update"], ["update", "apply"], ["update", "check", "--force"]])(
+    "rejects unsupported update invocation without networking: %j",
+    async (...args) => {
+      const fetcher = vi.fn();
+      globalThis.fetch = fetcher;
+      await expect(runAgentCli(args)).rejects.toThrow(/Usage: ssh-mcp-pro-agent update/);
+      expect(fetcher).not.toHaveBeenCalled();
+    },
+  );
 });

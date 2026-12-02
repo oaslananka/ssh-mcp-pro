@@ -1391,6 +1391,16 @@ describe("remote control plane remote-agent contracts", () => {
           ensurePemKeyPair(config.controlPlaneSigningKeyPath).publicKeyPem,
         ),
       ).toBe(true);
+      const proof = messages[1]!.ready_proof as Record<string, unknown>;
+      expect(proof).toMatchObject({
+        type: "agent.ready.proof",
+        agent_id: agent.id,
+        hello_nonce: hello.nonce,
+        agent_version: hello.agent_version,
+      });
+      expect(
+        verifyEnvelope(proof, ensurePemKeyPair(config.controlPlaneSigningKeyPath).publicKeyPem),
+      ).toBe(true);
     } finally {
       controlPlane.close();
       rmSync(dir, { recursive: true, force: true });

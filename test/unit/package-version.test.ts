@@ -11,6 +11,11 @@ describe("installed agent version comparison", () => {
     ["1.0.0", "unknown", "unknown"],
     ["01.0.0", "1.0.0", "unknown"],
     ["1.0", "1.0.0", "unknown"],
+    ["1.0.0e1", "1.0.0", "unknown"],
+    ["1.0.-0", "1.0.0", "unknown"],
+    ["1.0. 0", "1.0.0", "unknown"],
+    ["1.0.1000000000", "1.0.0", "unknown"],
+    ["999999999.999999999.999999999", "999999999.999999999.999999999", "same_as_server"],
   ])("compares %s to %s as %s", (agent, server, expected) => {
     expect(compareAgentVersion(agent, server)).toBe(expected);
   });

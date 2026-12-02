@@ -37,6 +37,7 @@ param(
   [string]$Server = "http://127.0.0.1:3000",
   [string]$Token = "",
   [switch]$Browser,
+  [switch]$AutoUpdate,
   [string]$Alias = $env:COMPUTERNAME,
   [string]$Version = "latest",
   [string]$TaskName = "ssh-mcp-pro-agent"
@@ -59,8 +60,18 @@ $agentConfig = if ($env:SSHAUTOMATOR_AGENT_CONFIG) {
 } else {
   Join-Path $HOME ".sshautomator\agent.json"
 }
-if (-not $Token -and (Test-Path -LiteralPath $agentConfig)) {
+if (($AutoUpdate -or -not $Token) -and (Test-Path -LiteralPath $agentConfig)) {
   Die "This device is already enrolled. Use Recover connection in the dashboard to start the existing agent; do not re-enroll."
+}
+
+if ($AutoUpdate) {
+  if ($TaskName -ne "ssh-mcp-pro-agent") { Die "Automatic updates require the standard agent task name." }
+  if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
+    Die "An existing agent task requires maintenance migration; do not overwrite it."
+  }
+  if (-not (Get-Command gh.exe -CommandType Application -ErrorAction SilentlyContinue)) {
+    Die "Verified automatic updates require trusted GitHub CLI on PATH. Install it or choose manual setup."
+  }
 }
 
 $nodeBin = (Get-Command node.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
@@ -113,6 +124,14 @@ if ($Token) {
   & $agentCmd enroll --server $Server --browser --alias $Alias
 }
 if ($LASTEXITCODE -ne 0) { Die "enrollment failed" }
+
+if ($AutoUpdate) {
+  Write-Host "install-agent: preparing verified automatic update supervisor"
+  & $agentCmd update install-windows
+  if ($LASTEXITCODE -ne 0) { Die "Verified supervisor setup was not confirmed; enrollment is preserved." }
+  Write-Host "install-agent: connected; verified automatic stable updates enabled"
+  exit 0
+}
 
 # /d skips user AutoRun commands; /s ensures a quoted path survives /c.
 $taskArguments = '/d /s /c ""{0}" run"' -f $agentCmd

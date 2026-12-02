@@ -68,3 +68,18 @@ vulnerabilities, or successful hosted deployment. Hosted deployment also
 requires the independent recovery acceptance described in [Coolify deployment](../coolify.md).
 The [repository maturity report](../repo-maturity-report.md) is a historical
 audit snapshot, not the current release inventory.
+
+## Standalone agent runtime
+
+New releases built with the standalone runtime workflow include
+`ssh-mcp-pro-agent-<version>.mjs`, its SHA-256 checksum and the Sigstore
+attestation bundle. The runtime includes the agent's JavaScript dependencies
+from the frozen pnpm lockfile and their license notices; it requires a
+supported Node.js installation but does not resolve npm dependencies when
+launched. Its version is embedded at build time.
+
+The release workflow builds and attests the runtime before creating the
+release, then checks its bytes, exact source commit, main ref and release
+workflow before uploading it. This does not activate the runtime on any
+enrolled device. Do not use an unverified runtime or treat the standalone
+artifact as an automatic updater.

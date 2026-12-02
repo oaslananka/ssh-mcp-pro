@@ -1,5 +1,13 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -203,7 +211,7 @@ describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
         [
           'case "$1" in',
           '  prefix) [[ "${2:-}" == "-g" ]] || exit 11; printf "%s\\n" "$MOCK_NPM_PREFIX" ;;',
-          '  install) [[ "${2:-}" == "-g" ]] || exit 12; printf "installed\\n" >> "$MOCK_INSTALL_LOG" ;;',
+          '  install) [[ "${2:-}" == "-g" ]] || exit 12; printf "installed\\n" >> "$MOCK_INSTALL_LOG"; umask > "$MOCK_INSTALL_LOG.mask" ;;',
           "  *) exit 13 ;;",
           "esac",
         ].join("\n"),
@@ -273,67 +281,89 @@ describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
       };
     }
 
-    test("bootstraps user-local Node when an existing Node is missing or unusable, without root", () => {
-      const mock = setupInstaller(true);
-      try {
-        const localNode = path.join(mock.root, "private-node");
-        mkdirSync(localNode);
-        writeFileSync(
-          path.join(localNode, "node"),
-          '#!/usr/bin/env bash\nexec "' + process.execPath + '" "$@"\n',
-          { mode: 0o755 },
-        );
-        writeFileSync(
-          path.join(localNode, "npm"),
-          [
-            "#!/usr/bin/env bash",
-            'case "$1" in',
-            '  prefix) printf "%s\\n" "$MOCK_NPM_PREFIX" ;;',
-            '  install) printf "installed\\n" >> "$MOCK_INSTALL_LOG" ;;',
-            "  *) exit 13 ;;",
-            "esac",
-          ].join("\n") + "\n",
-          { mode: 0o755 },
-        );
-        const localScript = path.join(mock.root, "install-agent.sh");
-        writeFileSync(localScript, readFileSync(script, "utf8"));
-        writeFileSync(
-          path.join(mock.root, "bootstrap-node-lts.sh"),
-          'bootstrap_node_lts() { printf "%s\\n" "$MOCK_PRIVATE_NODE"; }\n',
-        );
-        const shadowNode = path.join(mock.root, "shims", "node");
-        writeFileSync(shadowNode, "#!/usr/bin/env bash\nexit 1\n", { mode: 0o755 });
+    test.each(["file", "stdin"])(
+      "bootstraps user-local Node from %s without root when Node is missing or unusable",
+      (source) => {
+        const mock = setupInstaller(true);
+        try {
+          const localNode = path.join(mock.root, "private-node");
+          mkdirSync(localNode);
+          writeFileSync(
+            path.join(localNode, "node"),
+            '#!/usr/bin/env bash\nexec "' + process.execPath + '" "$@"\n',
+            { mode: 0o755 },
+          );
+          writeFileSync(
+            path.join(localNode, "npm"),
+            [
+              "#!/usr/bin/env bash",
+              'case "$1" in',
+              '  prefix) printf "%s\\n" "$MOCK_NPM_PREFIX" ;;',
+              '  install) printf "installed\\n" >> "$MOCK_INSTALL_LOG"; umask > "$MOCK_INSTALL_LOG.mask" ;;',
+              "  *) exit 13 ;;",
+              "esac",
+            ].join("\n") + "\n",
+            { mode: 0o755 },
+          );
+          const localScript = path.join(mock.root, "install-agent.sh");
+          writeFileSync(localScript, readFileSync(script, "utf8"));
+          writeFileSync(
+            path.join(mock.root, "bootstrap-node-lts.sh"),
+            'bootstrap_node_lts() { printf "%s\\n" "$MOCK_PRIVATE_NODE"; }\n',
+          );
+          const shadowNode = path.join(mock.root, "shims", "node");
+          writeFileSync(shadowNode, "#!/usr/bin/env bash\nexit 1\n", { mode: 0o755 });
 
-        const result = spawnSync(
-          "bash",
-          [
-            localScript,
-            "--server",
-            "https://example.invalid",
-            "--token",
-            "placeholder",
-            "--alias",
-            "linux-test",
-          ],
-          {
-            encoding: "utf8",
-            timeout: 5_000,
-            env: { ...mock.env, MOCK_PRIVATE_NODE: path.join(localNode, "node") },
-          },
-        );
-        expect(result.status, result.stderr).toBe(0);
-        expect(readFileSync(mock.enrollLog, "utf8")).toContain("enroll --server");
-        expect(readFileSync(mock.serviceState, "utf8")).toBe("restarted\n");
-        expect(
-          readFileSync(
-            path.join(mock.home, ".config/systemd/user/ssh-mcp-pro-agent.service"),
-            "utf8",
-          ),
-        ).toContain(path.join(localNode, "node"));
-      } finally {
-        mock.cleanup();
-      }
-    });
+          const downloadLog = path.join(mock.root, "download.log");
+          stubFile(
+            path.join(mock.root, "shims", "curl"),
+            [
+              '[[ "${!#}" == "https://raw.githubusercontent.com/oaslananka/ssh-mcp-pro/main/scripts/bootstrap-node-lts.sh" ]] || exit 18',
+              'while [[ "$1" != "-o" ]]; do shift; done',
+              'cp "$MOCK_BOOTSTRAP_HELPER" "$2"',
+              'printf "downloaded\n" > "$MOCK_DOWNLOAD_LOG"',
+            ].join("\n"),
+          );
+          const result = spawnSync(
+            "bash",
+            [
+              ...(source === "file" ? [localScript] : ["-s", "--"]),
+              "--server",
+              "https://example.invalid",
+              "--token",
+              "placeholder",
+              "--alias",
+              "linux-test",
+            ],
+            {
+              encoding: "utf8",
+              timeout: 5_000,
+              cwd: mock.root,
+              input: source === "stdin" ? readFileSync(localScript, "utf8") : undefined,
+              env: {
+                ...mock.env,
+                MOCK_PRIVATE_NODE: path.join(localNode, "node"),
+                MOCK_BOOTSTRAP_HELPER: path.join(mock.root, "bootstrap-node-lts.sh"),
+                MOCK_DOWNLOAD_LOG: downloadLog,
+              },
+            },
+          );
+          expect(result.status, result.stderr).toBe(0);
+          expect(result.stderr).not.toContain("unbound variable");
+          expect(existsSync(downloadLog)).toBe(source === "stdin");
+          expect(readFileSync(mock.enrollLog, "utf8")).toContain("enroll --server");
+          expect(readFileSync(mock.serviceState, "utf8")).toBe("restarted\n");
+          expect(
+            readFileSync(
+              path.join(mock.home, ".config/systemd/user/ssh-mcp-pro-agent.service"),
+              "utf8",
+            ),
+          ).toContain(path.join(localNode, "node"));
+        } finally {
+          mock.cleanup();
+        }
+      },
+    );
 
     test("refuses browser enrollment of an existing identity before installing or restarting", () => {
       const mock = setupInstaller(true);
@@ -409,6 +439,20 @@ describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
           "--user daemon-reload\n--user enable ssh-mcp-pro-agent.service\n--user restart ssh-mcp-pro-agent.service\n",
         );
         expect(readFileSync(mock.serviceState, "utf8")).toBe("restarted\n");
+      } finally {
+        mock.cleanup();
+      }
+    });
+
+    test("creates user service files and installs packages under a private umask", () => {
+      const mock = setupInstaller(true);
+      try {
+        const result = mock.run();
+        expect(result.status, result.stderr).toBe(0);
+        const directory = path.join(mock.home, ".config/systemd/user");
+        expect(statSync(directory).mode & 0o077).toBe(0);
+        expect(statSync(path.join(directory, "ssh-mcp-pro-agent.service")).mode & 0o077).toBe(0);
+        expect(readFileSync(mock.installLog + ".mask", "utf8").trim()).toBe("0077");
       } finally {
         mock.cleanup();
       }

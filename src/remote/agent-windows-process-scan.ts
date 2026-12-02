@@ -1,0 +1,154 @@
+import { execFileSync } from "node:child_process";
+import { isAbsolute, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { z } from "zod";
+import { createWindowsContainment } from "./agent-windows-containment.js";
+import type { NativeLeaseIdentity } from "./agent-supervisor-lease.js";
+
+const shells = ["powershell.exe", "powershell", "pwsh.exe", "pwsh"];
+const nodes = ["node.exe", "node"];
+const launchers = [...shells, ...nodes, "cmd.exe", "cmd"];
+const knownMarkers = ["ssh-mcp-pro-agent", "agent-bin.js", "ssh-mcp-pro@", "ssh-mcp-pro remote"];
+const ambiguousMarkers = ["agent.mjs"];
+
+export function classifyWindowsAgentProcess(
+  name: string,
+  commandLine: string | null,
+): "known" | "ambiguous" | "none" {
+  const image = name.toLowerCase();
+  if (image.includes("ssh-mcp-pro-agent")) return "known";
+  if (!commandLine?.trim()) return launchers.includes(image) ? "ambiguous" : "none";
+  const line = commandLine
+    .toLowerCase()
+    .replaceAll('"', " ")
+    .replaceAll("\t", " ")
+    .split(" ")
+    .filter(Boolean)
+    .join(" ");
+  if (knownMarkers.some((marker) => line.includes(marker))) return "known";
+  if (ambiguousMarkers.some((marker) => line.includes(marker))) return "ambiguous";
+  // Treat opaque interpreter arguments conservatively, including abbreviations.
+  if (shells.includes(image) && [" -e", " --e", " /e"].some((arg) => line.includes(arg)))
+    return "ambiguous";
+  if (
+    nodes.includes(image) &&
+    [" -e", " --eval", " -p", " --print"].some((arg) => line.includes(arg))
+  )
+    return "ambiguous";
+  return "none";
+}
+
+const candidateSchema = z.strictObject({
+  pid: z.number().int().positive().max(0xffffffff),
+  kind: z.enum(["known", "ambiguous"]),
+  owner: z.enum(["same", "other", "unknown"]),
+});
+const scanSchema = z.array(candidateSchema).max(8192);
+const nativeRowSchema = z.strictObject({
+  pid: candidateSchema.shape.pid,
+  name: z.string().min(1).max(1024),
+  commandLine: z.string().max(32767).nullable(),
+  owner: candidateSchema.shape.owner,
+});
+type WindowsIdentity = Extract<NativeLeaseIdentity, { kind: "windows-job" }>;
+export interface WindowsProcessEvidence {
+  identity(): WindowsIdentity;
+  scan(userSid: string): unknown;
+}
+
+// Broad native prefilter, then the same classifier used by the unit tests.
+// The bounded command lines stay in the local process, never in diagnostics.
+const scanScript = String.raw`
+$ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
+$req=ConvertFrom-Json $env:SSH_MCP_RECOVERY_SCAN
+$sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+if($sid -cne $req.sid){throw 'Native scan owner changed'}
+$rows=[Collections.Generic.List[object]]::new()
+foreach($p in @(Get-CimInstance -ClassName Win32_Process)){
+ if($p.ProcessId -eq $PID -or $p.ProcessId -eq $req.pid -or $p.ProcessId -eq $req.hostPid){continue}
+ $name=([string]$p.Name).ToLowerInvariant()
+ $line=if($null -eq $p.CommandLine){$null}else{[string]$p.CommandLine}
+ $text=([string]$line).ToLowerInvariant()
+ if($name -notin @($req.launchers) -and -not $name.Contains('ssh-mcp-pro-agent') -and -not $text.Contains('ssh-mcp-pro') -and -not $text.Contains('agent-bin.js') -and -not $text.Contains('agent.mjs')){continue}
+ $owner='unknown'
+ try {
+  $result=Invoke-CimMethod -InputObject $p -MethodName GetOwnerSid
+  if($result.ReturnValue -eq 0 -and $result.Sid){$owner=if($result.Sid -ceq $sid){'same'}else{'other'}}
+ }catch{}
+ $rows.Add(@{pid=[long]$p.ProcessId;name=[string]$p.Name;commandLine=$line;owner=$owner})
+ if($rows.Count -gt 8192){throw 'Process scan exceeds bound'}
+}
+ConvertTo-Json -InputObject @($rows.ToArray()) -Depth 3 -Compress
+`;
+
+function nativeEvidence(): WindowsProcessEvidence {
+  const guard = createWindowsContainment();
+  const root = process.env.SystemRoot;
+  if (!root || !isAbsolute(root)) throw new Error("Windows system directory unavailable");
+  const shell = join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  return {
+    identity: guard.leaseIdentity,
+    scan(userSid) {
+      try {
+        const output = execFileSync(
+          shell,
+          ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", scanScript],
+          {
+            env: {
+              ...process.env,
+              SSH_MCP_RECOVERY_SCAN: JSON.stringify({
+                sid: userSid,
+                pid: process.pid,
+                hostPid: process.ppid,
+                launchers,
+              }),
+            },
+            encoding: "utf8",
+            timeout: 30_000,
+            maxBuffer: 4 * 1024 * 1024,
+            windowsHide: true,
+            stdio: ["ignore", "pipe", "pipe"],
+          },
+        );
+        const rows = z.array(nativeRowSchema).max(8192).parse(JSON.parse(output));
+        return rows.flatMap(({ pid, name, commandLine, owner }) => {
+          const kind = classifyWindowsAgentProcess(name, commandLine);
+          return kind === "none" ? [] : [{ pid, kind, owner }];
+        });
+      } catch {
+        throw new Error("Native Windows process scan could not be established");
+      }
+    },
+  };
+}
+
+/** Recovery-only exclusion check within a verified native host. It covers known
+ * and ambiguous launches for this user across sessions, plus unknown owners.
+ * Arbitrarily renamed or externally delegated launches still require exclusive
+ * maintenance established by the device owner. No PID exception is accepted.
+ */
+export function inspectExternalWindowsAgents(evidence: WindowsProcessEvidence = nativeEvidence()) {
+  const before = evidence.identity();
+  if (!before.session) throw new Error("Native Windows session binding is required");
+  const parsed = scanSchema.safeParse(evidence.scan(before.session.userSid));
+  if (!parsed.success) throw new Error("Invalid native Windows process scan result");
+  if (!isDeepStrictEqual(before, evidence.identity()))
+    throw new Error("Native Windows recovery identity changed during process scan");
+  return parsed.data.filter((item) => item.owner !== "other");
+}
+
+export function assertNoExternalWindowsAgents(
+  evidence: WindowsProcessEvidence = nativeEvidence(),
+): void {
+  const [blocking] = inspectExternalWindowsAgents(evidence);
+  if (blocking)
+    throw new Error(
+      (blocking.kind === "known"
+        ? "Another known agent process exists"
+        : "Ambiguous Windows agent process exists") +
+        " (PID " +
+        blocking.pid +
+        "); establish exclusive maintenance before recovery",
+    );
+}

@@ -1,0 +1,218 @@
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test, vi } from "vitest";
+import { migrateNativeService } from "../../src/remote/agent-native-migration.js";
+import {
+  prepareAgentMigration,
+  runAgentUpdateCommand,
+} from "../../src/remote/agent-update-release.js";
+import {
+  createNativeMigrationRecord,
+  readNativeMigrationRecord,
+} from "../../src/remote/agent-native-migration-record.js";
+import { generateEd25519PemKeyPair, nowIso } from "../../src/remote/crypto.js";
+import { createAgentPolicy } from "../../src/remote/policy.js";
+
+function fixture() {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "ssh-native-migration-record-"));
+  const config = join(root, "agent.json");
+  const enrollment = JSON.stringify({
+    agentId: "agt_fixture",
+    alias: "Fixture",
+    server: "https://example.invalid",
+    websocketUrl: "wss://example.invalid/api/agents/connect",
+    ...generateEd25519PemKeyPair(),
+    controlPlanePublicKeyPem: generateEd25519PemKeyPair().publicKeyPem,
+    enrolledAt: nowIso(),
+    policy: createAgentPolicy("operations"),
+  });
+  writeFileSync(config, enrollment, { mode: 0o600 });
+  const definition = Buffer.from("[Service]\nExecStart=/opt/agent run\n");
+  const input = {
+    deviceId: "agt_fixture",
+    baseline: {
+      kind: "staged" as const,
+      version: "1.20.0",
+      sha256: "a".repeat(64),
+      sourceSha: "b".repeat(40),
+    },
+    legacy: {
+      platform: "systemd-user" as const,
+      definition: definition.toString("base64"),
+      definitionSha256: createHash("sha256").update(definition).digest("hex"),
+      enabled: true,
+    },
+  };
+  return {
+    root,
+    config,
+    enrollment,
+    input,
+    cleanup: () => rmSync(root, { recursive: true, force: true }),
+  };
+}
+test("persists exact original service definition and transition intent across reopen", () => {
+  const f = fixture();
+  try {
+    const record = createNativeMigrationRecord(f.config, f.input);
+    record.advance("legacy_stopping");
+    record.close();
+    const state = readNativeMigrationRecord(f.config);
+    expect(state.phase).toBe("legacy_stopping");
+    expect(state.legacy).toEqual(f.input.legacy);
+    expect(state.baseline).toEqual(f.input.baseline);
+    expect(state.deviceId).toBe("agt_fixture");
+    expect(JSON.stringify(state)).not.toContain("PRIVATE KEY");
+    expect(readNativeMigrationRecord(f.config)).toEqual(state);
+    expect(readNativeMigrationRecord(f.config).phase).not.toBe("committed");
+    expect(() => createNativeMigrationRecord(f.config, f.input)).toThrow(/existing|recovery/i);
+  } finally {
+    f.cleanup();
+  }
+}, 30_000);
+
+test("rejects illegal phase changes and retains the previous recorded state", () => {
+  const f = fixture();
+  try {
+    const record = createNativeMigrationRecord(f.config, f.input);
+    try {
+      expect(() => record.advance("committed")).toThrow(/transition/i);
+      record.advance("legacy_stopping");
+      record.advance("legacy_stopped");
+      record.advance("trial_starting");
+      record.advance("trial_stopping");
+      record.advance("trial_stopped");
+      record.advance("legacy_restoring");
+      record.advance("rolled_back");
+      expect(() => record.advance("trial_starting")).toThrow(/transition/i);
+      expect(readNativeMigrationRecord(f.config).phase).toBe("rolled_back");
+    } finally {
+      record.close();
+    }
+  } finally {
+    f.cleanup();
+  }
+}, 30_000);
+
+test("rejects altered definition and mismatched device before creating a recovery record", () => {
+  const f = fixture();
+  try {
+    expect(() =>
+      createNativeMigrationRecord(f.config, {
+        ...f.input,
+        legacy: { ...f.input.legacy, definitionSha256: "c".repeat(64) },
+      }),
+    ).toThrow(/definition/i);
+    expect(() => createNativeMigrationRecord(f.config, { ...f.input, deviceId: "other" })).toThrow(
+      /device/i,
+    );
+    expect(existsSync(join(f.root, "migration"))).toBe(false);
+  } finally {
+    f.cleanup();
+  }
+}, 30_000);
+
+test("read-only recovery refuses a changed enrollment instead of applying the saved definition", () => {
+  const f = fixture();
+  try {
+    const record = createNativeMigrationRecord(f.config, f.input);
+    record.close();
+    const config = JSON.parse(f.enrollment);
+    config.controlPlanePublicKeyPem = generateEd25519PemKeyPair().publicKeyPem;
+    writeFileSync(f.config, JSON.stringify(config));
+    expect(() => readNativeMigrationRecord(f.config)).toThrow(/enrollment/i);
+  } finally {
+    f.cleanup();
+  }
+}, 30_000);
+
+test("records the last confirmed phase when explicit recovery is required", () => {
+  const f = fixture();
+  try {
+    const record = createNativeMigrationRecord(f.config, f.input);
+    record.advance("legacy_stopping");
+    record.advance("recovery_required");
+    record.close();
+    expect(readNativeMigrationRecord(f.config)).toMatchObject({
+      phase: "recovery_required",
+      recoveryFrom: "legacy_stopping",
+    });
+  } finally {
+    f.cleanup();
+  }
+}, 30_000);
+
+test("coordinator persists actual cutover and rollback state, and status omits original definition", async () => {
+  const f = fixture();
+  let record: ReturnType<typeof createNativeMigrationRecord> | undefined;
+  const noop = async () => {};
+  try {
+    expect(
+      await migrateNativeService({
+        preflight: noop,
+        preserveLegacy: async () => {
+          record = createNativeMigrationRecord(f.config, f.input);
+        },
+        recordPhase: async (phase) => {
+          record!.advance(phase);
+        },
+        stopLegacy: async () => {
+          expect(readNativeMigrationRecord(f.config).phase).toBe("legacy_stopping");
+        },
+        assertLegacyStopped: noop,
+        startTrial: async () => {
+          expect(readNativeMigrationRecord(f.config).phase).toBe("trial_starting");
+        },
+        confirmTrial: async () => {
+          throw new Error("fixture proof rejected");
+        },
+        commit: vi.fn(noop),
+        stopTrial: async () => {
+          expect(readNativeMigrationRecord(f.config).phase).toBe("trial_stopping");
+        },
+        assertTrialStopped: noop,
+        restoreLegacy: async () => {
+          const saved = readNativeMigrationRecord(f.config);
+          expect(saved.phase).toBe("legacy_restoring");
+          expect(saved.legacy).toEqual(f.input.legacy);
+        },
+        confirmLegacy: noop,
+        recordRecoveryRequired: async () => {
+          record!.advance("recovery_required");
+        },
+      }),
+    ).toBe("rolled_back");
+    record?.close();
+    record = undefined;
+    const status = await runAgentUpdateCommand(["update", "migration-status"], "1.20.0", f.config);
+    expect(status).toMatchObject({
+      deviceId: "agt_fixture",
+      phase: "rolled_back",
+      recoveryFrom: null,
+      platform: "systemd-user",
+      baseline: f.input.baseline,
+      serviceState: "not_verified",
+    });
+    expect(status).not.toHaveProperty("legacy");
+    expect(JSON.stringify(status)).not.toContain(f.input.legacy.definition);
+  } finally {
+    record?.close();
+    f.cleanup();
+  }
+}, 45_000);
+
+test("existing recovery record prevents initial migration preparation before network access", async () => {
+  const f = fixture();
+  try {
+    createNativeMigrationRecord(f.config, f.input).close();
+    const fetcher = vi.fn<typeof fetch>();
+    await expect(prepareAgentMigration(f.config, "1.20.0", fetcher)).rejects.toThrow(
+      /existing.*migration/i,
+    );
+    expect(fetcher).not.toHaveBeenCalled();
+  } finally {
+    f.cleanup();
+  }
+}, 30_000);

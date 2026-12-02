@@ -2,6 +2,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { AgentExecutor, defaultHostMetadata } from "./agent-executor.js";
+import { rememberAgentAction } from "./agent-action-replay.js";
+import type { AgentRuntimeState } from "./agent-supervised-child.js";
+export type { AgentRuntimeState } from "./agent-supervised-child.js";
 import { startLocalBrowserEnrollment } from "./agent-browser-enrollment.js";
 import {
   runtimeWebSocket,
@@ -21,6 +24,8 @@ import {
   type PemKeyPair,
 } from "./crypto.js";
 import { installedPackageVersion } from "./package-version.js";
+import { runAgentUpdateCommand } from "./agent-update-release.js";
+import { AgentReadyTracker, handleAgentControlMessage } from "./agent-ready-proof.js";
 import {
   rememberAcceptedPolicyUpdate,
   validatePolicyUpdate,
@@ -95,7 +100,7 @@ function requireConfig(): AgentConfigFile {
 
 function saveConfig(config: AgentConfigFile): void {
   const target = configPath();
-  mkdirSync(path.dirname(target), { recursive: true });
+  mkdirSync(path.dirname(target), { recursive: true, mode: 0o700 });
   writeFileSync(target, JSON.stringify(config, null, 2), { mode: 0o600 });
 }
 
@@ -208,26 +213,6 @@ async function enroll(argv: string[]): Promise<void> {
   }
 }
 
-/** A server-side ready acknowledgement is distinct from an open WebSocket. */
-function handleAgentControlMessage(
-  payload: Record<string, unknown>,
-  config: AgentConfigFile,
-  activity: AgentActivityLog,
-): boolean {
-  if (payload.type === "agent.ready") {
-    if (payload.agent_id === config.agentId) {
-      activity.event("ok", "agent_ready", "Identity confirmed. Agent ready for requests.");
-      output(`Agent connected: ${config.agentId}`);
-    }
-    return true;
-  }
-  if (payload.type === "error") {
-    activity.event("error", "control_plane_error", "Server rejected an agent message.");
-    return true;
-  }
-  return false;
-}
-
 function applyAgentPolicyUpdate(
   update: PolicyUpdateEnvelope,
   config: AgentConfigFile,
@@ -273,11 +258,6 @@ function acceptAgentAction(
   return true;
 }
 
-export interface AgentRuntimeState {
-  seenActions?: Map<string, number>;
-  seenPolicyUpdateNonces?: Map<string, number>;
-}
-
 async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promise<void> {
   const config = requireConfig();
   const WebSocketCtor = runtimeWebSocket();
@@ -292,37 +272,24 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
   const seenActions = state?.seenActions ?? new Map<string, number>();
   const seenPolicyUpdateNonces = state?.seenPolicyUpdateNonces ?? new Map<string, number>();
 
-  function rememberAction(actionId: string, deadline: string): boolean {
-    const now = Date.now();
-    for (const [seenActionId, expiresAt] of seenActions.entries()) {
-      if (expiresAt <= now) {
-        seenActions.delete(seenActionId);
-      }
-    }
-    if (seenActions.has(actionId)) {
-      return false;
-    }
-    seenActions.set(actionId, new Date(deadline).getTime());
-    while (seenActions.size > 10_000) {
-      const oldest = seenActions.keys().next().value;
-      if (!oldest) {
-        break;
-      }
-      seenActions.delete(oldest);
-    }
-    return true;
-  }
-
   await new Promise<void>((resolve, reject) => {
     const ws = new WebSocketCtor(
       validateAgentWebSocketDestination(config.server, config.websocketUrl),
+    );
+    const readyTracker = new AgentReadyTracker(
+      config.controlPlanePublicKeyPem,
+      state?.onVerifiedReady,
+    );
+    state?.supervised?.attach(
+      () => ws.close(),
+      () => executor.hasManagedWork(),
     );
     ws.onopen = () => {
       const hello: AgentHelloEnvelope = {
         type: "agent.hello",
         agent_id: config.agentId,
         timestamp: nowIso(),
-        nonce: randomToken(16),
+        nonce: state?.initialHelloNonce ?? randomToken(16),
         capabilities: Object.entries(config.policy.capabilities)
           .filter(([, enabled]) => enabled)
           .map(([capability]) => capability as AgentHelloEnvelope["capabilities"][number]),
@@ -334,6 +301,7 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
         hello as unknown as Record<string, unknown>,
         config.privateKeyPem,
       );
+      readyTracker.recordHello(hello);
       ws.send(JSON.stringify(hello));
       activity.event("info", "transport_open", "Transport open. Validating agent identity.");
       // An open socket is not an authenticated agent; wait for agent.ready.
@@ -349,7 +317,14 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
           activity.event("warn", "message_rejected", "Malformed control-plane message ignored.");
           return;
         }
-        if (handleAgentControlMessage(payload as Record<string, unknown>, config, activity)) {
+        if (
+          handleAgentControlMessage(
+            payload as Record<string, unknown>,
+            config.agentId,
+            activity,
+            readyTracker,
+          )
+        ) {
           return;
         }
         let envelope: ReturnType<typeof parseControlPlaneEnvelope>;
@@ -379,12 +354,17 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
         if (!acceptAgentAction(action, config, activity, seenActions)) {
           return;
         }
-        rememberAction(action.action_id, action.deadline);
-        const startedAt = Date.now();
-        activity.actionStarted(action);
-        const result = await executor.execute(action);
-        ws.send(JSON.stringify(result));
-        activity.actionFinished(action, result, Date.now() - startedAt);
+        if (state?.supervised && !state.supervised.begin()) return;
+        try {
+          rememberAgentAction(seenActions, action.action_id, action.deadline);
+          const startedAt = Date.now();
+          activity.actionStarted(action);
+          const result = await executor.execute(action);
+          ws.send(JSON.stringify(result));
+          activity.actionFinished(action, result, Date.now() - startedAt);
+        } finally {
+          state?.supervised?.finish();
+        }
       })().catch(() => {
         // Never print command/output/provider error text: it can contain credentials.
         activity.event("error", "action_failed", "Action processing failed; details withheld.");
@@ -415,6 +395,10 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
       if (errorCloseTimer) {
         clearTimeout(errorCloseTimer);
         errorCloseTimer = undefined;
+      }
+      if (state?.supervised?.draining) {
+        resolve();
+        return;
       }
       if (event?.code === 1008) {
         activity.event("error", "connection_denied", "Server rejected the agent connection.");
@@ -484,6 +468,29 @@ function printAgentUsage(): void {
   output("  ssh-mcp-pro-agent logs [--tail 60] [--follow]");
   output("  ssh-mcp-pro-agent install-service");
   output("  ssh-mcp-pro-agent uninstall-service");
+  output("  ssh-mcp-pro-agent update status (read-only local update state)");
+  output("  ssh-mcp-pro-agent update recover-systemd --maintenance LEASE_ID");
+  output("  ssh-mcp-pro-agent update recover-windows --maintenance LEASE_ID");
+  output("  ssh-mcp-pro-agent update check");
+  output("  ssh-mcp-pro-agent update auto-enable|auto-disable|auto-status (local owner)");
+  output("  ssh-mcp-pro-agent update install-systemd (enrolled Linux device without a service)");
+  output("  ssh-mcp-pro-agent update install-windows (enrolled Windows device without a task)");
+  output(
+    "  ssh-mcp-pro-agent update upgrade-systemd|upgrade-windows --maintenance INSTALLED_VERSION",
+  );
+  output("  ssh-mcp-pro-agent update verify (requires trusted GitHub CLI; does not install)");
+  output("  ssh-mcp-pro-agent update verify-runtime (no install)");
+  output("  ssh-mcp-pro-agent update verify-legacy VERSION (no install)");
+  output("  ssh-mcp-pro-agent update reconstruct-legacy VERSION (Linux, no activation)");
+  output("  ssh-mcp-pro-agent update reconstruction-status (verify retained integrity)");
+  output("  ssh-mcp-pro-agent update stage (no activation)");
+  output("  ssh-mcp-pro-agent update prepare-migration (no service changes)");
+  output("  ssh-mcp-pro-agent update migration-status (read-only recovery record)");
+  output("  ssh-mcp-pro-agent update inspect-systemd (read-only Linux user service)");
+  output("  ssh-mcp-pro-agent update backup-systemd (preserve Linux legacy package)");
+  output(
+    "  ssh-mcp-pro-agent update migrate-systemd --maintenance DEVICE VERSION SHA256 SOURCE_SHA",
+  );
   output("  ssh-mcp-pro-agent --version");
 }
 
@@ -510,6 +517,15 @@ export async function runAgentCli(argv: string[], state?: AgentRuntimeState): Pr
       break;
     case "run":
       await runAgent(state, argv.slice(1));
+      break;
+    case "update":
+      output(
+        JSON.stringify(
+          await runAgentUpdateCommand(argv, installedPackageVersion(), configPath()),
+          null,
+          2,
+        ),
+      );
       break;
     case "status":
       status();
@@ -551,7 +567,10 @@ export function runAgentCliWithReconnect(
   // Schedule each attempt independently so long-lived agents do not retain retry stacks.
   return new Promise<void>((resolve, reject) => {
     function handleFailure(error: unknown): void {
-      if (argv[0] !== "run" || !(error instanceof RetryableAgentTransportError)) {
+      if (
+        (argv[0] !== "run" && argv[0] !== "remote") ||
+        !(error instanceof RetryableAgentTransportError)
+      ) {
         reject(error);
         return;
       }

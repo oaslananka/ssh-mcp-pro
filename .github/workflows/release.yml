@@ -95,6 +95,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts
+          node scripts/build-agent-runtime.mjs
+          RUNTIME_FILE="ssh-mcp-pro-agent-$(node -p "require('./package.json').version").mjs"
+          mv artifacts/ssh-mcp-pro-agent.mjs "artifacts/$RUNTIME_FILE"
+          (cd artifacts && sha256sum "$RUNTIME_FILE" > "$RUNTIME_FILE.sha256")
           pnpm run sbom
           PACKAGE_FILE="$(pnpm pack --pack-destination artifacts --json | node scripts/extract-pack-filename.mjs)"
           (cd artifacts && sha256sum "${PACKAGE_FILE}" > "${PACKAGE_FILE}.sha256")
@@ -111,6 +115,20 @@ jobs:
         with:
           sbom-path: artifacts/sbom.cdx.json
           subject-path: artifacts/${{ steps.pack.outputs.package_file }}
+      - name: Attest standalone agent runtime before release creation
+        if: ${{ steps.detect.outputs.candidate == 'true' }}
+        id: agent_runtime
+        uses: actions/attest-build-provenance@0f67c3f4856b2e3261c31976d6725780e5e4c373
+        with:
+          subject-path: artifacts/ssh-mcp-pro-agent-${{ steps.detect.outputs.version }}.mjs
+      - name: Preserve standalone agent attestation bundle
+        if: ${{ steps.detect.outputs.candidate == 'true' }}
+        env:
+          BUNDLE_PATH: ${{ steps.agent_runtime.outputs.bundle-path }}
+          VERSION: ${{ steps.detect.outputs.version }}
+        run: |
+          set -euo pipefail
+          cp "$BUNDLE_PATH" "artifacts/ssh-mcp-pro-agent-${VERSION}.mjs.sigstore.json"
       - name: Preserve verified release artifacts for publication
         if: ${{ steps.detect.outputs.candidate == 'true' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -179,6 +197,13 @@ jobs:
           test -f "artifacts/ssh-mcp-pro-${RELEASE_VERSION}.tgz"
           (cd artifacts && sha256sum -c "ssh-mcp-pro-${RELEASE_VERSION}.tgz.sha256" && sha256sum -c sbom.cdx.json.sha256)
           test "$(gh api "repos/${GITHUB_REPOSITORY}/commits/${RELEASE_TAG}" --jq .sha)" = "$GITHUB_SHA"
+          RUNTIME_FILE="ssh-mcp-pro-agent-${RELEASE_VERSION}.mjs"
+          (cd artifacts && sha256sum -c "$RUNTIME_FILE.sha256")
+          gh attestation verify "artifacts/$RUNTIME_FILE" --repo "$GITHUB_REPOSITORY" \
+            --bundle "artifacts/$RUNTIME_FILE.sigstore.json" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            --source-digest "$GITHUB_SHA" --source-ref refs/heads/main \
+            --deny-self-hosted-runners --predicate-type https://slsa.dev/provenance/v1
 
       - name: Upload and verify GitHub Release assets
         env:
@@ -191,7 +216,7 @@ jobs:
           gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets |
             jq -e --arg v "$RELEASE_VERSION" '
               [.assets[].name] as $names |
-              (["ssh-mcp-pro-\($v).tgz", "ssh-mcp-pro-\($v).tgz.sha256", "sbom.cdx.json", "sbom.cdx.json.sha256"] | all(. as $asset | $names | index($asset) != null))
+              (["ssh-mcp-pro-\($v).tgz", "ssh-mcp-pro-\($v).tgz.sha256", "sbom.cdx.json", "sbom.cdx.json.sha256", "ssh-mcp-pro-agent-\($v).mjs", "ssh-mcp-pro-agent-\($v).mjs.sha256", "ssh-mcp-pro-agent-\($v).mjs.sigstore.json"] | all(. as $asset | $names | index($asset) != null))
             ' >/dev/null
 
       - name: Trigger immutable-tag Docker publication

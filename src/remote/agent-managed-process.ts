@@ -284,6 +284,12 @@ export class ManagedProcessRegistry {
     for (const session of this.sessions.values()) this.cancel(session);
   }
 
+  hasLiveProcesses(): boolean {
+    return [...this.sessions.values()].some(
+      (session) => session.child.exitCode === null && session.child.signalCode === null,
+    );
+  }
+
   dispose(): void {
     this.closed = true;
     for (const session of this.sessions.values()) {

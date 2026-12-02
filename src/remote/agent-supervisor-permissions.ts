@@ -1,0 +1,68 @@
+import { execFileSync } from "node:child_process";
+import { lstatSync, realpathSync } from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
+
+type PrivatePath = { path: string; kind: "file" | "directory" };
+
+const windowsAclCheck = [
+  "$ErrorActionPreference='Stop'",
+  "$id=[Security.Principal.WindowsIdentity]::GetCurrent().User",
+  "$trusted=@($id.Value,'S-1-5-18','S-1-5-32-544')",
+  "$paths=ConvertFrom-Json $env:SSH_MCP_PRIVATE_PATHS; foreach ($path in $paths) {",
+  "  $sections=[Security.AccessControl.AccessControlSections]::Access -bor [Security.AccessControl.AccessControlSections]::Owner",
+  "  $attrs=[IO.File]::GetAttributes($path)",
+  "  if (($attrs -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Redirected path' }",
+  "  $acl=if (($attrs -band [IO.FileAttributes]::Directory) -ne 0) { [IO.Directory]::GetAccessControl($path,$sections) } else { [IO.File]::GetAccessControl($path,$sections) }",
+  "  if ($trusted -notcontains $acl.GetOwner([Security.Principal.SecurityIdentifier]).Value) { throw 'Untrusted owner' }",
+  "  $raw=[Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(),0)",
+  "  if ($null -eq $raw.DiscretionaryAcl -or $raw.DiscretionaryAcl.Count -eq 0) { throw 'Missing private ACL' }",
+  "  foreach ($ace in $raw.DiscretionaryAcl) { if ($ace.AceType -notin @('AccessAllowed','AccessDenied')) { throw 'Unsupported ACL entry' }; if ($ace.AceType -eq 'AccessAllowed' -and $trusted -notcontains $ace.SecurityIdentifier.Value) { throw 'Untrusted access' } }",
+  "}",
+].join("\n");
+
+function assertWindowsAcl(paths: string[]): void {
+  const systemRoot = process.env.SystemRoot;
+  if (!systemRoot || !isAbsolute(systemRoot))
+    throw new Error("Windows system directory unavailable");
+  try {
+    execFileSync(
+      join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+      ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", windowsAclCheck],
+      {
+        env: { ...process.env, SSH_MCP_PRIVATE_PATHS: JSON.stringify(paths) },
+        timeout: 10_000,
+        windowsHide: true,
+        stdio: "pipe",
+      },
+    );
+  } catch {
+    throw new Error("Windows supervisor path must have a private owner-controlled ACL");
+  }
+}
+
+function validateLocalPath({ path, kind }: PrivatePath): string {
+  const absolute = resolve(path);
+  const entry = lstatSync(absolute);
+  if (kind === "file" ? !entry.isFile() || entry.nlink !== 1 : !entry.isDirectory())
+    throw new Error("Supervisor path must be a real " + kind);
+  const actual = realpathSync.native(absolute);
+  const canonical =
+    process.platform === "win32"
+      ? actual.toLowerCase() === absolute.toLowerCase()
+      : actual === absolute;
+  if (!canonical) throw new Error("Redirected supervisor path");
+  if (
+    process.platform !== "win32" &&
+    (entry.uid !== process.getuid?.() || (entry.mode & 0o077) !== 0)
+  )
+    throw new Error("Supervisor path must be private to the device user");
+  return absolute;
+}
+
+/** Fail closed on redirected paths or access granted to other local users.
+ * Trusted OS administrators and the running device user are the trust boundary.
+ */
+export function assertPrivateSupervisorPaths(paths: PrivatePath[]): void {
+  const validated = paths.map(validateLocalPath);
+  if (process.platform === "win32" && validated.length > 0) assertWindowsAcl(validated);
+}

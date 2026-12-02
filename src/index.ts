@@ -93,8 +93,8 @@ async function main() {
   }
 
   if (opts.agentArgs) {
-    const { runAgentCli } = await import("./remote/agent-cli.js");
-    await runAgentCli(opts.agentArgs);
+    const { runAgentCliWithReconnect } = await import("./remote/agent-cli.js");
+    await runAgentCliWithReconnect(opts.agentArgs);
     return;
   }
 
