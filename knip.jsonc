@@ -25,6 +25,7 @@
     "scripts/lint-commits.mjs",
     "scripts/lint-pr-title.mjs",
     "scripts/release-state.mjs",
+    "scripts/finalize-release.mjs",
     "scripts/run-precommit-hooks.mjs",
     "scripts/run-staged-checks.mjs",
     "scripts/setup-git-hooks.mjs",

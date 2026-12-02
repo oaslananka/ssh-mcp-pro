@@ -42,17 +42,7 @@ jobs:
         id: detect
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          VERSION="$(node -p "require('./package.json').version")"
-          test "$(node -p "require('./.release-please-manifest.json')['.']")" = "${VERSION}"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          if gh release view "ssh-mcp-pro-v${VERSION}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo 'candidate=false' >> "$GITHUB_OUTPUT"
-          else
-            echo 'candidate=true' >> "$GITHUB_OUTPUT"
-            echo "Preparing ssh-mcp-pro@${VERSION} before release creation."
-          fi
+        run: node scripts/finalize-release.mjs detect
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         if: ${{ steps.detect.outputs.candidate == 'true' }}
         with:
@@ -148,25 +138,29 @@ jobs:
       contents: write
       issues: write
       pull-requests: write
-    outputs:
-      major: ${{ steps.release.outputs.major }}
-      minor: ${{ steps.release.outputs.minor }}
-      patch: ${{ steps.release.outputs.patch }}
-      release_created: ${{ steps.release.outputs.release_created }}
-      tag_name: ${{ steps.release.outputs.tag_name }}
-      version: ${{ steps.release.outputs.version }}
     steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Check for an existing draft with release write access
+        id: detect
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/finalize-release.mjs detect
       - name: Run release-please
-        id: release
+        if: ${{ needs.release-preflight.outputs.candidate == 'false' || (steps.detect.outputs.candidate == 'true' && steps.detect.outputs.draft_exists == 'false') }}
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+          skip-github-release: ${{ needs.release-preflight.outputs.candidate == 'false' }}
+          skip-github-pull-request: ${{ needs.release-preflight.outputs.candidate == 'true' }}
 
   release-assets:
-    name: Attach verified GitHub Release assets
-    needs: release
-    if: ${{ github.repository == 'oaslananka/ssh-mcp-pro' && needs.release.outputs.release_created == 'true' }}
+    name: Finalize verified GitHub Release draft
+    needs: [release-preflight, release]
+    if: ${{ github.repository == 'oaslananka/ssh-mcp-pro' && needs.release-preflight.outputs.candidate == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -188,15 +182,14 @@ jobs:
       - name: Verify source, files and checksums
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.release.outputs.tag_name }}
-          RELEASE_VERSION: ${{ needs.release.outputs.version }}
+          RELEASE_TAG: ssh-mcp-pro-v${{ needs.release-preflight.outputs.version }}
+          RELEASE_VERSION: ${{ needs.release-preflight.outputs.version }}
         run: |
           set -euo pipefail
           test "$(node -p "require('./package.json').version")" = "$RELEASE_VERSION"
           test "$RELEASE_TAG" = "ssh-mcp-pro-v${RELEASE_VERSION}"
           test -f "artifacts/ssh-mcp-pro-${RELEASE_VERSION}.tgz"
           (cd artifacts && sha256sum -c "ssh-mcp-pro-${RELEASE_VERSION}.tgz.sha256" && sha256sum -c sbom.cdx.json.sha256)
-          test "$(gh api "repos/${GITHUB_REPOSITORY}/commits/${RELEASE_TAG}" --jq .sha)" = "$GITHUB_SHA"
           RUNTIME_FILE="ssh-mcp-pro-agent-${RELEASE_VERSION}.mjs"
           (cd artifacts && sha256sum -c "$RUNTIME_FILE.sha256")
           gh attestation verify "artifacts/$RUNTIME_FILE" --repo "$GITHUB_REPOSITORY" \
@@ -205,36 +198,41 @@ jobs:
             --source-digest "$GITHUB_SHA" --source-ref refs/heads/main \
             --deny-self-hosted-runners --predicate-type https://slsa.dev/provenance/v1
 
-      - name: Upload and verify GitHub Release assets
+          PACKAGE_FILE="artifacts/ssh-mcp-pro-${RELEASE_VERSION}.tgz"
+          gh attestation verify "$PACKAGE_FILE" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            --source-digest "$GITHUB_SHA" --source-ref refs/heads/main \
+            --deny-self-hosted-runners --predicate-type https://slsa.dev/provenance/v1
+          gh attestation verify "$PACKAGE_FILE" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            --source-digest "$GITHUB_SHA" --source-ref refs/heads/main \
+            --deny-self-hosted-runners --predicate-type https://cyclonedx.org/bom \
+            --format json > "$RUNNER_TEMP/verified-sbom.json"
+          jq -eS '.[0].verificationResult.statement.predicate | objects' "$RUNNER_TEMP/verified-sbom.json" > "$RUNNER_TEMP/signed-sbom.json"
+          jq -eS 'objects' artifacts/sbom.cdx.json > "$RUNNER_TEMP/release-sbom.json"
+          cmp "$RUNNER_TEMP/signed-sbom.json" "$RUNNER_TEMP/release-sbom.json"
+
+      - name: Upload only missing verified assets and publish the draft
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.release.outputs.tag_name }}
-          RELEASE_VERSION: ${{ needs.release.outputs.version }}
-        run: |
-          set -euo pipefail
-          gh release upload "$RELEASE_TAG" artifacts/* --repo "$GITHUB_REPOSITORY" --clobber
-          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets |
-            jq -e --arg v "$RELEASE_VERSION" '
-              [.assets[].name] as $names |
-              (["ssh-mcp-pro-\($v).tgz", "ssh-mcp-pro-\($v).tgz.sha256", "sbom.cdx.json", "sbom.cdx.json.sha256", "ssh-mcp-pro-agent-\($v).mjs", "ssh-mcp-pro-agent-\($v).mjs.sha256", "ssh-mcp-pro-agent-\($v).mjs.sigstore.json"] | all(. as $asset | $names | index($asset) != null))
-            ' >/dev/null
+        run: node scripts/finalize-release.mjs publish
 
       - name: Trigger immutable-tag Docker publication
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ needs.release.outputs.tag_name }}
+          RELEASE_TAG: ssh-mcp-pro-v${{ needs.release-preflight.outputs.version }}
         run: gh workflow run docker.yml --repo "$GITHUB_REPOSITORY" --ref main -f "ref=${RELEASE_TAG}"
 
   publish-npm:
     name: Publish verified GitHub Release to npm
-    needs: [release, release-assets]
+    needs: [release-preflight, release-assets]
     if: >-
       ${{
         always() &&
         github.repository == 'oaslananka/ssh-mcp-pro' &&
         (
           (github.event_name == 'push' &&
-           needs.release.outputs.release_created == 'true' &&
+           needs.release-preflight.outputs.candidate == 'true' &&
            needs.release-assets.result == 'success') ||
           (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
         )
@@ -269,6 +267,7 @@ jobs:
           TAG="ssh-mcp-pro-v${VERSION}"
           FILE="ssh-mcp-pro-${VERSION}.tgz"
           test "$(node -p "require('./.release-please-manifest.json')['.']")" = "$VERSION"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease | jq -e '(.isDraft == false) and (.isPrerelease == false)' >/dev/null
           TAG_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${TAG}" --jq .sha)"
           test "$(git show "${TAG_SHA}:package.json" | node -p 'JSON.parse(require("node:fs").readFileSync(0,"utf8")).version')" = "$VERSION"
           git merge-base --is-ancestor "$TAG_SHA" HEAD
@@ -277,7 +276,10 @@ jobs:
             --pattern "$FILE" --pattern "$FILE.sha256"
           (cd artifacts && sha256sum -c "${FILE}.sha256")
           test "$(tar -xOzf "artifacts/${FILE}" package/package.json | node -p 'JSON.parse(require("node:fs").readFileSync(0,"utf8")).version')" = "$VERSION"
-          gh attestation verify "artifacts/${FILE}" --repo "$GITHUB_REPOSITORY"
+          gh attestation verify "artifacts/${FILE}" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            --source-digest "$TAG_SHA" --source-ref refs/heads/main \
+            --deny-self-hosted-runners --predicate-type https://slsa.dev/provenance/v1
           {
             echo "version=$VERSION"
             echo "tag=$TAG"
@@ -309,11 +311,15 @@ jobs:
       - name: Verify public npm version
         env:
           VERSION: ${{ steps.artifact.outputs.version }}
+          FILE: ${{ steps.artifact.outputs.file }}
         run: |
           set -euo pipefail
+          EXPECTED_INTEGRITY="sha512-$(openssl dgst -sha512 -binary "artifacts/${FILE}" | openssl base64 -A)"
           for attempt in {1..60}; do
             if [[ "$(npm view "ssh-mcp-pro@${VERSION}" version --silent --prefer-online 2>/dev/null || true)" == "$VERSION" ]]; then
-              echo "Verified ssh-mcp-pro@${VERSION} on public npm."
+              ACTUAL_INTEGRITY="$(npm view "ssh-mcp-pro@${VERSION}" dist.integrity --silent --prefer-online)"
+              test "$ACTUAL_INTEGRITY" = "$EXPECTED_INTEGRITY"
+              echo "Verified ssh-mcp-pro@${VERSION} and package integrity on public npm."
               exit 0
             fi
             echo "npm version ${VERSION} still processing (attempt ${attempt}/60)."

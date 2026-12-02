@@ -160,8 +160,8 @@ jobs:
           VERSION="${VERSION#v}"
           test "$(node -p "require('./package.json').version")" = "${VERSION}"
           test "$(git rev-parse HEAD)" = "$(git rev-list -n 1 "${VERSION_TAG}")"
-          gh release view "${VERSION_TAG}" --repo "${GITHUB_REPOSITORY}" --json assets |
-            jq -e --arg v "${VERSION}" '([.assets[].name] | index("ssh-mcp-pro-\($v).tgz")) != null' >/dev/null
+          gh release view "${VERSION_TAG}" --repo "${GITHUB_REPOSITORY}" --json assets,isDraft,isPrerelease |
+            jq -e --arg v "${VERSION}" '(.isDraft == false) and (.isPrerelease == false) and (([.assets[].name] | index("ssh-mcp-pro-\($v).tgz")) != null)' >/dev/null
 
       - name: Log in to GHCR
         env:

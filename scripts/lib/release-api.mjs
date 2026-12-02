@@ -1,0 +1,114 @@
+import { createHash } from "node:crypto";
+import { lstatSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+export function createReleaseApi({ repo, token, fetcher = fetch }) {
+  if (repo !== "oaslananka/ssh-mcp-pro" || !token)
+    throw new Error("Invalid release API configuration");
+  const root = "https://api.github.com/repos/" + repo;
+  async function request(url, options = {}) {
+    const response = await fetcher(url, {
+      ...options,
+      redirect: "error",
+      signal: AbortSignal.timeout(60_000),
+      headers: {
+        Accept: "application/vnd.github+json",
+        Authorization: "Bearer " + token,
+        "X-GitHub-Api-Version": "2022-11-28",
+        ...options.headers,
+      },
+    });
+    if (!response.ok) throw new Error("GitHub release API failed: HTTP " + response.status);
+    return response.json();
+  }
+  async function pages(path) {
+    const values = [];
+    for (let page = 1; page <= 100; page++) {
+      const batch = await request(root + path + "?per_page=100&page=" + page);
+      if (!Array.isArray(batch)) throw new Error("Expected paginated GitHub API array");
+      values.push(...batch);
+      if (batch.length < 100) return values;
+    }
+    throw new Error("Release pagination limit exceeded");
+  }
+  function releasePath(id) {
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error("Invalid release ID");
+    return "/releases/" + id;
+  }
+  return {
+    listReleases: () => pages("/releases"),
+    findRelease: async (tag) => {
+      const matches = (await pages("/releases")).filter((release) => release.tag_name === tag);
+      if (matches.length > 1) throw new Error("Ambiguous release tag");
+      return matches[0] ?? null;
+    },
+    getRelease: (id) => request(root + releasePath(id)),
+    listAssets: (id) => pages(releasePath(id) + "/assets"),
+    tagCommit: async (tag) => {
+      if (!/^ssh-mcp-pro-v\d+\.\d+\.\d+$/.test(tag)) throw new Error("Invalid tag");
+      const refs = await request(root + "/git/matching-refs/tags/" + tag);
+      if (!Array.isArray(refs)) throw new Error("Invalid matching refs response");
+      const exact = refs.filter((ref) => ref.ref === "refs/tags/" + tag);
+      if (exact.length === 0) return null;
+      if (exact.length !== 1) throw new Error("Ambiguous tag ref");
+      let object = exact[0].object;
+      for (let depth = 0; depth < 8; depth++) {
+        if (!object || !/^[a-f0-9]{40}$/.test(object.sha)) throw new Error("Invalid tag object");
+        if (object.type === "commit") return object.sha;
+        if (object.type !== "tag") throw new Error("Tag does not resolve to a commit");
+        object = (await request(root + "/git/tags/" + object.sha)).object;
+      }
+      throw new Error("Tag nesting limit exceeded");
+    },
+    upload: (id, asset) =>
+      request(
+        "https://uploads.github.com/repos/" +
+          repo +
+          releasePath(id) +
+          "/assets?name=" +
+          encodeURIComponent(asset.name),
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: asset.bytes,
+        },
+      ),
+    publish: (id) =>
+      request(root + releasePath(id), {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ draft: false }),
+      }),
+  };
+}
+
+export function loadReleaseAssets(dir, version) {
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error("Invalid release version");
+  const pkg = "ssh-mcp-pro-" + version + ".tgz";
+  const runtime = "ssh-mcp-pro-agent-" + version + ".mjs";
+  const checksummed = [pkg, "sbom.cdx.json", runtime];
+  const names = [
+    ...checksummed.flatMap((name) => [name, name + ".sha256"]),
+    runtime + ".sigstore.json",
+  ];
+  const assets = names.map((name) => {
+    const path = join(dir, name);
+    if (!lstatSync(path).isFile()) throw new Error("Not a regular release asset: " + name);
+    const bytes = readFileSync(path);
+    if (!bytes.length) throw new Error("Empty release asset: " + name);
+    return {
+      name,
+      bytes,
+      size: bytes.length,
+      digest: "sha256:" + createHash("sha256").update(bytes).digest("hex"),
+    };
+  });
+  const byName = new Map(assets.map((asset) => [asset.name, asset]));
+  for (const name of checksummed) {
+    const expected = byName.get(name).digest.slice("sha256:".length) + "  " + name + "\n";
+    if (!byName.get(name + ".sha256").bytes.equals(Buffer.from(expected))) {
+      throw new Error("Checksum does not match exact release asset: " + name);
+    }
+  }
+  return assets;
+}

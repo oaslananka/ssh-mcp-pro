@@ -88,8 +88,10 @@ describe("gated release lifecycle", () => {
     const publishing = section(release, "  release-assets:", "  publish-npm:");
     expect(publishing).toContain("release-preflight-artifacts");
     expect(publishing).toContain("sha256sum -c");
-    expect(publishing).toContain("commits/${RELEASE_TAG}");
-    expect(publishing).toContain("gh release upload");
+    expect(publishing).toContain("node scripts/finalize-release.mjs publish");
+    expect(publishing).not.toContain("--clobber");
+    expect(publishing).toContain("--predicate-type https://cyclonedx.org/bom");
+    expect(publishing).toContain("cmp ");
     expect(publishing).toContain("Trigger immutable-tag Docker publication");
     expect(publishing).toContain("gh workflow run docker.yml");
     expect(publishing).not.toContain("npm publish");
@@ -98,10 +100,10 @@ describe("gated release lifecycle", () => {
 
   test("automatically publishes a verified release via OIDC, retaining manual recovery", () => {
     const publishing = release.slice(release.indexOf("  publish-npm:"));
-    expect(publishing).toContain("needs: [release, release-assets]");
+    expect(publishing).toContain("needs: [release-preflight, release-assets]");
     expect(publishing).toContain("always()");
     expect(publishing).toContain("github.event_name == 'push'");
-    expect(publishing).toContain("needs.release.outputs.release_created == 'true'");
+    expect(publishing).toContain("needs.release-preflight.outputs.candidate == 'true'");
     expect(publishing).toContain("needs.release-assets.result == 'success'");
     expect(publishing).toContain("github.event_name == 'workflow_dispatch'");
     expect(publishing).toContain("github.ref == 'refs/heads/main'");

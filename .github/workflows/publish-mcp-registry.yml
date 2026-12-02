@@ -91,8 +91,8 @@ jobs:
           VERSION="$(node -p "require('./package.json').version")"
           test "$RELEASE_TAG" = "ssh-mcp-pro-v${VERSION}"
           test "$(git rev-parse HEAD)" = "$(git rev-list -n 1 "$RELEASE_TAG")"
-          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets |
-            jq -e --arg v "$VERSION" '([.assets[].name] | index("ssh-mcp-pro-\($v).tgz")) != null' >/dev/null
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets,isDraft,isPrerelease |
+            jq -e --arg v "$VERSION" '(.isDraft == false) and (.isPrerelease == false) and (([.assets[].name] | index("ssh-mcp-pro-\($v).tgz")) != null)' >/dev/null
       - name: Verify npm package exists
         run: |
           set -euo pipefail
