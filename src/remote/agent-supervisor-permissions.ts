@@ -6,9 +6,11 @@ type PrivatePath = { path: string; kind: "file" | "directory" };
 
 const windowsAclCheck = [
   "$ErrorActionPreference='Stop'",
+  "$PSModuleAutoLoadingPreference='None'",
   "$id=[Security.Principal.WindowsIdentity]::GetCurrent().User",
   "$trusted=@($id.Value,'S-1-5-18','S-1-5-32-544')",
-  "$paths=ConvertFrom-Json $env:SSH_MCP_PRIVATE_PATHS; foreach ($path in $paths) {",
+  "if ([string]::IsNullOrEmpty($env:SSH_MCP_PRIVATE_PATHS)) { throw 'Missing ACL paths' }",
+  "$paths=$env:SSH_MCP_PRIVATE_PATHS.Split([char]10); foreach ($path in $paths) {",
   "  $sections=[Security.AccessControl.AccessControlSections]::Access -bor [Security.AccessControl.AccessControlSections]::Owner",
   "  $attrs=[IO.File]::GetAttributes($path)",
   "  if (($attrs -band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'Redirected path' }",
@@ -21,6 +23,9 @@ const windowsAclCheck = [
 ].join("\n");
 
 function assertWindowsAcl(paths: string[]): void {
+  // Win32 paths cannot contain a line feed. Reject ambiguous delimiters even
+  // if a caller supplies a path from another filesystem.
+  if (paths.some((path) => path.includes("\n"))) throw new Error("Invalid Windows ACL path");
   const systemRoot = process.env.SystemRoot;
   if (!systemRoot || !isAbsolute(systemRoot))
     throw new Error("Windows system directory unavailable");
@@ -29,13 +34,17 @@ function assertWindowsAcl(paths: string[]): void {
       join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
       ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", windowsAclCheck],
       {
-        env: { ...process.env, SSH_MCP_PRIVATE_PATHS: JSON.stringify(paths) },
+        env: { ...process.env, SSH_MCP_PRIVATE_PATHS: paths.join("\n") },
         timeout: 10_000,
         windowsHide: true,
-        stdio: "pipe",
+        // No interactive input is needed; do not leave a redirected stdin pipe open.
+        stdio: ["ignore", "pipe", "pipe"],
       },
     );
-  } catch {
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "ETIMEDOUT") {
+      throw new Error("Windows private ACL verification timed out");
+    }
     throw new Error("Windows supervisor path must have a private owner-controlled ACL");
   }
 }

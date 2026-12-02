@@ -140,6 +140,12 @@ ssh-mcp-pro-agent update auto-disable
 ssh-mcp-pro-agent update auto-status
 ~~~
 
+For a fresh Windows enrollment, the CLI creates the missing enrollment
+directory with a private native ACL before writing credentials. It verifies
+existing directories and files without changing their ACLs. A non-private or
+redirected existing enrollment path requires local owner inspection; do not
+delete enrollment data or loosen the permission checks to make an update work.
+
 To inspect local update state without starting, stopping, downloading or
 changing anything, run `ssh-mcp-pro-agent update status`. It reports the CLI
 version, stable-channel preference, recorded selected/previous/pending versions,

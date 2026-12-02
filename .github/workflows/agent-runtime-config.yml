@@ -125,8 +125,9 @@ jobs:
           set -euo pipefail
           corepack enable
           corepack prepare pnpm@11.29.0 --activate
+      # Keep TypeScript native realpath within the installed package.
       - name: Install locked dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts --config.package-import-method=copy
       - name: Build fixture runtime
         run: pnpm run build
       - name: Native Windows lease replacement regression

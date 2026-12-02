@@ -1,3 +1,6 @@
+/** Maximum wall-clock time for delivery of an approved enrollment to the local CLI. */
+export const LOCAL_ENROLLMENT_HANDOFF_TIMEOUT_MS = 30_000;
+
 /** Client-side enrollment status and first-run feedback embedded in the dashboard HTML. */
 export const DASHBOARD_ENROLLMENT_FEEDBACK_SCRIPT = `
     let enrollmentPollTimer = null;
@@ -211,7 +214,7 @@ export const DASHBOARD_ENROLLMENT_FEEDBACK_SCRIPT = `
               targetAddressSpace: 'loopback',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ state: localBrowserLink.state, token: data.enrollment_token })
-            }, 30000);
+            }, ${LOCAL_ENROLLMENT_HANDOFF_TIMEOUT_MS});
           } catch {
             throw new Error('Cannot reach the local agent. Keep the terminal open and retry with a fresh alias after the pending enrollment expires.');
           }

@@ -26,6 +26,16 @@ describe("bounded agent command runner", () => {
     expect(result).toEqual({ exitCode: 7, stdout: "out", stderr: "err", truncated: false });
   });
 
+  test("noninteractive commands receive EOF rather than waiting for unavailable input", async () => {
+    const result = await runLocal(
+      process.platform === "win32"
+        ? "[Console]::In.ReadToEnd() | Out-Null; [Console]::Out.Write('eof')"
+        : "cat >/dev/null; printf eof",
+      { timeoutSeconds: 2 },
+    );
+    expect(result).toMatchObject({ exitCode: 0, stdout: "eof" });
+  });
+
   test("bounds both streams and reports truncation", async () => {
     const result = await runLocal(
       process.platform === "win32"

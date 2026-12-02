@@ -3,7 +3,14 @@ import { runCommand, type AllowedExecutable, type ExecResult } from "./agent-com
 import { inspectComputerFile, manageComputerFile } from "./agent-file-operations.js";
 import { access } from "node:fs/promises";
 import os from "node:os";
-import { readFileBounded, readFilePageBounded, readFileTailBounded } from "./agent-bounded-io.js";
+import {
+  appendBoundedOutput,
+  finalizeBoundedOutput,
+  type OutputAccumulator,
+  readFileBounded,
+  readFilePageBounded,
+  readFileTailBounded,
+} from "./agent-bounded-io.js";
 import { isContainerAllowed, isServiceAllowed } from "./policy.js";
 import { searchAuthorizedFileNames, type FileSearchInput } from "./agent-file-search.js";
 import { searchAuthorizedFileContents, type ContentSearchInput } from "./agent-content-search.js";
@@ -285,20 +292,33 @@ export class AgentExecutor {
   }
 
   private getSystemStatus(timeoutSeconds: number): Promise<ExecResult> {
-    const command =
-      process.platform === "win32"
-        ? "[PSCustomObject]@{CsName=$env:COMPUTERNAME;OsName=(Get-CimInstance Win32_OperatingSystem).Caption;OsVersion=(Get-CimInstance Win32_OperatingSystem).Version;CsTotalPhysicalMemory=(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory} | ConvertTo-Json -Compress"
-        : [
-            "uname -a",
-            String.raw`{ if command -v uptime >/dev/null 2>&1; then uptime; elif [ -r /proc/uptime ]; then read -r seconds _ < /proc/uptime && printf 'Uptime: %s seconds\n' "$seconds"; else printf 'Uptime unavailable\n' >&2; exit 1; fi; }`,
-            "df -h /",
-          ].join(" && ");
+    if (process.platform === "win32") {
+      // Basic host facts do not require a shell, module loading or WMI.
+      const result = Buffer.from(
+        JSON.stringify({
+          CsName: os.hostname(),
+          OsName: os.type(),
+          OsVersion: os.release(),
+          CsTotalPhysicalMemory: os.totalmem(),
+        }),
+      );
+      const stdout: OutputAccumulator = { bytes: 0, chunks: [], truncated: false };
+      appendBoundedOutput(stdout, result, this.policy.maxOutputBytes);
+      const bounded = finalizeBoundedOutput(stdout, this.policy.maxOutputBytes);
+      return Promise.resolve({
+        exitCode: 0,
+        stdout: bounded.value.toString("utf8"),
+        stderr: "",
+        truncated: bounded.truncated,
+      });
+    }
+    const command = [
+      "uname -a",
+      String.raw`{ if command -v uptime >/dev/null 2>&1; then uptime; elif [ -r /proc/uptime ]; then read -r seconds _ < /proc/uptime && printf 'Uptime: %s seconds\n' "$seconds"; else printf 'Uptime unavailable\n' >&2; exit 1; fi; }`,
+      "df -h /",
+    ].join(" && ");
     // A non-login shell respects the caller's PATH and avoids unexpected /etc/profile side effects.
-    const shell: { command: AllowedExecutable; args: string[] } =
-      process.platform === "win32"
-        ? platformShell(command)
-        : { command: "/bin/sh", args: ["-c", command] };
-    return runCommand(shell.command, shell.args, {
+    return runCommand("/bin/sh", ["-c", command], {
       timeoutSeconds,
       maxOutputBytes: this.policy.maxOutputBytes,
     });

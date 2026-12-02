@@ -46,6 +46,9 @@ export function runCommand(
     const child = spawn(binary, args, {
       cwd: options.cwd,
       windowsHide: true,
+      // This runner is noninteractive; managed processes own interactive input.
+      // An open, unwritten stdin pipe can leave native commands waiting for EOF.
+      stdio: ["ignore", "pipe", "pipe"],
       detached: process.platform !== "win32",
     });
     const stdout: OutputAccumulator = { bytes: 0, chunks: [], truncated: false };

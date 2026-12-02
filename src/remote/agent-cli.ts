@@ -15,14 +15,11 @@ import {
   agentActivityLogPath,
   showAgentActivityLogs,
 } from "./agent-activity-log.js";
+import { nowIso, randomToken, signEnvelope, verifyEnvelope } from "./crypto.js";
 import {
-  ensurePemKeyPair,
-  nowIso,
-  randomToken,
-  signEnvelope,
-  verifyEnvelope,
-  type PemKeyPair,
-} from "./crypto.js";
+  prepareAgentEnrollmentKey,
+  assertWindowsEnrollmentStorage,
+} from "./agent-enrollment-storage.js";
 import { installedPackageVersion } from "./package-version.js";
 import { runAgentUpdateCommand } from "./agent-update-release.js";
 import { acknowledgePolicyChallenge } from "./agent-policy-evidence.js";
@@ -153,7 +150,7 @@ function removeTrailingSlashes(value: string): string {
 }
 
 async function enrollWithToken(server: string, token: string, alias: string): Promise<void> {
-  const keyPair: PemKeyPair = ensurePemKeyPair(keyPath());
+  const keyPair = prepareAgentEnrollmentKey(configPath(), keyPath());
   const response = await postJson(`${server}/api/agents/enroll`, {
     token,
     public_key: keyPair.publicKeyPem,
@@ -179,6 +176,7 @@ async function enrollWithToken(server: string, token: string, alias: string): Pr
     enrolledAt: nowIso(),
   };
   saveConfig(config);
+  assertWindowsEnrollmentStorage(configPath(), keyPath());
   output(`Agent enrolled: ${config.agentId} (${config.alias})`);
   output(`Config: ${configPath()}`);
 }
