@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.20.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.19.3...ssh-mcp-pro-v1.20.0) (2026-12-02)
+
+
+### Features
+
+* **agent:** verified staged agent updates ([#422](https://github.com/oaslananka/ssh-mcp-pro/issues/422)) ([257b0fa](https://github.com/oaslananka/ssh-mcp-pro/commit/257b0fa6c93c3893f0bb8070440f0598dd04dc3f))
+* **agent:** verify applied policy and isolate AI-client access ([#432](https://github.com/oaslananka/ssh-mcp-pro/issues/432)) ([60fe540](https://github.com/oaslananka/ssh-mcp-pro/commit/60fe5407c727c38c361eafb0d2548ace11f6419d))
+* **dashboard:** guide offline device recovery ([#413](https://github.com/oaslananka/ssh-mcp-pro/issues/413)) ([79ab9dd](https://github.com/oaslananka/ssh-mcp-pro/commit/79ab9dd3c5dd0801dd6e5e2981da7b91e142c1da))
+
+
+### Bug Fixes
+
+* **ci:** remove runtime imports from Vitest config ([#431](https://github.com/oaslananka/ssh-mcp-pro/issues/431)) ([a7b7e2c](https://github.com/oaslananka/ssh-mcp-pro/commit/a7b7e2c8c0d3be1d2792c86d05dcdea3fd5a5c61))
+* **ci:** report required Node matrix checks on draft pull requests ([#429](https://github.com/oaslananka/ssh-mcp-pro/issues/429)) ([bbf27d1](https://github.com/oaslananka/ssh-mcp-pro/commit/bbf27d1b4c2df84a5f02aea5486e942bc3bf7b1e))
+* **dashboard:** make guided device enrollment reliable ([#421](https://github.com/oaslananka/ssh-mcp-pro/issues/421)) ([c6e5f71](https://github.com/oaslananka/ssh-mcp-pro/commit/c6e5f71a21656f6456bd7703889b3b2fbb681e82))
+* **deps:** enforce seven-day npm release age ([#440](https://github.com/oaslananka/ssh-mcp-pro/issues/440)) ([2079ab6](https://github.com/oaslananka/ssh-mcp-pro/commit/2079ab6f1062b3be400840395b0a03b289067322))
+* **deps:** update cross-spawn to 7.1.2 ([#427](https://github.com/oaslananka/ssh-mcp-pro/issues/427)) ([2846128](https://github.com/oaslananka/ssh-mcp-pro/commit/28461286dad621ac636d7c0ed2cf1d6e9fb0ba5d))
+* **mcp:** align tool contracts and private discovery across protocol eras ([#434](https://github.com/oaslananka/ssh-mcp-pro/issues/434)) ([e27fd9b](https://github.com/oaslananka/ssh-mcp-pro/commit/e27fd9b45211dd323b9528a0ffcb4148465a73ce))
+
 ## [1.19.3](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.19.2...ssh-mcp-pro-v1.19.3) (2026-11-26)
 
 
