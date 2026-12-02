@@ -273,3 +273,12 @@ describe("required unit matrix reporting", () => {
     expect(() => checkWorkflow(readText(".github/workflows/ci.yml"))).not.toThrow();
   });
 });
+
+test("required draft-gated Docker and registry checks rerun on ready for review", () => {
+  for (const path of [".github/workflows/docker.yml", ".github/workflows/mcp-registry.yml"]) {
+    const workflow = readText(path);
+    expect(workflow, path).toMatch(
+      /  pull_request:\n    types:\n      - opened\n      - synchronize\n      - reopened\n      - ready_for_review\n/u,
+    );
+  }
+});
