@@ -164,7 +164,7 @@ export async function exercisePackedAgentFirstUse(
     const inspect = () =>
       client!.callTool({
         name: "get_system_status",
-        arguments: { agent_id_or_alias: "packed-first-user" },
+        arguments: { agent_id_or_alias: "packed-first-user", timeout_seconds: 30 },
       });
     const result = await inspect();
     expect(result.structuredContent).toMatchObject({ action: { status: "ok", exit_code: 0 } });
@@ -228,6 +228,41 @@ export async function exercisePackedAgentFirstUse(
     const revoked = await rpc("get_system_status", { agent_id_or_alias: agentId });
     expect(JSON.stringify(revoked)).toContain("AGENT_NOT_FOUND");
     console.log("PACKED_CLI_PASS: offline, reconnect, new signed result, grant removal");
+  } catch (error) {
+    // Only report predefined activity-event counts; never raw logs, paths,
+    // tokens, native command output or private device details.
+    const logPath = path.join(path.dirname(localConfig), "logs", "agent-activity.jsonl");
+    if (existsSync(logPath)) {
+      const events = new Map<string, number>();
+      for (const line of readFileSync(logPath, "utf8").split("\n")) {
+        try {
+          const { event } = JSON.parse(line) as { event?: unknown };
+          if (
+            typeof event === "string" &&
+            [
+              "action_started",
+              "action_finished",
+              "action_failed",
+              "action_expired",
+              "action_replay",
+              "policy_mismatch",
+              "message_rejected",
+              "signature_rejected",
+              "socket_error",
+              "transport_open",
+            ].includes(event)
+          )
+            events.set(event, (events.get(event) ?? 0) + 1);
+        } catch {
+          // Ignore an incomplete log record while the fixture is still running.
+        }
+      }
+      console.log(
+        "Packed agent diagnostic event counts:",
+        JSON.stringify(Object.fromEntries(events)),
+      );
+    }
+    throw error;
   } finally {
     for (const child of children) await stop(child);
     await client?.close();

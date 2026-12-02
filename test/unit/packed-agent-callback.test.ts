@@ -4,14 +4,24 @@ import { describe, expect, test } from "vitest";
 import { postFixtureEnrollment } from "../helpers/packed-agent-callback.js";
 
 describe("packed agent approval callback", () => {
-  test.each([null, "", "0", "65536", "1.5", " 80", "80/path", "80@localhost"])(
-    "rejects an invalid port %s before opening a connection",
-    async (port) => {
-      await expect(postFixtureEnrollment(port, "http://127.0.0.1:1234", {})).rejects.toThrow(
-        "Invalid loopback callback port",
-      );
-    },
-  );
+  test.each([
+    null,
+    "",
+    "0",
+    "65536",
+    "1.5",
+    " 80",
+    "80/path",
+    "80@localhost",
+    "80\n",
+    "0x50",
+    "000080",
+    "８０",
+  ])("rejects an invalid port %s before opening a connection", async (port) => {
+    await expect(postFixtureEnrollment(port, "http://127.0.0.1:1234", {})).rejects.toThrow(
+      "Invalid loopback callback port",
+    );
+  });
 
   test("posts only to the loopback enrollment endpoint without following a redirect", async () => {
     const received: Array<{ method?: string; url?: string; origin?: string; body: string }> = [];

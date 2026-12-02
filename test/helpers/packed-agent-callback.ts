@@ -8,8 +8,16 @@ export async function postFixtureEnrollment(
   origin: string,
   payload: object,
 ): Promise<number> {
-  const port = Number(rawPort);
-  if (!rawPort || !/^[0-9]{1,5}$/u.test(rawPort) || port < 1 || port > 65535) {
+  if (!rawPort || rawPort.length > 5) {
+    throw new Error("Invalid loopback callback port");
+  }
+  let port = 0;
+  for (const character of rawPort) {
+    const digit = character.charCodeAt(0) - 48;
+    if (digit < 0 || digit > 9) throw new Error("Invalid loopback callback port");
+    port = port * 10 + digit;
+  }
+  if (port < 1 || port > 65535) {
     throw new Error("Invalid loopback callback port");
   }
   const body = JSON.stringify(payload);
