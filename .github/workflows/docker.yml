@@ -81,6 +81,54 @@ jobs:
             fi
           done
 
+      - name: Smoke hosted Compose lifecycle
+        env:
+          COMPOSE_DISABLE_ENV_FILE: "1"
+          SSH_MCP_IMAGE: ssh-mcp-pro:local
+          NODE_ENV: production
+          SSH_MCP_REMOTE_AGENT_CONTROL_PLANE: "true"
+          PUBLIC_BASE_URL: https://hosted.example.invalid
+          MCP_RESOURCE_URL: https://hosted.example.invalid/mcp
+          SSH_MCP_HTTP_HOST: 0.0.0.0
+          SSH_MCP_HTTP_PORT: "33000"
+          SSH_MCP_HTTP_ALLOWED_ORIGINS: https://hosted.example.invalid
+          AUTH_ALLOW_ALL_USERS: "false"
+          GITHUB_CLIENT_ID: fixture-client
+          GITHUB_CLIENT_SECRET: fixture-secret
+          GITHUB_CALLBACK_URL: https://hosted.example.invalid/oauth/callback/github
+          AUTH_ALLOWED_GITHUB_LOGINS: fixture-user
+          DATABASE_URL: file:/app/data/sshautomator.db
+          CONTROL_PLANE_SIGNING_KEY_PATH: /app/data/control-plane-ed25519.json
+          JWT_SIGNING_KEY_PATH: /app/data/jwt-ed25519.json
+          SSH_MCP_HOSTED_INITIALIZE_DATA: "true"
+        run: |
+          set -euo pipefail
+          export SSH_MCP_DATA_VOLUME="ssh-hosted-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          compose=(docker compose -p "$SSH_MCP_DATA_VOLUME" -f compose.production.yml)
+          if docker volume inspect "$SSH_MCP_DATA_VOLUME" >/dev/null 2>&1; then
+            echo "::error::Smoke test data volume already exists"
+            exit 1
+          fi
+          docker volume create "$SSH_MCP_DATA_VOLUME" >/dev/null
+          cleanup() {
+            "${compose[@]}" down --timeout 10 || true
+            docker volume rm "$SSH_MCP_DATA_VOLUME" >/dev/null || true
+          }
+          trap cleanup EXIT
+          "${compose[@]}" config --quiet
+          "${compose[@]}" up -d --wait --wait-timeout 90 --pull never
+          origin="http://127.0.0.1:$SSH_MCP_HTTP_PORT"
+          curl --fail --silent --show-error "$origin/readyz" >/dev/null
+          curl --fail --silent --show-error "$origin/install-agent.sh" >/dev/null
+          curl --fail --silent --show-error "$origin/install-agent.ps1" >/dev/null
+          jwks="$(curl --fail --silent --show-error "$origin/oauth/jwks.json")"
+          test -n "$jwks"
+          status="$(curl --silent --show-error -o /dev/null -w '%{http_code}' -X POST "$origin/mcp" -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')"
+          test "$status" = "401"
+          export SSH_MCP_HOSTED_INITIALIZE_DATA=false
+          "${compose[@]}" up -d --force-recreate --wait --wait-timeout 90 --pull never
+          test "$(curl --fail --silent --show-error "$origin/oauth/jwks.json")" = "$jwks"
+
       - name: Smoke image labels
         run: |
           set -euo pipefail

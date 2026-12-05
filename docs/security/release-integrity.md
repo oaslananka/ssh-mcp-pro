@@ -69,7 +69,7 @@ Cryptographic verification is not the same as GitHub release immutability. The r
 
 These checks do not establish a specific SLSA build level, absence of
 vulnerabilities, or successful hosted deployment. Hosted deployment also
-requires the independent recovery acceptance described in [Coolify deployment](../coolify.md).
+requires the independent recovery acceptance described in [portable hosted deployment](../deployment.md).
 The [repository maturity report](../repo-maturity-report.md) is a historical
 audit snapshot, not the current release inventory.
 

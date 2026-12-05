@@ -156,7 +156,6 @@
         ".github/workflows/release.yml",
         "CONTRIBUTING.md",
         "Dockerfile",
-        "Dockerfile.coolify",
         "Dockerfile.test",
         "MIGRATION.md",
         "README.md",

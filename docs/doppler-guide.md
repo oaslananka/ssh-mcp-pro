@@ -1,34 +1,78 @@
-# Doppler secrets for hosted ssh-mcp-pro
+# Doppler configuration for hosted ssh-mcp-pro
 
-Hosted deployments use **Coolify's native Doppler secret-manager integration**. The app must not require a Doppler CLI process, an extra credential in the container, or a GitHub Actions `DOPPLER_TOKEN` merely to start.
+Use a dedicated Doppler project and separate configs for development,
+staging, and the single active production deployment. Reuse an existing
+project/config if it matches this service; do not assume names or overwrite an
+existing production config. A service token must be scoped to one config,
+read-only, and stored securely on the deployment host.
 
-## Configure once
+Configure the Doppler CLI under the service account, using the official
+[service token guide](https://docs.doppler.com/docs/service-tokens). The host
+runs `doppler run --no-fallback --project PROJECT --config CONFIG -- ...`.
+Explicit project/config names prevent accidental selection of another
+environment. This profile requires a successful fetch before creating or
+reconfiguring the service; it does not silently use a stale fallback. Existing
+running containers retain their injected runtime environment until recreated.
+The Doppler CLI and service token are not part of the image or release CI.
 
-1. In Coolify, open **Keys & Tokens → Integration Tokens** and configure a Doppler token with access only to the intended project/config. Prefer a service token scoped to one environment.
-2. Open the ssh-mcp-pro application and select **Environment Variables → Secret manager**. Attach the existing Doppler integration token. If the token does not already fix a project and config, enter the correct project and config.
-3. Add the following runtime environment variable **references** in Coolify. The values are placeholders resolved by Coolify at deployment; the provider secrets themselves must not be copied into GitHub or the image.
+## Required hosted values
 
-   ```dotenv
-   GITHUB_CLIENT_ID={{vault.GITHUB_CLIENT_ID}}
-   GITHUB_CLIENT_SECRET={{vault.GITHUB_CLIENT_SECRET}}
-   GOOGLE_CLIENT_ID={{vault.GOOGLE_CLIENT_ID}}
-   GOOGLE_CLIENT_SECRET={{vault.GOOGLE_CLIENT_SECRET}}
-   ```
+Enter these in the selected Doppler config, not in a committed env file.
+The example uses the production public origin. Use an isolated HTTPS origin
+and independent data/credentials for staging.
 
-4. Keep non-secret settings such as `PUBLIC_BASE_URL`, `MCP_RESOURCE_URL`, callback URLs and port configuration as normal Coolify environment variables. For the SQLite single-instance deployment, use `DATABASE_URL=file:/app/data/sshautomator.db` and persist **/app/data** for the database and both signing-key files.
-5. Keep `AUTH_ALLOW_ALL_USERS=false` until real multi-user isolation and OAuth acceptance tests pass. Configure account allowlists intentionally, without embedding personal accounts in public documentation.
+| Key | Example or requirement |
+| --- | --- |
+| `NODE_ENV` | `production` |
+| `SSH_MCP_REMOTE_AGENT_CONTROL_PLANE` | `true` |
+| `PUBLIC_BASE_URL` | `https://ssh-mcp-pro.oaslananka.dev` |
+| `MCP_RESOURCE_URL` | `https://ssh-mcp-pro.oaslananka.dev/mcp` |
+| `SSH_MCP_HTTP_HOST` | Docker: `0.0.0.0`; native: `127.0.0.1` |
+| `SSH_MCP_HTTP_PORT` | `3000` |
+| `SSH_MCP_HTTP_ALLOWED_ORIGINS` | Comma-separated exact trusted origins, including the public origin and any approved AI client origins |
+| `AUTH_ALLOW_ALL_USERS` | `false` |
+| `DATABASE_URL` | Docker: `file:/app/data/sshautomator.db`; native: `file:./data/sshautomator.db` |
+| `CONTROL_PLANE_SIGNING_KEY_PATH` | Docker: `/app/data/control-plane-ed25519.json`; native: `./data/control-plane-ed25519.json` |
+| `JWT_SIGNING_KEY_PATH` | Docker: `/app/data/jwt-ed25519.json`; native: `./data/jwt-ed25519.json` |
+| `SSH_MCP_HOSTED_INITIALIZE_DATA` | `false`; `true` only to initialize a deliberately new empty instance |
+| `SSH_MCP_IMAGE` | Docker only: verified `ghcr.io/oaslananka/ssh-mcp-pro@sha256:...` |
+| `SSH_MCP_DATA_VOLUME` | Docker only: exact pre-existing named volume |
 
-Coolify resolves `{{vault.KEY}}` references at startup or deployment and does not store the resolved provider values in its application configuration. A missing provider key should block deployment instead of falling back to an anonymous or insecure mode.
+Configure at least one complete identity provider, with its actual OAuth
+credentials and an explicit non-empty allowlist:
 
-## Operations
+| Provider | Credential keys | Callback and allowlist |
+| --- | --- | --- |
+| GitHub | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | `GITHUB_CALLBACK_URL` = public origin + `/oauth/callback/github`; `AUTH_ALLOWED_GITHUB_LOGINS` or `AUTH_ALLOWED_GITHUB_IDS` |
+| Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `GOOGLE_CALLBACK_URL` = public origin + `/oauth/callback/google`; `AUTH_ALLOWED_GOOGLE_EMAILS` or `AUTH_ALLOWED_GOOGLE_SUB_IDS` |
 
-- Rotate or update values in Doppler, then restart the application for runtime-only secrets or redeploy when build-time values changed.
-- Verify both GitHub and Google callback routes, OAuth issuer/audience/nonce validation, authorization decisions and device enrollment before public launch.
-- Protect the persistent SQLite data and signing keys with an independently recoverable backup. Keep only the production replica and a verified rollback image.
-- Never expose a Doppler service token, Google/GitHub client secret, access token, callback code, or full environment dump in logs or issue reports.
+Register the dashboard callbacks `/auth/callback/github` and
+`/auth/callback/google` with the applicable providers as well. Keep the
+production public origin and callback registrations unchanged during migration.
+Do not copy real identities into public examples.
 
-## Local development
+Optional settings (owner identities, reviewer credentials, OpenAI challenge,
+logging, HTTP/session limits, agent limits, telemetry and OAuth lifetimes)
+belong in the same config when needed. See [configuration reference](reference/configuration.md)
+and the explicit environment allowlist in [production Compose](../compose.production.yml).
+Legacy SSE and remote-agent MCP passthrough must remain disabled in this profile.
 
-Local work can use the existing `doppler run -- pnpm run start:http` workflow, or a local non-committed `.env` file. The local bootstrap script is optional and does not modify the Coolify integration.
+## Operational boundaries
 
-See [Coolify deployment](coolify.md) for build and data paths and [Coolify's secret-manager documentation](https://coolify.io/docs/integrations/security/using-secret-managers) for the current integration UI.
+- The Doppler configuration is the source for deployment settings. Do not load
+  production values from a local .env file or merge unrelated project secrets
+  into the runtime environment.
+- Pass only application variables to the container; protect host access to
+  Docker because environment values are visible to authorized administrators.
+- OAuth credentials and reviewer credentials are secrets. SQLite and its two
+  existing signing-key files are persistent application state, not disposable
+  config; keep independently recoverable encrypted backups.
+- Restart a native service or recreate the container using the Doppler-wrapped
+  deployment command after changing configuration. Do not place service tokens,
+  OAuth credentials, access tokens, callback codes or full environment dumps
+  in logs, issues or shell history.
+- Validate login, issuer/audience, authorization, agent enrollment and signing
+  continuity after any migration. Never enable anonymous access as a workaround.
+
+See [portable hosted deployment](deployment.md) for commands and the
+recovery gate. The CLI/stdio and local development modes remain independent.

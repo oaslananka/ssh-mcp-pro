@@ -53,7 +53,7 @@ Source: [dashboard](../../src/remote/web-dashboard.ts),
 
 ## Deployment and third-party boundaries
 
-The documented [Coolify deployment](../coolify.md) uses one SQLite
+The documented [portable hosted deployment](../deployment.md) uses one SQLite
 replica and a persistent `/app/data` volume for the database and
 signing keys. Redeploying the application does not itself remove the
 volume. OAuth login involves GitHub or Google depending on configuration.
