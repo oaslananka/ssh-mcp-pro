@@ -66,6 +66,7 @@
     "docs": "pnpm exec typedoc --options typedoc.json",
     "docs:check": "pnpm exec typedoc --options typedoc.json --treatWarningsAsErrors",
     "start:http": "node dist/render-http.js",
+    "start:hosted": "node dist/hosted-http.js",
     "start:chatgpt": "node scripts/start-chatgpt-http.mjs",
     "sync-version": "node scripts/sync-version.mjs",
     "validate:mcp-metadata": "node scripts/validate-mcp-metadata.mjs",

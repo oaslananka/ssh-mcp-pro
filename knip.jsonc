@@ -7,6 +7,7 @@
     "vitest.bench.config.ts",
     "src/agent-bin.ts",
     "src/render-http.ts",
+    "src/hosted-http.ts",
     "scripts/check-dependency-freshness.mjs",
     "scripts/check-doc-language.mjs",
     "scripts/check-governance.mjs",

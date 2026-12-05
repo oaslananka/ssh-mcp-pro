@@ -1,0 +1,132 @@
+# Portable hosted deployment
+
+Use the same release image on Linux Docker Engine or Windows Docker Desktop
+(Linux containers). Native Node.js on Windows or Linux is also supported.
+The HTTP control plane is a single active instance with persistent SQLite and
+signing keys. CLI/stdio and the local dashboard remain separate launch modes.
+
+The hosted service uses an HTTPS origin such as
+`https://ssh-mcp-pro.oaslananka.dev`; its MCP resource is the same origin
+plus `/mcp`. Preserve this origin when moving a running instance to keep
+OAuth and agent identities stable. A reverse proxy or tunnel on the deployment
+host must terminate TLS, forward the original host and WebSocket upgrades
+(including `/api/agents/connect`), and allow streaming HTTP requests.
+Do not expose the application port directly or introduce a second active writer.
+
+## Configuration and secrets
+
+Follow [Doppler configuration](doppler-guide.md) before starting. Use a dedicated
+project/config and a scoped read-only service token. No production .env file,
+build-time secret injection, CI deployment credential, or hosting-provider
+integration is needed. The application accepts environment variables; the
+operator's host injects them at runtime.
+
+Provision the private data directory before invoking the hosted entrypoint, even for a new instance. The startup check rejects redirected paths, non-regular or hardlinked identity files, and non-private ownership or ACLs.
+
+The hosted entrypoint validates explicit configuration, rejects missing OAuth
+credentials or account allowlists, and refuses incomplete or missing data unless
+fresh initialization is explicitly enabled. Validation does not print values.
+Set `SSH_MCP_HOSTED_INITIALIZE_DATA=true` only for a deliberately new empty
+instance. After initialization, set it to `false` in Doppler. A migrated
+instance must use its verified existing database and both signing keys.
+
+## Docker Compose
+
+Select a verified release image by immutable digest and the exact external data
+volume in Doppler (`SSH_MCP_IMAGE`, `SSH_MCP_DATA_VOLUME`). The Compose file
+uses the normal release image, overrides the entrypoint for hosted HTTP,
+publishes only on loopback, and checks `/readyz`. The external volume is
+never automatically created or removed. Provision a new named volume only for
+an intentional new installation; restore or attach the verified existing volume
+for migration. Verify the volume is owned by the container service user (UID
+1000) with owner-only access before starting.
+
+In the checkout directory, disable implicit Compose .env loading:
+
+```bash
+export COMPOSE_DISABLE_ENV_FILE=1
+```
+
+In PowerShell:
+
+```powershell
+$env:COMPOSE_DISABLE_ENV_FILE = '1'
+```
+
+The following commands work in either shell after replacing PROJECT and CONFIG
+with the actual Doppler project and config identifiers:
+
+```text
+doppler run --no-fallback --project PROJECT --config CONFIG -- docker compose -f compose.production.yml config --quiet
+doppler run --no-fallback --project PROJECT --config CONFIG -- docker compose -f compose.production.yml pull
+doppler run --no-fallback --project PROJECT --config CONFIG -- docker compose -f compose.production.yml up -d --wait
+```
+
+Use `docker compose config --quiet`, not an environment or rendered config dump.
+Run the same Doppler-wrapped `up -d --wait` command after changing configuration;
+`restart` alone does not refresh container environment variables. Do not run
+`down -v` against production data. Docker administrators can access runtime
+container environments; protect the Docker daemon and never share inspect
+output containing environment values.
+
+The regular `docker-compose.yml` is only for the SSH test fixture.
+
+## Native Windows or Linux
+
+Install the repository's supported Node.js and pinned pnpm versions, and build
+from a verified source checkout:
+
+```text
+pnpm install --frozen-lockfile
+pnpm run build
+```
+
+Use the native Doppler configuration described in the guide, with an existing private
+service-owned data directory and the loopback bind address. Run from the
+checkout directory (the dashboard and installer routes use repository assets).
+
+```text
+doppler run --no-fallback --project PROJECT --config CONFIG -- node dist/hosted-http.js --check
+doppler run --no-fallback --project PROJECT --config CONFIG -- node dist/hosted-http.js
+```
+
+For unattended operation, configure a dedicated systemd service on Linux or
+a Windows Task Scheduler startup task under the service account. Use the exact
+installed Doppler executable and Node executable, the checkout as the working
+directory, and the same Doppler arguments. Scope the CLI token to that
+directory under the service account; do not put token values in unit files,
+task arguments, repository files or service logs. Configure restart on failure
+and verify supervised stop/start before production use. The native command
+must not be run simultaneously with the container against the same data.
+
+## Local data permissions
+
+On POSIX hosts the remote store creates new database files with owner-only
+permissions (`0600`) before SQLite initializes, and restricts existing database
+and SQLite sidecar files (`-wal`, `-shm`, `-journal`) when opening the store.
+New directories are created with `0700`; existing directories are not modified.
+Use a dedicated service-owned data directory that other users cannot modify or
+traverse. On a deployment using an existing volume, verify its ownership and
+access policy separately. A final-component symbolic link for the database or
+its sidecars is rejected: configure the actual file path instead. Windows
+operators must enforce the equivalent access policy using filesystem ACLs.
+
+## Encrypted backup recovery gate
+
+Before changing the hosted image, validate a fresh offsite encrypted SQLite
+and signing-key backup on an independent recovery host. Follow
+[offline backup restore verification](backup-restore-verification.md).
+Passing offline integrity checks alone is **not** production restore or
+rollback acceptance: demonstrate a controlled service startup and signed
+agent/client action before authorizing the release.
+
+For a host migration, record the exact prior image and ingress configuration.
+Rehearse restore, OAuth, signed agent/client actions, persistence and rollback
+on an isolated target first. Stop the old writer before the final consistent
+snapshot and transfer. Start the new writer with the same identities, verify
+readiness, the dashboard, both configured OAuth providers, MCP authorization,
+WebSocket reconnection and persisted data, then switch ingress. Keep the old
+image/data and route available for a verified rollback; never start two writers.
+If the new deployment has accepted writes, reconcile them before rolling back.
+Remove the obsolete deployment only after acceptance. Do not rotate signing keys
+or recreate provider OAuth applications as a side effect of this migration.

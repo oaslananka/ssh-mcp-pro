@@ -3,43 +3,6 @@
 name: ssh-mcp-pro
 
 services:
-  control-plane:
-    profiles: ["remote-agent"]
-    image: ssh-mcp-pro:local
-    build:
-      context: .
-      dockerfile: Dockerfile
-    environment:
-      - NODE_ENV=production
-      - SSH_MCP_REMOTE_AGENT_CONTROL_PLANE=true
-      - SSH_MCP_HTTP_HOST=0.0.0.0
-      - SSH_MCP_HTTP_PORT=3000
-      - PUBLIC_BASE_URL=http://localhost:3000
-      - MCP_RESOURCE_URL=http://localhost:3000/mcp
-      - DATABASE_URL=file:/app/data/ssh-mcp-pro.db
-      - AUTH_ALLOW_ALL_USERS=false
-      - AUTH_ALLOWED_GITHUB_LOGINS=${AUTH_ALLOWED_GITHUB_LOGINS:-}
-      - AUTH_ALLOWED_GITHUB_IDS=${AUTH_ALLOWED_GITHUB_IDS:-}
-      - GITHUB_CLIENT_ID=${GITHUB_CLIENT_ID:-}
-      - GITHUB_CLIENT_SECRET=${GITHUB_CLIENT_SECRET:-}
-      - GITHUB_CALLBACK_URL=${GITHUB_CALLBACK_URL:-http://localhost:3000/oauth/callback/github}
-    ports:
-      - "3000:3000"
-    volumes:
-      - control-plane-data:/app/data
-    command: ["http", "--host", "0.0.0.0", "--port", "3000"]
-    healthcheck:
-      test:
-        [
-          "CMD",
-          "node",
-          "-e",
-          "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
-        ]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
   ssh-server:
     image: linuxserver/openssh-server@sha256:5b8550a3b703eb4e5efb14a1f491370b7f765febfac5b0b2ed0321cdc74b1476
     container_name: ssh-mcp-pro-test
@@ -78,6 +41,3 @@ services:
       - TEST_SSH_USER=testuser
       - TEST_SSH_PASS=testpass
     command: sh -lc "pnpm run test:e2e && pnpm run test:integration"
-
-volumes:
-  control-plane-data:

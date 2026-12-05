@@ -34,11 +34,12 @@ describe("Docker release workflow", () => {
     );
   });
 
-  test("packages the exact public installer scripts in both runtime images and smoke-tests their bytes", () => {
+  test("packages the exact public installer scripts in the runtime image and smoke-tests their bytes", () => {
     const assetCopy = "COPY scripts/install-agent.sh scripts/install-agent.ps1 ./scripts/";
     const immutableNodeImage =
       "node@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1";
-    for (const dockerfile of ["Dockerfile", "Dockerfile.coolify"]) {
+    {
+      const dockerfile = "Dockerfile";
       const source = readText(dockerfile);
       expect(source, dockerfile).toContain(assetCopy);
       expect(source, dockerfile).toContain(immutableNodeImage);
@@ -52,7 +53,8 @@ describe("Docker release workflow", () => {
   });
 
   test("installs patched Alpine OpenSSL libraries in both build and runtime image stages", () => {
-    for (const dockerfile of ["Dockerfile", "Dockerfile.coolify"]) {
+    {
+      const dockerfile = "Dockerfile";
       const source = readText(dockerfile);
       expect(source, dockerfile).toContain("'libssl3>=3.5.9-r1'");
       expect(source, dockerfile).toContain("'libcrypto3>=3.5.9-r1'");
@@ -61,8 +63,9 @@ describe("Docker release workflow", () => {
     }
   });
 
-  test("patches all BusyBox runtime packages in both pinned Alpine images", () => {
-    for (const dockerfile of ["Dockerfile", "Dockerfile.coolify"]) {
+  test("patches all BusyBox runtime packages in the pinned Alpine image", () => {
+    {
+      const dockerfile = "Dockerfile";
       const source = readText(dockerfile);
       for (const name of ["busybox", "busybox-binsh", "ssl_client"]) {
         expect(source, dockerfile).toContain("'" + name + ">=1.37.0-r32'");
