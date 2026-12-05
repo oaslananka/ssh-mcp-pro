@@ -94,7 +94,6 @@ jobs:
           SSH_MCP_HTTP_ALLOWED_ORIGINS: https://hosted.example.invalid
           AUTH_ALLOW_ALL_USERS: "false"
           GITHUB_CLIENT_ID: fixture-client
-          GITHUB_CLIENT_SECRET: fixture-secret
           GITHUB_CALLBACK_URL: https://hosted.example.invalid/oauth/callback/github
           AUTH_ALLOWED_GITHUB_LOGINS: fixture-user
           DATABASE_URL: file:/app/data/sshautomator.db
@@ -103,6 +102,7 @@ jobs:
           SSH_MCP_HOSTED_INITIALIZE_DATA: "true"
         run: |
           set -euo pipefail
+          export GITHUB_CLIENT_SECRET="$(openssl rand -hex 24)"
           export SSH_MCP_DATA_VOLUME="ssh-hosted-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           compose=(docker compose -p "$SSH_MCP_DATA_VOLUME" -f compose.production.yml)
           if docker volume inspect "$SSH_MCP_DATA_VOLUME" >/dev/null 2>&1; then

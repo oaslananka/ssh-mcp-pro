@@ -1,16 +1,21 @@
-import fs from "node:fs";
-import os from "node:os";
+import { randomUUID } from "node:crypto";
+import { existsSync, rmSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { validateHostedConfig } from "../../src/hosted-config.js";
+import { ensurePemKeyPair } from "../../src/remote/crypto.js";
+import { RemoteStore } from "../../src/remote/store.js";
+import { privateLeaseFixture } from "../helpers/private-supervisor-fixture.js";
 
 describe("portable hosted configuration", () => {
   let directory: string;
+  let database: string;
+  let controlKey: string;
+  let jwtKey: string;
   let env: NodeJS.ProcessEnv;
-  const names = ["sshautomator.db", "control-plane-ed25519.json", "jwt-ed25519.json"];
 
   beforeEach(() => {
-    directory = fs.mkdtempSync(path.join(os.tmpdir(), "ssh-hosted-test-"));
+    directory = path.resolve("data", "hosted-test-unused");
     env = {
       NODE_ENV: "production",
       SSH_MCP_REMOTE_AGENT_CONTROL_PLANE: "true",
@@ -21,86 +26,133 @@ describe("portable hosted configuration", () => {
       MCP_RESOURCE_URL: "https://hosted.example.invalid/mcp",
       SSH_MCP_HTTP_ALLOWED_ORIGINS: "https://hosted.example.invalid,https://chatgpt.com",
       GITHUB_CLIENT_ID: "fixture-client",
-      GITHUB_CLIENT_SECRET: "fixture-secret",
+      GITHUB_CLIENT_SECRET: randomUUID(),
       GITHUB_CALLBACK_URL: "https://hosted.example.invalid/oauth/callback/github",
       AUTH_ALLOWED_GITHUB_LOGINS: "fixture-user",
-      DATABASE_URL: "file:" + path.join(directory, names[0]!),
-      CONTROL_PLANE_SIGNING_KEY_PATH: path.join(directory, names[1]!),
-      JWT_SIGNING_KEY_PATH: path.join(directory, names[2]!),
       SSH_MCP_HOSTED_INITIALIZE_DATA: "false",
     };
+    setPaths(directory);
   });
+
+  function setPaths(root: string): void {
+    database = path.join(root, "sshautomator.db");
+    controlKey = path.join(root, "control-plane-ed25519.json");
+    jwtKey = path.join(root, "jwt-ed25519.json");
+    env.DATABASE_URL = "file:" + database;
+    env.CONTROL_PLANE_SIGNING_KEY_PATH = controlKey;
+    env.JWT_SIGNING_KEY_PATH = jwtKey;
+  }
+
+  function provision(): void {
+    directory = privateLeaseFixture("ssh-hosted-test-");
+    setPaths(directory);
+  }
 
   afterEach(() => {
-    fs.rmSync(directory, { recursive: true, force: true });
+    if (path.basename(directory).startsWith("ssh-hosted-test-")) {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
-  test("requires explicit fresh initialization and does not create data during validation", () => {
+  test("requires explicit fresh initialization without creating data during validation", () => {
+    provision();
     expect(() => validateHostedConfig(env, false)).toThrow("Hosted data is missing");
     env.SSH_MCP_HOSTED_INITIALIZE_DATA = "true";
     expect(() => validateHostedConfig(env, false)).not.toThrow();
-    expect(fs.readdirSync(directory)).toEqual([]);
-  });
+    expect(existsSync(database)).toBe(false);
+    expect(existsSync(controlKey)).toBe(false);
+    expect(existsSync(jwtKey)).toBe(false);
+  }, 30_000);
 
   test("accepts an existing complete data set without initialization", () => {
-    for (const name of names) fs.writeFileSync(path.join(directory, name), "synthetic");
+    provision();
+    new RemoteStore(database).close();
+    ensurePemKeyPair(controlKey);
+    ensurePemKeyPair(jwtKey);
     expect(() => validateHostedConfig(env, false)).not.toThrow();
-  });
+  }, 30_000);
 
   test("rejects partial or nonempty unexpected data even when initialization is enabled", () => {
+    provision();
     env.SSH_MCP_HOSTED_INITIALIZE_DATA = "true";
-    fs.writeFileSync(path.join(directory, "ssh-mcp-pro.db"), "synthetic");
+    const legacyDatabase = path.join(directory, "ssh-mcp-pro.db");
+    new RemoteStore(legacyDatabase).close();
     expect(() => validateHostedConfig(env, false)).toThrow("empty data directory");
-    fs.writeFileSync(path.join(directory, names[0]!), "synthetic");
+    new RemoteStore(database).close();
     expect(() => validateHostedConfig(env, false)).toThrow("Incomplete hosted data");
-  });
+  }, 30_000);
 
-  test("rejects incompatible data paths and non-regular files", () => {
+  test("rejects incompatible data paths", () => {
     env.SSH_MCP_HOSTED_INITIALIZE_DATA = "true";
-    const original = env.DATABASE_URL;
     env.DATABASE_URL = "file:" + path.join(directory, "wrong.db");
     expect(() => validateHostedConfig(env, false)).toThrow("canonical names");
     env.DATABASE_URL = ":memory:";
     expect(() => validateHostedConfig(env, false)).toThrow("persistent SQLite");
-    env.DATABASE_URL = original;
-    fs.mkdirSync(path.join(directory, names[0]!));
-    expect(() => validateHostedConfig(env, false)).toThrow("inaccessible or invalid");
   });
 
-  test.each([
-    ["NODE_ENV", "development"],
-    ["SSH_MCP_REMOTE_AGENT_CONTROL_PLANE", "false"],
-    ["AUTH_ALLOW_ALL_USERS", "true"],
-    ["SSH_MCP_HTTP_HOST", "0.0.0.0"],
-    ["SSH_MCP_HTTP_PORT", "65536"],
-    ["PORT", "3001"],
-    ["PUBLIC_BASE_URL", "http://hosted.example.invalid"],
-    ["PUBLIC_BASE_URL", "https://hosted.example.invalid/path"],
-    ["MCP_RESOURCE_URL", "https://different.example.invalid/mcp"],
-    ["SSH_MCP_HTTP_ALLOWED_ORIGINS", "https://different.example.invalid"],
-    ["SSH_MCP_ENABLE_LEGACY_SSE", "yes"],
-    ["SSH_MCP_REMOTE_AGENT_MCP_PASSTHROUGH", "true"],
-    ["GITHUB_CLIENT_SECRET", ""],
-    ["GITHUB_CALLBACK_URL", "https://different.example.invalid/oauth/callback/github"],
-    ["AUTH_ALLOWED_GITHUB_LOGINS", ""],
-  ])("rejects invalid %s", (key, value) => {
+  test("rejects a directory in place of the required database", () => {
+    provision();
     env.SSH_MCP_HOSTED_INITIALIZE_DATA = "true";
-    env[key] = value;
-    expect(() => validateHostedConfig(env, false)).toThrow();
+    ensurePemKeyPair(path.join(database, "fixture.json"));
+    expect(() => validateHostedConfig(env, false)).toThrow("inaccessible or invalid");
+  }, 30_000);
+
+  test("requires a provisioned private data directory", () => {
+    provision();
+    setPaths(path.join(directory, "missing"));
+    env.SSH_MCP_HOSTED_INITIALIZE_DATA = "true";
+    expect(() => validateHostedConfig(env, false)).toThrow("provision private storage first");
+  }, 30_000);
+
+  test.each([
+    ["production mode", { NODE_ENV: "development" }, "NODE_ENV"],
+    [
+      "control plane",
+      { SSH_MCP_REMOTE_AGENT_CONTROL_PLANE: "false" },
+      "SSH_MCP_REMOTE_AGENT_CONTROL_PLANE",
+    ],
+    ["account policy", { AUTH_ALLOW_ALL_USERS: "true" }, "AUTH_ALLOW_ALL_USERS"],
+    ["bind address", { SSH_MCP_HTTP_HOST: "0.0.0.0" }, "SSH_MCP_HTTP_HOST"],
+    ["port", { SSH_MCP_HTTP_PORT: "65536" }, "SSH_MCP_HTTP_PORT"],
+    ["port conflict", { PORT: "3001" }, "SSH_MCP_HTTP_PORT"],
+    ["HTTPS", { PUBLIC_BASE_URL: "http://hosted.example.invalid" }, "PUBLIC_BASE_URL"],
+    ["origin path", { PUBLIC_BASE_URL: "https://hosted.example.invalid/path" }, "PUBLIC_BASE_URL"],
+    [
+      "MCP resource",
+      { MCP_RESOURCE_URL: "https://different.example.invalid/mcp" },
+      "MCP_RESOURCE_URL",
+    ],
+    [
+      "allowed origins",
+      { SSH_MCP_HTTP_ALLOWED_ORIGINS: "https://different.example.invalid" },
+      "SSH_MCP_HTTP_ALLOWED_ORIGINS",
+    ],
+    ["legacy SSE", { SSH_MCP_ENABLE_LEGACY_SSE: "yes" }, "without legacy SSE"],
+    ["MCP passthrough", { SSH_MCP_REMOTE_AGENT_MCP_PASSTHROUGH: "true" }, "without legacy SSE"],
+    ["provider secret", { GITHUB_CLIENT_SECRET: "" }, "GITHUB_CLIENT_SECRET"],
+    [
+      "provider callback",
+      { GITHUB_CALLBACK_URL: "https://different.example.invalid/oauth/callback/github" },
+      "GITHUB_CALLBACK_URL",
+    ],
+    ["provider allowlist", { AUTH_ALLOWED_GITHUB_LOGINS: "" }, "explicit account allowlist"],
+  ] as const)("rejects invalid %s", (_label, override, message) => {
+    expect(() => validateHostedConfig({ ...env, ...override }, false)).toThrow(message);
   });
 
   test("rejects missing providers and accepts an explicitly configured Google provider", () => {
+    provision();
     env.SSH_MCP_HOSTED_INITIALIZE_DATA = "true";
     delete env.GITHUB_CLIENT_ID;
     delete env.GITHUB_CLIENT_SECRET;
     expect(() => validateHostedConfig(env, false)).toThrow("at least one OAuth");
     env.GOOGLE_CLIENT_ID = "fixture-google-client";
-    env.GOOGLE_CLIENT_SECRET = "fixture-google-secret";
+    env.GOOGLE_CLIENT_SECRET = randomUUID();
     env.GOOGLE_CALLBACK_URL = env.PUBLIC_BASE_URL + "/oauth/callback/google";
     expect(() => validateHostedConfig(env, false)).toThrow("explicit account allowlist");
     env.AUTH_ALLOWED_GOOGLE_SUB_IDS = "fixture-sub";
     expect(() => validateHostedConfig(env, false)).not.toThrow();
-  });
+  }, 30_000);
 
   test("container configuration must use its designated bind address and volume", () => {
     env.SSH_MCP_HOSTED_INITIALIZE_DATA = "true";

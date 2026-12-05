@@ -21,6 +21,8 @@ build-time secret injection, CI deployment credential, or hosting-provider
 integration is needed. The application accepts environment variables; the
 operator's host injects them at runtime.
 
+Provision the private data directory before invoking the hosted entrypoint, even for a new instance. The startup check rejects redirected paths, non-regular or hardlinked identity files, and non-private ownership or ACLs.
+
 The hosted entrypoint validates explicit configuration, rejects missing OAuth
 credentials or account allowlists, and refuses incomplete or missing data unless
 fresh initialization is explicitly enabled. Validation does not print values.
@@ -79,7 +81,7 @@ pnpm install --frozen-lockfile
 pnpm run build
 ```
 
-Use the native Doppler configuration described in the guide, with a private
+Use the native Doppler configuration described in the guide, with an existing private
 service-owned data directory and the loopback bind address. Run from the
 checkout directory (the dashboard and installer routes use repository assets).
 
