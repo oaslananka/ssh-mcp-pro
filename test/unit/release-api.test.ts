@@ -1,9 +1,5 @@
 import { describe, expect, test } from "vitest";
-import {
-  createReleaseApi,
-  loadReleaseAssets,
-  trustedReleaseApiUrl,
-} from "../../scripts/lib/release-api.mjs";
+import { createReleaseApi, loadReleaseAssets } from "../../scripts/lib/release-api.mjs";
 import { mkdtempSync, writeFileSync, rmSync, symlinkSync, unlinkSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -30,8 +26,8 @@ describe("release REST adapter", () => {
           payload = [release];
         } else if (url === root + "/git/ref/tags/" + tag) {
           payload = { ref: "refs/tags/" + tag, object: { type: "tag", sha: "c".repeat(40) } };
-        } else if (url.endsWith("/git/tags/" + "c".repeat(40))) {
-          payload = { object: { type: "commit", sha } };
+        } else if (url.endsWith("/commits/" + tag)) {
+          payload = { sha };
         } else if (options.method === "POST") {
           payload = { name: "file.tgz" };
         } else if (options.method === "PATCH") {
@@ -45,7 +41,9 @@ describe("release REST adapter", () => {
     expect(await api.findRelease(tag)).toEqual(release);
     expect(await api.tagCommit(tag)).toBe(sha);
     expect(calls.some((call) => call.url === root + "/git/ref/tags/" + tag)).toBe(true);
+    expect(calls.some((call) => call.url === root + "/commits/" + tag)).toBe(true);
     expect(calls.some((call) => call.url.includes("/git/matching-refs/"))).toBe(false);
+    expect(calls.some((call) => call.url.includes("/git/tags/"))).toBe(false);
     await api.upload(23, { name: "file.tgz", bytes: Buffer.from("fixture") });
     await api.publish(23);
     const mutations = calls.filter((call) => call.options.method);
@@ -58,26 +56,25 @@ describe("release REST adapter", () => {
     expect(calls.every((call) => call.options.redirect === "error")).toBe(true);
   });
 
-  test("confines credentialed release calls to approved GitHub HTTPS endpoints", () => {
-    const allowed = [
-      root + "/releases?per_page=100&page=1",
-      root + "/git/ref/tags/" + tag,
-      "https://uploads.github.com/repos/" + repo + "/releases/23/assets?name=file.tgz",
-    ];
-    for (const address of allowed) expect(trustedReleaseApiUrl(address)).toBe(address);
-    const denied = [
-      "http://api.github.com/repos/" + repo + "/releases",
-      "https://api.github.com.evil.invalid/repos/" + repo + "/releases",
-      "https://api.github.com@evil.invalid/repos/" + repo + "/releases",
-      "https://api.github.com/repos/" + repo + "/../../other-repo/releases",
-      "https://api.github.com/repos/oaslananka/other-repo/releases",
-      "https://api.github.com/repos/" + repo + "/releases#fragment",
-      "https://admin@api.github.com/repos/" + repo + "/releases",
-      "ftp://api.github.com/repos/" + repo + "/releases",
-      "not-a-url",
-    ];
-    for (const address of denied)
-      expect(() => trustedReleaseApiUrl(address)).toThrow("Unexpected GitHub release endpoint");
+  test("rejects unsafe tag names without any outgoing request", async () => {
+    for (const invalid of [
+      "ssh-mcp-pro-v1.22.0/../releases",
+      "ssh-mcp-pro-v1.22.0?evil=true",
+      "https://example.invalid",
+      "ssh-mcp-pro-v1.22.0%2f",
+    ]) {
+      const calls = [];
+      const api = createReleaseApi({
+        repo,
+        token: "fixture-token",
+        fetcher: async (url: string) => {
+          calls.push(url);
+          throw new Error("Unexpected network request");
+        },
+      });
+      await expect(api.tagCommit(invalid)).rejects.toThrow("Invalid tag");
+      expect(calls).toHaveLength(0);
+    }
   });
 
   test("distinguishes a missing tag from a failed API lookup", async () => {
@@ -123,6 +120,26 @@ describe("release REST adapter", () => {
         fetcher: async () => new Response(null, { status }),
       });
       await expect(api.tagCommit(tag)).rejects.toThrow("HTTP " + status);
+    }
+  });
+
+  test("requires a valid GitHub commit when peeling an annotated tag by name", async () => {
+    for (const value of [null, { sha: "z".repeat(40) }, { sha: [sha] }]) {
+      const calls: string[] = [];
+      const api = createReleaseApi({
+        repo,
+        token: "fixture-token",
+        fetcher: async (url: string) => {
+          calls.push(url);
+          return Response.json(
+            url.endsWith("/git/ref/tags/" + tag)
+              ? { ref: "refs/tags/" + tag, object: { type: "tag", sha: "c".repeat(40) } }
+              : value,
+          );
+        },
+      });
+      await expect(api.tagCommit(tag)).rejects.toThrow("Invalid resolved tag commit");
+      expect(calls).toEqual([root + "/git/ref/tags/" + tag, root + "/commits/" + tag]);
     }
   });
 

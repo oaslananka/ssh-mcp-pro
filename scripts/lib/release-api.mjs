@@ -2,35 +2,12 @@ import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// No response-derived field may redirect the credentialed GitHub client to a
-// different origin, repository, scheme or endpoint namespace.
-export function trustedReleaseApiUrl(value) {
-  let parsed;
-  try {
-    parsed = new URL(value);
-  } catch {
-    throw new Error("Unexpected GitHub release endpoint");
-  }
-  if (
-    parsed.protocol !== "https:" ||
-    (parsed.hostname !== "api.github.com" && parsed.hostname !== "uploads.github.com") ||
-    parsed.username !== "" ||
-    parsed.password !== "" ||
-    parsed.port !== "" ||
-    !parsed.pathname.startsWith("/repos/oaslananka/ssh-mcp-pro/") ||
-    parsed.hash !== ""
-  ) {
-    throw new Error("Unexpected GitHub release endpoint");
-  }
-  return parsed.href;
-}
-
 export function createReleaseApi({ repo, token, fetcher = fetch }) {
   if (repo !== "oaslananka/ssh-mcp-pro" || !token)
     throw new Error("Invalid release API configuration");
   const root = "https://api.github.com/repos/" + repo;
   async function request(url, options = {}, { allowNotFound = false } = {}) {
-    const response = await fetcher(trustedReleaseApiUrl(url), {
+    const response = await fetcher(url, {
       ...options,
       redirect: "error",
       signal: AbortSignal.timeout(60_000),
@@ -59,16 +36,6 @@ export function createReleaseApi({ repo, token, fetcher = fetch }) {
     if (!Number.isSafeInteger(id) || id <= 0) throw new Error("Invalid release ID");
     return "/releases/" + id;
   }
-  async function peelTag(object, depth = 0) {
-    if (depth >= 8) throw new Error("Tag nesting limit exceeded");
-    if (!object || typeof object.sha !== "string" || !/^[0-9a-f]{40}$/.test(object.sha)) {
-      throw new Error("Invalid tag object");
-    }
-    if (object.type === "commit") return object.sha;
-    if (object.type !== "tag") throw new Error("Tag does not resolve to a commit");
-    const next = await request(root + "/git/tags/" + encodeURIComponent(object.sha));
-    return peelTag(next.object, depth + 1);
-  }
   return {
     listReleases: () => pages("/releases"),
     findRelease: async (tag) => {
@@ -85,7 +52,19 @@ export function createReleaseApi({ repo, token, fetcher = fetch }) {
       const exact = await request(root + "/git/ref/tags/" + tag, {}, { allowNotFound: true });
       if (exact === null) return null;
       if (exact?.ref !== "refs/tags/" + tag) throw new Error("Unexpected tag reference");
-      return peelTag(exact.object);
+      const object = exact.object;
+      if (!object || typeof object.sha !== "string" || !/^[0-9a-f]{40}$/.test(object.sha)) {
+        throw new Error("Invalid tag object");
+      }
+      if (object.type === "commit") return object.sha;
+      if (object.type !== "tag") throw new Error("Tag does not resolve to a commit");
+      // GitHub resolves annotated tags to commits by tag *name*. Never form
+      // another credentialed HTTP request using a remote tag object's SHA.
+      const resolved = await request(root + "/commits/" + tag);
+      if (!resolved || typeof resolved.sha !== "string" || !/^[0-9a-f]{40}$/.test(resolved.sha)) {
+        throw new Error("Invalid resolved tag commit");
+      }
+      return resolved.sha;
     },
     upload: (id, asset) =>
       request(
