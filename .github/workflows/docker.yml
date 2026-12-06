@@ -346,7 +346,27 @@ jobs:
             -t "${IMAGE_NAME}:${VERSION_TAG}" \
             "${IMAGE_NAME}@${AMD64_DIGEST}" \
             "${IMAGE_NAME}@${ARM64_DIGEST}"
-          DIGEST="$(docker buildx imagetools inspect "${IMAGE_NAME}:${VERSION_TAG}" | awk '$1 == "Digest:" {print $2; exit}')"
+          # Registry tags may become visible just after a successful push. Read
+          # the complete inspect output before parsing: exiting awk early can
+          # break the upstream Buildx pipe under bash pipefail.
+          registry_digest() {
+            local REF="$1" INSPECT_OUTPUT PARSED_DIGEST ATTEMPT
+            for ATTEMPT in 1 2 3 4 5; do
+              if INSPECT_OUTPUT="$(docker buildx imagetools inspect "$REF" 2>/dev/null)"; then
+                PARSED_DIGEST="$(printf '%s\n' "$INSPECT_OUTPUT" | awk '$1 == "Digest:" { d=$2; n++ } END { if(n==1) print d; else exit 1 }')" || PARSED_DIGEST=""
+                if [[ "$PARSED_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+                  printf '%s\n' "$PARSED_DIGEST"
+                  return 0
+                fi
+              fi
+              if (( ATTEMPT < 5 )); then sleep 2; fi
+            done
+            echo "::error::Unable to verify GHCR manifest digest for $REF after 5 attempts" >&2
+            return 1
+          }
+          DIGEST="$(registry_digest "${IMAGE_NAME}:${VERSION_TAG}")"
+          SHORT_TAG_DIGEST="$(registry_digest "${IMAGE_NAME}:${VERSION}")"
+          test "$DIGEST" = "$SHORT_TAG_DIGEST"
           if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
             echo "::error::Invalid multi-platform image digest"
             exit 1
