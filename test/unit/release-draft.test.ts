@@ -118,6 +118,29 @@ describe("draft-first release publication", () => {
     await f.run();
     expect(f.writes).toEqual([asset.name, other.name, "publish"]);
   });
+  test("accepts a post-publication 500 only after exact state revalidation", async () => {
+    const f = fixture();
+    const publish = f.api.publish;
+    f.api.publish = async (id) => {
+      await publish(id);
+      throw new Error("GitHub release API failed: HTTP 500");
+    };
+    await f.run();
+    expect(f.release.draft).toBe(false);
+    expect(f.writes).toEqual([asset.name, other.name, "publish"]);
+  });
+
+  test("keeps publication failures terminal when the draft remains or authorization fails", async () => {
+    for (const status of [403, 500]) {
+      const f = fixture();
+      f.api.publish = async () => {
+        throw new Error("GitHub release API failed: HTTP " + status);
+      };
+      await expect(f.run()).rejects.toThrow("HTTP " + status);
+      expect(f.release.draft).toBe(true);
+    }
+  });
+
   test("a failed lookup or publish must not be treated as success", async () => {
     const f = fixture();
     f.api.listAssets = async () => {

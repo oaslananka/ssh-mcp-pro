@@ -2,19 +2,11 @@ import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-function isGitObjectId(value) {
-  return (
-    typeof value === "string" &&
-    value.length === 40 &&
-    [...value].every((digit) => "0123456789abcdef".includes(digit))
-  );
-}
-
 export function createReleaseApi({ repo, token, fetcher = fetch }) {
   if (repo !== "oaslananka/ssh-mcp-pro" || !token)
     throw new Error("Invalid release API configuration");
   const root = "https://api.github.com/repos/" + repo;
-  async function request(url, options = {}) {
+  async function request(url, options = {}, { allowNotFound = false } = {}) {
     const response = await fetcher(url, {
       ...options,
       redirect: "error",
@@ -26,6 +18,7 @@ export function createReleaseApi({ repo, token, fetcher = fetch }) {
         ...options.headers,
       },
     });
+    if (allowNotFound && response.status === 404) return null;
     if (!response.ok) throw new Error("GitHub release API failed: HTTP " + response.status);
     return response.json();
   }
@@ -43,14 +36,6 @@ export function createReleaseApi({ repo, token, fetcher = fetch }) {
     if (!Number.isSafeInteger(id) || id <= 0) throw new Error("Invalid release ID");
     return "/releases/" + id;
   }
-  async function peelTag(object, depth = 0) {
-    if (depth >= 8) throw new Error("Tag nesting limit exceeded");
-    if (!object || !isGitObjectId(object.sha)) throw new Error("Invalid tag object");
-    if (object.type === "commit") return object.sha;
-    if (object.type !== "tag") throw new Error("Tag does not resolve to a commit");
-    const next = await request(root + "/git/tags/" + object.sha);
-    return peelTag(next.object, depth + 1);
-  }
   return {
     listReleases: () => pages("/releases"),
     findRelease: async (tag) => {
@@ -62,12 +47,24 @@ export function createReleaseApi({ repo, token, fetcher = fetch }) {
     listAssets: (id) => pages(releasePath(id) + "/assets"),
     tagCommit: async (tag) => {
       if (!/^ssh-mcp-pro-v\d+\.\d+\.\d+$/.test(tag)) throw new Error("Invalid tag");
-      const refs = await request(root + "/git/matching-refs/tags/" + tag);
-      if (!Array.isArray(refs)) throw new Error("Invalid matching refs response");
-      const exact = refs.filter((ref) => ref.ref === "refs/tags/" + tag);
-      if (exact.length === 0) return null;
-      if (exact.length !== 1) throw new Error("Ambiguous tag ref");
-      return peelTag(exact[0].object);
+      // The prefix listing can omit an existing tag. Verify the single exact
+      // ref instead: 404 is absence, never an authorization or transport failure.
+      const exact = await request(root + "/git/ref/tags/" + tag, {}, { allowNotFound: true });
+      if (exact === null) return null;
+      if (exact?.ref !== "refs/tags/" + tag) throw new Error("Unexpected tag reference");
+      const object = exact.object;
+      if (!object || typeof object.sha !== "string" || !/^[0-9a-f]{40}$/.test(object.sha)) {
+        throw new Error("Invalid tag object");
+      }
+      if (object.type === "commit") return object.sha;
+      if (object.type !== "tag") throw new Error("Tag does not resolve to a commit");
+      // GitHub resolves annotated tags to commits by tag *name*. Never form
+      // another credentialed HTTP request using a remote tag object's SHA.
+      const resolved = await request(root + "/commits/" + tag);
+      if (!resolved || typeof resolved.sha !== "string" || !/^[0-9a-f]{40}$/.test(resolved.sha)) {
+        throw new Error("Invalid resolved tag commit");
+      }
+      return resolved.sha;
     },
     upload: (id, asset) =>
       request(
