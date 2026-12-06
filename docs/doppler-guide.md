@@ -30,7 +30,7 @@ and independent data/credentials for staging.
 | `SSH_MCP_HTTP_HOST` | Docker: `0.0.0.0`; native: `127.0.0.1` |
 | `SSH_MCP_HTTP_PORT` | `3000` |
 | `SSH_MCP_HTTP_ALLOWED_ORIGINS` | Comma-separated exact trusted origins, including the public origin and any approved AI client origins |
-| `AUTH_ALLOW_ALL_USERS` | `false` |
+| `AUTH_ALLOW_ALL_USERS` | `false` (restricted; recommended default) or `true` (public OAuth registration) |
 | `DATABASE_URL` | Docker: `file:/app/data/sshautomator.db`; native: `file:./data/sshautomator.db` |
 | `CONTROL_PLANE_SIGNING_KEY_PATH` | Docker: `/app/data/control-plane-ed25519.json`; native: `./data/control-plane-ed25519.json` |
 | `JWT_SIGNING_KEY_PATH` | Docker: `/app/data/jwt-ed25519.json`; native: `./data/jwt-ed25519.json` |
@@ -38,13 +38,23 @@ and independent data/credentials for staging.
 | `SSH_MCP_IMAGE` | Docker only: verified `ghcr.io/oaslananka/ssh-mcp-pro@sha256:...` |
 | `SSH_MCP_DATA_VOLUME` | Docker only: exact pre-existing named volume |
 
-Configure at least one complete identity provider, with its actual OAuth
-credentials and an explicit non-empty allowlist:
+Configure at least one complete identity provider with its actual OAuth
+credentials. In restricted mode (`AUTH_ALLOW_ALL_USERS=false`), each configured
+provider requires an explicit non-empty allowlist. Public registration
+(`AUTH_ALLOW_ALL_USERS=true`) admits verified identities from the configured
+providers without a per-account allowlist; configure both for a choice of GitHub
+and Google sign-in. This does not enable anonymous MCP access or grant service
+owner privileges. Provider identities remain separate; matching emails do not
+link accounts.
 
 | Provider | Credential keys | Callback and allowlist |
 | --- | --- | --- |
 | GitHub | `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | `GITHUB_CALLBACK_URL` = public origin + `/oauth/callback/github`; `AUTH_ALLOWED_GITHUB_LOGINS` or `AUTH_ALLOWED_GITHUB_IDS` |
 | Google | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | `GOOGLE_CALLBACK_URL` = public origin + `/oauth/callback/google`; `AUTH_ALLOWED_GOOGLE_EMAILS` or `AUTH_ALLOWED_GOOGLE_SUB_IDS` |
+
+Before enabling public registration, validate tenant isolation, owner-only
+metrics, capacity and rate limits. The Google OAuth consent screen must allow
+the intended external users, not just the provider test accounts.
 
 Register the dashboard callbacks `/auth/callback/github` and
 `/auth/callback/google` with the applicable providers as well. Keep the

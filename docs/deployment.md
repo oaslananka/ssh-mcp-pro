@@ -24,7 +24,7 @@ operator's host injects them at runtime.
 Provision the private data directory before invoking the hosted entrypoint, even for a new instance. The startup check rejects redirected paths, non-regular or hardlinked identity files, and non-private ownership or ACLs.
 
 The hosted entrypoint validates explicit configuration, rejects missing OAuth
-credentials or account allowlists, and refuses incomplete or missing data unless
+credentials or missing account allowlists in restricted mode, and refuses incomplete or missing data unless
 fresh initialization is explicitly enabled. Validation does not print values.
 Set `SSH_MCP_HOSTED_INITIALIZE_DATA=true` only for a deliberately new empty
 instance. After initialization, set it to `false` in Doppler. A migrated
