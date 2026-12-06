@@ -111,7 +111,8 @@ describe("portable hosted configuration", () => {
       { SSH_MCP_REMOTE_AGENT_CONTROL_PLANE: "false" },
       "SSH_MCP_REMOTE_AGENT_CONTROL_PLANE",
     ],
-    ["account policy", { AUTH_ALLOW_ALL_USERS: "true" }, "AUTH_ALLOW_ALL_USERS"],
+    ["account policy", { AUTH_ALLOW_ALL_USERS: "yes" }, "AUTH_ALLOW_ALL_USERS"],
+    ["missing account policy", { AUTH_ALLOW_ALL_USERS: "" }, "AUTH_ALLOW_ALL_USERS"],
     ["bind address", { SSH_MCP_HTTP_HOST: "0.0.0.0" }, "SSH_MCP_HTTP_HOST"],
     ["port", { SSH_MCP_HTTP_PORT: "65536" }, "SSH_MCP_HTTP_PORT"],
     ["port conflict", { PORT: "3001" }, "SSH_MCP_HTTP_PORT"],
@@ -152,6 +153,24 @@ describe("portable hosted configuration", () => {
     expect(() => validateHostedConfig(env, false)).toThrow("explicit account allowlist");
     env.AUTH_ALLOWED_GOOGLE_SUB_IDS = "fixture-sub";
     expect(() => validateHostedConfig(env, false)).not.toThrow();
+  }, 30_000);
+
+  test("allows explicit public registration with both fully configured OAuth providers", () => {
+    provision();
+    env.SSH_MCP_HOSTED_INITIALIZE_DATA = "true";
+    env.AUTH_ALLOW_ALL_USERS = "true";
+    delete env.AUTH_ALLOWED_GITHUB_LOGINS;
+    env.GOOGLE_CLIENT_ID = "fixture-google-client";
+    env.GOOGLE_CLIENT_SECRET = randomUUID();
+    env.GOOGLE_CALLBACK_URL = env.PUBLIC_BASE_URL + "/oauth/callback/google";
+    expect(() => validateHostedConfig(env, false)).not.toThrow();
+    env.GOOGLE_CLIENT_SECRET = "";
+    expect(() => validateHostedConfig(env, false)).toThrow("GOOGLE_CLIENT_SECRET");
+    delete env.GOOGLE_CLIENT_ID;
+    expect(() => validateHostedConfig(env, false)).not.toThrow();
+    delete env.GITHUB_CLIENT_ID;
+    delete env.GITHUB_CLIENT_SECRET;
+    expect(() => validateHostedConfig(env, false)).toThrow("at least one OAuth");
   }, 30_000);
 
   test("container configuration must use its designated bind address and volume", () => {

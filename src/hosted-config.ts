@@ -73,14 +73,21 @@ function validateNetwork(env: NodeJS.ProcessEnv, container: boolean): string {
 }
 
 function validateProviders(env: NodeJS.ProcessEnv, base: string): void {
-  expectSetting(env.AUTH_ALLOW_ALL_USERS, "AUTH_ALLOW_ALL_USERS", "false");
+  const accountPolicy = requireSetting(env.AUTH_ALLOW_ALL_USERS, "AUTH_ALLOW_ALL_USERS");
+  if (accountPolicy !== "true" && accountPolicy !== "false") {
+    throw new Error("AUTH_ALLOW_ALL_USERS must be true or false");
+  }
+  const publicRegistration = accountPolicy === "true";
   const github = hasProvider(
     {
       name: "GITHUB",
       clientId: env.GITHUB_CLIENT_ID,
       clientSecret: env.GITHUB_CLIENT_SECRET,
       callback: env.GITHUB_CALLBACK_URL,
-      allowed: hasList(env.AUTH_ALLOWED_GITHUB_IDS) || hasList(env.AUTH_ALLOWED_GITHUB_LOGINS),
+      allowed:
+        publicRegistration ||
+        hasList(env.AUTH_ALLOWED_GITHUB_IDS) ||
+        hasList(env.AUTH_ALLOWED_GITHUB_LOGINS),
     },
     base,
   );
@@ -90,7 +97,10 @@ function validateProviders(env: NodeJS.ProcessEnv, base: string): void {
       clientId: env.GOOGLE_CLIENT_ID,
       clientSecret: env.GOOGLE_CLIENT_SECRET,
       callback: env.GOOGLE_CALLBACK_URL,
-      allowed: hasList(env.AUTH_ALLOWED_GOOGLE_EMAILS) || hasList(env.AUTH_ALLOWED_GOOGLE_SUB_IDS),
+      allowed:
+        publicRegistration ||
+        hasList(env.AUTH_ALLOWED_GOOGLE_EMAILS) ||
+        hasList(env.AUTH_ALLOWED_GOOGLE_SUB_IDS),
     },
     base,
   );
