@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.22.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.21.0...ssh-mcp-pro-v1.22.0) (2026-12-06)
+
+
+### Features
+
+* **auth:** support opt-in public hosted OAuth registration ([#461](https://github.com/oaslananka/ssh-mcp-pro/issues/461)) ([20942bf](https://github.com/oaslananka/ssh-mcp-pro/commit/20942bfab153c099e4c8e04bc843448a2c6ce596))
+
 ## [1.21.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.20.1...ssh-mcp-pro-v1.21.0) (2026-12-05)
 
 
