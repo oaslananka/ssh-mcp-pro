@@ -14,7 +14,7 @@ export function createReleaseApi({ repo, token, fetcher = fetch }) {
   if (repo !== "oaslananka/ssh-mcp-pro" || !token)
     throw new Error("Invalid release API configuration");
   const root = "https://api.github.com/repos/" + repo;
-  async function request(url, options = {}) {
+  async function request(url, options = {}, { allowNotFound = false } = {}) {
     const response = await fetcher(url, {
       ...options,
       redirect: "error",
@@ -26,6 +26,7 @@ export function createReleaseApi({ repo, token, fetcher = fetch }) {
         ...options.headers,
       },
     });
+    if (allowNotFound && response.status === 404) return null;
     if (!response.ok) throw new Error("GitHub release API failed: HTTP " + response.status);
     return response.json();
   }
@@ -62,12 +63,12 @@ export function createReleaseApi({ repo, token, fetcher = fetch }) {
     listAssets: (id) => pages(releasePath(id) + "/assets"),
     tagCommit: async (tag) => {
       if (!/^ssh-mcp-pro-v\d+\.\d+\.\d+$/.test(tag)) throw new Error("Invalid tag");
-      const refs = await request(root + "/git/matching-refs/tags/" + tag);
-      if (!Array.isArray(refs)) throw new Error("Invalid matching refs response");
-      const exact = refs.filter((ref) => ref.ref === "refs/tags/" + tag);
-      if (exact.length === 0) return null;
-      if (exact.length !== 1) throw new Error("Ambiguous tag ref");
-      return peelTag(exact[0].object);
+      // The prefix listing can omit an existing tag. Verify the single exact
+      // ref instead: 404 is absence, never an authorization or transport failure.
+      const exact = await request(root + "/git/ref/tags/" + tag, {}, { allowNotFound: true });
+      if (exact === null) return null;
+      if (exact?.ref !== "refs/tags/" + tag) throw new Error("Unexpected tag reference");
+      return peelTag(exact.object);
     },
     upload: (id, asset) =>
       request(

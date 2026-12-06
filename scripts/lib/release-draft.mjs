@@ -81,7 +81,22 @@ export async function finalizeDraft(api, { tag, source, assets }) {
   await uploadMissing();
   const ready = await snapshot();
   if (ready.existing.size !== expected.size) throw new Error("Release assets incomplete");
-  if (ready.draft) await api.publish(id);
+  if (ready.draft) {
+    try {
+      await api.publish(id);
+    } catch (error) {
+      // GitHub can persist the publish, then return HTTP 5xx. Only accept
+      // that ambiguous response if a fresh exact-state read proves success.
+      if (
+        !(error instanceof Error) ||
+        !/^GitHub release API failed: HTTP 5\d\d$/.test(error.message)
+      ) {
+        throw error;
+      }
+      const afterError = await snapshot();
+      if (afterError.draft) throw error;
+    }
+  }
   const published = await snapshot();
   if (published.draft) throw new Error("Release remains a draft after publication");
 }

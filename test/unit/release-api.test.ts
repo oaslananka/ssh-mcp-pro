@@ -24,11 +24,8 @@ describe("release REST adapter", () => {
           payload = Array.from({ length: 100 }, (_, i) => ({ tag_name: "old-" + i }));
         } else if (url.endsWith("releases?per_page=100&page=2")) {
           payload = [release];
-        } else if (url.includes("/git/matching-refs/")) {
-          payload = [
-            { ref: "refs/tags/" + tag + "-other", object: { type: "commit", sha: "b".repeat(40) } },
-            { ref: "refs/tags/" + tag, object: { type: "tag", sha: "c".repeat(40) } },
-          ];
+        } else if (url === root + "/git/ref/tags/" + tag) {
+          payload = { ref: "refs/tags/" + tag, object: { type: "tag", sha: "c".repeat(40) } };
         } else if (url.endsWith("/git/tags/" + "c".repeat(40))) {
           payload = { object: { type: "commit", sha } };
         } else if (options.method === "POST") {
@@ -43,6 +40,8 @@ describe("release REST adapter", () => {
     });
     expect(await api.findRelease(tag)).toEqual(release);
     expect(await api.tagCommit(tag)).toBe(sha);
+    expect(calls.some((call) => call.url === root + "/git/ref/tags/" + tag)).toBe(true);
+    expect(calls.some((call) => call.url.includes("/git/matching-refs/"))).toBe(false);
     await api.upload(23, { name: "file.tgz", bytes: Buffer.from("fixture") });
     await api.publish(23);
     const mutations = calls.filter((call) => call.options.method);
@@ -59,7 +58,7 @@ describe("release REST adapter", () => {
     const api = createReleaseApi({
       repo,
       token: "fixture-token",
-      fetcher: async () => Response.json([{ ref: "refs/tags/" + tag + "-suffix" }]),
+      fetcher: async () => new Response(null, { status: 404 }),
     });
     expect(await api.tagCommit(tag)).toBeNull();
     const denied = createReleaseApi({
@@ -76,9 +75,28 @@ describe("release REST adapter", () => {
         repo,
         token: "fixture-token",
         fetcher: async () =>
-          Response.json([{ ref: "refs/tags/" + tag, object: { type: "commit", sha: invalid } }]),
+          Response.json({ ref: "refs/tags/" + tag, object: { type: "commit", sha: invalid } }),
       });
       await expect(api.tagCommit(tag)).rejects.toThrow("Invalid tag object");
+    }
+  });
+
+  test("rejects missing, wrong and malformed exact tag refs without accepting a prefix", async () => {
+    for (const ref of ["refs/tags/" + tag + "-suffix", "refs/heads/" + tag, ""]) {
+      const api = createReleaseApi({
+        repo,
+        token: "fixture-token",
+        fetcher: async () => Response.json({ ref, object: { type: "commit", sha } }),
+      });
+      await expect(api.tagCommit(tag)).rejects.toThrow("Unexpected tag reference");
+    }
+    for (const status of [403, 500]) {
+      const api = createReleaseApi({
+        repo,
+        token: "fixture-token",
+        fetcher: async () => new Response(null, { status }),
+      });
+      await expect(api.tagCommit(tag)).rejects.toThrow("HTTP " + status);
     }
   });
 
