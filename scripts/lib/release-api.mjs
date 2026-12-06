@@ -2,12 +2,35 @@ import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+// No response-derived field may redirect the credentialed GitHub client to a
+// different origin, repository, scheme or endpoint namespace.
+export function trustedReleaseApiUrl(value) {
+  let parsed;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error("Unexpected GitHub release endpoint");
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    (parsed.hostname !== "api.github.com" && parsed.hostname !== "uploads.github.com") ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    parsed.port !== "" ||
+    !parsed.pathname.startsWith("/repos/oaslananka/ssh-mcp-pro/") ||
+    parsed.hash !== ""
+  ) {
+    throw new Error("Unexpected GitHub release endpoint");
+  }
+  return parsed.href;
+}
+
 export function createReleaseApi({ repo, token, fetcher = fetch }) {
   if (repo !== "oaslananka/ssh-mcp-pro" || !token)
     throw new Error("Invalid release API configuration");
   const root = "https://api.github.com/repos/" + repo;
   async function request(url, options = {}, { allowNotFound = false } = {}) {
-    const response = await fetcher(url, {
+    const response = await fetcher(trustedReleaseApiUrl(url), {
       ...options,
       redirect: "error",
       signal: AbortSignal.timeout(60_000),

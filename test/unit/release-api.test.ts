@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { createReleaseApi, loadReleaseAssets } from "../../scripts/lib/release-api.mjs";
+import {
+  createReleaseApi,
+  loadReleaseAssets,
+  trustedReleaseApiUrl,
+} from "../../scripts/lib/release-api.mjs";
 import { mkdtempSync, writeFileSync, rmSync, symlinkSync, unlinkSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -52,6 +56,28 @@ describe("release REST adapter", () => {
     expect(mutations[0]?.options.body).toEqual(Buffer.from("fixture"));
     expect(mutations[1]?.options.body).toBe(JSON.stringify({ draft: false }));
     expect(calls.every((call) => call.options.redirect === "error")).toBe(true);
+  });
+
+  test("confines credentialed release calls to approved GitHub HTTPS endpoints", () => {
+    const allowed = [
+      root + "/releases?per_page=100&page=1",
+      root + "/git/ref/tags/" + tag,
+      "https://uploads.github.com/repos/" + repo + "/releases/23/assets?name=file.tgz",
+    ];
+    for (const address of allowed) expect(trustedReleaseApiUrl(address)).toBe(address);
+    const denied = [
+      "http://api.github.com/repos/" + repo + "/releases",
+      "https://api.github.com.evil.invalid/repos/" + repo + "/releases",
+      "https://api.github.com@evil.invalid/repos/" + repo + "/releases",
+      "https://api.github.com/repos/" + repo + "/../../other-repo/releases",
+      "https://api.github.com/repos/oaslananka/other-repo/releases",
+      "https://api.github.com/repos/" + repo + "/releases#fragment",
+      "https://admin@api.github.com/repos/" + repo + "/releases",
+      "ftp://api.github.com/repos/" + repo + "/releases",
+      "not-a-url",
+    ];
+    for (const address of denied)
+      expect(() => trustedReleaseApiUrl(address)).toThrow("Unexpected GitHub release endpoint");
   });
 
   test("distinguishes a missing tag from a failed API lookup", async () => {
