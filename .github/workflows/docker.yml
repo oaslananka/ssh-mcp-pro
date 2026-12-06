@@ -170,18 +170,28 @@ jobs:
       - name: Check multi-platform Dockerfile support
         run: docker buildx build --check --platform "${PLATFORMS}" .
 
-  publish-ghcr:
-    name: Publish GHCR image
+  publish-platform:
+    name: Build native ${{ matrix.arch }} release image
     if: |
       github.repository == 'oaslananka/ssh-mcp-pro' && (
         (github.event_name == 'push' && github.ref_type == 'tag' && (startsWith(github.ref_name, 'v') || startsWith(github.ref_name, 'ssh-mcp-pro-v'))) ||
         (github.event_name == 'release' && github.event.action == 'published') ||
         github.event_name == 'workflow_dispatch'
       )
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
     needs:
       - build
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            platform: linux/arm64
+            runner: ubuntu-24.04-arm
     permissions:
       contents: read
       packages: write
@@ -217,53 +227,138 @@ jobs:
           GHCR_ACTOR: ${{ github.actor }}
         run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GHCR_ACTOR" --password-stdin
 
-      - name: Set up QEMU for multi-architecture builds
-        run: docker run --rm --privileged tonistiigi/binfmt --install arm64
-
       - name: Create Buildx builder
         run: docker buildx create --name ssh-mcp-pro-release --driver docker-container --bootstrap --use
 
-      - name: Build and push multi-platform image
-        id: publish
+      - name: Build and push native platform image by digest
+        env:
+          TARGET_PLATFORM: ${{ matrix.platform }}
+          TARGET_ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          case "${VERSION_TAG}" in
-            v*)
-              VERSION="${VERSION_TAG#v}"
-              ;;
-            ssh-mcp-pro-v*)
-              VERSION="${VERSION_TAG#ssh-mcp-pro-v}"
-              ;;
-            *)
-              echo "unsupported release tag: ${VERSION_TAG}"
-              exit 1
-              ;;
-          esac
+          VERSION="${VERSION_TAG#ssh-mcp-pro-v}"
+          VERSION="${VERSION#v}"
           mkdir -p artifacts
           docker buildx build \
-            --platform "${PLATFORMS}" \
+            --platform "$TARGET_PLATFORM" \
             --build-arg VCS_REF="$(git rev-list -n 1 "$VERSION_TAG")" \
             --build-arg BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             --label "org.opencontainers.image.version=${VERSION}" \
             --label "org.opencontainers.image.ref.name=${VERSION_TAG}" \
-            -t "${IMAGE_NAME}:${VERSION}" \
-            -t "${IMAGE_NAME}:${VERSION_TAG}" \
             --metadata-file artifacts/ghcr-image-metadata.json \
             --provenance=true \
             --sbom=true \
-            --push \
+            --output "type=image,name=${IMAGE_NAME},push-by-digest=true,name-canonical=true,push=true" \
             .
-          DIGEST="$(jq -r '."containerimage.digest"' artifacts/ghcr-image-metadata.json)"
-          if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
-            echo "expected manifest digest in artifacts/ghcr-image-metadata.json, got: ${DIGEST}"
+          DIGEST="$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' artifacts/ghcr-image-metadata.json)"
+          docker buildx imagetools inspect "${IMAGE_NAME}@${DIGEST}" --raw |
+            jq -e --arg arch "$TARGET_ARCH" '
+              if has("manifests") then
+                any(.manifests[]; .platform.os == "linux" and .platform.architecture == $arch)
+              else .os == "linux" and .architecture == $arch end
+            ' >/dev/null
+          printf '%s\n' "$DIGEST" > "artifacts/${TARGET_ARCH}.sha256"
+
+      - name: Preserve verified native image digest
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: ghcr-digest-${{ matrix.arch }}
+          path: artifacts/${{ matrix.arch }}.sha256
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-ghcr:
+    name: Publish GHCR image
+    if: |
+      github.repository == 'oaslananka/ssh-mcp-pro' && (
+        (github.event_name == 'push' && github.ref_type == 'tag' && (startsWith(github.ref_name, 'v') || startsWith(github.ref_name, 'ssh-mcp-pro-v'))) ||
+        (github.event_name == 'release' && github.event.action == 'published') ||
+        github.event_name == 'workflow_dispatch'
+      )
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    needs:
+      - build
+      - publish-platform
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION_TAG: ${{ github.event.release.tag_name || inputs.ref || github.ref_name }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ env.VERSION_TAG }}
+
+      - name: Validate release tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! echo "${VERSION_TAG}" | grep -Eq '^(v|ssh-mcp-pro-v)[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "release tag must be v2.1.1 or ssh-mcp-pro-v2.1.1, got: ${VERSION_TAG}"
             exit 1
           fi
+          git rev-parse -q --verify "refs/tags/${VERSION_TAG}" >/dev/null
+          VERSION="${VERSION_TAG#ssh-mcp-pro-v}"
+          VERSION="${VERSION#v}"
+          test "$(node -p "require('./package.json').version")" = "${VERSION}"
+          test "$(git rev-parse HEAD)" = "$(git rev-list -n 1 "${VERSION_TAG}")"
+          gh release view "${VERSION_TAG}" --repo "${GITHUB_REPOSITORY}" --json assets,isDraft,isPrerelease |
+            jq -e --arg v "${VERSION}" '(.isDraft == false) and (.isPrerelease == false) and (([.assets[].name] | index("ssh-mcp-pro-\($v).tgz")) != null)' >/dev/null
+
+      - name: Log in to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GHCR_ACTOR: ${{ github.actor }}
+        run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GHCR_ACTOR" --password-stdin
+
+      - name: Download verified native image digests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ghcr-digest-*
+          path: artifacts/digests
+          merge-multiple: true
+
+      - name: Assemble verified multi-platform release image
+        id: publish
+        run: |
+          set -euo pipefail
+          VERSION="${VERSION_TAG#ssh-mcp-pro-v}"
+          VERSION="${VERSION#v}"
+          test "$(find artifacts/digests -type f -name '*.sha256' | wc -l)" -eq 2
+          for ARCH in amd64 arm64; do
+            FILE="artifacts/digests/${ARCH}.sha256"
+            test -f "$FILE"
+            DIGEST="$(cat "$FILE")"
+            if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+              echo "::error::Invalid native image digest for $ARCH"
+              exit 1
+            fi
+          done
+          AMD64_DIGEST="$(cat artifacts/digests/amd64.sha256)"
+          ARM64_DIGEST="$(cat artifacts/digests/arm64.sha256)"
+          test "$AMD64_DIGEST" != "$ARM64_DIGEST"
+          docker buildx imagetools create \
+            -t "${IMAGE_NAME}:${VERSION}" \
+            -t "${IMAGE_NAME}:${VERSION_TAG}" \
+            "${IMAGE_NAME}@${AMD64_DIGEST}" \
+            "${IMAGE_NAME}@${ARM64_DIGEST}"
+          DIGEST="$(docker buildx imagetools inspect "${IMAGE_NAME}:${VERSION_TAG}" | awk '$1 == "Digest:" {print $2; exit}')"
+          if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::Invalid multi-platform image digest"
+            exit 1
+          fi
+          mkdir -p artifacts
+          jq -n --arg digest "$DIGEST" '{"containerimage.digest": $digest}' > artifacts/ghcr-image-metadata.json
           jq \
             --arg image "${IMAGE_NAME}" \
-            --arg version "${VERSION}" \
-            --arg release_tag "${VERSION_TAG}" \
-            --arg platforms "${PLATFORMS}" \
-            --arg digest "${DIGEST}" \
+            --arg version "$VERSION" \
+            --arg release_tag "$VERSION_TAG" \
+            --arg platforms "$PLATFORMS" \
+            --arg digest "$DIGEST" \
             '{image:$image, version:$version, releaseTag:$release_tag, platforms:($platforms | split(",")), digest:$digest, buildMetadata:.}' \
             artifacts/ghcr-image-metadata.json > artifacts/ghcr-release-image.json
           {
