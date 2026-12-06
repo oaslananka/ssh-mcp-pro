@@ -17,13 +17,27 @@ describe("Docker release workflow", () => {
     expect(workflow).toContain("PLATFORMS: linux/amd64,linux/arm64");
     expect(workflow).toContain("docker buildx create --name ssh-mcp-pro-check");
     expect(workflow).toContain('docker buildx build --check --platform "${PLATFORMS}" .');
+    expect(workflow).toContain("publish-platform:");
+    expect(workflow).toContain("runs-on: ${{ matrix.runner }}");
+    expect(workflow).toContain("runner: ubuntu-24.04-arm");
+    expect(workflow).toContain("runner: ubuntu-24.04");
+    expect(workflow).toContain("platform: linux/amd64");
+    expect(workflow).toContain("platform: linux/arm64");
     expect(workflow).toContain("docker buildx create --name ssh-mcp-pro-release");
-    expect(workflow).toContain("Build and push multi-platform image");
-    expect(workflow).toContain('--platform "${PLATFORMS}"');
+    expect(workflow).toContain("Build and push native platform image by digest");
+    expect(workflow).toContain("TARGET_PLATFORM: ${{ matrix.platform }}");
+    expect(workflow).toContain('--platform "$TARGET_PLATFORM"');
+    expect(workflow).toContain("push-by-digest=true,name-canonical=true,push=true");
+    expect(workflow).toContain("name: ghcr-digest-${{ matrix.arch }}");
+    expect(workflow).toContain("actions/download-artifact@");
+    expect(workflow).toContain("docker buildx imagetools create");
+    expect(workflow).toContain('AMD64_DIGEST="$(cat artifacts/digests/amd64.sha256)"');
+    expect(workflow).toContain('ARM64_DIGEST="$(cat artifacts/digests/arm64.sha256)"');
     expect(workflow).toContain("--metadata-file artifacts/ghcr-image-metadata.json");
     expect(workflow).toContain("--provenance=true");
     expect(workflow).toContain("--sbom=true");
-    expect(workflow).toContain("--push");
+    expect(workflow).not.toContain("tonistiigi/binfmt");
+    expect(workflow).not.toContain("Set up QEMU");
     expect(workflow).toContain("docker buildx imagetools inspect");
     expect(workflow).toContain(
       "/users/${GITHUB_REPOSITORY_OWNER}/packages/container/ssh-mcp-pro/versions",
