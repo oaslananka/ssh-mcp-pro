@@ -41,7 +41,7 @@ Guides: https://developers.google.com/connected-apps/mcp/guidelines and https://
 
 ## Deployment and owner operations
 
-The existing production service uses Coolify and a persistent SQLite volume; no additional continuously running service or paid telemetry is needed. Preserve the SQLite volume and OAuth/agent signing keys across deployment. Configure `SSH_MCP_DASHBOARD_OWNER_GITHUB_LOGINS` or `SSH_MCP_DASHBOARD_OWNER_GOOGLE_EMAILS` with explicitly authorized service owner identities. These settings control **only the usage admin screen**, not user sign-up. Keep existing public enrollment controls, including `AUTH_ALLOW_ALL_USERS=false`, unchanged until a deliberate product decision.
+The hosted deployment uses a single control plane and a persistent SQLite volume; no additional continuously running service or paid telemetry is needed. Preserve the SQLite volume and OAuth/agent signing keys across deployment. Configure `SSH_MCP_DASHBOARD_OWNER_GITHUB_LOGINS` or `SSH_MCP_DASHBOARD_OWNER_GOOGLE_EMAILS` with explicitly authorized service owner identities. These settings control **only the usage admin screen**, not user sign-up. Keep existing public enrollment controls, including `AUTH_ALLOW_ALL_USERS=false`, unchanged until a deliberate product decision.
 
 ## User acceptance and release definition of done
 

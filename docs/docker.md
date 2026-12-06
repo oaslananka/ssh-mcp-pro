@@ -50,7 +50,7 @@ Verify license evidence in release artifacts:
 
 ```bash
 pnpm run pack:check
-docker run --rm --entrypoint sh ssh-mcp-pro:local -c 'test -f LICENSE && test -f LICENSES/MIT.txt'
+docker run --rm --entrypoint sh ssh-mcp-pro:local -c 'test -f LICENSE && test -f LICENSES/AGPL-3.0-only.txt'
 ```
 
 Run the HTTP transport on loopback on Linux hosts that support host networking:
@@ -60,3 +60,5 @@ docker run --rm --network host ssh-mcp-pro:local http --host 127.0.0.1 --port 30
 ```
 
 For bridge or port-mapped containers, binding inside the container to `0.0.0.0` is a non-loopback HTTP deployment. Configure bearer or OAuth auth, allowed origins, `SSH_MCP_HTTP_PUBLIC_URL`, `SSH_MCP_ALLOWED_HOSTS`, strict host-key verification, and a remote-safe tool profile. The process refuses unsafe public bindings at startup.
+
+For the hosted remote-agent control plane, follow [portable hosted deployment](deployment.md). It uses the same release image with the hosted entrypoint and Doppler-managed runtime configuration.

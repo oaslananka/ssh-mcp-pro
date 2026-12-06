@@ -1,0 +1,92 @@
+# Standalone hosted control plane; no SSH test fixtures or embedded credentials.
+name: ssh-mcp-pro-hosted
+
+services:
+  control-plane:
+    image: ${SSH_MCP_IMAGE:?Select a verified release image}
+    entrypoint: ["node", "dist/hosted-http.js", "--container"]
+    command: []
+    init: true
+    restart: unless-stopped
+    environment:
+      - NODE_ENV
+      - SSH_MCP_REMOTE_AGENT_CONTROL_PLANE
+      - PUBLIC_BASE_URL
+      - MCP_RESOURCE_URL
+      - SSH_MCP_HTTP_HOST
+      - SSH_MCP_HTTP_PORT
+      - DATABASE_URL
+      - CONTROL_PLANE_SIGNING_KEY_PATH
+      - JWT_SIGNING_KEY_PATH
+      - AUTH_ALLOW_ALL_USERS
+      - SSH_MCP_HTTP_ALLOWED_ORIGINS
+      - GITHUB_CLIENT_ID
+      - GITHUB_CLIENT_SECRET
+      - GITHUB_CALLBACK_URL
+      - GOOGLE_CLIENT_ID
+      - GOOGLE_CLIENT_SECRET
+      - GOOGLE_CALLBACK_URL
+      - AUTH_ALLOWED_GITHUB_IDS
+      - AUTH_ALLOWED_GITHUB_LOGINS
+      - AUTH_ALLOWED_GOOGLE_EMAILS
+      - AUTH_ALLOWED_GOOGLE_SUB_IDS
+      - SSH_MCP_DASHBOARD_OWNER_GITHUB_LOGINS
+      - SSH_MCP_DASHBOARD_OWNER_GOOGLE_EMAILS
+      - SSH_MCP_REVIEWER_USERNAME
+      - SSH_MCP_REVIEWER_PASSWORD_HASH
+      - SSH_MCP_OPENAI_DOMAIN_CHALLENGE
+      - SSH_MCP_HOSTED_INITIALIZE_DATA
+      - SSH_MCP_HTTP_TRUST_PROXY
+      - SSH_MCP_HTTP_MAX_REQUEST_BODY_BYTES
+      - SSH_MCP_HTTP_MAX_SESSIONS
+      - SSH_MCP_HTTP_SESSION_IDLE_TTL_MS
+      - SSH_MCP_RATE_LIMIT
+      - SSH_MCP_RATE_LIMIT_MAX
+      - SSH_MCP_RATE_LIMIT_WINDOW_MS
+      - SSH_MCP_RATE_LIMIT_PER_SESSION
+      - SSH_MCP_RATE_LIMIT_PER_SESSION_MAX
+      - SSH_MCP_RATE_LIMIT_PER_SESSION_WINDOW_MS
+      - LOG_LEVEL
+      - LOG_FORMAT
+      - OTEL_EXPORTER_OTLP_ENDPOINT
+      - OTEL_SERVICE_NAME
+      - OTEL_SERVICE_VERSION
+      - ACCESS_TOKEN_TTL_SECONDS
+      - AUTH_CODE_TTL_SECONDS
+      - ENROLLMENT_TOKEN_TTL_SECONDS
+      - AGENT_WS_PATH
+      - AGENT_WS_HELLO_TIMEOUT_MS
+      - AGENT_WS_HEARTBEAT_INTERVAL_MS
+      - AGENT_WS_IDLE_TIMEOUT_MS
+      - AGENT_WS_MAX_CONNECTIONS
+      - AGENT_WS_MAX_CONNECTIONS_PER_AGENT
+      - MAX_ACTION_TIMEOUT_SECONDS
+      - MAX_OUTPUT_BYTES
+      - OAUTH_DCR_MAX_CLIENTS
+      - SSH_MCP_ENABLE_LEGACY_SSE
+      - SSH_MCP_REMOTE_AGENT_MCP_PASSTHROUGH
+    ports:
+      - "127.0.0.1:${SSH_MCP_HTTP_PORT:?Set the HTTP port}:${SSH_MCP_HTTP_PORT:?Set the HTTP port}"
+    volumes:
+      - control-plane-data:/app/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:'+process.env.SSH_MCP_HTTP_PORT+'/readyz').then(async r=>{const b=await r.json();process.exit(r.ok&&b.ok===true&&b.control_plane===true?0:1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  control-plane-data:
+    external: true
+    name: ${SSH_MCP_DATA_VOLUME:?Select an existing persistent data volume}

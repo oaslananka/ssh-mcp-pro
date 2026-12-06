@@ -36,7 +36,7 @@ control plane.
    `--enable-legacy-sse` launch flag. Restart the service through its normal
    supervisor, then verify that `/mcp` still works and authorized requests to
    `/sse` and `/messages` return 404. Follow the
-   [hosted recovery gate](docs/coolify.md#encrypted-backup-recovery-gate) if
+   [hosted recovery gate](docs/deployment.md#encrypted-backup-recovery-gate) if
    updating a hosted image.
 5. If a required client still cannot connect, retain the existing opt-in bridge
    temporarily with the same access restrictions and upgrade the client.

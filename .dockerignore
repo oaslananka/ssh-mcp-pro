@@ -13,3 +13,10 @@ artifacts
 .env
 .env.*
 !.env.example
+# Persistent hosted data and backups must never enter the build context.
+data/
+**/sshautomator.db*
+**/ssh-mcp-pro.db*
+**/control-plane-ed25519.json
+**/jwt-ed25519.json
+**/*.age

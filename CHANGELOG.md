@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.21.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.20.1...ssh-mcp-pro-v1.21.0) (2026-12-05)
+
+
+### Features
+
+* **deploy:** support portable hosted deployment with Doppler ([#458](https://github.com/oaslananka/ssh-mcp-pro/issues/458)) ([93012ba](https://github.com/oaslananka/ssh-mcp-pro/commit/93012ba57acc5fcb446b281ac8d98a82be37cd16))
+
 ## [1.20.1](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.20.0...ssh-mcp-pro-v1.20.1) (2026-12-02)
 
 

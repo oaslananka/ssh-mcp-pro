@@ -30,7 +30,6 @@ describe("supply-chain policy", () => {
     // its historical toolchain and is not part of the current-build list.
     const activeFiles = [
       "Dockerfile",
-      "Dockerfile.coolify",
       "Dockerfile.test",
       "CONTRIBUTING.md",
       "README.md",
