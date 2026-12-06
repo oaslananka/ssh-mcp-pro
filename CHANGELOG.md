@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.22.2](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.22.1...ssh-mcp-pro-v1.22.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **ci:** build GHCR release architectures on native runners ([#467](https://github.com/oaslananka/ssh-mcp-pro/issues/467)) ([f673ddd](https://github.com/oaslananka/ssh-mcp-pro/commit/f673ddda8e3f18667124925b3c705a109113e79d))
+* **ci:** verify published GHCR tags with bounded complete reads ([#470](https://github.com/oaslananka/ssh-mcp-pro/issues/470)) ([a216a69](https://github.com/oaslananka/ssh-mcp-pro/commit/a216a693a41e1622789d4681bcd9e416efad9e4c))
+
 ## [1.22.1](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.22.0...ssh-mcp-pro-v1.22.1) (2026-12-06)
 
 
