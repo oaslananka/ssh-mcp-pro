@@ -48,6 +48,17 @@ describe("Docker release workflow", () => {
     );
   });
 
+  test("rechecks published GHCR tags without a broken-pipe exit or unbounded retries", () => {
+    const workflow = readText(dockerWorkflowPath);
+    expect(workflow).toContain("registry_digest() {");
+    expect(workflow).toContain("for ATTEMPT in 1 2 3 4 5; do");
+    expect(workflow).toContain("INSPECT_OUTPUT=");
+    expect(workflow).toContain("SHORT_TAG_DIGEST=");
+    expect(workflow).toContain('test "$DIGEST" = "$SHORT_TAG_DIGEST"');
+    expect(workflow).not.toContain("awk '$1 == \"Digest:\" {print $2; exit}'");
+    expect(workflow).toContain("Unable to verify GHCR manifest digest");
+  });
+
   test("packages the exact public installer scripts in the runtime image and smoke-tests their bytes", () => {
     const assetCopy = "COPY scripts/install-agent.sh scripts/install-agent.ps1 ./scripts/";
     const immutableNodeImage =
