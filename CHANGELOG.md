@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.22.1](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.22.0...ssh-mcp-pro-v1.22.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **release:** resolve exact tags and verify ambiguous publish responses ([#464](https://github.com/oaslananka/ssh-mcp-pro/issues/464)) ([b07f499](https://github.com/oaslananka/ssh-mcp-pro/commit/b07f4990612c3cd838bff11f5f5a9d8c9625722a))
+
 ## [1.22.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.21.0...ssh-mcp-pro-v1.22.0) (2026-12-06)
 
 
