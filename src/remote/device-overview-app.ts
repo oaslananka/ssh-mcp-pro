@@ -8,7 +8,7 @@
 export const DEVICE_OVERVIEW_RESOURCE_URI = "ui://ssh-mcp-pro/device-overview.html";
 export const DEVICE_OVERVIEW_MIME = "text/html;profile=mcp-app";
 
-const DEVICE_OVERVIEW_HTML = String.raw`<!doctype html>
+const DEVICE_OVERVIEW_HTML = `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -180,7 +180,7 @@ export function createDeviceOverviewAppResource(publicBaseUrl: string) {
   // Escape HTML delimiters even if a future configurable URL gains a path.
   const safeJson = JSON.stringify(dashboardUrl).replace(
     /[<>&]/gu,
-    (char) => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0"),
+    (char) => String.raw`\u` + (char.codePointAt(0) ?? 0).toString(16).padStart(4, "0"),
   );
   return {
     uri: DEVICE_OVERVIEW_RESOURCE_URI,
