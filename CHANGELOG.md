@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.23.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.22.2...ssh-mcp-pro-v1.23.0) (2026-12-07)
+
+
+### Features
+
+* add account-scoped MCP Apps device overview ([#418](https://github.com/oaslananka/ssh-mcp-pro/issues/418)) ([#472](https://github.com/oaslananka/ssh-mcp-pro/issues/472)) ([fb56a7f](https://github.com/oaslananka/ssh-mcp-pro/commit/fb56a7f72a75a6ad30257893e08342cb83a17812))
+
 ## [1.22.2](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.22.1...ssh-mcp-pro-v1.22.2) (2026-12-06)
 
 
