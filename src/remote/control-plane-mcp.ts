@@ -86,25 +86,7 @@ export class RemoteMcpRequestHandler {
     const method = asString(body.method) ?? "";
     const rpcId = body.id ?? null;
     if (method === "initialize") {
-      const params = isRecord(body.params) ? body.params : {};
-      const clientCapabilities = isRecord(params.capabilities) ? params.capabilities : {};
-      const clientExtensions = isRecord(clientCapabilities.extensions)
-        ? clientCapabilities.extensions
-        : {};
-      const appNegotiated = Object.hasOwn(clientExtensions, "io.modelcontextprotocol/ui");
-      jsonResponse(res, 200, {
-        jsonrpc: "2.0",
-        id: rpcId,
-        result: {
-          protocolVersion: negotiateMcpProtocolVersion(body.params),
-          // Preserve existing legacy client behavior until the UI extension
-          // is explicitly requested. In either case text tools still work.
-          capabilities: appNegotiated
-            ? { tools: {}, resources: {}, extensions: { "io.modelcontextprotocol/ui": {} } }
-            : { tools: {} },
-          serverInfo: { name: REMOTE_MCP_SERVER_NAME, version: SERVER_VERSION },
-        },
-      });
+      this.handleLegacyInitialize(res, body, rpcId);
       return;
     }
     if (method === "resources/list") {
@@ -148,6 +130,32 @@ export class RemoteMcpRequestHandler {
       jsonrpc: "2.0",
       id: rpcId,
       error: { code: -32601, message: "Method not found" },
+    });
+  }
+
+  private handleLegacyInitialize(
+    res: ServerResponse,
+    body: Record<string, unknown>,
+    rpcId: unknown,
+  ): void {
+    const params = isRecord(body.params) ? body.params : {};
+    const clientCapabilities = isRecord(params.capabilities) ? params.capabilities : {};
+    const clientExtensions = isRecord(clientCapabilities.extensions)
+      ? clientCapabilities.extensions
+      : {};
+    const appNegotiated = Object.hasOwn(clientExtensions, "io.modelcontextprotocol/ui");
+    jsonResponse(res, 200, {
+      jsonrpc: "2.0",
+      id: rpcId,
+      result: {
+        protocolVersion: negotiateMcpProtocolVersion(body.params),
+        // Preserve existing legacy client behavior until the UI extension
+        // is explicitly requested. In either case text tools still work.
+        capabilities: appNegotiated
+          ? { tools: {}, resources: {}, extensions: { "io.modelcontextprotocol/ui": {} } }
+          : { tools: {} },
+        serverInfo: { name: REMOTE_MCP_SERVER_NAME, version: SERVER_VERSION },
+      },
     });
   }
 
