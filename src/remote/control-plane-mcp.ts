@@ -71,6 +71,18 @@ export class RemoteMcpRequestHandler {
       await this.handleModernMcp(request, res, principal);
       return;
     }
+    await this.handleLegacyMcp(res, principal, body);
+  }
+
+  /**
+   * Compatibility for clients that still use the authenticated legacy envelope.
+   * Separate from transport negotiation to keep either path predictable.
+   */
+  private async handleLegacyMcp(
+    res: ServerResponse,
+    principal: RemotePrincipal,
+    body: Record<string, unknown>,
+  ): Promise<void> {
     const method = asString(body.method) ?? "";
     const rpcId = body.id ?? null;
     if (method === "initialize") {
@@ -164,7 +176,7 @@ export class RemoteMcpRequestHandler {
         server.server.setRequestHandler("resources/list", () => ({
           resources: this.listResources(principal),
         }));
-        server.server.setRequestHandler("resources/read", async (rpc) => {
+        server.server.setRequestHandler("resources/read", (rpc) => {
           if (!this.canReadDeviceResource(principal, rpc.params.uri)) {
             throw safeError("INVALID_SCOPE", "Resource not found", 404);
           }
