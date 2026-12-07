@@ -12,6 +12,11 @@ import { listRemoteToolDescriptors } from "./mcp-tools.js";
 import type { RemoteConfig, RemotePrincipal, RemoteToolName } from "./types.js";
 import { TOOL_CAPABILITY_MAP } from "./types.js";
 import { jsonResponse } from "./util.js";
+import {
+  DEVICE_OVERVIEW_RESOURCE_URI,
+  DEVICE_OVERVIEW_MIME,
+  createDeviceOverviewAppResource,
+} from "./device-overview-app.js";
 import { SERVER_VERSION } from "../mcp.js";
 
 /** Public MCP server identity advertised to all remote hosts. */
@@ -69,14 +74,49 @@ export class RemoteMcpRequestHandler {
     const method = asString(body.method) ?? "";
     const rpcId = body.id ?? null;
     if (method === "initialize") {
+      const params = isRecord(body.params) ? body.params : {};
+      const clientCapabilities = isRecord(params.capabilities) ? params.capabilities : {};
+      const clientExtensions = isRecord(clientCapabilities.extensions)
+        ? clientCapabilities.extensions
+        : {};
+      const appNegotiated = Object.hasOwn(clientExtensions, "io.modelcontextprotocol/ui");
       jsonResponse(res, 200, {
         jsonrpc: "2.0",
         id: rpcId,
         result: {
           protocolVersion: negotiateMcpProtocolVersion(body.params),
-          capabilities: { tools: {} },
+          // Preserve existing legacy client behavior until the UI extension
+          // is explicitly requested. In either case text tools still work.
+          capabilities: appNegotiated
+            ? { tools: {}, resources: {}, extensions: { "io.modelcontextprotocol/ui": {} } }
+            : { tools: {} },
           serverInfo: { name: REMOTE_MCP_SERVER_NAME, version: SERVER_VERSION },
         },
+      });
+      return;
+    }
+    if (method === "resources/list") {
+      jsonResponse(res, 200, {
+        jsonrpc: "2.0",
+        id: rpcId,
+        result: { resources: this.listResources(principal) },
+      });
+      return;
+    }
+    if (method === "resources/read") {
+      const params = isRecord(body.params) ? body.params : {};
+      if (!this.canReadDeviceResource(principal, params.uri)) {
+        jsonResponse(res, 200, {
+          jsonrpc: "2.0",
+          id: rpcId,
+          error: { code: -32002, message: "Resource not found" },
+        });
+        return;
+      }
+      jsonResponse(res, 200, {
+        jsonrpc: "2.0",
+        id: rpcId,
+        result: { contents: [createDeviceOverviewAppResource(this.config.publicBaseUrl)] },
       });
       return;
     }
@@ -113,8 +153,23 @@ export class RemoteMcpRequestHandler {
       () => {
         const server = new McpServer(
           { name: REMOTE_MCP_SERVER_NAME, version: SERVER_VERSION },
-          { capabilities: { tools: {} } },
+          {
+            capabilities: {
+              tools: {},
+              resources: {},
+              extensions: { "io.modelcontextprotocol/ui": {} },
+            },
+          },
         );
+        server.server.setRequestHandler("resources/list", () => ({
+          resources: this.listResources(principal),
+        }));
+        server.server.setRequestHandler("resources/read", async (rpc) => {
+          if (!this.canReadDeviceResource(principal, rpc.params.uri)) {
+            throw safeError("INVALID_SCOPE", "Resource not found", 404);
+          }
+          return { contents: [createDeviceOverviewAppResource(this.config.publicBaseUrl)] };
+        });
         server.server.setRequestHandler("tools/list", () => ({
           tools: listRemoteToolDescriptors(principal.capabilities, principal.provider).map(
             ({ capability: _capability, ...tool }) => ({
@@ -209,6 +264,27 @@ export class RemoteMcpRequestHandler {
         structuredContent: callResult,
       },
     });
+  }
+
+  private canReadDeviceResource(principal: RemotePrincipal, uri: unknown): boolean {
+    return uri === DEVICE_OVERVIEW_RESOURCE_URI && principal.capabilities.includes("agents.read");
+  }
+
+  private listResources(principal: RemotePrincipal): Array<{
+    uri: string;
+    name: string;
+    mimeType: string;
+    description: string;
+  }> {
+    if (!principal.capabilities.includes("agents.read")) return [];
+    return [
+      {
+        uri: DEVICE_OVERVIEW_RESOURCE_URI,
+        name: "My device overview",
+        mimeType: DEVICE_OVERVIEW_MIME,
+        description: "Read-only account-scoped device overview for MCP Apps hosts",
+      },
+    ];
   }
 
   private sendUnauthorized(res: ServerResponse): void {

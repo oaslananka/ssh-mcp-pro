@@ -9,6 +9,10 @@ import { RemoteControlPlane } from "../../src/remote/control-plane.js";
 import { loadRemoteConfig } from "../../src/remote/config.js";
 import { issueAccessToken, loadJwtKeyPair, nowIso } from "../../src/remote/crypto.js";
 import { createAgentPolicy } from "../../src/remote/policy.js";
+import {
+  DEVICE_OVERVIEW_RESOURCE_URI,
+  DEVICE_OVERVIEW_MIME,
+} from "../../src/remote/device-overview-app.js";
 import type { RemoteScope } from "../../src/remote/types.js";
 
 type Harness = {
@@ -317,6 +321,135 @@ describe("remote-agent MCP real HTTP authorization boundary", () => {
         });
       }
       expect(harness.controlPlane.store.getAgent(other.agentId)?.status).toBe("offline");
+    }
+  });
+
+  test("requires account-scoped agent grants to read UI resources and keeps text-tool fallback", async () => {
+    const harness = await startHarness();
+    const readToken = await issueOwnerToken(harness, "111", ["agents:read"]);
+    const noReadToken = await issueOwnerToken(harness, "222", ["hosts:read"]);
+
+    const listed = await invoke(harness, "tools/list", {}, readToken);
+    const tool = (
+      listed.body.result as { tools: Array<{ name: string; _meta?: Record<string, unknown> }> }
+    ).tools.find((t) => t.name === "list_agents");
+    expect(tool?._meta).toEqual({
+      ui: { resourceUri: DEVICE_OVERVIEW_RESOURCE_URI, visibility: ["model", "app"] },
+    });
+
+    const resources = await invoke(harness, "resources/list", {}, readToken);
+    expect(resources.body).toMatchObject({
+      result: {
+        resources: [
+          expect.objectContaining({
+            uri: DEVICE_OVERVIEW_RESOURCE_URI,
+            mimeType: DEVICE_OVERVIEW_MIME,
+          }),
+        ],
+      },
+    });
+    const read = await invoke(
+      harness,
+      "resources/read",
+      { uri: DEVICE_OVERVIEW_RESOURCE_URI },
+      readToken,
+    );
+    expect(read.body).toMatchObject({
+      result: {
+        contents: [
+          expect.objectContaining({
+            uri: DEVICE_OVERVIEW_RESOURCE_URI,
+            mimeType: DEVICE_OVERVIEW_MIME,
+          }),
+        ],
+      },
+    });
+    expect((read.body.result as { contents: Array<{ text: string }> }).contents[0]?.text).toContain(
+      "ui/initialize",
+    );
+
+    const withoutGrant = await invoke(harness, "resources/list", {}, noReadToken);
+    expect(withoutGrant.body).toMatchObject({ result: { resources: [] } });
+    const forbidden = await invoke(
+      harness,
+      "resources/read",
+      { uri: DEVICE_OVERVIEW_RESOURCE_URI },
+      noReadToken,
+    );
+    expect(forbidden.body.result).toBeUndefined();
+    expect(forbidden.body.error).toBeDefined();
+    const unknown = await invoke(
+      harness,
+      "resources/read",
+      { uri: "ui://other/resource.html" },
+      readToken,
+    );
+    expect(unknown.body.error).toBeDefined();
+
+    // Hosts without MCP Apps continue to receive standard structured + text content.
+    const fallback = await invoke(
+      harness,
+      "tools/call",
+      { name: "list_agents", arguments: {} },
+      readToken,
+    );
+    expect(fallback.body).toMatchObject({
+      result: { structuredContent: { agents: [] }, content: [{ type: "text" }] },
+    });
+    const noGrant = await invoke(harness, "tools/list", {}, noReadToken);
+    const tools = (noGrant.body.result as { tools: Array<{ name: string }> }).tools.map(
+      (t) => t.name,
+    );
+    expect(tools).not.toContain("list_agents");
+  });
+
+  test("modern SDK clients can discover the scoped MCP Apps resource and keep the normal tool output", async () => {
+    const harness = await startHarness();
+    const allowed = await issueOwnerToken(harness, "141", ["agents:read"]);
+    const denied = await issueOwnerToken(harness, "242", ["hosts:read"]);
+    for (const [token, canRead] of [
+      [allowed, true],
+      [denied, false],
+    ] as const) {
+      const client = new Client(
+        { name: "device-overview-app-sdk", version: "1.0.0" },
+        { versionNegotiation: { mode: { pin: "2026-07-28" } } },
+      );
+      const transport = new StreamableHTTPClientTransport(new URL(harness.endpoint), {
+        requestInit: { headers: { Authorization: "Bearer " + token } },
+      });
+      try {
+        await client.connect(transport);
+        const tools = await client.listTools();
+        const inventory = tools.tools.find((tool) => tool.name === "list_agents");
+        if (canRead) {
+          expect(inventory?._meta).toMatchObject({
+            ui: { resourceUri: DEVICE_OVERVIEW_RESOURCE_URI },
+          });
+        } else {
+          expect(inventory).toBeUndefined();
+        }
+        const resources = await client.listResources();
+        expect(resources.resources.map((r) => r.uri)).toEqual(
+          canRead ? [DEVICE_OVERVIEW_RESOURCE_URI] : [],
+        );
+        if (canRead) {
+          const resource = await client.readResource({ uri: DEVICE_OVERVIEW_RESOURCE_URI });
+          expect(resource.contents[0]).toMatchObject({
+            uri: DEVICE_OVERVIEW_RESOURCE_URI,
+            mimeType: DEVICE_OVERVIEW_MIME,
+          });
+          const toolResult = await client.callTool({ name: "list_agents", arguments: {} });
+          expect(toolResult.structuredContent).toMatchObject({ agents: [] });
+          expect(toolResult.content).toEqual([expect.objectContaining({ type: "text" })]);
+        } else {
+          await expect(
+            client.readResource({ uri: DEVICE_OVERVIEW_RESOURCE_URI }),
+          ).rejects.toThrow();
+        }
+      } finally {
+        await client.close();
+      }
     }
   });
 

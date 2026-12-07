@@ -22,6 +22,27 @@ New authorizations start with no shared devices. An AI connected without a
 selected device receives an empty device list. A missing or denied device
 cannot be accessed by guessing its ID or alias.
 
+## Read device status inside a supporting AI chat
+
+An MCP Apps-enabled host can display **My devices** after an authorized
+`list_agents` call. The embedded view shows the current connection's granted
+device aliases, online/offline state, and last-seen information; **Refresh
+status** requests a fresh read through the host. **Open dashboard** asks the
+host to open the authenticated web workspace for enrollment, permissions,
+revocation and other sensitive changes.
+
+The view is optional. Hosts without MCP Apps continue to receive the
+unchanged structured device list and plain-text tool result. An AI connection
+without `agents:read`, or without a grant to a given device, cannot use the
+view to discover that device. The view has no independent API, stored tokens,
+shell controls or external network access; every refresh uses the same
+server-side authorization as `list_agents`.
+
+MCP Apps support varies by AI host and account. A passing SDK/HTTP integration
+test is not evidence of a successful embedded display in every host; test
+the real target host and its refresh/keyboard behavior before closing that
+acceptance requirement.
+
 ## Existing integrations and migration
 
 For backwards compatibility, existing OAuth access tokens and refresh grants
