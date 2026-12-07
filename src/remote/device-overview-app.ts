@@ -50,11 +50,12 @@ const DEVICE_OVERVIEW_HTML = `<!doctype html>
     <p class="sub">Only devices granted to this AI connection are shown.</p>
     <div class="toolbar">
       <button id="refresh" type="button" disabled>Refresh status</button>
-      <button id="dashboard" type="button">Open dashboard</button>
+      <button id="dashboard" type="button" disabled>Open dashboard</button>
     </div>
     <p id="message" role="status" aria-live="polite">Connecting to your AI host…</p>
     <ul id="devices" aria-label="Your devices"></ul>
     <p id="updated" class="updated"></p>
+    <p class="help">If controls are unavailable, use the text device list or your browser dashboard.</p>
   </main>
   <script>
     (() => {
@@ -66,10 +67,19 @@ const DEVICE_OVERVIEW_HTML = `<!doctype html>
       const list = document.getElementById("devices");
       const updated = document.getElementById("updated");
       const pending = new Map();
-      let nextId = 1, ready = false, refreshing = false;
+      let nextId = 1, canRefresh = false, canOpen = false, refreshing = false, opening = false;
+      const requestTimeoutMs = 15000;
+      refreshButton.disabled = true;
+      dashboardButton.disabled = true;
       function sendRequest(method, params) {
         const id = nextId++;
-        const promise = new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+        const promise = new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            pending.delete(id);
+            reject(new Error("Host request timed out"));
+          }, requestTimeoutMs);
+          pending.set(id, { resolve, reject, timer });
+        });
         window.parent.postMessage({ jsonrpc: "2.0", id, method, params }, "*");
         return promise;
       }
@@ -79,13 +89,21 @@ const DEVICE_OVERVIEW_HTML = `<!doctype html>
       function setStatus(message) { status.textContent = message; }
       function setRefreshPending(value) {
         refreshing = value;
-        refreshButton.disabled = !ready || value;
+        refreshButton.disabled = !canRefresh || value;
       }
       function sizeChanged() {
-        notify("ui/notifications/size-changed", { height: document.body.scrollHeight });
+        notify("ui/notifications/size-changed", {
+          width: document.body.scrollWidth, height: document.body.scrollHeight
+        });
+      }
+      function showUnavailable(message) {
+        list.replaceChildren();
+        updated.textContent = "";
+        setStatus(message);
+        sizeChanged();
       }
       function readDevices(result) {
-        if (!result || typeof result !== "object") return null;
+        if (!result || typeof result !== "object" || result.isError) return null;
         let data = result.structuredContent;
         if (!data && Array.isArray(result.content)) {
           const text = result.content.find((item) => item && item.type === "text")?.text;
@@ -99,7 +117,7 @@ const DEVICE_OVERVIEW_HTML = `<!doctype html>
       function render(result) {
         const data = readDevices(result);
         if (!data || data.agents.length > 200) {
-          setStatus("Device data is unavailable. Try refreshing.");
+          showUnavailable("Device data is unavailable. Try refreshing or use the text device list.");
           return;
         }
         list.replaceChildren();
@@ -129,7 +147,7 @@ const DEVICE_OVERVIEW_HTML = `<!doctype html>
         sizeChanged();
       }
       async function refresh() {
-        if (!ready || refreshing) return;
+        if (!canRefresh || refreshing) return;
         setRefreshPending(true);
         setStatus("Refreshing device status…");
         try {
@@ -137,7 +155,7 @@ const DEVICE_OVERVIEW_HTML = `<!doctype html>
           if (result?.isError) throw new Error("Device read was denied");
           render(result);
         } catch {
-          setStatus("Unable to refresh. Verify this connection has device-read access.");
+          showUnavailable("Unable to refresh. Try again or verify this connection has device-read access.");
         } finally {
           setRefreshPending(false);
         }
@@ -145,31 +163,44 @@ const DEVICE_OVERVIEW_HTML = `<!doctype html>
       window.addEventListener("message", (event) => {
         if (event.source !== window.parent || !event.data || event.data.jsonrpc !== "2.0") return;
         const data = event.data;
-        if (Object.hasOwn(data, "id") && pending.has(data.id)) {
+        if (Object.hasOwn(data, "id") && !Object.hasOwn(data, "method") && pending.has(data.id)) {
           const promise = pending.get(data.id);
           pending.delete(data.id);
+          clearTimeout(promise.timer);
           if (data.error) promise.reject(new Error("Host request failed"));
           else promise.resolve(data.result);
           return;
         }
         if (data.method === "ui/notifications/tool-result") render(data.params);
-        if (data.method === "ui/notifications/tool-cancelled") setStatus("Request cancelled.");
+        if (data.method === "ui/notifications/tool-cancelled") showUnavailable("Request cancelled. Try refreshing.");
       });
       refreshButton.addEventListener("click", () => { void refresh(); });
       dashboardButton.addEventListener("click", () => {
-        if (ready) void sendRequest("ui/open-link", { url: dashboardUrl }).catch(() => setStatus("Open the authenticated dashboard from your browser."));
+        if (!canOpen || opening) return;
+        opening = true;
+        dashboardButton.disabled = true;
+        void sendRequest("ui/open-link", { url: dashboardUrl })
+          .catch(() => setStatus("Open the authenticated dashboard from your browser."))
+          .finally(() => {
+            opening = false;
+            dashboardButton.disabled = !canOpen;
+            sizeChanged();
+          });
       });
       void sendRequest("ui/initialize", {
         protocolVersion: "2026-01-26",
         appInfo: { name: "ssh-mcp-pro-device-overview", version: "1.0.0" },
         appCapabilities: { availableDisplayModes: ["inline"] }
-      }).then(() => {
-        ready = true;
+      }).then((result) => {
+        if (result?.protocolVersion !== "2026-01-26") throw new Error("Unsupported host protocol");
+        canRefresh = Boolean(result.hostCapabilities?.serverTools);
+        canOpen = Boolean(result.hostCapabilities?.openLinks);
         setRefreshPending(false);
+        dashboardButton.disabled = !canOpen;
         notify("ui/notifications/initialized");
-        setStatus("Waiting for device data…");
+        if (!updated.textContent) setStatus("Waiting for device data…");
         sizeChanged();
-      }).catch(() => setStatus("The AI host does not support MCP Apps. Use the text device list."));
+      }).catch(() => showUnavailable("Unable to connect to the AI host. Use the text device list."));
     })();
   </script>
 </body>
