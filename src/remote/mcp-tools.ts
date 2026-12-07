@@ -1,6 +1,7 @@
 import type { RemoteCapability, RemotePrincipal, RemoteToolName } from "./types.js";
 import { REMOTE_TOOLS, TOOL_CAPABILITY_MAP } from "./types.js";
 import { buildRemoteToolAnnotations, type ToolAnnotations } from "./mcp-tool-annotations.js";
+import { DEVICE_OVERVIEW_RESOURCE_URI } from "./device-overview-app.js";
 export { type ToolAnnotations } from "./mcp-tool-annotations.js";
 
 interface RemoteToolDescriptor {
@@ -10,6 +11,7 @@ interface RemoteToolDescriptor {
   inputSchema: Record<string, unknown>;
   outputSchema: Record<string, unknown>;
   annotations?: ToolAnnotations;
+  _meta?: { ui: { resourceUri: string; visibility: string[] } };
 }
 
 const agentSelector = {
@@ -546,6 +548,13 @@ export function listRemoteToolDescriptors(
       capability: TOOL_CAPABILITY_MAP[name],
       outputSchema: REMOTE_OUTPUT_SCHEMAS[name] ?? ACTION_OUTPUT_SCHEMA,
       annotations: buildRemoteToolAnnotations(name, title),
+      ...(name === "list_agents"
+        ? {
+            _meta: {
+              ui: { resourceUri: DEVICE_OVERVIEW_RESOURCE_URI, visibility: ["model", "app"] },
+            },
+          }
+        : {}),
       ...descriptor,
     };
   });

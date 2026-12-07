@@ -1052,6 +1052,40 @@ describe("remote control plane remote-agent contracts", () => {
         }),
       );
 
+      const appInitialize = captureResponse();
+      await harness.handleMcp(
+        request(
+          "POST",
+          "/mcp",
+          JSON.stringify({
+            jsonrpc: "2.0",
+            id: 12,
+            method: "initialize",
+            params: {
+              protocolVersion: LATEST_PROTOCOL_VERSION,
+              capabilities: { extensions: { "io.modelcontextprotocol/ui": {} } },
+              clientInfo: { name: "ui-capable-test", version: "0.0.0" },
+            },
+          }),
+          {
+            ...authHeaders,
+            "content-type": "application/json",
+          },
+        ),
+        appInitialize as ServerResponse,
+      );
+      expect(responseBody(appInitialize)).toEqual(
+        expect.objectContaining({
+          result: expect.objectContaining({
+            capabilities: {
+              tools: {},
+              resources: {},
+              extensions: { "io.modelcontextprotocol/ui": {} },
+            },
+          }),
+        }),
+      );
+
       const legacyInitialize = captureResponse();
       await harness.handleMcp(
         request(
