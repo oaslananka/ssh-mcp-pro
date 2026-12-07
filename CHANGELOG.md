@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.23.1](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.23.0...ssh-mcp-pro-v1.23.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* **mcp-apps:** recover device overview after host errors ([#477](https://github.com/oaslananka/ssh-mcp-pro/issues/477)) ([aad79e5](https://github.com/oaslananka/ssh-mcp-pro/commit/aad79e5a22e36a02b7a9cf246394338155bcc09e))
+
 ## [1.23.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.22.2...ssh-mcp-pro-v1.23.0) (2026-12-07)
 
 
