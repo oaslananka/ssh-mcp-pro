@@ -51,3 +51,13 @@ describe("remote scope helpers", () => {
     expect(allRemoteScopes()).toContain("hosts:read");
   });
 });
+
+describe("consent device choice", () => {
+  test("defaults older forms to no devices and rejects unknown values", async () => {
+    const { resolveConsentDevices } = await import("../../src/remote/oauth-consent-scopes.js");
+    expect(resolveConsentDevices(undefined)).toBe(false);
+    expect(resolveConsentDevices("later")).toBe(false);
+    expect(resolveConsentDevices("all")).toBe(true);
+    expect(() => resolveConsentDevices("everything")).toThrow("Invalid device choice");
+  });
+});

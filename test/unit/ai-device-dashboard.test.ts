@@ -83,6 +83,25 @@ describe("dashboard account-owned AI connection controls", () => {
       const success = await save("github:1", ["agt_own"]);
       expect(success.statusCode).toBe(200);
       expect(JSON.parse(success.body).deviceIds).toEqual(["agt_own"]);
+      const saveBody = async (body: Record<string, unknown>) => {
+        const res = captureResponse();
+        await cp.handleHttp(
+          jsonRequest("PUT", endpoint, body, headers("github:1")),
+          res as unknown as ServerResponse,
+          endpoint,
+        );
+        return res;
+      };
+      // "All devices" cannot be combined with a list or given as anything but true.
+      await expect(saveBody({ allDevices: true, deviceIds: [] })).rejects.toMatchObject({
+        status: 400,
+      });
+      await expect(saveBody({ allDevices: "yes" })).rejects.toMatchObject({ status: 400 });
+      const all = await saveBody({ allDevices: true });
+      expect(JSON.parse(all.body)).toMatchObject({ allDevices: true, deviceIds: ["agt_own"] });
+      expect(cp.store.listUserOAuthConnections("github:1")[0]?.allDevices).toBe(true);
+      expect((await save("github:1", ["agt_own"])).statusCode).toBe(200);
+      expect(cp.store.listUserOAuthConnections("github:1")[0]?.allDevices).toBe(false);
 
       const api = "/api/dashboard/ai-clients";
       const list = captureResponse();
@@ -98,6 +117,7 @@ describe("dashboard account-owned AI connection controls", () => {
           id: connectionId,
           clientName: "Example AI",
           deviceIds: ["agt_own"],
+          allDevices: false,
           redirectHosts: ["example.test"],
         }),
       ]);

@@ -74,7 +74,9 @@ describe("AI connection removal in the dashboard", () => {
     expect(page).toContain("Disconnected connections (1)");
     expect(page).toContain("Old &lt;AI&gt;");
     expect(page).toContain("Redirect hosts (2)");
-    expect(page.split('type="checkbox"')).toHaveLength(2);
+    // One "All my devices" choice plus one device choice for the active connection.
+    expect(page.split('type="checkbox"')).toHaveLength(3);
+    expect(page).toContain("All my devices");
     expect(page.split("Fixture PC")).toHaveLength(2);
     expect(page).toContain('data-connection-id="con_revoked"');
     expect(page).not.toContain('data-connection-id="con_active"');

@@ -285,36 +285,42 @@ export class WebDashboardHandler {
       return;
     }
     const body = await readJson(req);
-    if (
-      !Array.isArray(body.deviceIds) ||
-      body.deviceIds.length > 100 ||
-      !body.deviceIds.every((id) => typeof id === "string")
-    ) {
-      throw safeError("FORBIDDEN", "Select at most 100 devices", 400);
-    }
+    // Either {"allDevices": true} (current and future devices) or {"deviceIds": [...]}.
+    const selection: string[] | "all" | undefined =
+      body.allDevices === true && body.deviceIds === undefined
+        ? "all"
+        : body.allDevices === undefined &&
+            Array.isArray(body.deviceIds) &&
+            body.deviceIds.length <= 100 &&
+            body.deviceIds.every((id) => typeof id === "string")
+          ? body.deviceIds
+          : undefined;
+    if (!selection) throw safeError("FORBIDDEN", "Select all devices or at most 100 devices", 400);
     try {
       this.deps.store.setOAuthConnectionDevices(
         principal.userId,
         connectionId,
-        body.deviceIds,
+        selection,
         new Date().toISOString(),
       );
     } catch {
       throw safeError("FORBIDDEN", "Device selection is invalid or no longer available", 400);
     }
+    const deviceIds = this.deps.store.listGrantedDevices(principal.userId, connectionId);
     this.deps.audit({
       userId: principal.userId,
       eventType: "ai_connection_devices_updated",
       severity: "warn",
-      metadata: { connection_id: connectionId, device_count: body.deviceIds.length },
+      metadata: {
+        connection_id: connectionId,
+        all_devices: selection === "all",
+        device_count: deviceIds.length,
+      },
     });
     jsonResponse(
       res,
       200,
-      {
-        connectionId,
-        deviceIds: this.deps.store.listGrantedDevices(principal.userId, connectionId),
-      },
+      { connectionId, allDevices: selection === "all", deviceIds },
       addNoStore(),
     );
   }

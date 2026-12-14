@@ -23,6 +23,7 @@ import {
 import {
   readOnlyConsentScope,
   reviewerConsentScope,
+  resolveConsentDevices,
   resolveConsentScope,
 } from "./oauth-consent-scopes.js";
 
@@ -36,6 +37,8 @@ export interface PendingAuthorize {
   state: string;
   expiresAt: number;
   approved?: boolean;
+  /** The user chose "All my devices" on the consent page. */
+  allDevices?: boolean;
 }
 
 type AuthorizationIdentity = {
@@ -195,6 +198,29 @@ export class OAuthAuthorizationFlow {
     return '<small class="shell-note">Shell commands stay off until you turn on <strong>Shell commands for AI</strong> under AI clients in your workspace.</small>';
   }
 
+  /**
+   * Consent happens before sign-in, so devices cannot be listed here. "All my
+   * devices" includes devices enrolled later and is the default; the device's
+   * own profile still limits what any AI can do on it.
+   */
+  private consentDevices(): string {
+    return [
+      '<fieldset class="permission-options"><legend>Choose devices</legend>',
+      '<label class="permission-option"><input type="radio" name="device_access" value="all" checked>',
+      '<span class="permission-copy"><strong>All my devices</strong>',
+      "<small>Includes devices you add later. Each device's own profile still limits what any AI can do on it. Change this any time under AI clients.</small>",
+      "</span></label>",
+      '<label class="permission-option"><input type="radio" name="device_access" value="later">',
+      '<span class="permission-copy"><strong>Choose devices later</strong>',
+      "<small>The AI sees no devices until you select them under AI clients in your workspace.</small>",
+      "</span></label>",
+      '<label class="permission-option is-disabled"><input type="checkbox" disabled>',
+      '<span class="permission-copy"><strong>Browser control (optional)</strong>',
+      "<small>Not available yet. When released, it stays off unless you turn it on.</small>",
+      "</span></label></fieldset>",
+    ].join("");
+  }
+
   private consentPermissions(
     reviewerSession: boolean,
     pendingScope: string,
@@ -213,7 +239,7 @@ export class OAuthAuthorizationFlow {
     }
     if (readOnlyScope) {
       return [
-        '<p class="device-scope-note">After connecting, select the devices this AI can access under AI clients in your workspace. New connections start without shared devices.</p>',
+        this.consentDevices(),
         '<fieldset class="permission-options"><legend>Choose access level</legend>',
         '<label class="permission-option"><input type="radio" name="grant_mode" value="read_only" checked>',
         '<span class="permission-copy"><strong>Read-only inspection (recommended)</strong>',
@@ -222,8 +248,8 @@ export class OAuthAuthorizationFlow {
         escapeHtml(readOnlyScope),
         "</small></span></label>",
         '<label class="permission-option"><input type="radio" name="grant_mode" value="requested">',
-        '<span class="permission-copy"><strong>All requested permissions</strong>',
-        "<small>Includes sensitive actions such as file changes and command execution when requested by the client. Grant only if you trust it.</small>",
+        '<span class="permission-copy"><strong>Full access (all requested permissions)</strong>',
+        "<small>Includes sensitive actions such as file changes and command execution when requested by the client and allowed by the device profile. Grant only if you trust it.</small>",
         this.shellScopeNote(scope),
         '<small class="scope-preview">',
         escapeHtml(scope),
@@ -231,7 +257,7 @@ export class OAuthAuthorizationFlow {
       ].join("");
     }
     return [
-      '<p class="device-scope-note">After connecting, choose which devices this AI may use in your workspace. New connections start without shared devices.</p>',
+      this.consentDevices(),
       '<p><span class="badge">',
       escapeHtml(scope),
       "</span></p>",
@@ -336,7 +362,7 @@ export class OAuthAuthorizationFlow {
         ".card{background:#161b22;border:1px solid #30363d;border-radius:12px;padding:32px;max-width:440px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,0.5);text-align:center;}",
         "h1{font-size:22px;margin:0 0 12px;color:#f0f6fc;}p{font-size:14px;color:#8b949e;line-height:1.5;margin:0 0 24px;}",
         ".badge{background:#21262d;border:1px solid #30363d;border-radius:6px;padding:4px 8px;font-family:monospace;font-size:12px;color:#58a6ff;}",
-        ".permission-options{border:0;padding:0;margin:0 0 18px;text-align:left;min-width:0;}.permission-options legend{font-size:14px;font-weight:600;color:#f0f6fc;margin-bottom:10px;}.permission-option{display:flex;align-items:flex-start;gap:10px;padding:12px;border:1px solid #30363d;border-radius:8px;margin-bottom:10px;cursor:pointer;}.permission-option:focus-within{border-color:#58a6ff;}.permission-option input{accent-color:#58a6ff;margin-top:3px;}.permission-copy{display:flex;flex-direction:column;gap:5px;min-width:0;color:#e6edf3;font-size:14px;}.permission-copy small{color:#a8b4c2;font-size:12px;line-height:1.5;overflow-wrap:anywhere;}.permission-copy .scope-preview{color:#79c0ff;font-family:monospace;}.shell-note{display:block;color:#f3d48b !important;}.shell-note strong{color:#f3d48b;}.shell-note-block{margin:-12px 0 20px;}.client-identity{margin:-12px 0 16px;color:#c9d1d9;}.local-warning{margin:-8px 0 18px;padding:10px 12px;border:1px solid #6b5320;border-radius:8px;background:#2a2213;color:#f3d48b;font-size:13px;}",
+        ".permission-options{border:0;padding:0;margin:0 0 18px;text-align:left;min-width:0;}.permission-options legend{font-size:14px;font-weight:600;color:#f0f6fc;margin-bottom:10px;}.permission-option{display:flex;align-items:flex-start;gap:10px;padding:12px;border:1px solid #30363d;border-radius:8px;margin-bottom:10px;cursor:pointer;}.permission-option:focus-within{border-color:#58a6ff;}.permission-option input{accent-color:#58a6ff;margin-top:3px;}.permission-copy{display:flex;flex-direction:column;gap:5px;min-width:0;color:#e6edf3;font-size:14px;}.permission-copy small{color:#a8b4c2;font-size:12px;line-height:1.5;overflow-wrap:anywhere;}.permission-copy .scope-preview{color:#79c0ff;font-family:monospace;}.shell-note{display:block;color:#f3d48b !important;}.shell-note strong{color:#f3d48b;}.shell-note-block{margin:-12px 0 20px;}.client-identity{margin:-12px 0 16px;color:#c9d1d9;}.permission-option.is-disabled{cursor:not-allowed;opacity:.6;}.local-warning{margin:-8px 0 18px;padding:10px 12px;border:1px solid #6b5320;border-radius:8px;background:#2a2213;color:#f3d48b;font-size:13px;}",
         "</style></head><body>",
         '<div class="card">',
         '<div style="margin-bottom:16px;"><span style="font-size:32px;">🔐</span></div>',
@@ -374,6 +400,7 @@ export class OAuthAuthorizationFlow {
       return;
     }
     pending.scope = resolveConsentScope(pending.scope, form.grant_mode);
+    pending.allDevices = resolveConsentDevices(form.device_access);
 
     if (provider === "google") {
       if (!this.config.googleClientId || !this.config.googleClientSecret) {
@@ -489,7 +516,12 @@ export class OAuthAuthorizationFlow {
       codeHash: hashSecret(code),
       clientId: pending.clientId,
       userId,
-      connectionId: this.store.createOAuthConnection(userId, pending.clientId, now),
+      connectionId: this.store.createOAuthConnection(
+        userId,
+        pending.clientId,
+        now,
+        pending.allDevices === true,
+      ),
       redirectUri: pending.redirectUri,
       codeChallenge: pending.codeChallenge,
       codeChallengeMethod: "S256",

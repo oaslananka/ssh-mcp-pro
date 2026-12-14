@@ -164,6 +164,73 @@ describe("AI connection device access", () => {
     }
   });
 
+  test("all-devices grants cover later devices of the same account only", () => {
+    const store = new RemoteStore(":memory:");
+    const now = new Date().toISOString();
+    const policy = createAgentPolicy("read-only");
+    const agent = (id: string, userId: string, status: "offline" | "revoked" = "offline") => ({
+      id,
+      alias: id,
+      userId,
+      status,
+      profile: policy.profile,
+      policy,
+      policyVersion: policy.version,
+      createdAt: now,
+      updatedAt: now,
+    });
+    try {
+      store.upsertUser({ internalId: "github:1", id: "1", login: "alpha", now });
+      store.upsertUser({ internalId: "github:2", id: "2", login: "beta", now });
+      store.insertClient({
+        id: "client_row",
+        clientId: "cli_all",
+        clientName: "Claude",
+        redirectUris: ["https://claude.ai/api/mcp/auth_callback"],
+        grantTypes: ["authorization_code", "refresh_token"],
+        responseTypes: ["code"],
+        tokenEndpointAuthMethod: "none",
+        createdAt: now,
+      });
+      store.insertAgent(agent("agt_first", "github:1"));
+      store.insertAgent(agent("agt_foreign", "github:2"));
+      const all = store.createOAuthConnection("github:1", "cli_all", now, true);
+      expect(store.listGrantedDevices("github:1", all)).toEqual(["agt_first"]);
+      expect(store.getDeviceGrantRevision("github:1", all, "agt_first")).toBe(0);
+      // A device enrolled later is covered without another selection.
+      store.insertAgent(agent("agt_later", "github:1"));
+      expect(store.isDeviceGranted("github:1", all, "agt_later")).toBe(true);
+      expect(store.isDeviceGranted("github:1", all, "agt_foreign")).toBe(false);
+      expect(store.listUserOAuthConnections("github:1")[0]).toMatchObject({
+        id: all,
+        allDevices: true,
+        deviceIds: ["agt_first", "agt_later"],
+      });
+      store.updateAgent(agent("agt_later", "github:1", "revoked"));
+      expect(store.isDeviceGranted("github:1", all, "agt_later")).toBe(false);
+
+      // Switching to an explicit list ends the all-devices grant and advances the revision.
+      store.setOAuthConnectionDevices("github:1", all, ["agt_first"], now);
+      expect(store.listUserOAuthConnections("github:1")[0]?.allDevices).toBe(false);
+      expect(store.getDeviceGrantRevision("github:1", all, "agt_first")).toBe(1);
+      store.insertAgent(agent("agt_newest", "github:1"));
+      expect(store.isDeviceGranted("github:1", all, "agt_newest")).toBe(false);
+
+      // Switching back covers every device again, with a new revision.
+      const explicit = store.createOAuthConnection("github:1", "cli_all", now);
+      expect(store.listGrantedDevices("github:1", explicit)).toEqual([]);
+      store.setOAuthConnectionDevices("github:1", explicit, "all", now);
+      expect(store.listGrantedDevices("github:1", explicit)).toEqual(["agt_first", "agt_newest"]);
+      expect(store.getDeviceGrantRevision("github:1", explicit, "agt_newest")).toBe(1);
+      expect(store.isStrictVisibilityEnabled("github:1")).toBe(true);
+      expect(() => store.setOAuthConnectionDevices("github:2", explicit, "all", now)).toThrow();
+      store.revokeOAuthConnection("github:1", explicit, now);
+      expect(store.isDeviceGranted("github:1", explicit, "agt_first")).toBe(false);
+    } finally {
+      store.close();
+    }
+  });
+
   test("starts with no devices and cannot select another owner's device", () => {
     const store = new RemoteStore(":memory:");
     const now = new Date().toISOString();

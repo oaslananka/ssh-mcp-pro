@@ -73,6 +73,11 @@ describe("OAuth browser authorization boundary", () => {
       );
       expect(consent.statusCode).toBe(200);
       expect(consent.body).toContain("Read-only inspection (recommended)");
+      expect(consent.body).toContain(
+        '<input type="radio" name="device_access" value="all" checked>',
+      );
+      expect(consent.body).toContain("Browser control (optional)");
+      expect(consent.body).toMatch(/<input type="checkbox" disabled>/u);
       expect(consent.body).toContain("Shell commands stay off until you turn on");
       expect(consent.body).toContain("Sign-in returns to an app on this computer");
       expect(consent.body).not.toContain("identity published by");
@@ -80,7 +85,12 @@ describe("OAuth browser authorization boundary", () => {
       if (!transaction) throw new Error("Missing authorization transaction");
       const cookie = "ssh_mcp_oauth_tx=" + transaction;
       expect(consent.getHeader("set-cookie")).toContain(cookie);
-      const form = { transaction, provider: "github", grant_mode: "read_only" };
+      const form = {
+        transaction,
+        provider: "github",
+        grant_mode: "read_only",
+        device_access: "all",
+      };
       await expect(
         flow.handleApprove(
           jsonRequest("POST", "/oauth/approve", form),
@@ -92,7 +102,11 @@ describe("OAuth browser authorization boundary", () => {
         jsonRequest("POST", "/oauth/approve", form, { cookie }),
         approval as unknown as ServerResponse,
       );
-      expect(pending.get(transaction)).toMatchObject({ approved: true, scope: "hosts:read" });
+      expect(pending.get(transaction)).toMatchObject({
+        approved: true,
+        scope: "hosts:read",
+        allDevices: true,
+      });
       expect(approval.body).toContain("Continue with GitHub");
       const callback =
         "/oauth/callback/github?" +
@@ -125,6 +139,9 @@ describe("OAuth browser authorization boundary", () => {
         ),
       ).rejects.toMatchObject({ code: "INVALID_TOKEN" });
       expect(identity.fetchGitHubUser).toHaveBeenCalledTimes(1);
+      expect(store.listUserOAuthConnections("github:81")).toEqual([
+        expect.objectContaining({ clientId: "fixture-client", allDevices: true }),
+      ]);
     } finally {
       store.close();
     }

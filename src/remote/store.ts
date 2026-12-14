@@ -221,8 +221,8 @@ export class RemoteStore {
   }
 
   /** Authorization identity is connection-specific, not the shared OAuth registration. */
-  createOAuthConnection(userId: string, clientId: string, now: string): string {
-    return this.oauth.createOAuthConnection(userId, clientId, now);
+  createOAuthConnection(userId: string, clientId: string, now: string, allDevices = false): string {
+    return this.oauth.createOAuthConnection(userId, clientId, now, allDevices);
   }
 
   getOAuthConnection(
@@ -252,11 +252,11 @@ export class RemoteStore {
     return this.oauth.getDeviceGrantRevision(userId, connectionId, agentId);
   }
 
-  /** Atomic account-owned update. First selection also ends acceptance of unbound legacy tokens. */
+  /** Atomic account-owned update; "all" includes future devices. Ends unbound legacy tokens. */
   setOAuthConnectionDevices(
     userId: string,
     connectionId: string,
-    agentIds: string[],
+    agentIds: string[] | "all",
     now: string,
   ): void {
     this.oauth.setOAuthConnectionDevices(userId, connectionId, agentIds, now);
@@ -277,6 +277,7 @@ export class RemoteStore {
     status: string;
     createdAt: string;
     deviceIds: string[];
+    allDevices: boolean;
     redirectHosts: string[];
   }> {
     return this.oauth.listUserOAuthConnections(userId);
