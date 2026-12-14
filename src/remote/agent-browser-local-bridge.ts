@@ -60,10 +60,13 @@ function assertTrustedPosixAncestry(directory: string): void {
 function privateConfigDirectory(configFile: string): string {
   const absolute = resolve(configFile);
   const directory = dirname(absolute);
-  assertPrivateSupervisorPaths([
-    { path: directory, kind: "directory" },
-    { path: absolute, kind: "file" },
-  ]);
+  assertPrivateSupervisorPaths(
+    [
+      { path: directory, kind: "directory" },
+      { path: absolute, kind: "file" },
+    ],
+    directory,
+  );
   const canonical = realpathSync.native(directory);
   assertTrustedPosixAncestry(canonical);
   return canonical;

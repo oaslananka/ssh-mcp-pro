@@ -9,6 +9,8 @@ import {
   linkSync,
 } from "node:fs";
 import { once } from "node:events";
+import { execFileSync } from "node:child_process";
+import { privateLeaseFixture } from "../helpers/private-supervisor-fixture.js";
 import { createConnection } from "node:net";
 import { randomBytes } from "node:crypto";
 import { prepareAgentEnrollmentKey } from "../../src/remote/agent-enrollment-storage.js";
@@ -210,6 +212,51 @@ describe("actual local agent and native-host transport", TIMEOUT, () => {
     );
     expect(() => readBrowserBridgeMetadata(file)).toThrow("Invalid browser bridge metadata");
   });
+
+  test.skipIf(process.platform !== "win32")(
+    "rejects a private configuration whose Windows ancestor grants delete-child to other accounts",
+    async () => {
+      const root = privateLeaseFixture("ssh-browser-ancestor-");
+      directories.push(root);
+      const parent = join(root, "shared");
+      mkdirSync(parent);
+      const dir = join(parent, "private");
+      const file = join(dir, "agent.json");
+      prepareAgentEnrollmentKey(file, join(dir, "agent-ed25519.json"));
+      writeFileSync(file, "{}", { mode: 0o600 });
+      // This ACE applies only to the synthetic parent, not the private child.
+      const script = [
+        "$ErrorActionPreference='Stop'",
+        "$p=$env:SSH_MCP_TEST_PARENT",
+        "$acl=[IO.Directory]::GetAccessControl($p)",
+        "$sid=[Security.Principal.SecurityIdentifier]::new('S-1-1-0')",
+        "$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'DeleteSubdirectoriesAndFiles','None','None','Allow'))",
+        "[IO.Directory]::SetAccessControl($p,$acl)",
+      ].join("\n");
+      execFileSync(
+        join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+        ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+        {
+          env: { ...process.env, SSH_MCP_TEST_PARENT: parent },
+          timeout: 20_000,
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      );
+      let bridge: BrowserLocalBridge | undefined;
+      try {
+        await expect(
+          startBrowserLocalBridge(file).then((value) => {
+            bridge = value;
+            return value;
+          }),
+        ).rejects.toThrow("private owner-controlled ACL");
+        expect(existsSync(join(dir, BROWSER_BRIDGE_METADATA))).toBe(false);
+      } finally {
+        await bridge?.close();
+      }
+    },
+    60_000,
+  );
 
   test.skipIf(process.platform === "win32")(
     "rejects a private configuration under an untrusted writable ancestor",

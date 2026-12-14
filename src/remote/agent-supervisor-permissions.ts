@@ -9,6 +9,29 @@ const windowsAclCheck = [
   "$PSModuleAutoLoadingPreference='None'",
   "$id=[Security.Principal.WindowsIdentity]::GetCurrent().User",
   "$trusted=@($id.Value,'S-1-5-18','S-1-5-32-544')",
+  // TrustedInstaller owns standard Windows volume roots. Ancestors may
+  // permit traversal/read and creation of unrelated entries, but must not
+  // permit untrusted accounts to replace an existing entry or alter its ACL.
+  "$ancestorTrusted=$trusted+@('S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')",
+  "if ($env:SSH_MCP_PRIVATE_ANCESTOR_OF) {",
+  "  $sections=[Security.AccessControl.AccessControlSections]::Access -bor [Security.AccessControl.AccessControlSections]::Owner",
+  "  $ancestors=@(); $parent=[IO.Directory]::GetParent($env:SSH_MCP_PRIVATE_ANCESTOR_OF)",
+  "  while ($null -ne $parent) { $ancestors=@($parent.FullName)+$ancestors; $parent=$parent.Parent }",
+  "  foreach ($ancestor in $ancestors) {",
+  "    $attrs=[IO.File]::GetAttributes($ancestor)",
+  "    if (($attrs -band [IO.FileAttributes]::ReparsePoint) -ne 0 -or ($attrs -band [IO.FileAttributes]::Directory) -eq 0) { throw 'Redirected ancestor' }",
+  "    $acl=[IO.Directory]::GetAccessControl($ancestor,$sections)",
+  "    $raw=[Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(),0)",
+  "    if ($ancestorTrusted -notcontains $raw.Owner.Value -or $null -eq $raw.DiscretionaryAcl -or $raw.DiscretionaryAcl.Count -eq 0) { throw 'Untrusted ancestor' }",
+  // GENERIC_ALL | GENERIC_WRITE | WRITE_OWNER | WRITE_DAC | DELETE |
+  // FILE_WRITE_ATTRIBUTES | FILE_DELETE_CHILD | FILE_WRITE_EA.
+  "    foreach ($ace in $raw.DiscretionaryAcl) {",
+  "      if ($ace.AceType -notin @('AccessAllowed','AccessDenied')) { throw 'Unsupported ancestor ACL entry' }",
+  "      if (([int]$ace.AceFlags -band 8) -ne 0) { continue }",
+  "      if ($ace.AceType -eq 'AccessAllowed' -and $ancestorTrusted -notcontains $ace.SecurityIdentifier.Value -and ($ace.AccessMask -band 0x500D0150) -ne 0) { throw 'Untrusted ancestor mutation' }",
+  "    }",
+  "  }",
+  "}",
   "if ([string]::IsNullOrEmpty($env:SSH_MCP_PRIVATE_PATHS)) { throw 'Missing ACL paths' }",
   "$paths=$env:SSH_MCP_PRIVATE_PATHS.Split([char]10); foreach ($path in $paths) {",
   "  $sections=[Security.AccessControl.AccessControlSections]::Access -bor [Security.AccessControl.AccessControlSections]::Owner",
@@ -22,10 +45,11 @@ const windowsAclCheck = [
   "}",
 ].join("\n");
 
-function assertWindowsAcl(paths: string[]): void {
+function assertWindowsAcl(paths: string[], ancestorOf?: string): void {
   // Win32 paths cannot contain a line feed. Reject ambiguous delimiters even
   // if a caller supplies a path from another filesystem.
-  if (paths.some((path) => path.includes("\n"))) throw new Error("Invalid Windows ACL path");
+  if ([...paths, ancestorOf ?? ""].some((path) => path.includes("\n")))
+    throw new Error("Invalid Windows ACL path");
   const systemRoot = process.env.SystemRoot;
   if (!systemRoot || !isAbsolute(systemRoot))
     throw new Error("Windows system directory unavailable");
@@ -34,7 +58,11 @@ function assertWindowsAcl(paths: string[]): void {
       join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
       ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", windowsAclCheck],
       {
-        env: { ...process.env, SSH_MCP_PRIVATE_PATHS: paths.join("\n") },
+        env: {
+          ...process.env,
+          SSH_MCP_PRIVATE_PATHS: paths.join("\n"),
+          SSH_MCP_PRIVATE_ANCESTOR_OF: ancestorOf ?? "",
+        },
         timeout: 10_000,
         windowsHide: true,
         // No interactive input is needed; do not leave a redirected stdin pipe open.
@@ -71,7 +99,11 @@ function validateLocalPath({ path, kind }: PrivatePath): string {
 /** Fail closed on redirected paths or access granted to other local users.
  * Trusted OS administrators and the running device user are the trust boundary.
  */
-export function assertPrivateSupervisorPaths(paths: PrivatePath[]): void {
+export function assertPrivateSupervisorPaths(
+  paths: PrivatePath[],
+  windowsAncestorOf?: string,
+): void {
   const validated = paths.map(validateLocalPath);
-  if (process.platform === "win32" && validated.length > 0) assertWindowsAcl(validated);
+  if (process.platform === "win32" && validated.length > 0)
+    assertWindowsAcl(validated, windowsAncestorOf);
 }
