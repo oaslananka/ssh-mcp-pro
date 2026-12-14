@@ -18,12 +18,11 @@ import {
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { planLinuxBrowserStatusRegistration } from "../dist/remote/browser-native-manifest.js";
 
 const project = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const modes = new Set(["chromium", "chrome", "chrome-for-testing", "firefox"]);
 
-function privateDirectory(parent, segment) {
+export function privateDirectory(parent, segment) {
   const path = join(parent, segment);
   if (!lstatSync(path, { throwIfNoEntry: false })) mkdirSync(path, { mode: 0o700 });
   const stat = lstatSync(path);
@@ -31,16 +30,17 @@ function privateDirectory(parent, segment) {
     !stat.isDirectory() ||
     stat.isSymbolicLink() ||
     stat.uid !== process.getuid() ||
+    (stat.mode & 0o022) !== 0 ||
     realpathSync(path) !== path
   )
     throw new Error("Native host directory is not a private user-owned location");
   return path;
 }
 
-function unchangedOrCreate(file, content, mode) {
+export function unchangedOrCreate(file, content, mode) {
   let existing;
   try {
-    existing = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+    existing = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   } catch (error) {
     if (error?.code !== "ENOENT") throw new Error("Unsafe existing native host file");
   }
@@ -51,6 +51,7 @@ function unchangedOrCreate(file, content, mode) {
         !stat.isFile() ||
         stat.nlink !== 1 ||
         stat.uid !== process.getuid() ||
+        (stat.mode & 0o7777) !== mode ||
         readFileSync(existing, "utf8") !== content
       ) {
         throw new Error("Conflicting native host registration; refusing to replace it");
@@ -75,7 +76,7 @@ function unchangedOrCreate(file, content, mode) {
   return true;
 }
 
-function main() {
+async function main() {
   const args = process.argv.slice(2);
   if (args.length !== 2 || !modes.has(args[0]) || !["--check", "--install"].includes(args[1])) {
     throw new Error(
@@ -86,12 +87,14 @@ function main() {
     throw new Error("Linux user-only host registration supported");
   const home = realpathSync(homedir());
   const owner = lstatSync(home);
-  if (!owner.isDirectory() || owner.uid !== process.getuid()) {
-    throw new Error("Home is not owned by the invoking user");
+  if (!owner.isDirectory() || owner.uid !== process.getuid() || (owner.mode & 0o022) !== 0) {
+    throw new Error("Home must be user-owned and not writable by other users");
   }
   const node = realpathSync(process.execPath);
   const source = realpathSync(join(project, "dist/remote/../browser-native-bin.js"));
   if (!lstatSync(source).isFile()) throw new Error("Build the native host first");
+  const { planLinuxBrowserStatusRegistration } =
+    await import("../dist/remote/browser-native-manifest.js");
   const r = planLinuxBrowserStatusRegistration(args[0], home, node, source);
   if (args[1] === "--check") {
     console.log("Linux user-only status host target: " + r.manifestFile);
@@ -118,5 +121,8 @@ function main() {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main();
+  main().catch((error) => {
+    console.error(error instanceof Error ? error.message : "Native host registration failed");
+    process.exitCode = 1;
+  });
 }

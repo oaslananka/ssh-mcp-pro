@@ -1,3 +1,6 @@
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { privateDirectory, unchangedOrCreate } from "../../scripts/install-browser-status-host.mjs";
 import { describe, expect, test } from "vitest";
 import {
   makeBrowserNativeHostManifest,
@@ -8,7 +11,7 @@ import {
   BROWSER_FIREFOX_EXTENSION_ID,
   BROWSER_NATIVE_HOST_NAME,
 } from "../../src/remote/browser-protocol.js";
-import { isAbsolute, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 
 describe("native messaging manifest scope", () => {
   test.each(["chromium", "gecko"])("pins only the development identity: %s", (engine) => {
@@ -82,3 +85,38 @@ describe("native messaging manifest scope", () => {
     }
   });
 });
+
+describe.skipIf(process.platform !== "linux" || process.getuid?.() === 0)(
+  "Linux native host registration permissions",
+  () => {
+    test("rejects other-writable directories without changing them", () => {
+      const root = mkdtempSync(join(tmpdir(), "native-host-permissions-"));
+      try {
+        const target = join(root, "config");
+        mkdirSync(target, { mode: 0o700 });
+        chmodSync(target, 0o775);
+        expect(() => privateDirectory(root, "config")).toThrow("private user-owned location");
+        chmodSync(target, 0o755);
+        expect(privateDirectory(root, "config")).toBe(target);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+    test("refuses identical but unsafe existing host files", () => {
+      const root = mkdtempSync(join(tmpdir(), "native-host-permissions-"));
+      try {
+        const target = join(root, "host.sh");
+        writeFileSync(target, "fixture", { mode: 0o700 });
+        chmodSync(target, 0o777);
+        expect(() => unchangedOrCreate(target, "fixture", 0o700)).toThrow(
+          "Conflicting native host registration",
+        );
+        chmodSync(target, 0o700);
+        expect(unchangedOrCreate(target, "fixture", 0o700)).toBe(false);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+  },
+);

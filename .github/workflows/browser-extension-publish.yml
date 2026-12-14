@@ -38,7 +38,7 @@ env:
 jobs:
   stores:
     name: Browser extension stores (${{ inputs.store }}, ${{ inputs.mode }})
-    if: ${{ github.repository == 'oaslananka/ssh-mcp-pro' }}
+    if: ${{ github.repository == 'oaslananka/ssh-mcp-pro' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # Store credentials live only in this environment (synced from Doppler).
@@ -48,6 +48,11 @@ jobs:
       contents: read
       id-token: write # keyless Google sign-in when CWS_WIF_PROVIDER is set
     steps:
+      - name: Block submission of the disconnected status preview
+        if: ${{ inputs.mode == 'submit' }}
+        run: |
+          echo "Store submission is disabled until production browser acceptance is complete."
+          exit 1
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           persist-credentials: false

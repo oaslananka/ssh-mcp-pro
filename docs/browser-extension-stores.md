@@ -8,7 +8,7 @@ default mode and does not submit anything. `submit` uploads a version for
 review; Chrome versions are staged by default, so they are published only
 after review and a separate release step in the dashboard.
 
-The package is the status-only build from `pnpm run build:browser-status`.
+The workflow runs only on the repository main branch and rejects submit before credentials or packaging while the status-only preview is the target. The package is the status-only build from `pnpm run build:browser-status`.
 Browser control is still not released (see [browser control](browser-control.md)),
 so do not submit until the release plan says the store package is ready.
 
@@ -38,7 +38,7 @@ GitHub environment `browser-stores` with Doppler's GitHub integration. Do not
 use the runtime `prd` config or a branch config of it: branch configs inherit
 the root's runtime secrets, and the hosted server never needs store
 credentials. Add required
-reviewers to the `browser-stores` environment so each run needs approval.
+reviewers to the `browser-stores` environment so each run needs approval. Restrict that environment and the Google Workload Identity Federation trust condition to the approved repository and main branch/environment identity. Do not sync runtime secrets.
 
 | Name | Kind | Source |
 | --- | --- | --- |
@@ -71,8 +71,7 @@ a new HS256 token that expires after one minute.
 Start **Browser Extension Stores** from the Actions tab, pick the store, and
 keep `check` first. A Chrome check reads the item status. A Firefox check
 signs in and runs AMO's validator on the package without creating a version.
-Run `submit` only after the check passes and the version in `package.json`
-is new for that store.
+The workflow rejects `submit` until production browser acceptance and store packaging are complete. At that point, require a successful check and a new store version.
 
 Locally, with the same variables exported in the shell:
 
@@ -83,7 +82,7 @@ node scripts/publish-browser-extension.mjs firefox check
 ```
 
 `submit` additionally requires `BROWSER_STORE_SUBMIT=enabled`. The script
-prints status codes and short API messages only, never credentials or tokens.
+prints bounded validation counts, fixed operation messages and HTTP status codes only, not provider response bodies. Authenticated requests use the official fixed endpoints and reject redirects.
 
 Official references (checked 2026-12-14):
 [Chrome Web Store API](https://developer.chrome.com/docs/webstore/using-api),
