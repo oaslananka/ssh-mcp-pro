@@ -1,16 +1,70 @@
 import type { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 
+export type OAuthDeviceConnectionSelection =
+  boolean | "current" | { deviceIds: string[] } | { profileId: string };
+
 /**
  * Rows `c` (oauth_connections) and `a` (agents) of the same account: the device
- * is granted when the connection covers all devices or names it explicitly.
- * Revoked devices and connections are never granted.
+ * is granted either through an owner-confirmed shared profile or through the
+ * connection's own grant. Revoked devices and connections are never granted.
  */
 const GRANTED_DEVICE =
   "FROM oauth_connections c JOIN agents a ON a.user_id = c.user_id " +
+  "LEFT JOIN oauth_client_profiles p ON p.id = c.profile_id AND p.user_id = c.user_id " +
   "WHERE c.user_id = ? AND c.id = ? AND c.status = 'active' AND a.status <> 'revoked' " +
-  "AND (c.all_devices = 1 OR EXISTS (SELECT 1 FROM oauth_connection_devices d " +
-  "WHERE d.connection_id = c.id AND d.agent_id = a.id))";
+  "AND (" +
+  "(c.profile_id IS NOT NULL AND p.id IS NOT NULL AND (p.all_devices = 1 OR EXISTS (" +
+  "SELECT 1 FROM oauth_profile_devices pd WHERE pd.profile_id = p.id AND pd.agent_id = a.id))) " +
+  "OR (c.profile_id IS NULL AND (c.all_devices = 1 OR EXISTS (" +
+  "SELECT 1 FROM oauth_connection_devices d WHERE d.connection_id = c.id AND d.agent_id = a.id)))" +
+  ")";
+
+export function validateAgentIdList(agentIds: readonly string[]): void {
+  if (
+    agentIds.length > 100 ||
+    new Set(agentIds).size !== agentIds.length ||
+    agentIds.some(
+      (deviceId) => typeof deviceId !== "string" || !/^agt_[A-Za-z0-9_-]{1,100}$/u.test(deviceId),
+    )
+  ) {
+    throw new TypeError("Invalid device selection");
+  }
+}
+
+export function assertOwnedActiveDevices(
+  db: DatabaseSync,
+  userId: string,
+  agentIds: readonly string[],
+): void {
+  const check = db.prepare(
+    "SELECT 1 FROM agents WHERE id = ? AND user_id = ? AND status <> 'revoked'",
+  );
+  for (const agentId of agentIds) {
+    if (!check.get(agentId, userId)) {
+      throw new Error("Device does not belong to this account");
+    }
+  }
+}
+
+export function enableStrictVisibilityAndRevokeLegacy(
+  db: DatabaseSync,
+  userId: string,
+  now: string,
+): void {
+  db.prepare(
+    "INSERT OR IGNORE INTO oauth_visibility_users (user_id, enabled_at) VALUES (?, ?)",
+  ).run(userId, now);
+  // Once strict visibility is enabled, unbound legacy credentials must reauthorize.
+  db.prepare(
+    "UPDATE oauth_refresh_tokens SET revoked_at = ? " +
+      "WHERE user_id = ? AND connection_id IS NULL AND revoked_at IS NULL",
+  ).run(now, userId);
+  db.prepare(
+    "UPDATE oauth_authorization_codes SET used_at = ? " +
+      "WHERE user_id = ? AND connection_id IS NULL AND used_at IS NULL",
+  ).run(now, userId);
+}
 
 export function isOAuthDeviceGranted(
   db: DatabaseSync,
@@ -58,7 +112,10 @@ export function isOAuthConnectionAllDevices(
 ): boolean {
   return !!db
     .prepare(
-      "SELECT 1 FROM oauth_connections WHERE user_id = ? AND id = ? AND status = 'active' AND all_devices = 1",
+      "SELECT 1 FROM oauth_connections c " +
+        "LEFT JOIN oauth_client_profiles p ON p.id = c.profile_id AND p.user_id = c.user_id " +
+        "WHERE c.user_id = ? AND c.id = ? AND c.status = 'active' " +
+        "AND ((c.profile_id IS NOT NULL AND p.all_devices = 1) OR (c.profile_id IS NULL AND c.all_devices = 1))",
     )
     .get(userId, connectionId);
 }
@@ -81,35 +138,40 @@ export function completeOAuthDeviceGrantChange(
     )
     .run(connectionId, userId);
   if (Number(updated.changes) !== 1) throw new Error("Device grant revision could not advance");
-  db.prepare(
-    "INSERT OR IGNORE INTO oauth_visibility_users (user_id, enabled_at) VALUES (?, ?)",
-  ).run(userId, now);
-  // Once strict visibility is enabled, unbound legacy credentials must reauthorize.
-  db.prepare(
-    "UPDATE oauth_refresh_tokens SET revoked_at = ? " +
-      "WHERE user_id = ? AND connection_id IS NULL AND revoked_at IS NULL",
-  ).run(now, userId);
-  db.prepare(
-    "UPDATE oauth_authorization_codes SET used_at = ? " +
-      "WHERE user_id = ? AND connection_id IS NULL AND used_at IS NULL",
-  ).run(now, userId);
+  enableStrictVisibilityAndRevokeLegacy(db, userId, now);
 }
 
-/** Create a connection and its current-device snapshot in one transaction. */
+/** Create a connection and its initial device or profile grant in one transaction. */
 export function createOAuthDeviceConnection(
   db: DatabaseSync,
   userId: string,
   clientId: string,
   now: string,
-  selection: boolean | "current",
+  selection: OAuthDeviceConnectionSelection,
 ): string {
+  if (typeof selection === "object" && "deviceIds" in selection) {
+    validateAgentIdList(selection.deviceIds);
+  }
   const connectionId = "con_" + randomUUID().replaceAll("-", "");
   db.exec("BEGIN IMMEDIATE");
   try {
+    let profileId: string | null = null;
+    if (typeof selection === "object" && "profileId" in selection) {
+      if (
+        typeof selection.profileId !== "string" ||
+        !/^prf_[a-f0-9]{32}$/u.test(selection.profileId) ||
+        !db
+          .prepare("SELECT 1 FROM oauth_client_profiles WHERE id = ? AND user_id = ?")
+          .get(selection.profileId, userId)
+      ) {
+        throw new Error("AI profile does not belong to this account");
+      }
+      profileId = selection.profileId;
+    }
     db.prepare(
-      "INSERT INTO oauth_connections (id, user_id, client_id, status, created_at, all_devices) " +
-        "VALUES (?, ?, ?, 'active', ?, ?)",
-    ).run(connectionId, userId, clientId, now, selection === true ? 1 : 0);
+      "INSERT INTO oauth_connections (id, user_id, client_id, status, created_at, all_devices, profile_id) " +
+        "VALUES (?, ?, ?, 'active', ?, ?, ?)",
+    ).run(connectionId, userId, clientId, now, selection === true ? 1 : 0, profileId);
     if (selection === "current") {
       // The signed-in owner's current inventory is captured atomically.
       // Future enrollments are not added to an explicit device grant.
@@ -117,6 +179,12 @@ export function createOAuthDeviceConnection(
         "INSERT INTO oauth_connection_devices (connection_id, agent_id) " +
           "SELECT ?, id FROM agents WHERE user_id = ? AND status <> 'revoked'",
       ).run(connectionId, userId);
+    } else if (typeof selection === "object" && "deviceIds" in selection) {
+      assertOwnedActiveDevices(db, userId, selection.deviceIds);
+      const insert = db.prepare(
+        "INSERT INTO oauth_connection_devices (connection_id, agent_id) VALUES (?, ?)",
+      );
+      for (const agentId of selection.deviceIds) insert.run(connectionId, agentId);
     }
     db.exec("COMMIT");
     return connectionId;

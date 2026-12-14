@@ -203,6 +203,10 @@ export class OAuthHandler {
     return this.authorizationFlow.handleApprove(req, res);
   }
 
+  async handleConfirmDevices(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    return this.authorizationFlow.handleConfirmDevices(req, res);
+  }
+
   async handleGitHubCallback(req: IncomingMessage, res: ServerResponse): Promise<void> {
     return this.authorizationFlow.handleGitHubCallback(req, res);
   }

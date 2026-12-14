@@ -7,6 +7,8 @@ import {
   type OAuthConnectionSummary,
   type OAuthClientSummary,
 } from "./store-oauth.js";
+import type { OAuthDeviceConnectionSelection } from "./store-oauth-device-grants.js";
+import { RemoteOAuthProfileStore } from "./store-oauth-profiles.js";
 import { parseJson, rowString, optionalRowString, tokenUseConflict } from "./store-row-values.js";
 import {
   type ActionRecord,
@@ -67,6 +69,7 @@ export class RemoteStore {
   private readonly db: InstanceType<DatabaseSyncConstructor>;
   private readonly accounts: RemoteAccountStore;
   private readonly oauth: RemoteOAuthStore;
+  readonly oauthProfiles: RemoteOAuthProfileStore;
 
   constructor(databaseUrl: string, options: RemoteStoreOptions = {}) {
     const filePath = dbPathFromUrl(databaseUrl);
@@ -77,6 +80,7 @@ export class RemoteStore {
     migrateRemoteStoreSchema(this.db);
     this.accounts = new RemoteAccountStore(this.db);
     this.oauth = new RemoteOAuthStore(this.db);
+    this.oauthProfiles = new RemoteOAuthProfileStore(this.db);
   }
 
   close(): void {
@@ -229,7 +233,7 @@ export class RemoteStore {
     userId: string,
     clientId: string,
     now: string,
-    selection: boolean | "current" = false,
+    selection: OAuthDeviceConnectionSelection = false,
   ): string {
     return this.oauth.createOAuthConnection(userId, clientId, now, selection);
   }

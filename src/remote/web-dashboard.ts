@@ -19,6 +19,10 @@ import {
   handleAiConnectionMutation,
   handleShellToolsSetting,
 } from "./web-dashboard-ai-connection-routes.js";
+import {
+  handleAiConnectionProfileRoute,
+  handleAiProfileRoute,
+} from "./web-dashboard-ai-profile-routes.js";
 
 export interface WebDashboardDependencies {
   config: RemoteConfig;
@@ -159,6 +163,13 @@ export class WebDashboardHandler {
         return true;
       }
     }
+    if (pathname.startsWith("/api/dashboard/ai-profiles")) {
+      if (
+        await handleAiProfileRoute(this.deps, this.getPrincipalFromSession(req), req, res, pathname)
+      ) {
+        return true;
+      }
+    }
     if (pathname.startsWith("/api/dashboard/ai-connections/")) {
       if (req.method === "DELETE") {
         handleAiConnectionMutation(
@@ -172,6 +183,16 @@ export class WebDashboardHandler {
       }
       if (req.method === "PUT" && pathname.endsWith("/devices")) {
         await this.handleApiSaveAiConnectionDevices(req, res, pathname);
+        return true;
+      }
+      if (req.method === "PUT" && pathname.endsWith("/profile")) {
+        await handleAiConnectionProfileRoute(
+          this.deps,
+          this.getPrincipalFromSession(req),
+          req,
+          res,
+          pathname,
+        );
         return true;
       }
       if (req.method === "POST" && pathname.endsWith("/disconnect")) {
@@ -256,6 +277,7 @@ export class WebDashboardHandler {
       {
         clients: this.deps.store.listUserOAuthClients(principal.userId, new Date().toISOString()),
         connections: this.deps.store.listUserOAuthConnections(principal.userId),
+        profiles: this.deps.store.oauthProfiles.listProfiles(principal.userId),
         strictVisibility: this.deps.store.isStrictVisibilityEnabled(principal.userId),
         shellTools: this.deps.store.isShellToolsEnabled(principal.userId),
       },

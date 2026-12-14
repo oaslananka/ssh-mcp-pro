@@ -43,17 +43,31 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
             (device.isLiveConnected ? 'Online' : 'Offline') + ' · ' +
             escapeHtml(device.profile || 'Device') + '</small></span></label>';
         }).join('');
+      const profilesList = typeof aiProfilesList !== 'undefined' && Array.isArray(aiProfilesList) ? aiProfilesList : [];
+      const assignedProfile = connection.profileId
+        ? profilesList.find(profile => profile.id === connection.profileId) : null;
+      const profileSelect = profilesList.length
+        ? '<label class="ai-profile-assign"><span>Shared profile</span><select aria-label="Shared profile for ' +
+          escapeHtml(connection.clientName) + '" onchange="assignAiConnectionProfile(' + i + ', this.value || null)">' +
+          '<option value="">Standalone (custom device list)</option>' +
+          profilesList.map(p => '<option value="' + escapeHtml(p.id) + '"' +
+            (connection.profileId === p.id ? ' selected' : '') + '>' + escapeHtml(p.name) + '</option>').join('') +
+          '</select></label>' : '';
+      const deviceControlsHtml = assignedProfile
+        ? '<p class="ai-profile-managed">Managed by shared profile <strong>' + escapeHtml(assignedProfile.name) +
+          '</strong>. Edit devices in the profile card above, or switch back to Standalone.</p>'
+        : '<fieldset class="ai-device-fieldset"><legend>Devices this AI can access</legend>' + allChoice +
+          (choices || (allDevices ? '' : '<p>No devices available. Connect a device first.</p>')) + '</fieldset>';
+      const saveBtn = assignedProfile ? '' : '<button class="btn btn-primary btn-sm" type="button" ' +
+        'onclick="saveAiConnectionDevices(' + i + ')"' + (devicesError ? ' disabled' : '') + '>Save device access</button>';
       return '<article class="card ai-connection-card"><div class="ai-connection-top"><div><h3>' +
         escapeHtml(connection.clientName) + '</h3>' + renderAiHosts(connection) +
         '</div><span class="status-pill online">Connected</span></div>' +
         '<p class="ai-connection-id">Connection ' + escapeHtml(connection.id.slice(-8)) +
         ' · ' + (allDevices ? 'All devices allowed' : selected.size + ' device(s) allowed') +
         (sameRegistration > 1 ? ' · ' + sameRegistration + ' connections using this registration' : '') + '</p>' +
-        '<fieldset class="ai-device-fieldset"><legend>Devices this AI can access</legend>' + allChoice +
-        (choices || (allDevices ? '' : '<p>No devices available. Connect a device first.</p>')) + '</fieldset>' +
-        '<div class="ai-client-actions"><button class="btn btn-primary btn-sm" type="button" ' +
-        'onclick="saveAiConnectionDevices(' + i + ')"' + (devicesError ? ' disabled' : '') +
-        '>Save device access</button><button class="btn btn-outline btn-sm" type="button" ' +
+        profileSelect + deviceControlsHtml +
+        '<div class="ai-client-actions">' + saveBtn + '<button class="btn btn-outline btn-sm" type="button" ' +
         'onclick="disconnectAiConnection(' + i + ')">Disconnect this AI</button></div></article>';
     }
 
@@ -121,7 +135,8 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
       if (aiClientsError) return '<div class="card feedback-error" role="alert"><h2>AI clients unavailable</h2><p>Your permissions have not changed.</p><button class="btn btn-primary" onclick="loadAiClients()">Retry</button></div>';
       const heading = '<div class="ai-clients-intro"><div><span class="eyebrow">ACCOUNT ACCESS</span><h2>Authorized AI clients</h2><p>Assistants with renewable OAuth grants for this ' + escapeHtml(currentUser.provider === 'google' ? 'Google' : 'GitHub') + ' account.</p></div><button class="btn btn-outline btn-sm" onclick="loadAiClients()">Refresh</button></div>';
       const notice = aiClientNotice ? '<p id="aiClientNotice" tabindex="-1" class="ai-client-notice" role="status">' + escapeHtml(aiClientNotice) + '</p>' : '';
-      const deviceControls = renderShellToolsCard() + renderAiConnectionCards();
+      const profilesHtml = typeof renderAiProfilesSection === 'function' ? renderAiProfilesSection() : '';
+      const deviceControls = renderShellToolsCard() + profilesHtml + renderAiConnectionCards();
       if (!aiClientsList.length) return heading + notice + deviceControls;
       const retained = aiClientsList.filter(c => c.canRemove !== true);
       const inactive = aiClientsList.filter(c => c.canRemove === true);
@@ -208,6 +223,9 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
         if (generation !== aiLoadGeneration) return false;
         aiClientsList = data.clients;
         aiConnectionsList = data.connections;
+        if (typeof aiProfilesList !== 'undefined') {
+          aiProfilesList = Array.isArray(data.profiles) ? data.profiles : [];
+        }
         strictVisibilityEnabled = data.strictVisibility === true;
         shellToolsEnabled = data.shellTools === true;
         await loadDevices();
