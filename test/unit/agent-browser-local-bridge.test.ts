@@ -1,5 +1,6 @@
 import {
   mkdtempSync,
+  mkdirSync,
   writeFileSync,
   chmodSync,
   rmSync,
@@ -209,6 +210,33 @@ describe("actual local agent and native-host transport", TIMEOUT, () => {
     );
     expect(() => readBrowserBridgeMetadata(file)).toThrow("Invalid browser bridge metadata");
   });
+
+  test.skipIf(process.platform === "win32")(
+    "rejects a private configuration under an untrusted writable ancestor",
+    async () => {
+      const root = mkdtempSync(join(tmpdir(), "ssh-browser-ancestor-"));
+      directories.push(root);
+      const parent = join(root, "shared");
+      mkdirSync(parent, { mode: 0o700 });
+      const dir = join(parent, "private");
+      mkdirSync(dir, { mode: 0o700 });
+      const file = join(dir, "agent.json");
+      writeFileSync(file, "{}", { mode: 0o600 });
+      chmodSync(parent, 0o777);
+      let bridge: BrowserLocalBridge | undefined;
+      try {
+        await expect(
+          startBrowserLocalBridge(file).then((value) => {
+            bridge = value;
+            return value;
+          }),
+        ).rejects.toThrow("Untrusted browser bridge directory ancestry");
+        expect(existsSync(join(dir, BROWSER_BRIDGE_METADATA))).toBe(false);
+      } finally {
+        await bridge?.close();
+      }
+    },
+  );
 
   test.skipIf(process.platform === "win32")(
     "rejects a configuration directory readable by other users",
