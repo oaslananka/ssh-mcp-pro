@@ -12,6 +12,8 @@ on:
       - ready_for_review
     branches:
       - main
+      # Temporary stacked AI-consent review (#494); remove when retargeting to main.
+      - feat/browser-control-consent
   merge_group:
     types:
       - checks_requested
