@@ -421,7 +421,7 @@ describe("centralized AI profiles and post-login device selection", () => {
       headers: { Cookie: cookie, "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         transaction: tx,
-        confirm_token: "wrong_token",
+        confirm_token: randomToken(16),
         confirm_mode: "selected",
         device_id: "agt_one",
       }),

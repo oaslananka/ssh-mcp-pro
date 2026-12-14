@@ -503,11 +503,11 @@ export class OAuthAuthorizationFlow {
       this.authorizeTransactions.set(state, pending);
       const client = this.store.getClient(pending.clientId);
       const redirectHost = new URL(pending.redirectUri).hostname;
-      const clientName = client?.clientName?.trim();
+      const clientName = client ? client.clientName.trim() : "";
       renderPostLoginDeviceSelectionPage(res, {
         transactionId: state,
         confirmToken,
-        clientLabel: clientName && clientName.length > 0 ? clientName : redirectHost,
+        clientLabel: clientName.length > 0 ? clientName : redirectHost,
         redirectHost,
         devices: this.store.listAgents(userId),
         profiles: this.store.oauthProfiles.listProfiles(userId),

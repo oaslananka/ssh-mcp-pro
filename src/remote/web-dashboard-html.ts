@@ -261,7 +261,7 @@ ${AI_CLIENT_STYLES}</style>
       document.querySelector('[data-dashboard-tab="' + tab + '"]')?.focus({ preventScroll: true });
     }
 
-${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_PROFILE_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOVAL_SCRIPT}    function renderUsagePanel() {
+${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOVAL_SCRIPT}    function renderUsagePanel() {
       if (!usageData) return '<div class="card" role="status">Loading usage…</div>';
       const n = value => new Intl.NumberFormat('en-US').format(Number(value || 0));
       const u = usageData.userUsage || usageData;
@@ -388,6 +388,7 @@ ${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_PROFILE_SCRIPT}${DASHBOARD_AI_CLIE
     }
 
     ${DASHBOARD_DEVICE_MANAGEMENT_SCRIPT}
+${DASHBOARD_AI_PROFILE_SCRIPT}
 
     async function loadAudit() {
       auditLoaded = false;
