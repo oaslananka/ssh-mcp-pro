@@ -8,12 +8,6 @@ blockExoticSubdeps: true
 # Match Renovate’s seven-day policy for direct and transitive resolutions.
 minimumReleaseAge: 10080
 minimumReleaseAgeStrict: true
-# Transition only: already accepted on main before this policy was enabled.
-# Remove each exact exception once its seven-day window ends (UTC).
-minimumReleaseAgeExclude:
-  - hono@4.13.23 # #433; remove after 2026-12-03 21:19:07Z
-  - cross-spawn@7.1.2 # #427 security fix; remove after 2026-12-06 03:57:00Z
-  - minimatch@11.0.10 # GHSA-3924-r96c-gp9w; remove after 2026-12-07 19:39:16Z
 
 allowBuilds:
   cpu-features: false
