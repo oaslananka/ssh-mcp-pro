@@ -33,19 +33,14 @@ silently choosing a younger version. Frozen installs verify the locked graph.
 The existing manual review for lockfile maintenance and all audit and CI gates
 remain in place.
 
-During the December 2026 rollout, two exact versions already accepted on main
-are temporarily allowed so that enabling the policy does not invalidate the
-existing frozen lockfile:
+The December 2026 rollout used temporary exact-version exceptions for
+previously accepted releases. Those transition exceptions have expired and
+the strict policy now applies without an exclusion list.
 
-| Existing version | Reason | Remove exception after (UTC) |
-| --- | --- | --- |
-| `hono@4.13.23` | Previously reviewed dependency update (#433) | 2026-12-03 21:19:07 |
-| `cross-spawn@7.1.2` | Previously reviewed security remediation (#427) | 2026-12-06 03:57:00 |
-
-These are not vulnerability audit exceptions. Remove each entry from
-`minimumReleaseAgeExclude` once its date has passed, or earlier if the exact
-version leaves the lockfile. Remove the list when it is empty. Do not broaden
-an exact exception to a package name, scope, or version range.
+Release-age exceptions are not vulnerability audit exceptions. Remove each
+entry from `minimumReleaseAgeExclude` once its date has passed, or earlier if
+the exact version leaves the lockfile. Remove the list when it is empty. Do not
+broaden an exact exception to a package name, scope, or version range.
 
 For urgent vulnerability remediation before the seven-day cutoff, document the
 advisory, affected and fixed versions, registry integrity, risk of waiting,
