@@ -286,15 +286,17 @@ export class WebDashboardHandler {
     }
     const body = await readJson(req);
     // Either {"allDevices": true} (current and future devices) or {"deviceIds": [...]}.
-    const selection: string[] | "all" | undefined =
-      body.allDevices === true && body.deviceIds === undefined
-        ? "all"
-        : body.allDevices === undefined &&
-            Array.isArray(body.deviceIds) &&
-            body.deviceIds.length <= 100 &&
-            body.deviceIds.every((id) => typeof id === "string")
-          ? body.deviceIds
-          : undefined;
+    let selection: string[] | "all" | undefined;
+    if (body.allDevices === true && body.deviceIds === undefined) {
+      selection = "all";
+    } else if (
+      body.allDevices === undefined &&
+      Array.isArray(body.deviceIds) &&
+      body.deviceIds.length <= 100 &&
+      body.deviceIds.every((id) => typeof id === "string")
+    ) {
+      selection = body.deviceIds;
+    }
     if (!selection) throw safeError("FORBIDDEN", "Select all devices or at most 100 devices", 400);
     try {
       this.deps.store.setOAuthConnectionDevices(
