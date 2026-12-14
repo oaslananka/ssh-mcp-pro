@@ -2,25 +2,19 @@
  * One-shot, locally rendered page summary for explicit experimental user
  * invocation. No network, storage, native host or remote client entrypoint.
  *
- * The function is self-contained so MV3 scripting.executeScript can serialize
- * it into the isolated world of the approved active tab.
+ * All helpers are nested to keep the injected MV3 function self-contained.
  */
 export function extractLocalPageSummary() {
-  try {
-    const current = globalThis.location;
-    const document = globalThis.document;
-    if (!document || !current) return { ok: false, reason: "UNAVAILABLE" };
+  function permittedLocation(location) {
+    return (
+      location.protocol === "https:" ||
+      (location.protocol === "http:" &&
+        ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname))
+    );
+  }
 
-    const validHttp =
-      current.protocol === "http:" &&
-      ["localhost", "127.0.0.1", "[::1]"].includes(current.hostname);
-    if (!validHttp && current.protocol !== "https:") {
-      return { ok: false, reason: "UNSUPPORTED_ORIGIN" };
-    }
-
-    // Refuse the entire document if any credential, OTP or payment input is
-    // present; do not attempt to reconstruct potentially sensitive layouts.
-    const sensitiveSelector = [
+  function containsSensitiveFields(document) {
+    const selectors = [
       'input[type="password"]',
       'input[autocomplete="one-time-code"]',
       'input[autocomplete="current-password"]',
@@ -33,47 +27,46 @@ export function extractLocalPageSummary() {
       "[data-sensitive]",
       "[data-private]",
     ].join(",");
-    if (document.querySelector(sensitiveSelector)) {
-      return { ok: false, reason: "SENSITIVE_PAGE" };
-    }
+    return Boolean(document.querySelector(selectors));
+  }
 
+  function eligibleText(element) {
+    const protectedAncestor =
+      'form, input, textarea, select, button, [contenteditable], [data-sensitive], [data-private], [hidden], [aria-hidden="true"]';
+    const protectedDescendant =
+      'input, textarea, select, button, [contenteditable], [data-sensitive], [data-private], [hidden], [aria-hidden="true"]';
+    if (
+      element.closest(protectedAncestor) ||
+      element.querySelector?.(protectedDescendant) ||
+      element.getClientRects().length === 0
+    )
+      return undefined;
+
+    const value = String(element.innerText ?? "")
+      .replace(/\s+/gu, " ")
+      .trim();
+    const suspicious =
+      /(?:password|one[- ]time|otp|secret|token|cvv|security code|credit card|card number|verification code)/iu;
+    if (!value || suspicious.test(value) || /\b\d{12,19}\b/u.test(value)) return undefined;
+    return value;
+  }
+
+  function collectRenderedText(document) {
     const entries = [];
-    const maxEntries = 12;
     let length = 0;
+    let inspected = 0;
     let truncated = false;
-    // No form/control/hidden content, links, cookies, storage, HTML or script
-    // bodies are collected. Only bounded rendered text from named elements.
     const candidates = document.querySelectorAll(
       "main h1, main h2, main h3, main p, article h1, article h2, article h3, article p",
     );
-    let inspected = 0;
     for (const element of candidates) {
       if (++inspected > 128) {
         truncated = true;
         break;
       }
-      if (
-        element.closest(
-          'form, input, textarea, select, button, [contenteditable], [data-sensitive], [data-private], [hidden], [aria-hidden="true"]',
-        ) ||
-        element.querySelector?.(
-          'input, textarea, select, button, [contenteditable], [data-sensitive], [data-private], [hidden], [aria-hidden="true"]',
-        ) ||
-        element.getClientRects().length === 0
-      )
-        continue;
-      const value = String(element.innerText ?? "")
-        .replace(/\s+/gu, " ")
-        .trim();
-      if (
-        !value ||
-        /(?:password|one[- ]time|otp|secret|token|cvv|security code|credit card|card number|verification code)/iu.test(
-          value,
-        ) ||
-        /\b\d{12,19}\b/u.test(value)
-      )
-        continue;
-      if (entries.length >= maxEntries || length + value.length > 2200) {
+      const value = eligibleText(element);
+      if (!value) continue;
+      if (entries.length >= 12 || length + value.length > 2200) {
         truncated = true;
         break;
       }
@@ -81,6 +74,17 @@ export function extractLocalPageSummary() {
       length += Math.min(value.length, 280);
       if (value.length > 280) truncated = true;
     }
+    return { entries, truncated };
+  }
+
+  try {
+    const current = globalThis.location;
+    const document = globalThis.document;
+    if (!current || !document) return { ok: false, reason: "UNAVAILABLE" };
+    if (!permittedLocation(current)) return { ok: false, reason: "UNSUPPORTED_ORIGIN" };
+    // Credential, OTP, or payment inputs disable the entire local read.
+    if (containsSensitiveFields(document)) return { ok: false, reason: "SENSITIVE_PAGE" };
+    const { entries, truncated } = collectRenderedText(document);
     return {
       ok: true,
       origin: current.origin,
