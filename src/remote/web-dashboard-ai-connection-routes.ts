@@ -1,5 +1,5 @@
-import type { ServerResponse } from "node:http";
-import { addNoStore } from "./http-util.js";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { addNoStore, readJson } from "./http-util.js";
 import type { RemoteStore } from "./store.js";
 import type { AuditEvent, RemotePrincipal } from "./types.js";
 import { jsonResponse } from "./util.js";
@@ -116,4 +116,39 @@ export function handleAiClientMutation(
     });
   }
   jsonResponse(res, 200, { revokedRefreshTokens: revoked }, addNoStore());
+}
+
+/**
+ * Turn shell tools (run_shell, managed processes, run_shell_as_root) on or off
+ * for every AI connection of the account. Device policies still apply.
+ */
+export async function handleShellToolsSetting(
+  deps: { store: RemoteStore; audit: (event: Omit<AuditEvent, "id" | "createdAt">) => void },
+  principal: RemotePrincipal | undefined,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  if (!principal) {
+    jsonResponse(res, 401, { error: "Authentication required" }, addNoStore());
+    return;
+  }
+  const body = await readJson(req);
+  if (typeof body.enabled !== "boolean") {
+    jsonResponse(res, 400, { error: "enabled must be true or false" }, addNoStore());
+    return;
+  }
+  const changed = deps.store.setShellToolsEnabled(
+    principal.userId,
+    body.enabled,
+    new Date().toISOString(),
+  );
+  if (changed) {
+    deps.audit({
+      userId: principal.userId,
+      eventType: body.enabled ? "shell_tools_enabled" : "shell_tools_disabled",
+      severity: body.enabled ? "warn" : "info",
+      metadata: {},
+    });
+  }
+  jsonResponse(res, 200, { shellTools: body.enabled }, addNoStore());
 }

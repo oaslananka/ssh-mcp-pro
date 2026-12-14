@@ -24,7 +24,7 @@ import {
   readJson,
 } from "./http-util.js";
 import { parseAgentHostMetadata } from "./schemas.js";
-import { hasCapability } from "./scopes.js";
+import { hasCapability, withoutAccountGatedCapabilities } from "./scopes.js";
 import { RemoteStore } from "./store.js";
 import { OAuthHandler, type PendingAuthorize } from "./oauth-handler.js";
 import { WebDashboardHandler } from "./web-dashboard.js";
@@ -421,6 +421,12 @@ export class RemoteControlPlane {
             : this.store.isStrictVisibilityEnabled(principal.userId)
         ) {
           throw safeError("UNAUTHORIZED", "AI connection is not authorized", 401);
+        }
+        if (!this.store.isShellToolsEnabled(principal.userId)) {
+          return {
+            ...principal,
+            capabilities: withoutAccountGatedCapabilities(principal.capabilities),
+          };
         }
       }
       return principal;

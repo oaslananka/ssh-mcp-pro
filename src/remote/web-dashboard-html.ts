@@ -88,6 +88,7 @@ ${AI_CLIENT_STYLES}</style>
     let aiClientsList = [];
     let aiConnectionsList = [];
     let strictVisibilityEnabled = false;
+    let shellToolsEnabled = false;
     let aiClientsLoaded = false;
     let aiClientsError = '';
     let aiClientNotice = '';

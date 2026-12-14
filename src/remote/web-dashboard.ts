@@ -17,6 +17,7 @@ import { DashboardAuthHandler } from "./web-dashboard-auth.js";
 import {
   handleAiClientMutation,
   handleAiConnectionMutation,
+  handleShellToolsSetting,
 } from "./web-dashboard-ai-connection-routes.js";
 
 export interface WebDashboardDependencies {
@@ -142,6 +143,10 @@ export class WebDashboardHandler {
       this.handleApiAiClients(req, res);
       return true;
     }
+    if (pathname === "/api/dashboard/settings/shell-tools" && req.method === "PUT") {
+      await handleShellToolsSetting(this.deps, this.getPrincipalFromSession(req), req, res);
+      return true;
+    }
     if (pathname.startsWith("/api/dashboard/ai-clients/")) {
       if (req.method === "DELETE" || (req.method === "POST" && pathname.endsWith("/revoke"))) {
         handleAiClientMutation(
@@ -252,6 +257,7 @@ export class WebDashboardHandler {
         clients: this.deps.store.listUserOAuthClients(principal.userId, new Date().toISOString()),
         connections: this.deps.store.listUserOAuthConnections(principal.userId),
         strictVisibility: this.deps.store.isStrictVisibilityEnabled(principal.userId),
+        shellTools: this.deps.store.isShellToolsEnabled(principal.userId),
       },
       addNoStore(),
     );

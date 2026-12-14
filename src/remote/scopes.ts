@@ -1,4 +1,5 @@
 import {
+  ACCOUNT_GATED_CAPABILITIES,
   REMOTE_SCOPES,
   REVIEWER_DEMO_SCOPES,
   SCOPE_CAPABILITY_MAP,
@@ -43,4 +44,23 @@ export function isReviewerScopeSubset(scopes: readonly RemoteScope[]): boolean {
     new Set(scopes).size === scopes.length &&
     scopes.every((scope) => (REVIEWER_DEMO_SCOPES as readonly string[]).includes(scope))
   );
+}
+
+export function isAccountGatedCapability(capability: RemoteCapability): boolean {
+  return (ACCOUNT_GATED_CAPABILITIES as readonly string[]).includes(capability);
+}
+
+/** Effective capabilities while the account has not turned on shell tools. */
+export function withoutAccountGatedCapabilities(
+  capabilities: readonly RemoteCapability[],
+): RemoteCapability[] {
+  return capabilities.filter((capability) => !isAccountGatedCapability(capability));
+}
+
+/** True when a granted OAuth scope covers the capability. */
+export function scopesGrantCapability(
+  scopes: readonly RemoteScope[],
+  capability: RemoteCapability,
+): boolean {
+  return scopes.some((scope) => SCOPE_CAPABILITY_MAP[scope].includes(capability));
 }

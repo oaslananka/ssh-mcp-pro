@@ -205,6 +205,15 @@ describe("remote-agent MCP real HTTP authorization boundary", () => {
 
     const hostsToken = await issueToken(harness, "hosts:read");
     const shellToken = await issueToken(harness, "shell:exec");
+    const hiddenShell = await invoke(harness, "tools/list", {}, shellToken);
+    expect(hiddenShell.body.result).toEqual({ tools: [] });
+    harness.controlPlane.store.upsertUser({
+      id: "1",
+      login: "boundary-test",
+      internalId: "github:1",
+      now: new Date().toISOString(),
+    });
+    harness.controlPlane.store.setShellToolsEnabled("github:1", true, new Date().toISOString());
 
     const hostsList = await invoke(harness, "tools/list", {}, hostsToken);
     const shellList = await invoke(harness, "tools/list", {}, shellToken);

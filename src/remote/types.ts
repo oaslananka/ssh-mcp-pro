@@ -27,6 +27,13 @@ export const OPT_IN_CAPABILITIES = ["desktop.view", "desktop.control"] as const;
 
 export type OptInCapability = (typeof OPT_IN_CAPABILITIES)[number];
 
+/**
+ * Capabilities that run arbitrary commands. An account turns them on
+ * explicitly; until then AI connections neither see nor call shell tools,
+ * whatever OAuth scopes they were granted.
+ */
+export const ACCOUNT_GATED_CAPABILITIES = ["shell.exec", "sudo.exec"] as const;
+
 export type CoreCapability = Exclude<RemoteCapability, OptInCapability>;
 
 export const CORE_CAPABILITIES = REMOTE_CAPABILITIES.filter(

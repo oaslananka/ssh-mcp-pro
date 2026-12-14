@@ -5,7 +5,7 @@ import { reviewerDemoToolResult } from "./reviewer-demo-fixtures.js";
 import { mergeCustomPolicy } from "./policy.js";
 import { safeStoredActionArgs, safeStoredActionResult } from "./action-record-sanitize.js";
 import { agentSupportsDesktop } from "./desktop-support.js";
-import { hasCapability } from "./scopes.js";
+import { hasCapability, isAccountGatedCapability, scopesGrantCapability } from "./scopes.js";
 import type { RemoteStore } from "./store.js";
 import type { OAuthHandler } from "./oauth-handler.js";
 import type { AgentEnrollmentService } from "./agent-enrollment.js";
@@ -224,6 +224,16 @@ export class RemoteAgentOperations {
   ): ActionRecord["capability"] {
     const capability = requireKnownToolCapability(tool);
     if (!hasCapability(principal.capabilities, capability)) {
+      if (
+        isAccountGatedCapability(capability) &&
+        scopesGrantCapability(principal.scopes, capability)
+      ) {
+        throw safeError(
+          "CAPABILITY_DENIED",
+          "Shell tools are turned off for this account. The account owner can turn them on in the ssh-mcp-pro dashboard under AI clients.",
+          403,
+        );
+      }
       throw safeError("INVALID_SCOPE", `Scope does not grant ${capability}`, 403);
     }
     // Copying reads an existing file before writing the destination. Both permissions

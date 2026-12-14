@@ -178,4 +178,28 @@ export function migrateRemoteStoreSchema(db: DatabaseSync): void {
       db.exec("ALTER TABLE " + table + " ADD COLUMN connection_id TEXT");
     }
   }
+  migrateShellToolSetting(db);
+}
+
+/**
+ * Shell tools are opt-in per account. Accounts that already hold a shell or
+ * sudo grant when the setting is introduced keep them, so existing AI
+ * connections continue to work unchanged.
+ */
+function migrateShellToolSetting(db: DatabaseSync): void {
+  const exists = db
+    .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'shell_tool_users'")
+    .get();
+  if (exists) return;
+  db.exec(`
+    CREATE TABLE shell_tool_users (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      enabled_at TEXT NOT NULL
+    ) STRICT;
+  `);
+  db.prepare(
+    "INSERT OR IGNORE INTO shell_tool_users (user_id, enabled_at) " +
+      "SELECT DISTINCT user_id, ? FROM oauth_refresh_tokens WHERE revoked_at IS NULL " +
+      "AND (' ' || scope || ' ' LIKE '% shell:exec %' OR ' ' || scope || ' ' LIKE '% sudo:exec %')",
+  ).run(new Date().toISOString());
 }

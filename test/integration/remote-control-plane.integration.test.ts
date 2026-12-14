@@ -381,6 +381,8 @@ describe("remote control plane and outbound agent flow", () => {
         [agentId],
         nowIso(),
       );
+      // Shell tools are opt-in per account; this flow exercises them.
+      controlPlane.store.setShellToolsEnabled("github:169144131", true, nowIso());
       const controlPlanePublicKey = String(enrollResponse.control_plane_public_key);
       let policy = enrollResponse.policy as AgentPolicy;
       const executor = new AgentExecutor(policy, agentKeys.privateKeyPem);
@@ -1004,6 +1006,9 @@ describe("remote control plane and outbound agent flow", () => {
       };
       const a = await connect(narrow);
       const b = await connect(broader);
+      // A shell scope alone does not expose shell tools until the account opts in.
+      expect((await b.listTools()).tools.map((t) => t.name)).not.toContain("run_shell");
+      controlPlane.store.setShellToolsEnabled("github:169144131", true, nowIso());
       const [narrowList, broadList] = await Promise.all([a.listTools(), b.listTools()]);
       expect(narrowList).toMatchObject({ ttlMs: 0, cacheScope: "private" });
       expect(broadList).toMatchObject({ ttlMs: 0, cacheScope: "private" });
