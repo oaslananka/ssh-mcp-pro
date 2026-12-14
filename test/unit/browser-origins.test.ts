@@ -55,6 +55,23 @@ describe("browser site authorization", () => {
     }
   });
 
+  test("accepts canonical IPv4 only and preserves ordinary DNS and IPv6 sites", () => {
+    expect(normalizeBrowserOrigin("https://127.0.0.1")).toBe("https://127.0.0.1");
+    expect(normalizeBrowserOrigin("127.0.0.1:8080")).toBe("127.0.0.1:8080");
+    expect(normalizeBrowserOrigin("https://[::1]")).toBe("https://[::1]");
+    expect(normalizeBrowserOrigin("1.2.3.example.test")).toBe("1.2.3.example.test");
+    for (const host of [
+      "127.1",
+      "0177.0.0.1",
+      "0x7f.0.0.1",
+      "2130706433",
+      "127.000.0.1",
+      "127.0.0.1.",
+    ]) {
+      expect(normalizeBrowserOrigin(host), host).toBeUndefined();
+    }
+  });
+
   test("does not allow non-web pages or extension store pages", () => {
     for (const url of [
       "file:///test",

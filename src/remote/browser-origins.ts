@@ -47,12 +47,25 @@ function isValidPort(port: string | undefined): boolean {
   return number > 0 && number <= 65535 && String(number) === port;
 }
 
+function isIpv4Host(host: string): boolean {
+  const parts = host.split(".");
+  return (
+    parts.length === 4 &&
+    parts.every(
+      (part) =>
+        part.length >= 1 &&
+        part.length <= 3 &&
+        [...part].every((character) => character >= "0" && character <= "9"),
+    )
+  );
+}
+
 function validParsedSite(parsed: URL, host: string): boolean {
   if (parsed.pathname !== "/" || !parsed.hostname || isRestrictedHost(parsed.hostname)) {
     return false;
   }
   // Do not silently canonicalize short, octal or hexadecimal IPv4 spellings.
-  return !/^[0-9]{1,3}(?:\.[0-9]{1,3}){3}$/u.test(parsed.hostname) || parsed.hostname === host;
+  return !isIpv4Host(parsed.hostname) || parsed.hostname === host;
 }
 
 /** Return a canonical explicit site, or undefined when the entry is invalid. */
