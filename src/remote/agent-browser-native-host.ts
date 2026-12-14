@@ -32,6 +32,34 @@ export function validatedNativeCaller(args: readonly string[]): string | undefin
   return undefined;
 }
 
+function validBridgeReady(value: Record<string, unknown>): boolean {
+  return (
+    Object.keys(value).length === 3 &&
+    value.type === "bridge.ready" &&
+    value.protocol === 1 &&
+    value.available === false
+  );
+}
+
+function validBridgeStatus(value: Record<string, unknown>, paused: boolean): boolean {
+  return (
+    Object.keys(value).length === 4 &&
+    value.type === "bridge.status" &&
+    value.protocol === 1 &&
+    value.available === false &&
+    value.paused === paused
+  );
+}
+
+function validLocalStatusMessage(value: Record<string, unknown>): value is {
+  type: "status";
+  paused: boolean;
+} {
+  return (
+    Object.keys(value).length === 2 && value.type === "status" && typeof value.paused === "boolean"
+  );
+}
+
 /**
  * Invoked by the browser's registered native host executable, never by a
  * page script. It only proves the same-user agent bridge is available; page
@@ -64,37 +92,22 @@ export async function runBrowserNativeHost(
     const stream = decodeNativeMessages(socket);
     socket.write(encodeNativeMessage({ type: "host.hello", token, caller }));
     const hello = await stream.next();
-    if (
-      hello.done ||
-      hello.value.type !== "bridge.ready" ||
-      hello.value.protocol !== 1 ||
-      hello.value.available !== false ||
-      Object.keys(hello.value).length !== 3
-    )
+    if (hello.done || !validBridgeReady(hello.value)) {
       throw new Error("Browser bridge handshake rejected");
+    }
     output(encodeNativeMessage(hello.value));
     socket.setTimeout(5 * 60_000, () => socket.destroy());
 
     let updates = 0;
     for await (const message of decodeNativeMessages(input)) {
-      if (
-        ++updates > MAX_NATIVE_STATUS_MESSAGES ||
-        Object.keys(message).length !== 2 ||
-        message.type !== "status" ||
-        typeof message.paused !== "boolean"
-      )
+      if (++updates > MAX_NATIVE_STATUS_MESSAGES || !validLocalStatusMessage(message)) {
         throw new Error("Unsupported native browser message");
+      }
       socket.write(encodeNativeMessage({ type: "status", paused: message.paused }));
       const response = await stream.next();
-      if (
-        response.done ||
-        response.value.type !== "bridge.status" ||
-        response.value.protocol !== 1 ||
-        response.value.available !== false ||
-        response.value.paused !== message.paused ||
-        Object.keys(response.value).length !== 4
-      )
+      if (response.done || !validBridgeStatus(response.value, message.paused)) {
         throw new Error("Browser bridge connection lost");
+      }
       output(encodeNativeMessage(response.value));
     }
   } finally {

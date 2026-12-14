@@ -3,38 +3,48 @@ const runtime = (globalThis.browser ?? globalThis.chrome).runtime;
 const button = document.querySelector("#check");
 const status = document.querySelector("#status");
 
-async function check() {
+const unavailable = "Local agent unavailable. Browser access is not enabled.";
+
+function displayResult(reply) {
+  const connected =
+    reply !== null &&
+    typeof reply === "object" &&
+    !Array.isArray(reply) &&
+    Object.keys(reply).length === 2 &&
+    reply.connected === true &&
+    reply.browserAccess === false;
+  status.textContent = connected
+    ? "Local agent reachable. Browser access is not enabled."
+    : unavailable;
+  button.disabled = false;
+}
+
+function displayFailure() {
+  status.textContent = unavailable;
+  button.disabled = false;
+}
+
+function check() {
   button.disabled = true;
   status.textContent = "Checking the local agent…";
   try {
-    let reply;
     if (globalThis.browser) {
-      reply = await runtime.sendMessage({ type: "localAgent.check" });
+      // Handle success and rejection explicitly; no detached async task.
+      void runtime.sendMessage({ type: "localAgent.check" }).then(displayResult, displayFailure);
     } else {
-      reply = await new Promise((resolve, reject) => {
-        runtime.sendMessage({ type: "localAgent.check" }, (value) => {
-          if (runtime.lastError) reject(new Error("Local connection failed"));
-          else resolve(value);
-        });
+      runtime.sendMessage({ type: "localAgent.check" }, (reply) => {
+        if (runtime.lastError) {
+          displayFailure();
+          return;
+        }
+        displayResult(reply);
       });
     }
-    const connected =
-      reply !== null &&
-      typeof reply === "object" &&
-      !Array.isArray(reply) &&
-      Object.keys(reply).length === 2 &&
-      reply.connected === true &&
-      reply.browserAccess === false;
-    status.textContent = connected
-      ? "Local agent reachable. Browser access is not enabled."
-      : "Local agent unavailable. Browser access is not enabled.";
   } catch {
-    status.textContent = "Local agent unavailable. Browser access is not enabled.";
-  } finally {
-    button.disabled = false;
+    displayFailure();
   }
 }
 
 button.addEventListener("click", (event) => {
-  if (event.isTrusted) void check();
+  if (event.isTrusted) check();
 });
