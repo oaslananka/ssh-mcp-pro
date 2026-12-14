@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Local agent connection</title>
+    <link rel="stylesheet" href="status.css" />
+  </head>
+  <body>
+    <main>
+      <h1>Browser sharing</h1>
+      <p>This is a local connection test. Browser access remains disabled.</p>
+      <button id="check" type="button">Check local agent</button>
+      <output id="status" aria-live="polite">Not connected</output>
+      <p class="note">No tabs or page content are read or shared.</p>
+    </main>
+    <script type="module" src="status-popup.js"></script>
+  </body>
+</html>

@@ -1,0 +1,110 @@
+import type { BrowserToolName } from "./types.js";
+
+type BrowserDescriptor = {
+  title: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+};
+
+const device = { type: "string", minLength: 1, maxLength: 128 };
+const browser = { type: "string", minLength: 1, maxLength: 128 };
+const tab = { type: "integer", minimum: 0, maximum: 2147483647 };
+const ref = { type: "string", minLength: 1, maxLength: 128 };
+const base = { agent_id_or_alias: device, browser };
+const tabProps = { ...base, tab_id: tab };
+
+function schema(properties: Record<string, unknown>, required: string[]): Record<string, unknown> {
+  return {
+    type: "object",
+    properties,
+    required,
+    additionalProperties: false,
+  };
+}
+
+const tabRequired = ["agent_id_or_alias", "browser", "tab_id"];
+const referenceRequired = [...tabRequired, "ref"];
+
+/**
+ * Draft contracts. They are not discoverable or executable until the local
+ * consent, native bridge and actual browser enforcement are implemented.
+ * Do not accept model-supplied approval flags or arbitrary code.
+ */
+export const BROWSER_TOOL_DESCRIPTORS: Record<BrowserToolName, BrowserDescriptor> = {
+  browser_list_tabs: {
+    title: "List Approved Browser Tabs",
+    description: "List only tabs explicitly shared by the device owner in an active local session.",
+    inputSchema: schema(base, ["agent_id_or_alias"]),
+  },
+  browser_screenshot: {
+    title: "View Approved Browser Tab",
+    description: "Capture a locally approved tab if its content can be shared safely.",
+    inputSchema: schema(tabProps, tabRequired),
+  },
+  browser_read_page: {
+    title: "Read Approved Browser Page",
+    description:
+      "Read bounded, visible page content and approved element references; exclude sensitive fields.",
+    inputSchema: schema(tabProps, tabRequired),
+  },
+  browser_activate_tab: {
+    title: "Activate Approved Browser Tab",
+    description: "Bring an explicitly shared tab to the foreground.",
+    inputSchema: schema(tabProps, tabRequired),
+  },
+  browser_navigate: {
+    title: "Navigate Approved Browser Tab",
+    description:
+      "Navigate an explicitly shared tab to an allowed URL. The local session must authorize navigation.",
+    inputSchema: schema({ ...tabProps, url: { type: "string", minLength: 1, maxLength: 2048 } }, [
+      ...tabRequired,
+      "url",
+    ]),
+  },
+  browser_click: {
+    title: "Click Approved Page Element",
+    description:
+      "Click a current element reference. Consequential actions require separate local user approval.",
+    inputSchema: schema({ ...tabProps, ref }, referenceRequired),
+  },
+  browser_type: {
+    title: "Type Into Approved Page Field",
+    description:
+      "Enter text in a current, non-sensitive field. Never enter credentials, verification codes or payment details.",
+    inputSchema: schema({ ...tabProps, ref, text: { type: "string", maxLength: 4096 } }, [
+      ...referenceRequired,
+      "text",
+    ]),
+  },
+  browser_press_keys: {
+    title: "Use Approved Page Navigation Key",
+    description: "Use a limited page navigation key. No browser shortcuts or form submission keys.",
+    inputSchema: schema(
+      {
+        ...tabProps,
+        key: {
+          type: "string",
+          enum: [
+            "Tab",
+            "Escape",
+            "ArrowUp",
+            "ArrowDown",
+            "ArrowLeft",
+            "ArrowRight",
+            "PageUp",
+            "PageDown",
+          ],
+        },
+      },
+      [...tabRequired, "key"],
+    ),
+  },
+  browser_scroll: {
+    title: "Scroll Approved Browser Page",
+    description: "Scroll a locally approved page by a bounded amount.",
+    inputSchema: schema(
+      { ...tabProps, delta_y: { type: "integer", minimum: -2000, maximum: 2000 } },
+      [...tabRequired, "delta_y"],
+    ),
+  },
+};

@@ -178,6 +178,14 @@ export function migrateRemoteStoreSchema(db: DatabaseSync): void {
       db.exec("ALTER TABLE " + table + " ADD COLUMN connection_id TEXT");
     }
   }
+  const connectionColumns = (
+    db.prepare("PRAGMA table_info(oauth_connections)").all() as Array<{ name: string }>
+  ).map((column) => column.name);
+  if (!connectionColumns.includes("device_grant_revision")) {
+    db.exec(
+      "ALTER TABLE oauth_connections ADD COLUMN device_grant_revision INTEGER NOT NULL DEFAULT 0 CHECK(device_grant_revision >= 0)",
+    );
+  }
   migrateShellToolSetting(db);
 }
 

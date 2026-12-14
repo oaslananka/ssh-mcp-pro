@@ -19,7 +19,7 @@ import {
   writeAuthorizedFileAtomic,
   replaceAuthorizedText,
 } from "./safe-file.js";
-import { TOOL_CAPABILITY_MAP, isDesktopTool } from "./types.js";
+import { TOOL_CAPABILITY_MAP, isBrowserTool, isDesktopTool } from "./types.js";
 import { createDesktopController } from "./agent-desktop-backends.js";
 import type { DesktopController } from "./agent-desktop.js";
 import type {
@@ -198,6 +198,11 @@ export class AgentExecutor {
     if (!this.policy.capabilities[requiredCapability]) {
       throw Object.assign(new Error(`Capability ${requiredCapability} is not enabled`), {
         code: "CAPABILITY_DENIED" as const,
+      });
+    }
+    if (isBrowserTool(action.tool)) {
+      throw Object.assign(new Error("Browser access is not available in this build"), {
+        code: "UNSUPPORTED_PLATFORM" as const,
       });
     }
     if (isDesktopTool(action.tool)) {

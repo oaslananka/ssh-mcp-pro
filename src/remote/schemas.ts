@@ -4,6 +4,7 @@ import {
   REMOTE_CAPABILITIES,
   REMOTE_ERROR_CODES,
   REMOTE_TOOLS,
+  isBrowserTool,
   type ActionRequestEnvelope,
   type ActionResultEnvelope,
   type AgentHelloEnvelope,
@@ -49,6 +50,7 @@ export const agentPolicySchema = z
     maxOutputBytes: z.number().int().positive().max(10_000_000),
     maxActionTimeoutSeconds: z.number().int().positive().max(3600),
     version: z.number().int().positive(),
+    allowBrowserOrigins: z.array(z.string().max(260)).max(50).optional(),
   })
   .strict();
 
@@ -71,6 +73,10 @@ export const actionRequestEnvelopeSchema = z
     action_id: z.string().min(1),
     agent_id: z.string().min(1),
     user_id: z.string().min(1),
+    connection_id: z
+      .string()
+      .regex(/^con_[0-9a-f]{32}$/u)
+      .optional(),
     tool: toolSchema,
     capability: capabilitySchema,
     args: z.record(z.string(), z.unknown()),
@@ -80,7 +86,17 @@ export const actionRequestEnvelopeSchema = z
     nonce: z.string().min(16),
     signature: z.string().min(1),
   })
-  .strict();
+  .strict()
+  .refine(
+    (action) =>
+      isBrowserTool(action.tool)
+        ? action.connection_id !== undefined && !Object.hasOwn(action.args, "connection_id")
+        : action.connection_id === undefined,
+    {
+      message: "Browser actions require a separate signed connection identity",
+      path: ["connection_id"],
+    },
+  );
 
 export const actionResultEnvelopeSchema = z
   .object({

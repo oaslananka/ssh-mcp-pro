@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import type { OAuthAuthorizationCode, OAuthRefreshTokenRecord, OAuthClient } from "./types.js";
 import { parseJson, rowString, optionalRowString, tokenUseConflict } from "./store-row-values.js";
+import { readOAuthDeviceGrantRevision } from "./store-oauth-browser-revision.js";
 
 export class RemoteOAuthStore {
   constructor(private readonly db: DatabaseSync) {}
@@ -102,6 +103,15 @@ export class RemoteOAuthStore {
       .get(userId, connectionId, agentId, userId);
   }
 
+  /** Current selection generation, only for a currently granted device. */
+  getDeviceGrantRevision(
+    userId: string,
+    connectionId: string,
+    agentId: string,
+  ): number | undefined {
+    return readOAuthDeviceGrantRevision(this.db, userId, connectionId, agentId);
+  }
+
   /** Atomic account-owned update. First selection also ends acceptance of unbound legacy tokens. */
   setOAuthConnectionDevices(
     userId: string,
@@ -140,6 +150,15 @@ export class RemoteOAuthStore {
         "INSERT INTO oauth_connection_devices (connection_id, agent_id) VALUES (?, ?)",
       );
       for (const agentId of agentIds) insert.run(connectionId, agentId);
+      // Every explicit replacement invalidates earlier browser authority snapshots.
+      // Increment inside the same transaction, including empty or unchanged selections.
+      const updated = this.db
+        .prepare(
+          "UPDATE oauth_connections SET device_grant_revision = device_grant_revision + 1 " +
+            "WHERE id = ? AND user_id = ? AND status = 'active' AND device_grant_revision < 9007199254740991",
+        )
+        .run(connectionId, userId);
+      if (Number(updated.changes) !== 1) throw new Error("Device grant revision could not advance");
       this.db
         .prepare("INSERT OR IGNORE INTO oauth_visibility_users (user_id, enabled_at) VALUES (?, ?)")
         .run(userId, now);

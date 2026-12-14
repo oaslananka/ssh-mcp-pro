@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, test } from "vitest";
 import { RemoteControlPlane } from "../../src/remote/control-plane.js";
 import { issueAccessToken, loadJwtKeyPair } from "../../src/remote/crypto.js";
-import { createAgentPolicy } from "../../src/remote/policy.js";
+import { createAgentPolicy, mergeCustomPolicy } from "../../src/remote/policy.js";
 import type { RemotePrincipal } from "../../src/remote/types.js";
 import { request, testConfig } from "../helpers/web-dashboard-fixture.js";
 
@@ -98,7 +98,36 @@ describe("remote device access isolation between AI connections", () => {
         ).rejects.toMatchObject({ code: "AGENT_NOT_FOUND" });
       }
 
+      const browserToken = await issueAccessToken(cp.config, keys, creds, ["browser:read"], {
+        clientId: "cli_a",
+        connectionId: connectionA,
+      });
+      const browserPrincipal = await auth(browserToken.token);
+      const browserArgs = { agent_id_or_alias: "agt_pc", browser: "fixture", tab_id: 7 };
+      await expect(
+        internal.callRemoteTool(browserPrincipal, "browser_read_page", browserArgs),
+      ).rejects.toMatchObject({ code: "POLICY_DENIED" });
+      const browserPolicy = mergeCustomPolicy({
+        capabilities: { "browser.read": true },
+        allowBrowserOrigins: ["https://example.test"],
+        version: 2,
+      });
+      cp.store.updateAgent({
+        ...cp.store.getAgent("agt_pc")!,
+        status: "online",
+        profile: browserPolicy.profile,
+        policy: browserPolicy,
+        policyVersion: browserPolicy.version,
+      });
+      // Successful server preflight is intentionally not execution authority.
+      await expect(
+        internal.callRemoteTool(browserPrincipal, "browser_read_page", browserArgs),
+      ).rejects.toMatchObject({ code: "UNSUPPORTED_PLATFORM" });
+
       cp.store.setOAuthConnectionDevices("github:1", connectionA, [], now);
+      await expect(
+        internal.callRemoteTool(browserPrincipal, "browser_read_page", browserArgs),
+      ).rejects.toMatchObject({ code: "AGENT_NOT_FOUND" });
       expect(await internal.callRemoteTool(principalA, "list_agents", {})).toEqual({ agents: [] });
       expect(
         ((await internal.callRemoteTool(principalB, "list_hosts", {})) as { hosts: unknown[] })

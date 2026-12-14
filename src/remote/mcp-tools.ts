@@ -1,5 +1,6 @@
 import type { RemoteCapability, RemotePrincipal, RemoteToolName } from "./types.js";
-import { REMOTE_TOOLS, TOOL_CAPABILITY_MAP } from "./types.js";
+import { REMOTE_TOOLS, TOOL_CAPABILITY_MAP, isBrowserTool } from "./types.js";
+import { BROWSER_TOOL_DESCRIPTORS } from "./mcp-tools-browser.js";
 import { buildRemoteToolAnnotations, type ToolAnnotations } from "./mcp-tool-annotations.js";
 import { DEVICE_OVERVIEW_RESOURCE_URI } from "./device-overview-app.js";
 import { DESKTOP_VIEWER_RESOURCE_URI } from "./desktop-viewer-app.js";
@@ -514,6 +515,7 @@ const descriptors: Record<
     },
   },
   ...DESKTOP_TOOL_DESCRIPTORS,
+  ...BROWSER_TOOL_DESCRIPTORS,
 };
 
 /** MCP Apps views rendered by hosts that support the io.modelcontextprotocol/ui extension. */
@@ -574,6 +576,8 @@ export function listRemoteToolDescriptors(
   return REMOTE_TOOLS.filter(
     (name) =>
       (!reviewerOnly || REVIEWER_DEMO_TOOL_NAMES.has(name)) &&
+      // Browser contracts remain private until the local consent and transport gates exist.
+      !isBrowserTool(name) &&
       !LEGACY_APP_SPECIFIC_TOOL_NAMES.has(name) &&
       allowed.has(TOOL_CAPABILITY_MAP[name]) &&
       (name !== "file_replace" || allowed.has("files.read")),

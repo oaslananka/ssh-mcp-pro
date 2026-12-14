@@ -1,4 +1,5 @@
 import path from "node:path";
+import { normalizeBrowserOrigins } from "./browser-origins.js";
 import {
   CORE_CAPABILITIES,
   OPT_IN_CAPABILITIES,
@@ -87,16 +88,32 @@ export function createAgentPolicy(profile: AgentProfileName = "read-only"): Agen
   };
 }
 
+/** Allowed sites are kept only while a browser capability is enabled. */
+function browserOriginsFor(
+  capabilities: CapabilityPolicy,
+  origins: unknown,
+): { allowBrowserOrigins?: string[] } {
+  if (!capabilities["browser.read"] && !capabilities["browser.control"]) return {};
+  try {
+    return { allowBrowserOrigins: origins === undefined ? [] : normalizeBrowserOrigins(origins) };
+  } catch (error) {
+    throw Object.assign(new Error((error as Error).message), {
+      code: "POLICY_DENIED",
+      status: 400,
+    });
+  }
+}
+
 export function mergeCustomPolicy(policy: AgentPolicyPatch): AgentPolicy {
   const base = createAgentPolicy(policy.profile ?? "custom");
+  const { allowBrowserOrigins, ...rest } = policy;
+  const capabilities = normalizeCapabilityPolicy({ ...base.capabilities, ...policy.capabilities });
   return {
     ...base,
-    ...policy,
+    ...rest,
+    ...browserOriginsFor(capabilities, allowBrowserOrigins),
     profile: policy.profile ?? "custom",
-    capabilities: normalizeCapabilityPolicy({
-      ...base.capabilities,
-      ...policy.capabilities,
-    }),
+    capabilities,
     allowPaths: policy.allowPaths ?? base.allowPaths,
     denyPaths: policy.denyPaths ?? base.denyPaths,
     allowServices: policy.allowServices ?? base.allowServices,

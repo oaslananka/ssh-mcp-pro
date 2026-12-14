@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>SSH MCP Pro · Browser sharing</title>
+    <link rel="stylesheet" href="consent.css" />
+  </head>
+  <body>
+    <main id="consent-panel" class="panel" aria-labelledby="panel-title">
+      <header>
+        <span class="brand">SSH MCP Pro</span>
+        <h1 id="panel-title">Browser sharing</h1>
+        <p class="intro">Choose what an authorized AI connection may read.</p>
+      </header>
+      <div class="status" data-state="unavailable">
+        <span class="dot" aria-hidden="true"></span>
+        <output id="share-status" aria-live="polite">Not sharing</output>
+      </div>
+      <section id="unavailable">
+        <p id="availability">Connect an authorized AI client and select a tab to review sharing.</p>
+        <button id="review" type="button" disabled>Review selected tab</button>
+      </section>
+      <section id="details" hidden aria-label="Sharing details">
+        <dl>
+          <div>
+            <dt>AI connection</dt>
+            <dd id="connection"></dd>
+          </div>
+          <div>
+            <dt>Website</dt>
+            <dd id="origin"></dd>
+          </div>
+          <div>
+            <dt>Access</dt>
+            <dd>Read-only · this tab</dd>
+          </div>
+        </dl>
+        <p class="privacy">
+          Visible page content may be sent to the authorized AI client. No typing, clicking or
+          screenshots in this mode. Leaving the page ends sharing.
+        </p>
+        <div id="review-controls" hidden>
+          <fieldset>
+            <legend>Sharing duration</legend>
+            <div class="choices">
+              <label><input type="radio" name="duration" value="5" checked /> 5 min</label>
+              <label><input type="radio" name="duration" value="15" /> 15 min</label>
+              <label><input type="radio" name="duration" value="30" /> 30 min</label>
+            </div>
+          </fieldset>
+          <button id="approve" type="button">Start read-only sharing</button>
+          <button id="cancel" type="button" class="secondary">Cancel</button>
+        </div>
+        <div id="active-controls" hidden>
+          <p class="remaining">Time remaining <strong id="countdown">–</strong></p>
+          <button id="stop" type="button" class="stop">Stop sharing</button>
+        </div>
+      </section>
+      <footer>Sharing is off unless you explicitly start it.</footer>
+    </main>
+    <script type="module" src="preview-entry.js"></script>
+  </body>
+</html>

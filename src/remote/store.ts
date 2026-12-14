@@ -244,6 +244,14 @@ export class RemoteStore {
     return this.oauth.isDeviceGranted(userId, connectionId, agentId);
   }
 
+  getDeviceGrantRevision(
+    userId: string,
+    connectionId: string,
+    agentId: string,
+  ): number | undefined {
+    return this.oauth.getDeviceGrantRevision(userId, connectionId, agentId);
+  }
+
   /** Atomic account-owned update. First selection also ends acceptance of unbound legacy tokens. */
   setOAuthConnectionDevices(
     userId: string,

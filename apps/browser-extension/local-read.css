@@ -1,0 +1,10 @@
+@import url("./status.css");
+
+#status {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 280px;
+  overflow: auto;
+}
+
+.note { margin-bottom: 0; }

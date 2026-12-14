@@ -32,10 +32,15 @@
   ],
   "bin": {
     "ssh-mcp-pro": "dist/index.js",
-    "ssh-mcp-pro-agent": "dist/agent-bin.js"
+    "ssh-mcp-pro-agent": "dist/agent-bin.js",
+    "ssh-mcp-pro-browser-host": "dist/browser-native-bin.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "build:browser-status": "node scripts/build-browser-status.mjs",
+    "build:browser-local-read": "node scripts/build-browser-local-read.mjs",
+    "test:browser-local-read:acceptance": "node scripts/test-browser-local-read-action.mjs",
+    "browser:status-host": "node scripts/install-browser-status-host.mjs",
     "dev": "tsc -p tsconfig.json -w",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --project unit --reporter=default --reporter=junit",

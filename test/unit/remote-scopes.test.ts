@@ -6,6 +6,7 @@ import {
   parseScopes,
 } from "../../src/remote/scopes.js";
 import { PUBLIC_REMOTE_SCOPES } from "../../src/remote/types.js";
+import { scopeList } from "../../src/remote/http-util.js";
 
 describe("remote scope helpers", () => {
   test("parses only supported OAuth scopes", () => {
@@ -26,6 +27,17 @@ describe("remote scope helpers", () => {
     expect(PUBLIC_REMOTE_SCOPES).toContain("files:write");
     expect(PUBLIC_REMOTE_SCOPES).toContain("shell:exec");
     expect(parseScopes("docker:manage")).toEqual(["docker:manage"]);
+  });
+
+  test("unreleased browser scopes are neither advertised nor granted by OAuth", () => {
+    for (const scope of ["browser:read", "browser:control"]) {
+      expect(PUBLIC_REMOTE_SCOPES).not.toContain(scope);
+      expect(() => scopeList(scope)).toThrow(expect.objectContaining({ code: "INVALID_SCOPE" }));
+      expect(() => scopeList("hosts:read " + scope)).toThrow(
+        expect.objectContaining({ code: "INVALID_SCOPE" }),
+      );
+    }
+    expect(scopeList("hosts:read docker:manage")).toEqual(["hosts:read", "docker:manage"]);
   });
 
   test("maps scopes to de-duplicated capabilities", () => {

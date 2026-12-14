@@ -1,3 +1,28 @@
+import type { ActionRequestEnvelope } from "./types.js";
+import type { AgentActivityLog } from "./agent-activity-log.js";
+
+/** Reject replayed, expired, or stale-policy actions before execution. */
+export function acceptAgentAction(
+  action: ActionRequestEnvelope,
+  config: { policy: { version: number } },
+  activity: Pick<AgentActivityLog, "event">,
+  seenActions: Map<string, number>,
+): boolean {
+  if (seenActions.has(action.action_id)) {
+    activity.event("warn", "action_replay", "Duplicate action ignored.");
+    return false;
+  }
+  if (new Date(action.deadline).getTime() < Date.now()) {
+    activity.event("warn", "action_expired", "Expired action ignored.");
+    return false;
+  }
+  if (action.policy_version !== config.policy.version) {
+    activity.event("warn", "policy_mismatch", "Action policy version mismatch.");
+    return false;
+  }
+  return true;
+}
+
 export function rememberAgentAction(
   seenActions: Map<string, number>,
   actionId: string,
