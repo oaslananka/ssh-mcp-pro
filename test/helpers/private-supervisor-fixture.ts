@@ -26,9 +26,11 @@ export function privateLeaseFixture(prefix: string): string {
         ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
         {
           env: { ...process.env, SSH_MCP_TEST_LEASE_ROOT: root },
-          timeout: 10_000,
+          // Cold Windows runners can take longer to start PowerShell.
+          // No interactive input is needed for the synthetic ACL fixture.
+          timeout: 20_000,
           windowsHide: true,
-          stdio: "pipe",
+          stdio: ["ignore", "pipe", "pipe"],
         },
       );
     }
