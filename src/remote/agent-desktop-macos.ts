@@ -233,7 +233,7 @@ export class MacDesktopBackend implements DesktopBackend {
     dy: number,
     modifiers: ModifierKey[],
   ) {
-    await this.jxa({ op: "scroll", ...(at ?? {}), dx, dy, mods: modifiers });
+    await this.jxa({ op: "scroll", ...at, dx, dy, mods: modifiers });
   }
 
   async typeText(text: string) {

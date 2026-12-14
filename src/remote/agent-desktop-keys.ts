@@ -84,12 +84,9 @@ export function parseKeyChord(value: unknown): KeyChord {
     throw invalid("keys must be a non-empty shortcut such as ctrl+s");
   }
   // A literal '+' key is written as the trailing token of "ctrl++" or as "+" alone.
-  const tokens =
-    value === "+"
-      ? ["+"]
-      : value.endsWith("++")
-        ? [...value.slice(0, -2).split("+"), "+"]
-        : value.split("+");
+  let tokens = value.split("+");
+  if (value === "+") tokens = ["+"];
+  else if (value.endsWith("++")) tokens = [...value.slice(0, -2).split("+"), "+"];
   if (tokens.some((token) => token.length === 0) || tokens.length > 5) {
     throw invalid("keys must be tokens joined with '+', for example ctrl+shift+t");
   }

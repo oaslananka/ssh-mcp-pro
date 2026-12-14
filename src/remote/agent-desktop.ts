@@ -78,6 +78,13 @@ export interface DesktopBackend {
 }
 
 /** Raw bytes of one image; base64 must stay below the 1 MiB agent WebSocket frame. */
+
+const SCROLL_VECTORS = {
+  up: [0, -1],
+  down: [0, 1],
+  left: [-1, 0],
+  right: [1, 0],
+} as const;
 export const MAX_DESKTOP_IMAGE_BYTES = 600_000;
 
 function denied(message: string): Error {
@@ -361,8 +368,7 @@ export class DesktopController {
     const amount = integer(args.amount, "amount", 1, 50, 3);
     const hasPoint = args.x !== undefined || args.y !== undefined;
     const point = hasPoint ? await this.point(args.x, args.y) : undefined;
-    const dx = direction === "left" ? -amount : direction === "right" ? amount : 0;
-    const dy = direction === "up" ? -amount : direction === "down" ? amount : 0;
+    const [dx, dy] = SCROLL_VECTORS[direction].map((unit) => unit * amount) as [number, number];
     await this.backend.scroll(point?.screen, dx, dy, parseModifiers(args.modifiers));
     return this.afterInput(args, "scroll", { direction, amount, ...(point ? point.image : {}) });
   }

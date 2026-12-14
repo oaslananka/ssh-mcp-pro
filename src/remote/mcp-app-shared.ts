@@ -9,7 +9,7 @@
 export const MCP_APP_MIME = "text/html;profile=mcp-app";
 
 /** Host-provided design tokens with neutral fallbacks (spec-standard variable names). */
-export const MCP_APP_BASE_CSS = String.raw`
+export const MCP_APP_BASE_CSS = `
 :root {
   color-scheme: light dark;
   --color-background-primary: light-dark(#ffffff, #12141a);
@@ -68,7 +68,7 @@ button[aria-pressed="true"] { border-color: var(--color-ring-primary); color: va
  * Minimal View-side bridge: request/notify, host theming, size reporting and
  * display-mode switching. Exposes window.mcpApp to the view script.
  */
-export const MCP_APP_BRIDGE_JS = String.raw`
+export const MCP_APP_BRIDGE_JS = `
 (() => {
   "use strict";
   const pending = new Map();

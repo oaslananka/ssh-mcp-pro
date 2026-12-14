@@ -14,6 +14,12 @@ import {
   type MouseButton,
 } from "./agent-desktop.js";
 import { findTrustedExecutable, requireExecutable, runHelper } from "./agent-desktop-process.js";
+import {
+  EVDEV,
+  parseWmctrlWindow,
+  parseXrandrMonitor,
+  xKeysym,
+} from "./agent-desktop-linux-parsing.js";
 
 /**
  * Linux integration. X11 sessions use xdotool (input, windows) and ImageMagick
@@ -23,133 +29,8 @@ import { findTrustedExecutable, requireExecutable, runHelper } from "./agent-des
  * standard Xauthority locations.
  */
 
-const X_KEYSYM: Readonly<Record<string, string>> = {
-  enter: "Return",
-  tab: "Tab",
-  escape: "Escape",
-  backspace: "BackSpace",
-  delete: "Delete",
-  insert: "Insert",
-  home: "Home",
-  end: "End",
-  pageup: "Page_Up",
-  pagedown: "Page_Down",
-  up: "Up",
-  down: "Down",
-  left: "Left",
-  right: "Right",
-  space: "space",
-  capslock: "Caps_Lock",
-  printscreen: "Print",
-  menu: "Menu",
-  ctrl: "ctrl",
-  alt: "alt",
-  shift: "shift",
-  meta: "super",
-  "+": "plus",
-  "-": "minus",
-  "=": "equal",
-  ",": "comma",
-  ".": "period",
-  "/": "slash",
-  "\\": "backslash",
-  ";": "semicolon",
-  "'": "apostrophe",
-  "[": "bracketleft",
-  "]": "bracketright",
-  "`": "grave",
-};
-
-const EVDEV: Readonly<Record<string, number>> = {
-  escape: 1,
-  "1": 2,
-  "2": 3,
-  "3": 4,
-  "4": 5,
-  "5": 6,
-  "6": 7,
-  "7": 8,
-  "8": 9,
-  "9": 10,
-  "0": 11,
-  "-": 12,
-  "=": 13,
-  backspace: 14,
-  tab: 15,
-  q: 16,
-  w: 17,
-  e: 18,
-  r: 19,
-  t: 20,
-  y: 21,
-  u: 22,
-  i: 23,
-  o: 24,
-  p: 25,
-  "[": 26,
-  "]": 27,
-  enter: 28,
-  ctrl: 29,
-  a: 30,
-  s: 31,
-  d: 32,
-  f: 33,
-  g: 34,
-  h: 35,
-  j: 36,
-  k: 37,
-  l: 38,
-  ";": 39,
-  "'": 40,
-  "`": 41,
-  shift: 42,
-  "\\": 43,
-  z: 44,
-  x: 45,
-  c: 46,
-  v: 47,
-  b: 48,
-  n: 49,
-  m: 50,
-  ",": 51,
-  ".": 52,
-  "/": 53,
-  alt: 56,
-  space: 57,
-  capslock: 58,
-  f1: 59,
-  f2: 60,
-  f3: 61,
-  f4: 62,
-  f5: 63,
-  f6: 64,
-  f7: 65,
-  f8: 66,
-  f9: 67,
-  f10: 68,
-  f11: 87,
-  f12: 88,
-  printscreen: 99,
-  home: 102,
-  up: 103,
-  pageup: 104,
-  left: 105,
-  right: 106,
-  end: 107,
-  down: 108,
-  pagedown: 109,
-  insert: 110,
-  delete: 111,
-  meta: 125,
-  menu: 127,
-};
-
 const X_BUTTON: Record<MouseButton, string> = { left: "1", middle: "2", right: "3" };
 const Y_BUTTON: Record<MouseButton, number> = { left: 0x00, right: 0x01, middle: 0x02 };
-
-export function xKeysym(key: string): string {
-  return X_KEYSYM[key] ?? (/^f\d{1,2}$/u.test(key) ? key.toUpperCase() : key);
-}
 
 function sessionEnvironment(): { env: NodeJS.ProcessEnv; wayland: boolean } {
   const env = { ...process.env };
@@ -158,7 +39,6 @@ function sessionEnvironment(): { env: NodeJS.ProcessEnv; wayland: boolean } {
   if (runtime && !env.XDG_RUNTIME_DIR && existsSync(runtime)) env.XDG_RUNTIME_DIR = runtime;
   if (!env.WAYLAND_DISPLAY && runtime && existsSync(join(runtime, "wayland-0")))
     env.WAYLAND_DISPLAY = "wayland-0";
-  if (!env.DISPLAY && existsSync("/tmp/.X11-unix/X0")) env.DISPLAY = ":0";
   if (!env.XAUTHORITY) {
     const candidates = [
       join(homedir(), ".Xauthority"),
@@ -167,6 +47,8 @@ function sessionEnvironment(): { env: NodeJS.ProcessEnv; wayland: boolean } {
     const found = candidates.find((candidate) => existsSync(candidate));
     if (found) env.XAUTHORITY = found;
   }
+  // An X authority file for this user means an X session; assume the first display.
+  if (!env.DISPLAY && env.XAUTHORITY) env.DISPLAY = ":0";
   const wayland = Boolean(env.WAYLAND_DISPLAY) && env.XDG_SESSION_TYPE !== "x11";
   if (!wayland && !env.DISPLAY) {
     throw desktopUnavailable(
@@ -218,15 +100,10 @@ export class LinuxDesktopBackend implements DesktopBackend {
     const xrandr = findTrustedExecutable("xrandr");
     if (xrandr) {
       const text = (await runHelper(xrandr, ["--listmonitors"], { env })).toString("utf8");
-      const monitors = [
-        ...text.matchAll(/^\s*\d+:\s+\+(\*?)\S*\s+(\d+)\/\d+x(\d+)\/\d+\+(-?\d+)\+(-?\d+)/gmu),
-      ].map((m) => ({
-        primary: m[1] === "*",
-        width: Number(m[2]),
-        height: Number(m[3]),
-        x: Number(m[4]),
-        y: Number(m[5]),
-      }));
+      const monitors = text.split("\n").flatMap((line) => {
+        const monitor = parseXrandrMonitor(line);
+        return monitor ? [monitor] : [];
+      });
       if (monitors.length) {
         monitors.sort((a, b) => Number(b.primary) - Number(a.primary) || a.x - b.x || a.y - b.y);
         return monitors.map((m, index) => ({ index, ...m, primary: index === 0 }));
@@ -259,6 +136,55 @@ export class LinuxDesktopBackend implements DesktopBackend {
     }
   }
 
+  private async captureWayland(
+    source: Rect,
+    size: { width: number; height: number },
+    format: ImageFormat,
+    quality: number,
+    env: NodeJS.ProcessEnv,
+    magick: string | undefined,
+  ): Promise<DesktopCapture> {
+    const mimeType = format === "png" ? "image/png" : "image/jpeg";
+    const geometry = `${source.width}x${source.height}+${source.x}+${source.y}`;
+    const resize = `${size.width}x${size.height}!`;
+    const imageType = format === "png" ? "png:-" : "jpeg:-";
+    const grim = findTrustedExecutable("grim");
+    if (grim) {
+      const scale = (size.width / source.width).toFixed(4);
+      const args = [
+        "-g",
+        `${source.x},${source.y} ${source.width}x${source.height}`,
+        "-s",
+        scale,
+        "-t",
+        format === "png" ? "png" : "jpeg",
+      ];
+      if (format !== "png") args.push("-q", String(quality));
+      return { data: await runHelper(grim, [...args, "-"], { env }), mimeType };
+    }
+    const raw = await this.rawWaylandCapture();
+    if (!magick) return { data: raw, mimeType: "image/png" };
+    return {
+      data: await runHelperWithInput(
+        magick,
+        [
+          "-",
+          "-crop",
+          geometry,
+          "+repage",
+          "-resize",
+          resize,
+          "-quality",
+          String(quality),
+          imageType,
+        ],
+        raw,
+        env,
+      ),
+      mimeType,
+    };
+  }
+
   async capture(
     source: Rect,
     size: { width: number; height: number },
@@ -272,41 +198,7 @@ export class LinuxDesktopBackend implements DesktopBackend {
     const imageType = format === "png" ? "png:-" : "jpeg:-";
     const magick = findTrustedExecutable("magick") ?? findTrustedExecutable("convert");
     if (wayland) {
-      const grim = findTrustedExecutable("grim");
-      if (grim) {
-        const scale = (size.width / source.width).toFixed(4);
-        const args = [
-          "-g",
-          `${source.x},${source.y} ${source.width}x${source.height}`,
-          "-s",
-          scale,
-          "-t",
-          format === "png" ? "png" : "jpeg",
-        ];
-        if (format !== "png") args.push("-q", String(quality));
-        return { data: await runHelper(grim, [...args, "-"], { env }), mimeType };
-      }
-      const raw = await this.rawWaylandCapture();
-      if (!magick) return { data: raw, mimeType: "image/png" };
-      return {
-        data: await runHelperWithInput(
-          magick,
-          [
-            "-",
-            "-crop",
-            geometry,
-            "+repage",
-            "-resize",
-            resize,
-            "-quality",
-            String(quality),
-            imageType,
-          ],
-          raw,
-          env,
-        ),
-        mimeType,
-      };
+      return this.captureWayland(source, size, format, quality, env, magick);
     }
     const importTool = findTrustedExecutable("import");
     if (importTool) {
@@ -506,49 +398,36 @@ export class LinuxDesktopBackend implements DesktopBackend {
     const wmctrl = findTrustedExecutable("wmctrl");
     if (wmctrl) {
       const text = (await runHelper(wmctrl, ["-lpG"], { env })).toString("utf8");
-      return text
-        .split("\n")
-        .map((line) =>
-          /^(0x[0-9a-f]+)\s+(-?\d+)\s+(\d+)\s+(-?\d+)\s+(-?\d+)\s+(\d+)\s+(\d+)\s+\S+\s?(.*)$/iu.exec(
-            line,
-          ),
-        )
-        .filter((m): m is RegExpExecArray => m !== null && m[2] !== "-1")
-        .map((m) => {
-          const id = String(Number.parseInt(m[1] ?? "0", 16));
-          return {
-            id,
-            title: m[8] ?? "",
-            app: "",
-            pid: Number(m[3]),
-            bounds: { x: Number(m[4]), y: Number(m[5]), width: Number(m[6]), height: Number(m[7]) },
-            focused: id === active,
-            minimized: false,
-          };
-        });
+      return text.split("\n").flatMap((line) => {
+        const window = parseWmctrlWindow(line, active);
+        return window ? [window] : [];
+      });
     }
     const ids = (await this.x(["search", "--onlyvisible", "--name", "."]))
       .trim()
       .split(/\s+/u)
       .filter(Boolean)
       .slice(0, 40);
-    const windows: DesktopWindow[] = [];
-    for (const id of ids) {
-      const title = (await this.x(["getwindowname", id]).catch(() => "")).trim();
-      if (!title) continue;
-      const shell = await this.x(["getwindowgeometry", "--shell", id]).catch(() => "");
-      const value = (key: string) =>
-        Number(new RegExp(`${key}=(-?\\d+)`, "u").exec(shell)?.[1] ?? 0);
-      windows.push({
-        id,
-        title,
-        app: "",
-        bounds: { x: value("X"), y: value("Y"), width: value("WIDTH"), height: value("HEIGHT") },
-        focused: id === active,
-        minimized: false,
-      });
-    }
-    return windows;
+    const windows = await Promise.all(
+      ids.map(async (id): Promise<DesktopWindow | undefined> => {
+        const [title, shell] = await Promise.all([
+          this.x(["getwindowname", id]).catch(() => ""),
+          this.x(["getwindowgeometry", "--shell", id]).catch(() => ""),
+        ]);
+        if (!title.trim()) return undefined;
+        const value = (key: string) =>
+          Number(new RegExp(String.raw`^${key}=(-?\d+)$`, "mu").exec(shell)?.[1] ?? 0);
+        return {
+          id,
+          title: title.trim(),
+          app: "",
+          bounds: { x: value("X"), y: value("Y"), width: value("WIDTH"), height: value("HEIGHT") },
+          focused: id === active,
+          minimized: false,
+        };
+      }),
+    );
+    return windows.filter((window): window is DesktopWindow => window !== undefined);
   }
 
   async focusWindow(id: string): Promise<boolean> {

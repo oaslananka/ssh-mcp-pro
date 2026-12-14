@@ -43,8 +43,8 @@ export function windowsKey(key: string): { vk: number } | { char: string } {
   if (named !== undefined) return { vk: named };
   const fn = /^f(\d{1,2})$/u.exec(key);
   if (fn) return { vk: 0x6f + Number(fn[1]) };
-  if (/^[a-z]$/u.test(key)) return { vk: key.toUpperCase().charCodeAt(0) };
-  if (/^\d$/u.test(key)) return { vk: key.charCodeAt(0) };
+  if (/^[a-z]$/u.test(key)) return { vk: key.toUpperCase().codePointAt(0) ?? 0 };
+  if (/^\d$/u.test(key)) return { vk: key.codePointAt(0) ?? 0 };
   return { char: key };
 }
 
@@ -58,12 +58,17 @@ const BOOTSTRAP = [
   "while ($null -ne ($line = [Console]::In.ReadLine())) { [Console]::Out.WriteLine([SshMcpDesktop]::Handle($line)); [Console]::Out.Flush() }",
 ].join("\n");
 
+const escapeUnit = (unit: number) => String.raw`\u` + unit.toString(16).padStart(4, "0");
+
 /** JSON with every non-ASCII character escaped, so stdin encoding never matters. */
-function asciiJson(value: unknown): string {
-  return JSON.stringify(value).replaceAll(
-    /[\u007f-\uffff]/gu,
-    (char) => String.raw`\u` + char.charCodeAt(0).toString(16).padStart(4, "0"),
-  );
+export function asciiJson(value: unknown): string {
+  return JSON.stringify(value).replaceAll(/[^\u0000-\u007e]/gu, (char) => {
+    const point = char.codePointAt(0) ?? 0;
+    if (point <= 0xffff) return escapeUnit(point);
+    // Astral characters become a UTF-16 surrogate pair, as JSON requires.
+    const offset = point - 0x10000;
+    return escapeUnit(0xd800 + (offset >> 10)) + escapeUnit(0xdc00 + (offset & 0x3ff));
+  });
 }
 
 interface Pending {
@@ -119,7 +124,7 @@ class PowerShellDesktopHost {
         reject(
           desktopUnavailable(
             "The Windows desktop helper exited. PowerShell Add-Type may be blocked by device policy" +
-              (stderr.includes("Language") ? " (Constrained Language Mode)" : "") +
+              (/language mode/iu.test(stderr) ? " (Constrained Language Mode)" : "") +
               ".",
           ),
         );
@@ -258,7 +263,7 @@ export class WindowsDesktopBackend implements DesktopBackend {
     modifiers: ModifierKey[],
   ) {
     await this.host.call("scroll", {
-      ...(at ?? {}),
+      ...at,
       dx,
       dy,
       mods: modifiers.map((m) => MODIFIER_VK[m]),

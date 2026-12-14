@@ -264,7 +264,7 @@ export const DESKTOP_TOOL_DESCRIPTORS: Record<DesktopToolName, DesktopDescriptor
           type: "string",
           minLength: 1,
           maxLength: 64,
-          pattern: "^\\S+$",
+          pattern: String.raw`^\S+$`,
         },
         repeat: { type: "integer", minimum: 1, maximum: 50, default: 1 },
         screenshot_after: screenshotAfter,
