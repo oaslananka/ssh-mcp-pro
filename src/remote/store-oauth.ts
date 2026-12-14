@@ -1,14 +1,36 @@
 import type { DatabaseSync } from "node:sqlite";
-import { randomUUID } from "node:crypto";
 import type { OAuthAuthorizationCode, OAuthRefreshTokenRecord, OAuthClient } from "./types.js";
 import { parseJson, rowString, optionalRowString, tokenUseConflict } from "./store-row-values.js";
 import {
   completeOAuthDeviceGrantChange,
+  createOAuthDeviceConnection,
   isOAuthConnectionAllDevices,
   isOAuthDeviceGranted,
   listOAuthGrantedDevices,
   readOAuthDeviceGrantRevision,
 } from "./store-oauth-device-grants.js";
+
+export interface OAuthConnectionSummary {
+  id: string;
+  clientId: string;
+  clientName: string;
+  status: string;
+  createdAt: string;
+  deviceIds: string[];
+  allDevices: boolean;
+  redirectHosts: string[];
+}
+
+export interface OAuthClientSummary {
+  clientId: string;
+  clientName: string;
+  redirectHosts: string[];
+  registeredAt: string;
+  lastTokenAt: string;
+  activeGrants: number;
+  canRemove: boolean;
+  scopes: string[];
+}
 
 export class RemoteOAuthStore {
   constructor(private readonly db: DatabaseSync) {}
@@ -63,31 +85,7 @@ export class RemoteOAuthStore {
     now: string,
     selection: boolean | "current" = false,
   ): string {
-    const connectionId = "con_" + randomUUID().replaceAll("-", "");
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      this.db
-        .prepare(
-          "INSERT INTO oauth_connections (id, user_id, client_id, status, created_at, all_devices) " +
-            "VALUES (?, ?, ?, 'active', ?, ?)",
-        )
-        .run(connectionId, userId, clientId, now, selection === true ? 1 : 0);
-      if (selection === "current") {
-        // The signed-in owner's current inventory is captured atomically.
-        // Future enrollments are not added to an explicit device grant.
-        this.db
-          .prepare(
-            "INSERT INTO oauth_connection_devices (connection_id, agent_id) " +
-              "SELECT ?, id FROM agents WHERE user_id = ? AND status <> 'revoked'",
-          )
-          .run(connectionId, userId);
-      }
-      this.db.exec("COMMIT");
-      return connectionId;
-    } catch (error) {
-      this.db.exec("ROLLBACK");
-      throw error;
-    }
+    return createOAuthDeviceConnection(this.db, userId, clientId, now, selection);
   }
 
   getOAuthConnection(
@@ -241,16 +239,7 @@ export class RemoteOAuthStore {
     }
   }
 
-  listUserOAuthConnections(userId: string): Array<{
-    id: string;
-    clientId: string;
-    clientName: string;
-    status: string;
-    createdAt: string;
-    deviceIds: string[];
-    allDevices: boolean;
-    redirectHosts: string[];
-  }> {
+  listUserOAuthConnections(userId: string): OAuthConnectionSummary[] {
     const records = this.db
       .prepare(
         "SELECT c.id, c.client_id AS clientId, c.status, c.created_at AS createdAt, " +
@@ -335,19 +324,7 @@ export class RemoteOAuthStore {
   }
 
   /** List only OAuth clients granted by this specific dashboard account. */
-  listUserOAuthClients(
-    userId: string,
-    now: string,
-  ): Array<{
-    clientId: string;
-    clientName: string;
-    redirectHosts: string[];
-    registeredAt: string;
-    lastTokenAt: string;
-    activeGrants: number;
-    canRemove: boolean;
-    scopes: string[];
-  }> {
+  listUserOAuthClients(userId: string, now: string): OAuthClientSummary[] {
     const rows = this.db
       .prepare(
         "SELECT c.client_id AS clientId, c.client_name AS clientName, " +

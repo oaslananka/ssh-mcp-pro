@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { randomUUID } from "node:crypto";
 
 /**
  * Rows `c` (oauth_connections) and `a` (agents) of the same account: the device
@@ -92,4 +93,35 @@ export function completeOAuthDeviceGrantChange(
     "UPDATE oauth_authorization_codes SET used_at = ? " +
       "WHERE user_id = ? AND connection_id IS NULL AND used_at IS NULL",
   ).run(now, userId);
+}
+
+/** Create a connection and its current-device snapshot in one transaction. */
+export function createOAuthDeviceConnection(
+  db: DatabaseSync,
+  userId: string,
+  clientId: string,
+  now: string,
+  selection: boolean | "current",
+): string {
+  const connectionId = "con_" + randomUUID().replaceAll("-", "");
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.prepare(
+      "INSERT INTO oauth_connections (id, user_id, client_id, status, created_at, all_devices) " +
+        "VALUES (?, ?, ?, 'active', ?, ?)",
+    ).run(connectionId, userId, clientId, now, selection === true ? 1 : 0);
+    if (selection === "current") {
+      // The signed-in owner's current inventory is captured atomically.
+      // Future enrollments are not added to an explicit device grant.
+      db.prepare(
+        "INSERT INTO oauth_connection_devices (connection_id, agent_id) " +
+          "SELECT ?, id FROM agents WHERE user_id = ? AND status <> 'revoked'",
+      ).run(connectionId, userId);
+    }
+    db.exec("COMMIT");
+    return connectionId;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 }
