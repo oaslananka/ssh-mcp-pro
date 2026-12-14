@@ -86,13 +86,28 @@ text using `textContent` and discards it on close. **URL query strings are check
 never displayed, saved or transmitted. Cookies, form values and page HTML are
 not collected, and no remote browser commands are possible.**
 
-The extraction function passed a real Chromium synthetic-page test: public
-headings and paragraphs were returned, hidden/form text was omitted and a
-document with a password input was refused. The popup permission-denial and
-tab-change paths are covered by tests. **A real toolbar-granted activeTab
-positive read through the installed popup has not yet been accepted.** This
-local preview does not replace the separate OAuth-bound, time-limited
-sharing controls required by issue #490 and is not store-ready.
+The real Chromium development extension now passes the repeatable
+`pnpm run test:browser-local-read:acceptance` test after
+`pnpm run build:browser-local-read`. Configure
+`BROWSER_ACCEPTANCE_CHROMIUM` with an absolute Chromium-for-Testing
+binary path and optionally `BROWSER_ACCEPTANCE_PLAYWRIGHT` with the
+existing Playwright package location. The browser's own
+`Extensions.triggerAction` API simulates toolbar invocation, granting
+`activeTab` only after the synthetic page finishes loading. Browser
+input events then click the actual popup button, and the extension
+displays public fixture text without hidden content. With the same
+explicit action on a credential-bearing fixture, the extension refuses
+the entire page. A normal user-profile or external debugging port is
+never involved; the test-only `--enable-unsafe-extension-debugging`
+flag is restricted to the disposable sandboxed Chromium process.
+
+The popup permission-denial, stale navigation and sensitive-content
+paths also have unit coverage. The test simulates the browser toolbar
+action; it does not establish a physical human click, Firefox popup
+acceptance, a signed OAuth client connection or remote page sharing.
+This local research preview remains separate from the actual
+time-limited consent and connection policy required by issue #490.
+It is not ready for the extension stores.
 
 ## Consent model
 

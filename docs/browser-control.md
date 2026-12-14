@@ -252,13 +252,38 @@ connection: the signed OAuth grant, locally approved site and tab, active
 document identity, cancellation, revocation and remote result sanitation
 still need integration.
 
-The extraction function has been tested against actual disposable synthetic
-Chromium pages (public content permitted; credential page rejected). Popup
-message handling has unit coverage. A real **toolbar-granted positive
-activeTab read in the installed add-on is not yet verified**. This
-experimental build must not be published or mistaken for the status-only
-Native Messaging add-on; Chromium development IDs are shared and should
-not be installed simultaneously.
+The real **Chromium development add-on** now passes a browser-owned
+temporary `activeTab` acceptance test, not just a stand-alone DOM
+fixture: the browser's CDP `Extensions.triggerAction` simulates the
+toolbar action on a fully loaded synthetic local tab, creates the actual
+MV3 popup, and CDP `Input.dispatchMouseEvent` performs a trusted click
+on its real **Read the selected tab** button. The popup displays the
+approved public text and excludes hidden text. A second, separately
+granted credential-bearing tab is refused. See the repeatable test below.
+
+```powershell
+# Use only a disposable Playwright test browser, never a real-user Chrome profile.
+$env:BROWSER_ACCEPTANCE_CHROMIUM = "C:\path\to\chromium-for-testing\chrome.exe"
+$env:BROWSER_ACCEPTANCE_PLAYWRIGHT = "C:\path\to\playwright\package"
+pnpm run build:browser-local-read
+pnpm run test:browser-local-read:acceptance
+```
+
+The opt-in test harness uses Chromium's
+`--enable-unsafe-extension-debugging` **only in the temporary test
+browser** because the CDP extension-action API requires it. Playwright
+uses a private debugging pipe, keeps Chromium's sandbox enabled, and
+creates no public debugging port or real-user browser profile.
+The environment variables select the test executable and an existing
+Playwright installation; no new runtime dependency is required.
+
+The positive test is a **browser-simulated toolbar interaction**, not
+an observed physical mouse click or a completed remote-AI connection.
+Firefox's true installed-popup positive `activeTab` interaction is still
+unverified. This experimental build is separate from the status-only
+Native Messaging add-on, has no AI transmission, and must not be
+published or installed alongside that add-on (the Chromium development
+IDs coincide).
 
 ## Install the local preview
 
