@@ -167,7 +167,7 @@ The production registration, browser install/status/uninstall CLI and signed sto
 - Screenshots and page content are returned to the AI client only. They are
   not written to the action history; the stored record keeps the tool, device,
   time and outcome.
-- Browser action arguments and result bodies (including errors, page URLs and text) are omitted from durable action records; only non-content execution metadata is retained.
+- Browser action arguments and result bodies (including errors, page URLs and text) are omitted from durable action records; only non-content execution metadata is retained. Agent console previews are disabled for browser operations, including when verbose output is explicitly enabled.
 - Read tools are annotated as read-only; click, type and key presses as
   destructive, so AI clients ask for confirmation according to their own
   approval settings.

@@ -12,6 +12,7 @@ import {
   writeSync,
 } from "node:fs";
 import path from "node:path";
+import { isBrowserTool } from "./types.js";
 
 export type AgentActivityLevel = "info" | "ok" | "warn" | "error";
 
@@ -174,7 +175,7 @@ function actionResultFields(
     fields.push("exit=" + result.exit_code);
   }
   fields.push(...safeProcessProgress(action, result));
-  if (action.tool !== "process_read" || result.status !== "ok") {
+  if (!isBrowserTool(action.tool) && (action.tool !== "process_read" || result.status !== "ok")) {
     fields.push(
       "stdout=" + lineCount(result.stdout) + " lines",
       "stderr=" + lineCount(result.stderr) + " lines",
@@ -311,7 +312,9 @@ export class AgentActivityLog {
       "action_finished",
       actionLabel(action) + "  " + actionResultFields(action, result, durationMs).join("  ·  "),
     );
-    this.showResultPreviews(result);
+    // Browser results can contain private page content and URLs. They are
+    // never eligible for the console-only output preview, even in verbose mode.
+    if (!isBrowserTool(action.tool)) this.showResultPreviews(result);
   }
 
   private showResultPreviews(result: AgentResult): void {

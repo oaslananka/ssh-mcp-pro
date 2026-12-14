@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { BROWSER_TOOLS } from "../../src/remote/types.js";
 import {
   AgentActivityLog,
   agentActivityLogPath,
@@ -235,6 +236,51 @@ describe("outbound agent activity diagnostics", () => {
     expect(persisted).not.toContain("ready");
     expect(persisted).not.toContain("topsecret");
     expect(persisted).not.toContain("hunter2");
+  });
+
+  test("never previews browser content, even with opt-in verbose output", () => {
+    const config = testConfigPath();
+    const writes = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    const activity = new AgentActivityLog(config, {
+      detail: "verbose",
+      showCommands: true,
+      showOutput: true,
+    });
+    for (const tool of BROWSER_TOOLS) {
+      const action = {
+        action_id: "act_11223344",
+        tool,
+        args: { text: "fixture-input-private", url: "https://example.test/fixture-private" },
+      };
+      activity.actionStarted(action);
+      activity.actionFinished(
+        action,
+        {
+          status: "ok",
+          stdout: "fixture-page-private",
+          stderr: "fixture-error-private",
+          truncated: false,
+        },
+        50,
+      );
+    }
+    const output = writes.mock.calls.map((call) => String(call[0])).join("");
+    const persisted = readFileSync(agentActivityLogPath(config), "utf8");
+    for (const payload of [
+      "fixture-input-private",
+      "fixture-private",
+      "fixture-page-private",
+      "fixture-error-private",
+      "stdout preview:",
+      "stderr preview:",
+      "stdout=",
+      "stderr=",
+    ]) {
+      expect(output).not.toContain(payload);
+      expect(persisted).not.toContain(payload);
+    }
+    expect(output).toContain("BROWSER_READ_PAGE");
+    expect(readAgentActivity(config)).toHaveLength(BROWSER_TOOLS.length * 2);
   });
 
   test("correlates process reads with a safe short process identifier", () => {
