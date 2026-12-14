@@ -200,7 +200,13 @@ These targets use separate, browser-defined configuration directories:
 The `--check` command makes no changes; `--install` writes only an
 owner-controlled launcher and an exact-ID host manifest under the invoking
 user's browser configuration. The installer refuses existing conflicting
-files, symlinks and system-wide registration. A disposable Linux home
+files, symlinks and system-wide registration. The Linux helper also checks
+the complete directory ancestry before creating registration files, and
+requires the resolved Node executable and local build entry points to be
+owned by the invoking user or root and not writable by other accounts.
+Use a trusted user-owned or administrator-managed Node installation and
+build location; do not weaken filesystem permissions to make the check pass.
+A disposable Linux home
 directory passed both Chrome and Firefox registration tests, including
 repeat installation, private file modes and conflict rejection. The status
 add-on was also installed successfully in a separate disposable Firefox

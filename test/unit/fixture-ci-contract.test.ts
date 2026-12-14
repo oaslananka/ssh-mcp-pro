@@ -169,3 +169,14 @@ test("hosted Windows owner recovery exercises the actual task, single-use reques
   expect(entry).not.toContain("assertNoOtherAgents:");
   expect(entry).not.toContain("consumeRecovery:");
 });
+
+test("Windows native browser bridge and ancestor ACL regressions run on the hosted Windows runner", () => {
+  const workflow = readText(".github/workflows/agent-runtime-config.yml");
+  const job = workflow.slice(workflow.indexOf("  native-windows-proof:"));
+  expect(job).toContain("runs-on: windows-2022");
+  expect(job).toContain(
+    "pnpm exec vitest run --project unit test/unit/agent-browser-local-bridge.test.ts --maxWorkers=1",
+  );
+  expect(workflow.match(/- "test\/unit\/agent-browser-local-bridge\.test\.ts"/gu)).toHaveLength(2);
+  expect(job).not.toContain("continue-on-error:");
+});

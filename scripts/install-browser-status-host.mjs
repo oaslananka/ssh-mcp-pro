@@ -22,6 +22,43 @@ import { fileURLToPath } from "node:url";
 const project = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const modes = new Set(["chromium", "chrome", "chrome-for-testing", "firefox"]);
 
+// A private leaf cannot protect a registration if another local account
+// can replace an ancestor. Walk from the root before any directory creation
+// or file access. Sticky trusted-owner ancestors (e.g. /tmp) are allowed
+// only when the next directory entry itself is owned by a trusted account.
+function assertTrustedDirectory(directory, ownerOnly = false) {
+  const uid = process.getuid?.();
+  if (uid === undefined || resolve(directory) !== directory) {
+    throw new Error("Untrusted native host directory ancestry");
+  }
+  const paths = [directory];
+  while (dirname(paths.at(-1)) !== paths.at(-1)) paths.push(dirname(paths.at(-1)));
+  for (const path of paths.reverse()) {
+    const stat = lstatSync(path);
+    const leaf = path === directory;
+    if (
+      !stat.isDirectory() ||
+      (stat.uid !== uid && stat.uid !== 0) ||
+      (leaf && ownerOnly && stat.uid !== uid) ||
+      ((stat.mode & 0o022) !== 0 && (leaf || (stat.mode & 0o1000) === 0))
+    ) {
+      throw new Error("Untrusted native host directory ancestry");
+    }
+  }
+}
+
+export function assertTrustedNativeFile(file) {
+  assertTrustedDirectory(dirname(file));
+  const stat = lstatSync(file);
+  if (
+    !stat.isFile() ||
+    (stat.uid !== process.getuid() && stat.uid !== 0) ||
+    (stat.mode & 0o022) !== 0
+  ) {
+    throw new Error("Native host source is not a trusted regular file");
+  }
+}
+
 export function privateDirectory(parent, segment) {
   if (
     typeof segment !== "string" ||
@@ -31,6 +68,7 @@ export function privateDirectory(parent, segment) {
   ) {
     throw new Error("Invalid native host directory segment");
   }
+  assertTrustedDirectory(parent, true);
   const path = join(parent, segment);
   if (!lstatSync(path, { throwIfNoEntry: false })) mkdirSync(path, { mode: 0o700 });
   const stat = lstatSync(path);
@@ -46,6 +84,7 @@ export function privateDirectory(parent, segment) {
 }
 
 export function unchangedOrCreate(file, content, mode) {
+  assertTrustedDirectory(dirname(file), true);
   let existing;
   try {
     existing = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -106,13 +145,15 @@ async function main() {
   if (process.platform !== "linux" || process.getuid?.() === undefined || process.getuid() === 0)
     throw new Error("Linux user-only host registration supported");
   const home = realpathSync(homedir());
-  const owner = lstatSync(home);
-  if (!owner.isDirectory() || owner.uid !== process.getuid() || (owner.mode & 0o022) !== 0) {
-    throw new Error("Home must be user-owned and not writable by other users");
-  }
+  assertTrustedDirectory(home, true);
   const node = realpathSync(process.execPath);
-  const source = realpathSync(join(project, "dist/remote/../browser-native-bin.js"));
-  if (!lstatSync(source).isFile()) throw new Error("Build the native host first");
+  assertTrustedNativeFile(node);
+  const build = join(realpathSync(project), "dist");
+  const source = join(build, "browser-native-bin.js");
+  assertTrustedNativeFile(source);
+  // The registration helper is executable code too; reject redirected or
+  // other-writable build paths before importing the local build.
+  assertTrustedNativeFile(join(build, "remote", "browser-native-manifest.js"));
   const { planLinuxBrowserStatusRegistration } =
     await import("../dist/remote/browser-native-manifest.js");
   const r = planLinuxBrowserStatusRegistration(args[0], home, node, source);
@@ -141,8 +182,10 @@ async function main() {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch((error) => {
+  try {
+    await main();
+  } catch (error) {
     console.error(error instanceof Error ? error.message : "Native host registration failed");
     process.exitCode = 1;
-  });
+  }
 }

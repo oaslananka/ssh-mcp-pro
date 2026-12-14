@@ -113,6 +113,33 @@ export async function runChrome(mode, archive, env, io) {
   io.log("Chrome Web Store submission accepted");
 }
 
+function validateAmoUploadState(upload, uploadId) {
+  if (upload?.uuid !== uploadId) {
+    throw new StoreOperationError("AMO returned a different upload identifier");
+  }
+  if (typeof upload.processed !== "boolean") {
+    throw new StoreOperationError("AMO returned an invalid processing state");
+  }
+  if (upload.submitted === true) {
+    throw new StoreOperationError("AMO upload was already submitted");
+  }
+}
+
+function logAmoValidationOutcome(upload, io) {
+  if (upload.valid !== true) {
+    io.log("AMO validation rejected the package; see the developer dashboard for details");
+    throw new StoreOperationError("AMO rejected the package");
+  }
+  const validation = upload.validation;
+  const hasWarnings =
+    validation && Number.isSafeInteger(validation.warnings) && validation.warnings > 0;
+  io.log(
+    hasWarnings
+      ? "AMO validation passed with warnings; see the developer dashboard for details"
+      : "AMO validation passed; see the developer dashboard for details",
+  );
+}
+
 async function amoUpload(archive, channel, env, io) {
   const form = new FormData();
   form.append("upload", new Blob([archive], { type: "application/zip" }), "extension.zip");
@@ -139,15 +166,7 @@ async function amoUpload(archive, channel, env, io) {
   const statusUrl = new URL(`${AMO_API}/addons/upload/`);
   statusUrl.pathname += encodeURIComponent(uploadId) + "/";
   for (let attempt = 0; ; attempt++) {
-    if (upload?.uuid !== uploadId) {
-      throw new StoreOperationError("AMO returned a different upload identifier");
-    }
-    if (typeof upload.processed !== "boolean") {
-      throw new StoreOperationError("AMO returned an invalid processing state");
-    }
-    if (upload.submitted === true) {
-      throw new StoreOperationError("AMO upload was already submitted");
-    }
+    validateAmoUploadState(upload, uploadId);
     if (upload.processed) break;
     if (attempt >= POLL_ATTEMPTS) {
       throw new StoreOperationError("AMO validation did not finish in time");
@@ -164,16 +183,7 @@ async function amoUpload(archive, channel, env, io) {
       )
     ).json();
   }
-  if (upload.valid !== true) {
-    io.log("AMO validation rejected the package; see the developer dashboard for details");
-    throw new StoreOperationError("AMO rejected the package");
-  }
-  const validation = upload.validation;
-  if (validation && Number.isSafeInteger(validation.warnings) && validation.warnings > 0) {
-    io.log("AMO validation passed with warnings; see the developer dashboard for details");
-  } else {
-    io.log("AMO validation passed; see the developer dashboard for details");
-  }
+  logAmoValidationOutcome(upload, io);
   return uploadId;
 }
 
@@ -218,11 +228,9 @@ export async function runFirefox(mode, archive, manifest, env, io) {
   io.log("AMO version submitted for review");
 }
 
-export async function main(
-  argv = process.argv.slice(2),
-  env = process.env,
-  io = { fetch, log: console.log, wait: delay },
-) {
+const DEFAULT_IO = { fetch, log: console.log, wait: delay };
+
+export async function main(argv = process.argv.slice(2), env = process.env, io = DEFAULT_IO) {
   const { store, mode, directory } = parseArguments(argv);
   const { manifest, archive } = storePackage(readPackageDirectory(directory), store);
   io.log(`Prepared browser extension archive: ${archive.length} bytes`);
@@ -231,12 +239,14 @@ export async function main(
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main().catch((error) => {
+  try {
+    await main();
+  } catch (error) {
     console.error(
       error instanceof StoreOperationError
         ? error.message
         : "Store operation failed; check the selected package and store configuration",
     );
     process.exitCode = 1;
-  });
+  }
 }

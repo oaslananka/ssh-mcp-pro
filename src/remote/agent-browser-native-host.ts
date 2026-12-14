@@ -17,7 +17,7 @@ export function validatedNativeCaller(args: readonly string[]): string | undefin
   const origin = "chrome-extension://" + BROWSER_CHROMIUM_DEV_EXTENSION_ID;
   if (
     (args[0] === origin || args[0] === origin + "/") &&
-    (args.length === 1 || /^--parent-window=[0-9]{1,20}$/u.test(args[1] ?? ""))
+    (args.length === 1 || /^--parent-window=\d{1,20}$/u.test(args[1] ?? ""))
   )
     return origin + "/";
   // Firefox: native host manifest path first, add-on ID second.

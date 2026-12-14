@@ -12,7 +12,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const engines = ["chromium", "firefox"];
+const engines = new Set(["chromium", "firefox"]);
 const sourceFiles = ["status.html", "status.css", "status-popup.js", "status-background.js"];
 const fixedDevelopmentId = "ciodlhkncoinpofkfloaehecnmghglgj";
 const firefoxId = "browser-control@ssh-mcp-pro";
@@ -30,14 +30,14 @@ export function statusExtensionId(publicKeyBase64) {
     throw new Error("Expected a public RSA key");
   }
   const hex = createHash("sha256").update(der).digest("hex").slice(0, 32);
-  return [...hex].map((part) => String.fromCharCode(97 + Number.parseInt(part, 16))).join("");
+  return [...hex].map((part) => String.fromCodePoint(97 + Number.parseInt(part, 16))).join("");
 }
 
 export function makeStatusManifest(engine, version, publicKeyBase64) {
-  if (!engines.includes(engine)) throw new Error("Unsupported browser");
+  if (!engines.has(engine)) throw new Error("Unsupported browser");
   if (
     typeof version !== "string" ||
-    !/^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$/u.test(version) ||
+    !/^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})$/u.test(version) ||
     version === "0.0.0" ||
     version.split(".").some((part) => Number(part) > 65535)
   )
