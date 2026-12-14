@@ -130,14 +130,32 @@ async function amoUpload(archive, channel, env, io) {
       "AMO upload",
     )
   ).json();
-  for (let attempt = 0; !upload.processed && attempt < POLL_ATTEMPTS; attempt++) {
-    await io.wait(5_000);
-    if (typeof upload.uuid !== "string" || !/^[A-Za-z0-9-]{1,128}$/u.test(upload.uuid)) {
-      throw new StoreOperationError("AMO returned an invalid upload identifier");
+  const uploadId = upload?.uuid;
+  if (typeof uploadId !== "string" || !/^[A-Za-z0-9-]{1,128}$/u.test(uploadId)) {
+    throw new StoreOperationError("AMO returned an invalid upload identifier");
+  }
+  // Bind every status request and eventual submission to this upload. Never
+  // follow a provider-supplied URL or switch to an ID from a poll response.
+  const statusUrl = new URL(`${AMO_API}/addons/upload/`);
+  statusUrl.pathname += encodeURIComponent(uploadId) + "/";
+  for (let attempt = 0; ; attempt++) {
+    if (upload?.uuid !== uploadId) {
+      throw new StoreOperationError("AMO returned a different upload identifier");
     }
+    if (typeof upload.processed !== "boolean") {
+      throw new StoreOperationError("AMO returned an invalid processing state");
+    }
+    if (upload.submitted === true) {
+      throw new StoreOperationError("AMO upload was already submitted");
+    }
+    if (upload.processed) break;
+    if (attempt >= POLL_ATTEMPTS) {
+      throw new StoreOperationError("AMO validation did not finish in time");
+    }
+    await io.wait(5_000);
     upload = await (
       await requireOk(
-        await io.fetch(`${AMO_API}/addons/upload/${encodeURIComponent(upload.uuid)}/`, {
+        await io.fetch(statusUrl.href, {
           headers: auth(),
           redirect: "error",
           signal: AbortSignal.timeout(30_000),
@@ -146,21 +164,17 @@ async function amoUpload(archive, channel, env, io) {
       )
     ).json();
   }
-  if (!upload.processed) throw new StoreOperationError("AMO validation did not finish in time");
-  const validation = upload.validation ?? {};
-  const errorCount =
-    Number.isSafeInteger(validation.errors) && validation.errors >= 0 ? validation.errors : 0;
-  const warningCount =
-    Number.isSafeInteger(validation.warnings) && validation.warnings >= 0 ? validation.warnings : 0;
-  io.log(
-    `AMO validation: ${upload.valid === true ? "valid" : "invalid"}, ` +
-      `${errorCount} error(s), ${warningCount} warning(s)`,
-  );
-  if (upload.valid !== true) throw new StoreOperationError("AMO rejected the package");
-  if (typeof upload.uuid !== "string" || !/^[A-Za-z0-9-]{1,128}$/u.test(upload.uuid)) {
-    throw new StoreOperationError("AMO returned an invalid upload identifier");
+  if (upload.valid !== true) {
+    io.log("AMO validation rejected the package; see the developer dashboard for details");
+    throw new StoreOperationError("AMO rejected the package");
   }
-  return upload;
+  const validation = upload.validation;
+  if (validation && Number.isSafeInteger(validation.warnings) && validation.warnings > 0) {
+    io.log("AMO validation passed with warnings; see the developer dashboard for details");
+  } else {
+    io.log("AMO validation passed; see the developer dashboard for details");
+  }
+  return uploadId;
 }
 
 export async function runFirefox(mode, archive, manifest, env, io) {
@@ -183,8 +197,8 @@ export async function runFirefox(mode, archive, manifest, env, io) {
     return;
   }
   requireSubmitEnabled(env);
-  const upload = await amoUpload(archive, "listed", env, io);
-  const body = { upload: upload.uuid };
+  const uploadId = await amoUpload(archive, "listed", env, io);
+  const body = { upload: uploadId };
   if (env.AMO_LICENSE) body.license = env.AMO_LICENSE;
   await (
     await requireOk(

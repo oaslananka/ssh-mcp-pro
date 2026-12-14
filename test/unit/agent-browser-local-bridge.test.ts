@@ -1,4 +1,12 @@
-import { mkdtempSync, writeFileSync, chmodSync, rmSync, existsSync } from "node:fs";
+import {
+  mkdtempSync,
+  writeFileSync,
+  chmodSync,
+  rmSync,
+  existsSync,
+  symlinkSync,
+  linkSync,
+} from "node:fs";
 import { once } from "node:events";
 import { createConnection } from "node:net";
 import { randomBytes } from "node:crypto";
@@ -168,6 +176,38 @@ describe("actual local agent and native-host transport", TIMEOUT, () => {
         () => {},
       ),
     ).rejects.toThrow("Unsupported native browser message");
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "refuses symlink and hard-linked metadata without reading their contents",
+    () => {
+      const file = config();
+      const dir = join(file, "..");
+      const manifest = join(dir, BROWSER_BRIDGE_METADATA);
+      const other = join(dir, "other.json");
+      writeFileSync(other, "{}", { mode: 0o600 });
+      symlinkSync(other, manifest);
+      expect(() => readBrowserBridgeMetadata(file)).toThrow();
+      rmSync(manifest);
+      linkSync(other, manifest);
+      expect(() => readBrowserBridgeMetadata(file)).toThrow();
+    },
+  );
+
+  test("rejects oversized metadata even when the JSON is otherwise valid", () => {
+    const file = config();
+    const manifest = join(file, "..", BROWSER_BRIDGE_METADATA);
+    const id = "a".repeat(24);
+    const endpoint =
+      process.platform === "win32"
+        ? String.raw`\\.\pipe\ssh-mcp-pro-browser-${id}`
+        : join(file, "..", `.browser-${id}.sock`);
+    writeFileSync(
+      manifest,
+      JSON.stringify({ protocol: 1, endpoint, token: "b".repeat(64) }) + " ".repeat(4096),
+      { mode: 0o600 },
+    );
+    expect(() => readBrowserBridgeMetadata(file)).toThrow("Invalid browser bridge metadata");
   });
 
   test.skipIf(process.platform === "win32")(
