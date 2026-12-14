@@ -130,6 +130,12 @@ export function browserBridgePermitted(
   }
 }
 
+function requireAvailableBridgeSlot(manifestPath: string): void {
+  if (lstatSync(manifestPath, { throwIfNoEntry: false })) {
+    throw new Error("Browser bridge is already registered");
+  }
+}
+
 /** Only start after verifying the remote agent.ready proof. */
 export async function startBrowserLocalBridge(configFile: string): Promise<BrowserLocalBridge> {
   const directory = privateConfigDirectory(configFile);
@@ -137,13 +143,11 @@ export async function startBrowserLocalBridge(configFile: string): Promise<Brows
   const id = randomBytes(12).toString("hex");
   const endpoint =
     process.platform === "win32"
-      ? `\\\\.\\pipe\\ssh-mcp-pro-browser-${id}`
+      ? String.raw`\\.\pipe\ssh-mcp-pro-browser-${id}`
       : join(directory, `.browser-${id}.sock`);
   const manifestPath = join(directory, BROWSER_BRIDGE_METADATA);
   // Never replace another running agent's bridge manifest.
-  if (lstatSync(manifestPath, { throwIfNoEntry: false })) {
-    throw new Error("Browser bridge is already registered");
-  }
+  requireAvailableBridgeSlot(manifestPath);
   let active = true;
   const sockets = new Set<Socket>();
   const server: Server = createServer((socket) => {

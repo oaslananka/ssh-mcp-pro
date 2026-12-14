@@ -10,7 +10,7 @@ import type { AgentPolicy } from "./types.js";
 export class AgentBrowserRuntime {
   private bridge: BrowserLocalBridge | undefined;
   private pending: Promise<void> | undefined;
-  private retired: Promise<void>[] = [];
+  private readonly retired: Promise<void>[] = [];
   private epoch = 0;
   private connected = false;
 
