@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.24.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.23.1...ssh-mcp-pro-v1.24.0) (2026-12-14)
+
+
+### Features
+
+* opt-in desktop control, account-gated shell tools and OAuth CIMD support ([#486](https://github.com/oaslananka/ssh-mcp-pro/issues/486)) ([dd5dee1](https://github.com/oaslananka/ssh-mcp-pro/commit/dd5dee154203de0709c1e21a94194a6a76a86548))
+
 ## [1.23.1](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.23.0...ssh-mcp-pro-v1.23.1) (2026-12-07)
 
 
