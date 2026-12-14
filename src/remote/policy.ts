@@ -1,6 +1,7 @@
 import path from "node:path";
 import {
-  REMOTE_CAPABILITIES,
+  CORE_CAPABILITIES,
+  OPT_IN_CAPABILITIES,
   type AgentPolicy,
   type AgentProfileName,
   type CapabilityPolicy,
@@ -10,11 +11,28 @@ type AgentPolicyPatch = Partial<Omit<AgentPolicy, "capabilities">> & {
   capabilities?: Partial<CapabilityPolicy>;
 };
 
-function allCapabilities(value: boolean) {
-  return Object.fromEntries(REMOTE_CAPABILITIES.map((capability) => [capability, value])) as Record<
-    (typeof REMOTE_CAPABILITIES)[number],
-    boolean
-  >;
+function allCapabilities(value: boolean): CapabilityPolicy {
+  return Object.fromEntries(
+    CORE_CAPABILITIES.map((capability) => [capability, value]),
+  ) as CapabilityPolicy;
+}
+
+/**
+ * Keep opt-in capabilities only when explicitly enabled. A disabled opt-in key
+ * is omitted so the canonical policy (signature and digest) stays identical
+ * for agents that predate the capability.
+ */
+export function normalizeCapabilityPolicy(
+  capabilities: Partial<Record<string, unknown>>,
+): CapabilityPolicy {
+  const normalized = allCapabilities(false);
+  for (const capability of CORE_CAPABILITIES) {
+    normalized[capability] = capabilities[capability] === true;
+  }
+  for (const capability of OPT_IN_CAPABILITIES) {
+    if (capabilities[capability] === true) normalized[capability] = true;
+  }
+  return normalized;
 }
 
 export function createAgentPolicy(profile: AgentProfileName = "read-only"): AgentPolicy {
@@ -42,7 +60,8 @@ export function createAgentPolicy(profile: AgentProfileName = "read-only"): Agen
   }
 
   if (profile === "full-admin") {
-    for (const capability of REMOTE_CAPABILITIES) {
+    // Opt-in capabilities such as desktop control are never implied by a profile.
+    for (const capability of CORE_CAPABILITIES) {
       base[capability] = true;
     }
     allowServices = ["*"];
@@ -70,10 +89,10 @@ export function mergeCustomPolicy(policy: AgentPolicyPatch): AgentPolicy {
     ...base,
     ...policy,
     profile: policy.profile ?? "custom",
-    capabilities: {
+    capabilities: normalizeCapabilityPolicy({
       ...base.capabilities,
       ...policy.capabilities,
-    },
+    }),
     allowPaths: policy.allowPaths ?? base.allowPaths,
     denyPaths: policy.denyPaths ?? base.denyPaths,
     allowServices: policy.allowServices ?? base.allowServices,

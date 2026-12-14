@@ -1,4 +1,5 @@
-import type { RemoteToolName } from "./types.js";
+import type { ActionResultEnvelope, RemoteToolName } from "./types.js";
+import { isDesktopTool } from "./types.js";
 
 /** Keep managed process command and stdin payloads out of durable action metadata. */
 export function safeStoredActionArgs(
@@ -9,5 +10,23 @@ export function safeStoredActionArgs(
   if (tool === "process_input") return { ...args, input: "[redacted]" };
   if (tool === "file_content_search") return { ...args, query: "[redacted]" };
   if (tool === "file_write" && "content" in args) return { ...args, content: "[redacted]" };
+  if (tool === "desktop_type_text" && "text" in args) return { ...args, text: "[redacted]" };
   return args;
+}
+
+/** Screen images and typed text never enter durable action records. */
+export function safeStoredActionResult(
+  tool: RemoteToolName,
+  result: ActionResultEnvelope,
+): ActionResultEnvelope {
+  if (!isDesktopTool(tool) || result.stdout === undefined) return result;
+  let summary = "[desktop result omitted]";
+  try {
+    const parsed = JSON.parse(result.stdout) as Record<string, unknown>;
+    delete parsed.image;
+    summary = JSON.stringify(parsed);
+  } catch {
+    // Keep the generic placeholder.
+  }
+  return { ...result, stdout: summary };
 }

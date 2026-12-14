@@ -121,6 +121,26 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
       }
     }
 
+    async function changeDesktopAccess(id, level) {
+      deviceNotice = '';
+      try {
+        const res = await fetch('/api/dashboard/devices/' + encodeURIComponent(id), {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', 'X-SSH-MCP-Dashboard': '1' },
+          body: JSON.stringify({ desktop: level })
+        });
+        if (!res.ok) throw new Error('Request failed (HTTP ' + res.status + ').');
+        const detail = await res.json();
+        const desktop = detail.device && detail.device.desktop;
+        const confirmed = detail.device?.id === id && desktop && (level === 'control' ? desktop.control : level === 'view' ? desktop.view && !desktop.control : !desktop.view);
+        if (!confirmed) throw new Error('The server did not confirm the change.');
+        deviceNotice = level === 'off' ? 'Desktop access turned off.' : level === 'view' ? 'Your AI can now see this device’s screen.' : 'Your AI can now see and control this device’s desktop.';
+      } catch (e) {
+        deviceNotice = 'Could not confirm the desktop access change. ' + e.message;
+      }
+      await loadDevices();
+    }
+
     async function changePolicy(id, profile) {
       deviceNotice = '';
       try {

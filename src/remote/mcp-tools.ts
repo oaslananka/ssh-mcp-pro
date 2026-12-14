@@ -2,16 +2,19 @@ import type { RemoteCapability, RemotePrincipal, RemoteToolName } from "./types.
 import { REMOTE_TOOLS, TOOL_CAPABILITY_MAP } from "./types.js";
 import { buildRemoteToolAnnotations, type ToolAnnotations } from "./mcp-tool-annotations.js";
 import { DEVICE_OVERVIEW_RESOURCE_URI } from "./device-overview-app.js";
+import { DESKTOP_VIEWER_RESOURCE_URI } from "./desktop-viewer-app.js";
+import { DESKTOP_OUTPUT_SCHEMAS, DESKTOP_TOOL_DESCRIPTORS } from "./mcp-tools-desktop.js";
 export { type ToolAnnotations } from "./mcp-tool-annotations.js";
 
 interface RemoteToolDescriptor {
   name: RemoteToolName;
+  title: string;
   description: string;
   capability: RemoteCapability;
   inputSchema: Record<string, unknown>;
   outputSchema: Record<string, unknown>;
   annotations?: ToolAnnotations;
-  _meta?: { ui: { resourceUri: string; visibility: string[] } };
+  _meta?: Record<string, unknown>;
 }
 
 const agentSelector = {
@@ -42,6 +45,7 @@ const SYNTHETIC_OUTPUT_PROPERTIES = {
 };
 
 const REMOTE_OUTPUT_SCHEMAS: Partial<Record<RemoteToolName, Record<string, unknown>>> = {
+  ...DESKTOP_OUTPUT_SCHEMAS,
   list_hosts: {
     type: "object",
     properties: {
@@ -509,7 +513,35 @@ const descriptors: Record<
       additionalProperties: false,
     },
   },
+  ...DESKTOP_TOOL_DESCRIPTORS,
 };
+
+/** MCP Apps views rendered by hosts that support the io.modelcontextprotocol/ui extension. */
+const TOOL_UI_RESOURCES: Partial<Record<RemoteToolName, string>> = {
+  list_agents: DEVICE_OVERVIEW_RESOURCE_URI,
+  desktop_screenshot: DESKTOP_VIEWER_RESOURCE_URI,
+};
+
+/** Short host progress labels (ChatGPT shows them while a call runs; others ignore them). */
+const TOOL_INVOCATION_LABELS: Partial<Record<RemoteToolName, [string, string]>> = {
+  list_agents: ["Checking your devices…", "Devices checked"],
+  desktop_screenshot: ["Capturing the screen…", "Screen captured"],
+  desktop_click: ["Clicking…", "Clicked"],
+  desktop_type_text: ["Typing…", "Typed"],
+  desktop_press_keys: ["Pressing keys…", "Keys pressed"],
+};
+
+function toolMeta(name: RemoteToolName): Record<string, unknown> | undefined {
+  const resourceUri = TOOL_UI_RESOURCES[name];
+  const labels = TOOL_INVOCATION_LABELS[name];
+  if (!resourceUri && !labels) return undefined;
+  return {
+    ...(resourceUri ? { ui: { resourceUri, visibility: ["model", "app"] } } : {}),
+    ...(labels
+      ? { "openai/toolInvocation/invoking": labels[0], "openai/toolInvocation/invoked": labels[1] }
+      : {}),
+  };
+}
 
 // Existing signed Docker actions remain dispatchable for v1.x clients. New clients
 // discover generic shell/process operations instead of product-specific shortcuts.
@@ -543,18 +575,14 @@ export function listRemoteToolDescriptors(
       (name !== "file_replace" || allowed.has("files.read")),
   ).map((name) => {
     const { title, ...descriptor } = descriptors[name];
+    const meta = toolMeta(name);
     return {
       name,
+      title,
       capability: TOOL_CAPABILITY_MAP[name],
       outputSchema: REMOTE_OUTPUT_SCHEMAS[name] ?? ACTION_OUTPUT_SCHEMA,
       annotations: buildRemoteToolAnnotations(name, title),
-      ...(name === "list_agents"
-        ? {
-            _meta: {
-              ui: { resourceUri: DEVICE_OVERVIEW_RESOURCE_URI, visibility: ["model", "app"] },
-            },
-          }
-        : {}),
+      ...(meta ? { _meta: meta } : {}),
       ...descriptor,
     };
   });

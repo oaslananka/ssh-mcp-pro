@@ -316,8 +316,9 @@ describe("remote-agent MCP real HTTP authorization boundary", () => {
           token,
         );
         expect(foreign.status).toBe(200);
-        expect(foreign.body.error).toMatchObject({
-          data: { code: "AGENT_NOT_FOUND" },
+        expect(foreign.body.result).toMatchObject({
+          isError: true,
+          structuredContent: { error: { code: "AGENT_NOT_FOUND" } },
         });
       }
       expect(harness.controlPlane.store.getAgent(other.agentId)?.status).toBe("offline");
@@ -335,6 +336,8 @@ describe("remote-agent MCP real HTTP authorization boundary", () => {
     ).tools.find((t) => t.name === "list_agents");
     expect(tool?._meta).toEqual({
       ui: { resourceUri: DEVICE_OVERVIEW_RESOURCE_URI, visibility: ["model", "app"] },
+      "openai/toolInvocation/invoking": expect.any(String),
+      "openai/toolInvocation/invoked": expect.any(String),
     });
 
     const resources = await invoke(harness, "resources/list", {}, readToken);

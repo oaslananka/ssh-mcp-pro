@@ -19,7 +19,9 @@ import {
   writeAuthorizedFileAtomic,
   replaceAuthorizedText,
 } from "./safe-file.js";
-import { TOOL_CAPABILITY_MAP } from "./types.js";
+import { TOOL_CAPABILITY_MAP, isDesktopTool } from "./types.js";
+import { createDesktopController } from "./agent-desktop-backends.js";
+import type { DesktopController } from "./agent-desktop.js";
 import type {
   ActionRequestEnvelope,
   ActionResultEnvelope,
@@ -100,8 +102,12 @@ function managedResult(value: unknown): ExecResult {
   return { exitCode: 0, stdout: JSON.stringify(value), stderr: "", truncated: false };
 }
 
+/** Desktop results carry one image; stay below the 1 MiB agent WebSocket frame. */
+const MAX_DESKTOP_RESULT_BYTES = 950_000;
+
 export class AgentExecutor {
   private readonly processes = new ManagedProcessRegistry();
+  private desktop: DesktopController | undefined;
 
   constructor(
     private policy: AgentPolicy,
@@ -114,6 +120,10 @@ export class AgentExecutor {
 
   updatePolicy(policy: AgentPolicy): void {
     if (!policy.capabilities["shell.exec"]) this.processes.stopAll();
+    if (!policy.capabilities["desktop.view"] && !policy.capabilities["desktop.control"]) {
+      this.desktop?.dispose();
+      this.desktop = undefined;
+    }
     this.policy = policy;
   }
 
@@ -123,6 +133,8 @@ export class AgentExecutor {
 
   dispose(): void {
     this.processes.dispose();
+    this.desktop?.dispose();
+    this.desktop = undefined;
   }
 
   async execute(action: ActionRequestEnvelope): Promise<ActionResultEnvelope> {
@@ -187,6 +199,16 @@ export class AgentExecutor {
       throw Object.assign(new Error(`Capability ${requiredCapability} is not enabled`), {
         code: "CAPABILITY_DENIED" as const,
       });
+    }
+    if (isDesktopTool(action.tool)) {
+      this.desktop ??= createDesktopController();
+      const stdout = JSON.stringify(await this.desktop.execute(action.tool, action.args));
+      if (Buffer.byteLength(stdout, "utf8") > MAX_DESKTOP_RESULT_BYTES) {
+        throw Object.assign(new Error("Desktop result exceeds the transfer limit"), {
+          code: "OUTPUT_TRUNCATED" as const,
+        });
+      }
+      return { exitCode: 0, stdout, stderr: "", truncated: false };
     }
     const timeoutSeconds = Math.min(
       Number(action.args.timeout_seconds ?? this.policy.maxActionTimeoutSeconds),

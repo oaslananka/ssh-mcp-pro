@@ -180,9 +180,14 @@ control which of those device operations a connected AI client may request.
 Dedicated Docker MCP tools are no longer advertised to newly connecting
 clients. Previously authorized clients may still use the legacy Docker tool
 names during the compatibility period; new users can call an installed
-application's own CLI through the generic shell instead. This does **not**
-provide GUI screen, mouse, keyboard or browser interaction: those require
-desktop-session integration and OS accessibility/screen permissions.
+application's own CLI through the generic shell instead.
+
+- **See and use the desktop:** `desktop_screenshot`, `desktop_list_windows`,
+  `desktop_click`, `desktop_type_text`, `desktop_press_keys` and related tools
+  operate the signed-in user's screen, mouse and keyboard on Windows, macOS
+  and Linux. Desktop access is off by default and is enabled per device in the
+  dashboard (**View screen** or **View and control**), separately from the
+  permission profile. See [Desktop control](docs/desktop-control.md).
 
 ## Configuration
 

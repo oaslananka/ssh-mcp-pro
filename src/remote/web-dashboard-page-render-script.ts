@@ -116,9 +116,16 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
             <article class="device-entry">
               <details class="device-controls"><summary class="device-row">
                 <span class="device-info">
-                  <span class="device-icon" aria-hidden="true">\${dev.host_metadata?.platform === 'win32' ? '▣' : dev.host_metadata?.platform === 'darwin' ? '⌘' : '⌁'}</span>
+                  <span class="device-icon" aria-hidden="true">\${dev.host_metadata?.platform === 'win32' ? '⊞' : dev.host_metadata?.platform === 'darwin' ? '⌘' : '⌁'}</span>
                   <span class="device-ident"><span class="device-name">\${escapeHtml(dev.alias)}</span>
-                  <span class="device-meta">\${escapeHtml(dev.host_metadata?.os || dev.host_metadata?.platform || 'Computer')} · \${escapeHtml(dev.host_metadata?.hostname || 'Device')} · \${escapeHtml(dev.profile)}</span><span class="device-meta">Agent: \${escapeHtml(dev.agent_version && dev.agent_version !== 'unknown' ? dev.agent_version : 'Not reported')} · Server: \${escapeHtml(dev.server_version || 'Not reported')} \${dev.agent_update_status === 'older_than_server' ? '· Older than server — update recommended' : dev.agent_update_status === 'unknown' ? '· Confirm local version' : ''}</span><span class="device-meta">Configured policy v\${escapeHtml(dev.policy_version ?? '—')} · \${dev.policy_application_state === 'applied' ? 'Verified applied v' + escapeHtml(dev.applied_policy_version) : dev.policy_application_state === 'pending' ? 'Not yet verified (last reported v' + escapeHtml(dev.applied_policy_version ?? '—') + ') — check agent logs' : dev.status === 'revoked' ? 'Application unknown (access revoked)' : dev.isLiveConnected ? 'Application unknown — update agent or check logs' : 'Application unknown — reconnect device'}</span><span class="device-meta">AI access: \${Array.isArray(dev.aiConnections) && dev.aiConnections.length ? escapeHtml(dev.aiConnections.map(c => c.name).join(', ')) : 'No explicitly shared AI connections'}\${strictVisibilityEnabled ? '' : ' · Legacy connections may still have access'}</span></span>
+                  <span class="device-chips">
+                    <span class="device-chip">\${escapeHtml(({ win32: 'Windows', darwin: 'macOS', linux: 'Linux', freebsd: 'FreeBSD' })[dev.host_metadata?.platform] || dev.host_metadata?.os || 'Computer')}</span>
+                    <span class="device-chip">\${escapeHtml(dev.profile === 'full-admin' ? 'Full admin' : dev.profile === 'operations' ? 'Operations' : dev.profile === 'read-only' ? 'Read only' : dev.profile)}</span>
+                    \${dev.desktop?.control ? '<span class="device-chip chip-accent">Desktop control</span>' : dev.desktop?.view ? '<span class="device-chip chip-accent">Desktop view</span>' : ''}
+                    \${dev.agent_update_status === 'older_than_server' ? '<span class="device-chip chip-warn">Update recommended</span>' : ''}
+                    \${dev.policy_application_state === 'pending' ? '<span class="device-chip chip-warn">Policy not yet applied</span>' : ''}
+                  </span>
+                  <span class="device-meta">\${escapeHtml(dev.host_metadata?.hostname || 'Device')} · AI access: \${Array.isArray(dev.aiConnections) && dev.aiConnections.length ? escapeHtml(dev.aiConnections.map(c => c.name).join(', ')) : 'No explicitly shared AI connections'}\${strictVisibilityEnabled ? '' : ' · Legacy connections may still have access'}</span></span>
                 </span>
                 <span class="device-row-status"><span class="status-pill \${dev.isLiveConnected ? 'online' : dev.status === 'revoked' ? 'revoked' : dev.status === 'pending' ? 'pending' : 'offline'}"><span aria-hidden="true"></span>\${dev.isLiveConnected ? 'Online' : dev.status === 'revoked' ? 'Access revoked' : dev.status === 'pending' ? 'Awaiting setup' : 'Offline'}</span>
                   <span class="device-manage-label">Manage device <span aria-hidden="true">⌄</span></span>
@@ -128,6 +135,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                       <h3>Advanced device controls</h3>
                       <p><a href="https://github.com/oaslananka/ssh-mcp-pro/releases/latest" target="_blank" rel="noopener noreferrer">Check agent releases</a></p>
                       <p>Permission changes affect what this device can do. You can revoke or remove it at any time.</p>
+                      <p class="device-technical-meta">Agent \${escapeHtml(dev.agent_version && dev.agent_version !== 'unknown' ? dev.agent_version : 'version not reported')} · Server \${escapeHtml(dev.server_version || 'not reported')} · Configured policy v\${escapeHtml(dev.policy_version ?? '—')} · \${dev.policy_application_state === 'applied' ? 'Verified applied v' + escapeHtml(dev.applied_policy_version) : dev.policy_application_state === 'pending' ? 'Not yet verified (last reported v' + escapeHtml(dev.applied_policy_version ?? '—') + ') — check agent logs' : dev.status === 'revoked' ? 'Application unknown (access revoked)' : dev.isLiveConnected ? 'Application unknown — update agent or check logs' : 'Application unknown — reconnect device'}</p>
                       <p class="device-technical-meta">Host: \${escapeHtml(dev.host_metadata?.hostname || 'Not reported')} · OS: \${escapeHtml(dev.host_metadata?.os || 'Not reported')} · Architecture: \${escapeHtml(dev.host_metadata?.arch || 'Not reported')} · Platform: \${escapeHtml(dev.host_metadata?.platform || 'Not reported')}</p>
                       <label for="profile-\${escapeHtml(dev.id)}">Permission profile</label>
                       <select id="profile-\${escapeHtml(dev.id)}" aria-label="Policy for \${escapeHtml(dev.alias)}" class="btn btn-outline btn-sm" onchange="changePolicy(this.dataset.deviceId, this.value)" data-device-id="\${escapeHtml(dev.id)}" \${dev.status === 'revoked' ? 'disabled' : ''}>
@@ -135,6 +143,13 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                         <option value="operations" \${dev.profile === 'operations' ? 'selected' : ''}>Operations</option>
                         <option value="full-admin" \${dev.profile === 'full-admin' ? 'selected' : ''}>Full admin</option>
                       </select>
+                      <label for="desktop-\${escapeHtml(dev.id)}">Desktop access</label>
+                      <select id="desktop-\${escapeHtml(dev.id)}" aria-label="Desktop access for \${escapeHtml(dev.alias)}" aria-describedby="desktop-help-\${escapeHtml(dev.id)}" class="btn btn-outline btn-sm" onchange="changeDesktopAccess(this.dataset.deviceId, this.value)" data-device-id="\${escapeHtml(dev.id)}" \${dev.status === 'revoked' || !dev.desktop?.supported ? 'disabled' : ''}>
+                        <option value="off" \${!dev.desktop?.view ? 'selected' : ''}>Off</option>
+                        <option value="view" \${dev.desktop?.view && !dev.desktop?.control ? 'selected' : ''}>View screen</option>
+                        <option value="control" \${dev.desktop?.control ? 'selected' : ''}>View and control (mouse and keyboard)</option>
+                      </select>
+                      <p class="device-desktop-help" id="desktop-help-\${escapeHtml(dev.id)}">\${dev.desktop?.supported ? 'Lets your AI see this screen and, with control, click and type as you. The device owner can switch it off locally with SSH_MCP_AGENT_DESKTOP=off.' : 'Update the agent on this device to enable desktop access.'}</p>
                       <div class="device-control-actions"><button class="btn btn-outline btn-sm" type="button" onclick="revokeDevice(this.dataset.deviceId)" data-device-id="\${escapeHtml(dev.id)}" \${dev.status === 'revoked' ? 'disabled' : ''}>\${dev.status === 'revoked' ? 'Revoked' : 'Revoke access'}</button>
                       <button class="btn btn-danger btn-sm" type="button" onclick="removeDevice(this.dataset.deviceId)" data-device-id="\${escapeHtml(dev.id)}">Remove device</button></div>
                     </div>

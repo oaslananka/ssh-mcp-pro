@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { dashboardPolicyInput } from "./desktop-support.js";
 import type { JwtKeyPair } from "./crypto.js";
 import { addNoStore, readJson, safeError } from "./http-util.js";
 import type { OAuthHandler } from "./oauth-handler.js";
@@ -424,7 +425,11 @@ export class WebDashboardHandler {
     const owned = this.findOwnedDashboardDevice(req, res, pathname);
     if (!owned) return;
     const body = await readJson(req);
-    const updated = this.deps.updateAgentPolicy(owned.principal, owned.agent, body.policy);
+    const updated = this.deps.updateAgentPolicy(
+      owned.principal,
+      owned.agent,
+      dashboardPolicyInput(owned.agent, body),
+    );
     jsonResponse(res, 200, { device: this.deps.agentHandler.describeAgent(updated) }, addNoStore());
   }
 

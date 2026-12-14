@@ -500,9 +500,13 @@ describe("remote control plane and outbound agent flow", () => {
         }),
         expectedStatus: 200,
       });
-      // Policy denials are reported as JSON-RPC errors (HTTP 200) so MCP clients
-      // surface a tool error instead of breaking the transport stream.
-      expect(deniedShell.result).toBeUndefined();
+      // Policy denials are tool results with isError (HTTP 200), so the model can
+      // read the stable code instead of a generic transport error.
+      expect(deniedShell.error).toBeUndefined();
+      expect(deniedShell.result).toMatchObject({
+        isError: true,
+        structuredContent: { error: { code: "CAPABILITY_DENIED" } },
+      });
       expect(JSON.stringify(deniedShell)).toContain("CAPABILITY_DENIED");
 
       const policyChange = await jsonFetch(`${baseUrl}/api/agents/${agentId}/policy`, {
@@ -579,8 +583,9 @@ describe("remote control plane and outbound agent flow", () => {
         }),
         expectedStatus: 200,
       });
-      // Revoked-agent calls are reported as JSON-RPC errors (HTTP 200) too.
-      expect(revokedResult.result).toBeUndefined();
+      // Revoked-agent calls are isError tool results (HTTP 200) too.
+      expect(revokedResult.error).toBeUndefined();
+      expect(revokedResult.result).toMatchObject({ isError: true });
       expect(JSON.stringify(revokedResult)).toContain("AGENT_NOT_FOUND");
     } finally {
       controlPlane.close();
@@ -1125,7 +1130,8 @@ describe("remote control plane and outbound agent flow", () => {
         }),
         expectedStatus: 200,
       });
-      expect(denied).toHaveProperty("error");
+      expect(denied.result).toMatchObject({ isError: true });
+      expect(JSON.stringify(denied)).not.toContain("node --version");
     } finally {
       await Promise.all(clients.map((client) => client.close()));
       controlPlane.close();
@@ -1212,7 +1218,9 @@ describe("remote control plane and outbound agent flow", () => {
             }),
             expectedStatus: 200,
           });
-          expect(result).toMatchObject({ error: { data: { code: "ACTION_OUTCOME_UNKNOWN" } } });
+          expect(result).toMatchObject({
+            result: { isError: true, structuredContent: { code: "ACTION_OUTCOME_UNKNOWN" } },
+          });
         }
         expect(JSON.stringify(result)).toContain("outcome is unknown");
         expect(JSON.stringify(result)).toContain("do not automatically replay");

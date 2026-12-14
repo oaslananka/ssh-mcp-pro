@@ -213,7 +213,7 @@ ${AI_CLIENT_STYLES}</style>
               <div><p class="eyebrow">\${activeTab === 'ai-clients' ? 'AI ACCESS · YOUR CONTROL' : 'YOUR DEVICES · YOUR CONTROL'}</p><h1>\${escapeHtml(pageMeta.title)}</h1><p>\${escapeHtml(pageMeta.description)}</p></div>
               \${activeTab === 'ai-clients' ? '' : activeTab !== 'add-device' ? '<button class="btn btn-primary" type="button" onclick="switchTab(\\'add-device\\')"><span aria-hidden="true">+</span> Add a device</button>' : '<button class="btn btn-outline" type="button" onclick="switchTab(\\'devices\\')">Back to devices</button>'}
             </div>
-            \${activeTab === 'devices' ? \`
+            \${activeTab === 'devices' && !(devicesLoaded && !devicesError && total === 0) ? \`
               <section class="connection-summary" aria-label="Connection overview">
                 <div class="connection-summary-primary"><span class="summary-pulse" aria-hidden="true"></span><div>
                   <strong>\${devicesError ? 'Device status unavailable' : !devicesLoaded ? 'Checking your devices…' : online > 0 ? "You're ready to work" : total > 0 && revoked === total ? 'Access is revoked for all devices' : pending > 0 ? 'Device setup is incomplete' : total > 0 ? 'Your devices are offline' : 'Connect your first device'}</strong>

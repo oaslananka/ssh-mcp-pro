@@ -5,8 +5,10 @@
  *
  * https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx
  */
+import { MCP_APP_BASE_CSS, MCP_APP_MIME } from "./mcp-app-shared.js";
+
 export const DEVICE_OVERVIEW_RESOURCE_URI = "ui://ssh-mcp-pro/device-overview.html";
-export const DEVICE_OVERVIEW_MIME = "text/html;profile=mcp-app";
+export const DEVICE_OVERVIEW_MIME = MCP_APP_MIME;
 
 const DEVICE_OVERVIEW_HTML = `<!doctype html>
 <html lang="en">
@@ -15,47 +17,46 @@ const DEVICE_OVERVIEW_HTML = `<!doctype html>
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>My devices · SSH MCP Pro</title>
-  <style>
-    :root { font: 15px/1.5 system-ui, -apple-system, sans-serif; color-scheme: light dark; }
-    * { box-sizing: border-box; }
-    body { margin: 0; padding: 16px; background: transparent; color: CanvasText; }
-    main { max-width: 620px; margin: auto; border: 1px solid color-mix(in srgb, CanvasText 14%, transparent); border-radius: 16px; padding: 16px; }
-    header, .toolbar, .device { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
-    header { flex-wrap: wrap; }
-    h1 { font-size: 1.1rem; margin: 0; letter-spacing: -.015em; }
-    .sub, .updated, .help { color: GrayText; font-size: .84rem; }
-    .sub { margin: 3px 0 12px; }
-    .toolbar { flex-wrap: wrap; margin: 14px 0 8px; }
-    button { font: inherit; cursor: pointer; border: 1px solid color-mix(in srgb, CanvasText 28%, transparent); background: Canvas; color: CanvasText; padding: 8px 12px; border-radius: 9px; min-height: 40px; }
-    button:focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
-    button:disabled { opacity: .6; cursor: not-allowed; }
-    ul { list-style: none; margin: 8px 0 0; padding: 0; }
-    .device { border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent); padding: 12px 2px; gap: 10px; }
-    .label { font-weight: 600; overflow-wrap: anywhere; }
-    .details { font-size: .82rem; color: GrayText; }
-    .state { flex: none; padding: 3px 9px; border-radius: 999px; border: 1px solid currentColor; text-transform: capitalize; font-size: .8rem; }
-    .online { color: #19835c; } .offline { color: GrayText; } .pending { color: #97620e; } .revoked { color: #b33a38; }
-    #message { min-height: 1.5em; }
-    .empty { padding: 18px 0; color: GrayText; }
-    @media(prefers-color-scheme: dark) { .online {color:#6cdda9} .pending {color:#e6c36e} .revoked {color:#ffa7a1} }
-    @media(max-width:360px) { .device {align-items:flex-start;flex-direction:column} }
+  <style>${MCP_APP_BASE_CSS}
+    body { padding: 12px; }
+    main { max-width: 680px; margin: auto; display: grid; gap: 12px; }
+    header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px; }
+    h1 { font-size: 1.05rem; margin: 0; letter-spacing: -.01em; }
+    .sub { margin: 2px 0 0; }
+    .toolbar { display: flex; gap: 6px; flex-wrap: wrap; }
+    ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+    .device { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 12px 14px;
+      border: 1px solid var(--color-border-secondary); border-radius: var(--border-radius-md);
+      background: var(--color-background-primary); box-shadow: var(--shadow-sm); }
+    .tile { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; font-size: 18px;
+      background: var(--color-background-secondary); border: 1px solid var(--color-border-secondary); }
+    .label { font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
+    .details { font-size: var(--font-text-sm-size); color: var(--color-text-secondary); }
+    .badges { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+    .state, .badge { padding: 2px 10px; border-radius: var(--border-radius-full); font-size: .75rem; font-weight: var(--font-weight-medium);
+      border: 1px solid currentColor; white-space: nowrap; }
+    .badge { color: var(--color-text-info); }
+    .state::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin-right: 6px; vertical-align: middle; }
+    .online { color: var(--color-text-success); } .offline { color: var(--color-text-secondary); }
+    .pending { color: var(--color-text-warning); } .revoked { color: var(--color-text-danger); }
+    #message { min-height: 1.4em; margin: 0; }
+    .updated, .help { margin: 0; }
+    @media (max-width: 380px) { .device { grid-template-columns: auto 1fr; } .badges { grid-column: 1 / -1; justify-content: flex-start; } }
   </style>
 </head>
 <body>
   <main>
     <header>
-      <h1>My devices</h1>
-      <span class="help">Read-only overview</span>
+      <div><h1>My devices</h1><p class="sub muted">Only devices granted to this AI connection are shown.</p></div>
+      <div class="toolbar">
+        <button id="refresh" type="button" disabled>↻ Refresh</button>
+        <button id="dashboard" type="button" disabled>Open dashboard ↗</button>
+      </div>
     </header>
-    <p class="sub">Only devices granted to this AI connection are shown.</p>
-    <div class="toolbar">
-      <button id="refresh" type="button" disabled>Refresh status</button>
-      <button id="dashboard" type="button" disabled>Open dashboard</button>
-    </div>
     <p id="message" role="status" aria-live="polite">Connecting to your AI host…</p>
     <ul id="devices" aria-label="Your devices"></ul>
-    <p id="updated" class="updated"></p>
-    <p class="help">If controls are unavailable, use the text device list or your browser dashboard.</p>
+    <p id="updated" class="updated muted"></p>
+    <p class="help muted">If controls are unavailable, use the text device list or your browser dashboard.</p>
   </main>
   <script>
     (() => {
@@ -87,6 +88,17 @@ const DEVICE_OVERVIEW_HTML = `<!doctype html>
         window.parent.postMessage({ jsonrpc: "2.0", method, params }, "*");
       }
       function setStatus(message) { status.textContent = message; }
+      function applyHostContext(context) {
+        const root = document.documentElement;
+        if (!root || !root.style || !context || typeof context !== "object") return;
+        if (context.theme === "light" || context.theme === "dark") root.dataset.theme = context.theme;
+        const variables = context.styles && context.styles.variables;
+        if (variables && typeof variables === "object") {
+          for (const [name, value] of Object.entries(variables)) {
+            if (/^--[a-z0-9-]+$/.test(name) && typeof value === "string" && value.length < 400) root.style.setProperty(name, value);
+          }
+        }
+      }
       function setRefreshPending(value) {
         refreshing = value;
         refreshButton.disabled = !canRefresh || value;
@@ -125,6 +137,11 @@ const DEVICE_OVERVIEW_HTML = `<!doctype html>
           if (!item || typeof item !== "object") continue;
           const row = document.createElement("li");
           row.className = "device";
+          const tile = document.createElement("span");
+          tile.className = "tile";
+          const platform = item.host_metadata && typeof item.host_metadata.platform === "string" ? item.host_metadata.platform : "";
+          tile.textContent = platform === "win32" ? "⊞" : platform === "darwin" ? "⌘" : platform === "linux" ? "🐧" : "▣";
+          row.append(tile);
           const body = document.createElement("div");
           const label = document.createElement("div");
           label.className = "label";
@@ -133,13 +150,23 @@ const DEVICE_OVERVIEW_HTML = `<!doctype html>
           const details = document.createElement("div");
           details.className = "details";
           const seen = typeof item.last_seen_at === "string" ? Date.parse(item.last_seen_at) : NaN;
-          details.textContent = Number.isFinite(seen) ? "Last seen " + new Date(seen).toLocaleString() : "No recent activity";
+          const os = item.host_metadata && typeof item.host_metadata.os === "string" ? item.host_metadata.os + " · " : "";
+          details.textContent = os + (Number.isFinite(seen) ? "Last seen " + new Date(seen).toLocaleString() : "No recent activity");
           body.append(details);
+          const badges = document.createElement("span");
+          badges.className = "badges";
+          if (item.desktop && item.desktop.control === true) {
+            const badge = document.createElement("span");
+            badge.className = "badge";
+            badge.textContent = "Desktop control";
+            badges.append(badge);
+          }
           const tag = document.createElement("span");
           const state = ["online", "offline", "pending", "revoked"].includes(item.status) ? item.status : "offline";
           tag.className = "state " + state;
-          tag.textContent = state;
-          row.append(body, tag);
+          tag.textContent = state.charAt(0).toUpperCase() + state.slice(1);
+          badges.append(tag);
+          row.append(body, badges);
           list.append(row);
         }
         setStatus(data.sample_data === true ? "Sample device preview" : list.childElementCount + " devices visible");
@@ -172,6 +199,7 @@ const DEVICE_OVERVIEW_HTML = `<!doctype html>
           return;
         }
         if (data.method === "ui/notifications/tool-result") render(data.params);
+        if (data.method === "ui/notifications/host-context-changed") applyHostContext(data.params);
         if (data.method === "ui/notifications/tool-cancelled") showUnavailable("Request cancelled. Try refreshing.");
       });
       refreshButton.addEventListener("click", () => { void refresh(); });
@@ -192,7 +220,8 @@ const DEVICE_OVERVIEW_HTML = `<!doctype html>
         appInfo: { name: "ssh-mcp-pro-device-overview", version: "1.0.0" },
         appCapabilities: { availableDisplayModes: ["inline"] }
       }).then((result) => {
-        if (result?.protocolVersion !== "2026-01-26") throw new Error("Unsupported host protocol");
+        if (typeof result?.protocolVersion !== "string") throw new Error("Unsupported host protocol");
+        applyHostContext(result.hostContext);
         canRefresh = Boolean(result.hostCapabilities?.serverTools);
         canOpen = Boolean(result.hostCapabilities?.openLinks);
         setRefreshPending(false);
@@ -217,6 +246,6 @@ export function createDeviceOverviewAppResource(publicBaseUrl: string) {
     uri: DEVICE_OVERVIEW_RESOURCE_URI,
     mimeType: DEVICE_OVERVIEW_MIME,
     text: DEVICE_OVERVIEW_HTML.replace("__DASHBOARD_JSON__", safeJson),
-    _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] } } },
+    _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: true } },
   };
 }

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  OPT_IN_CAPABILITIES,
   REMOTE_CAPABILITIES,
   REMOTE_ERROR_CODES,
   REMOTE_TOOLS,
@@ -24,8 +25,15 @@ export const agentHostMetadataSchema = z
   })
   .strict();
 
+const optInCapabilities = new Set<string>(OPT_IN_CAPABILITIES);
+
+// Opt-in capabilities stay optional: an absent key means disabled, and policies
+// stored before the capability existed keep parsing and hashing unchanged.
 const capabilityPolicyShape = Object.fromEntries(
-  REMOTE_CAPABILITIES.map((capability) => [capability, z.boolean()]),
+  REMOTE_CAPABILITIES.map((capability) => [
+    capability,
+    optInCapabilities.has(capability) ? z.boolean().optional() : z.boolean(),
+  ]),
 ) as Record<(typeof REMOTE_CAPABILITIES)[number], z.ZodBoolean>;
 
 export const capabilityPolicySchema = z.object(capabilityPolicyShape).strict();
