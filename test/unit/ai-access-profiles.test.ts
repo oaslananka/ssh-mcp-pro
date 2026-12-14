@@ -43,10 +43,9 @@ async function createHarness(): Promise<Harness> {
           typeof error.status === "number"
             ? error.status
             : 500;
-        const message = error instanceof Error ? error.message : String(error);
         if (!res.writableEnded) {
           res.writeHead(status, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ error: message }));
+          res.end(JSON.stringify({ error: "request_failed", status }));
         }
       });
   });
