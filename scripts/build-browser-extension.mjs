@@ -1,5 +1,12 @@
 #!/usr/bin/env node
-import { mkdirSync, readFileSync, writeFileSync, lstatSync, readdirSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  lstatSync,
+  readdirSync,
+} from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -48,8 +55,7 @@ export function makePreviewManifest(engine, version) {
 
 // This is a synchronous, local build of a fixed list of repository-owned
 // assets. Reject links and unexpected output entries before replacing files.
-function requireDirectory(path) {
-  const stat = lstatSync(path);
+function requireDirectory(stat) {
   if (!stat.isDirectory() || stat.isSymbolicLink()) {
     throw new Error("Expected an ordinary build directory");
   }
@@ -61,9 +67,20 @@ function validateOutput() {
     if (!allowed.has(entry.name) || !entry.isFile() || entry.isSymbolicLink()) {
       throw new Error("Unexpected preview output entry");
     }
-    // entry.name is restricted to the fixed asset allowlist above.
-    const stat = lstatSync(entry.name);
-    if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) {
+  }
+  // Check link counts for every fixed destination before writing any asset.
+  const existing = [
+    lstatSync("consent.html", { throwIfNoEntry: false }),
+    lstatSync("consent.css", { throwIfNoEntry: false }),
+    lstatSync("consent-panel.js", { throwIfNoEntry: false }),
+    lstatSync("preview-entry.js", { throwIfNoEntry: false }),
+    lstatSync("browser-origins.js", { throwIfNoEntry: false }),
+    lstatSync("browser-read-session.js", { throwIfNoEntry: false }),
+    lstatSync("browser-consent.js", { throwIfNoEntry: false }),
+    lstatSync("manifest.json", { throwIfNoEntry: false }),
+  ];
+  for (const stat of existing) {
+    if (stat && (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1)) {
       throw new Error("Unsafe preview output file");
     }
   }
@@ -71,7 +88,8 @@ function validateOutput() {
 
 function writeAssets(assets, manifest) {
   validateOutput();
-  writeFileSync("consent.html", assets.html);
+  // The static entrypoint is copied byte-for-byte, not interpreted as HTML.
+  copyFileSync("../../../apps/browser-extension/consent.html", "consent.html");
   writeFileSync("consent.css", assets.css);
   writeFileSync("consent-panel.js", assets.panel);
   writeFileSync("preview-entry.js", assets.entry);
@@ -89,7 +107,6 @@ function writePreview() {
     process.chdir(root);
     const { version } = JSON.parse(readFileSync("package.json", "utf8"));
     const assets = {
-      html: readFileSync("apps/browser-extension/consent.html"),
       css: readFileSync("apps/browser-extension/consent.css"),
       panel: readFileSync("apps/browser-extension/consent-panel.js"),
       entry: readFileSync("apps/browser-extension/preview-entry.js"),
@@ -98,14 +115,14 @@ function writePreview() {
       consent: readFileSync("dist/remote/browser-consent.js"),
     };
     mkdirSync("artifacts", { recursive: true });
-    requireDirectory("artifacts");
+    requireDirectory(lstatSync("artifacts"));
     mkdirSync("artifacts/browser-extension-preview", { recursive: true });
-    requireDirectory("artifacts/browser-extension-preview");
+    requireDirectory(lstatSync("artifacts/browser-extension-preview"));
     process.chdir("artifacts/browser-extension-preview");
     mkdirSync("chromium", { recursive: true });
-    requireDirectory("chromium");
+    requireDirectory(lstatSync("chromium"));
     mkdirSync("firefox", { recursive: true });
-    requireDirectory("firefox");
+    requireDirectory(lstatSync("firefox"));
     const output = process.cwd();
     process.chdir("chromium");
     writeAssets(assets, makePreviewManifest("chromium", version));

@@ -45,6 +45,17 @@ function currentAgentPolicy(
   );
 }
 
+function canonicalAllowedOrigins(raw: readonly string[] | undefined): string[] | undefined {
+  if (!raw) return undefined;
+  try {
+    const normalized = normalizeBrowserOrigins(raw);
+    if (normalized.length === 0 || !sameSites(raw, normalized)) return undefined;
+    return normalized;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Server-side preflight for the initial read-only browser feature. The
  * principal must come from existing verified authentication, never request
@@ -81,15 +92,8 @@ export function resolveBrowserReadAuthority(
   const grantRevision = store.getDeviceGrantRevision(userId, connectionId, agentId);
   if (grantRevision === undefined) return undefined;
 
-  const raw = agent.policy.allowBrowserOrigins;
-  if (!raw) return undefined;
-  let allowedOrigins: string[];
-  try {
-    allowedOrigins = normalizeBrowserOrigins(raw);
-  } catch {
-    return undefined;
-  }
-  if (allowedOrigins.length === 0 || !sameSites(raw, allowedOrigins)) return undefined;
+  const allowedOrigins = canonicalAllowedOrigins(agent.policy.allowBrowserOrigins);
+  if (!allowedOrigins) return undefined;
 
   return Object.freeze({
     userId,

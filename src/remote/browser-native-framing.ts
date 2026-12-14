@@ -68,7 +68,7 @@ export async function* decodeNativeMessages(
         headerUsed += count;
         offset += count;
         if (headerUsed !== HEADER_BYTES) continue;
-        const length = size[0] ?? 0;
+        const length = size.at(0) ?? 0;
         requireLength(length);
         body = new Uint8Array(length);
         bodyUsed = 0;

@@ -52,7 +52,7 @@ function validParsedSite(parsed: URL, host: string): boolean {
     return false;
   }
   // Do not silently canonicalize short, octal or hexadecimal IPv4 spellings.
-  return !/^\d+\.\d+\.\d+\.\d+$/u.test(parsed.hostname) || parsed.hostname === host;
+  return !/^[0-9]{1,3}(?:\.[0-9]{1,3}){3}$/u.test(parsed.hostname) || parsed.hostname === host;
 }
 
 /** Return a canonical explicit site, or undefined when the entry is invalid. */
