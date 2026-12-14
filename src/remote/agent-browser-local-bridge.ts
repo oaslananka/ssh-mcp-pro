@@ -261,16 +261,20 @@ export async function startBrowserLocalBridge(configFile: string): Promise<Brows
  * A bounded read also rejects a file that grows after the stat check.
  */
 function readPrivateMetadata(file: string): string {
-  assertPrivateSupervisorPaths([{ path: file, kind: "file" }]);
-  const before = lstatSync(file);
+  // Open once without following a final symlink; do not check a path and then
+  // open it. Validate the opened object before reading any bytes.
   const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     const opened = fstatSync(fd);
+    // Windows also requires the path-based owner/ACL check. Keep it after
+    // opening and verify the path still identifies the opened file.
+    assertPrivateSupervisorPaths([{ path: file, kind: "file" }]);
+    const current = lstatSync(file);
     if (
       !opened.isFile() ||
       opened.nlink !== 1 ||
-      opened.dev !== before.dev ||
-      opened.ino !== before.ino ||
+      opened.dev !== current.dev ||
+      opened.ino !== current.ino ||
       opened.size > MAX_METADATA_BYTES ||
       (process.platform !== "win32" &&
         (opened.uid !== process.getuid?.() || (opened.mode & 0o077) !== 0))

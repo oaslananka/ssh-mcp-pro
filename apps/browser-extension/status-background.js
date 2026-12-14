@@ -3,10 +3,6 @@
 const hostName = "io.github.oaslananka.ssh_mcp_pro";
 const runtime = (globalThis.browser ?? globalThis.chrome).runtime;
 
-function unavailable() {
-  return { connected: false, browserAccess: false };
-}
-
 runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (
     sender?.id !== runtime.id ||
