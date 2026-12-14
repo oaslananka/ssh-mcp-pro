@@ -1,5 +1,5 @@
-import { createHmac, generateKeyPairSync, createVerify } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createHmac, generateKeyPairSync, createVerify, randomBytes } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
@@ -140,14 +140,15 @@ describe("browser store packaging", () => {
 
 describe("browser store credentials", () => {
   test("signs a short-lived AMO token with HS256", () => {
-    const token = amoJwt("user:1:2", "secret", 1_000);
+    const testSecret = randomBytes(32).toString("hex");
+    const token = amoJwt("user:1:2", testSecret, 1_000);
     const [header, payload, signature] = token.split(".");
     expect(decodeJwtPart(header)).toEqual({ alg: "HS256", typ: "JWT" });
     const claims = decodeJwtPart(payload);
     expect(claims).toMatchObject({ iss: "user:1:2", iat: 1_000, exp: 1_060 });
     expect(typeof claims.jti).toBe("string");
     expect(signature).toBe(
-      createHmac("sha256", "secret").update(`${header}.${payload}`).digest("base64url"),
+      createHmac("sha256", testSecret).update(`${header}.${payload}`).digest("base64url"),
     );
     expect(() => amoJwt("", "secret")).toThrow("AMO_JWT_ISSUER");
   });
@@ -174,8 +175,8 @@ describe("browser store credentials", () => {
   });
 
   test("prefers a keyless access token and exchanges a key otherwise", async () => {
-    await expect(chromeAccessToken({ CWS_ACCESS_TOKEN: "ya29.keyless" })).resolves.toBe(
-      "ya29.keyless",
+    await expect(chromeAccessToken({ CWS_ACCESS_TOKEN: "fixture-keyless-access" })).resolves.toBe(
+      "fixture-keyless-access",
     );
     await expect(chromeAccessToken({})).rejects.toThrow("CWS_SERVICE_ACCOUNT_KEY");
     const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -184,9 +185,9 @@ describe("browser store credentials", () => {
       client_email: "a@b.iam.gserviceaccount.com",
       private_key: privateKey.export({ type: "pkcs8", format: "pem" }),
     });
-    const { fetch, calls } = fakeFetch([{ body: { access_token: "ya29.exchanged" } }]);
+    const { fetch, calls } = fakeFetch([{ body: { access_token: "fixture-exchanged-access" } }]);
     await expect(chromeAccessToken({ CWS_SERVICE_ACCOUNT_KEY: key }, fetch)).resolves.toBe(
-      "ya29.exchanged",
+      "fixture-exchanged-access",
     );
     expect(String(calls[0].init?.body)).toContain("grant_type=urn");
     expect(calls[0].init?.redirect).toBe("error");
@@ -210,6 +211,21 @@ describe("browser store credentials", () => {
     expect(amoAddonId({ AMO_ADDON_ID: "other@x" }, firefoxManifest)).toBe("other@x");
     expect(() => amoAddonId({ AMO_ADDON_ID: "a/b" }, firefoxManifest)).toThrow("AMO_ADDON_ID");
     expect(() => amoAddonId({ AMO_ADDON_ID: ".." }, firefoxManifest)).toThrow("AMO_ADDON_ID");
+  });
+});
+
+describe("preview store workflow", () => {
+  test("allows only fixed main-branch checks, not dispatch-selected builds or submissions", () => {
+    const workflow = readFileSync(".github/workflows/browser-extension-publish.yml", "utf8");
+    expect(workflow).toContain("workflow_dispatch:\n");
+    expect(workflow).not.toContain("inputs:");
+    expect(workflow).not.toContain("inputs.");
+    expect(workflow).toContain("github.ref == 'refs/heads/main'");
+    expect(workflow).toContain("store: [chrome, firefox]");
+    expect(workflow.match(/BROWSER_STORE_SUBMIT: disabled/gu)).toHaveLength(2);
+    expect(workflow).toContain("node scripts/publish-browser-extension.mjs chrome check");
+    expect(workflow).toContain("node scripts/publish-browser-extension.mjs firefox check");
+    expect(workflow).not.toMatch(/publish-browser-extension\.mjs[^\n]*\bsubmit\b/u);
   });
 });
 
@@ -323,7 +339,7 @@ describe("publish-browser-extension command", () => {
     const run = io(fetch);
     await main(["firefox", "check", packageDir(firefoxManifest)], amoEnv, run.io);
     expect(run.lines.join("\n")).not.toContain("fixture-secret");
-    expect(run.lines.join("\n")).toContain("1 warning(s)");
+    expect(run.lines.join("\n")).toContain("passed with warnings");
     expect(calls.every((call) => call.init?.redirect === "error")).toBe(true);
   });
 
@@ -332,6 +348,48 @@ describe("publish-browser-extension command", () => {
     await expect(
       main(["firefox", "check", packageDir(firefoxManifest)], amoEnv, io(fetch).io),
     ).rejects.toThrow("invalid upload identifier");
+    expect(calls).toHaveLength(2);
+  });
+
+  test("rejects a poll response belonging to another upload", async () => {
+    const { fetch, calls } = fakeFetch([
+      { body: {} },
+      { body: { uuid: "first-upload", processed: false } },
+      { body: { uuid: "other-upload", processed: true, valid: true } },
+    ]);
+    await expect(
+      main(
+        ["firefox", "submit", packageDir(firefoxManifest)],
+        { ...amoEnv, BROWSER_STORE_SUBMIT: "enabled" },
+        io(fetch).io,
+      ),
+    ).rejects.toThrow("AMO returned a different upload identifier");
+    expect(calls).toHaveLength(3);
+  });
+
+  test("refuses an upload already submitted as a version", async () => {
+    const { fetch, calls } = fakeFetch([
+      { body: {} },
+      { body: { uuid: "u-1", processed: true, valid: true, submitted: true } },
+    ]);
+    await expect(
+      main(
+        ["firefox", "submit", packageDir(firefoxManifest)],
+        { ...amoEnv, BROWSER_STORE_SUBMIT: "enabled" },
+        io(fetch).io,
+      ),
+    ).rejects.toThrow("AMO upload was already submitted");
+    expect(calls).toHaveLength(2);
+  });
+
+  test("rejects a nonboolean processed flag rather than accepting validation", async () => {
+    const { fetch, calls } = fakeFetch([
+      { body: {} },
+      { body: { uuid: "u-1", processed: "false", valid: true } },
+    ]);
+    await expect(
+      main(["firefox", "check", packageDir(firefoxManifest)], amoEnv, io(fetch).io),
+    ).rejects.toThrow("AMO returned an invalid processing state");
     expect(calls).toHaveLength(2);
   });
 
@@ -357,7 +415,7 @@ describe("publish-browser-extension command", () => {
     ]);
     const authorization = new Headers(calls[0].init?.headers).get("authorization") ?? "";
     expect(authorization.startsWith("JWT ")).toBe(true);
-    expect(run.lines.join("\n")).toContain("1 warning(s)");
+    expect(run.lines.join("\n")).toContain("passed with warnings");
   });
 
   test("Firefox submit creates a listed version after validation", async () => {

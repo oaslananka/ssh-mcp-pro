@@ -170,6 +170,22 @@ describe("actual local agent and native-host transport", TIMEOUT, () => {
     ).rejects.toThrow("Unsupported native browser message");
   });
 
+  test("rejects oversized metadata even when the JSON is otherwise valid", () => {
+    const file = config();
+    const manifest = join(file, "..", BROWSER_BRIDGE_METADATA);
+    const id = "a".repeat(24);
+    const endpoint =
+      process.platform === "win32"
+        ? String.raw`\\.\pipe\ssh-mcp-pro-browser-${id}`
+        : join(file, "..", `.browser-${id}.sock`);
+    writeFileSync(
+      manifest,
+      JSON.stringify({ protocol: 1, endpoint, token: "b".repeat(64) }) + " ".repeat(4096),
+      { mode: 0o600 },
+    );
+    expect(() => readBrowserBridgeMetadata(file)).toThrow("Invalid browser bridge metadata");
+  });
+
   test.skipIf(process.platform === "win32")(
     "rejects a configuration directory readable by other users",
     async () => {

@@ -1,16 +1,17 @@
 # Browser extension store automation
 
 The **Browser Extension Stores** workflow
-(`.github/workflows/browser-extension-publish.yml`) checks store credentials
-and submits new versions of the browser extension to the Chrome Web Store and
-Firefox Add-ons (AMO). It runs only when started by hand. `check` is the
-default mode and does not submit anything. `submit` uploads a version for
-review; Chrome versions are staged by default, so they are published only
-after review and a separate release step in the dashboard.
+(`.github/workflows/browser-extension-publish.yml`) is a manual, main-only
+check of Chrome Web Store credentials and Firefox Add-ons (AMO) credentials
+and package validation. The two stores run independently from a fixed matrix.
+There are no dispatch inputs and no submission step while the built package
+is a disconnected status-only preview (`pnpm run build:browser-status`).
 
-The workflow runs only on the repository main branch and rejects submit before credentials or packaging while the status-only preview is the target. The package is the status-only build from `pnpm run build:browser-status`.
-Browser control is still not released (see [browser control](browser-control.md)),
-so do not submit until the release plan says the store package is ready.
+Browser control is still not released (see [browser control](browser-control.md)).
+Once production acceptance, permissions, privacy disclosures, and native host
+packaging are complete, the submission workflow can be enabled in a reviewed
+change. The publisher CLI has a tested submission path, but do not use it to
+submit the preview. Chrome submission defaults to a staged release.
 
 ## One-time manual steps
 
@@ -47,7 +48,7 @@ reviewers to the `browser-stores` environment so each run needs approval. Restri
 | `CWS_SERVICE_ACCOUNT_KEY` | secret, only without keyless sign-in | JSON key of the publisher's service account |
 | `CWS_WIF_PROVIDER` | variable, keyless sign-in | Workload Identity Federation provider resource name |
 | `CWS_SERVICE_ACCOUNT` | variable, keyless sign-in | Service account email added in the dashboard |
-| `CWS_PUBLISH_TYPE` | variable, optional | `STAGED_PUBLISH` (default) or `DEFAULT_PUBLISH` |
+| `CWS_PUBLISH_TYPE` | CLI variable, future submission only | `STAGED_PUBLISH` (default) or `DEFAULT_PUBLISH` |
 | `AMO_JWT_ISSUER` | secret | AMO API key (JWT issuer) |
 | `AMO_JWT_SECRET` | secret | AMO API secret |
 | `AMO_ADDON_ID` | secret, optional | Overrides the manifest add-on ID |
@@ -68,10 +69,12 @@ a new HS256 token that expires after one minute.
 
 ## Running
 
-Start **Browser Extension Stores** from the Actions tab, pick the store, and
-keep `check` first. A Chrome check reads the item status. A Firefox check
-signs in and runs AMO's validator on the package without creating a version.
-The workflow rejects `submit` until production browser acceptance and store packaging are complete. At that point, require a successful check and a new store version.
+Start **Browser Extension Stores** from the Actions tab on main.
+The fixed Chrome check reads the item status. The independent Firefox check
+signs in and uploads the package to AMO's validator without creating a
+version; this does send the package to Mozilla. Neither job submits an
+extension for review. Enable a production submission workflow only after
+the acceptance criteria are met and a successful check confirms a new version.
 
 Locally, with the same variables exported in the shell:
 
@@ -82,7 +85,7 @@ node scripts/publish-browser-extension.mjs firefox check
 ```
 
 `submit` additionally requires `BROWSER_STORE_SUBMIT=enabled`. The script
-prints bounded validation counts, fixed operation messages and HTTP status codes only, not provider response bodies. Authenticated requests use the official fixed endpoints and reject redirects.
+prints fixed operation messages, warning status and HTTP status codes only, not provider response bodies. Detailed validation results stay in the provider dashboard. Authenticated requests use the official fixed endpoints, reject redirects and bind polling and submission to the original upload identifier.
 
 Official references (checked 2026-12-14):
 [Chrome Web Store API](https://developer.chrome.com/docs/webstore/using-api),

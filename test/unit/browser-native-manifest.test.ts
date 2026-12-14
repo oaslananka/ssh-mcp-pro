@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { privateDirectory, unchangedOrCreate } from "../../scripts/install-browser-status-host.mjs";
 import { describe, expect, test } from "vitest";
@@ -98,6 +98,20 @@ describe.skipIf(process.platform !== "linux" || process.getuid?.() === 0)(
         expect(() => privateDirectory(root, "config")).toThrow("private user-owned location");
         chmodSync(target, 0o755);
         expect(privateDirectory(root, "config")).toBe(target);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+    test("rejects a directory segment that would escape its parent", () => {
+      const root = mkdtempSync(join(tmpdir(), "native-host-segment-"));
+      try {
+        const parent = join(root, "parent");
+        mkdirSync(parent, { mode: 0o700 });
+        expect(() => privateDirectory(parent, "../escaped")).toThrow(
+          "Invalid native host directory segment",
+        );
+        expect(existsSync(join(root, "escaped"))).toBe(false);
       } finally {
         rmSync(root, { recursive: true, force: true });
       }

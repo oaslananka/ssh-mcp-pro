@@ -11,7 +11,7 @@ import {
   lstatSync,
   mkdirSync,
   openSync,
-  readFileSync,
+  readSync,
   realpathSync,
   writeFileSync,
 } from "node:fs";
@@ -23,6 +23,14 @@ const project = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const modes = new Set(["chromium", "chrome", "chrome-for-testing", "firefox"]);
 
 export function privateDirectory(parent, segment) {
+  if (
+    typeof segment !== "string" ||
+    !/^[A-Za-z0-9._-]{1,128}$/u.test(segment) ||
+    segment === "." ||
+    segment === ".."
+  ) {
+    throw new Error("Invalid native host directory segment");
+  }
   const path = join(parent, segment);
   if (!lstatSync(path, { throwIfNoEntry: false })) mkdirSync(path, { mode: 0o700 });
   const stat = lstatSync(path);
@@ -47,13 +55,25 @@ export function unchangedOrCreate(file, content, mode) {
   if (existing !== undefined) {
     try {
       const stat = fstatSync(existing);
+      const expected = Buffer.from(content, "utf8");
       if (
         !stat.isFile() ||
         stat.nlink !== 1 ||
         stat.uid !== process.getuid() ||
         (stat.mode & 0o7777) !== mode ||
-        readFileSync(existing, "utf8") !== content
+        stat.size !== expected.length
       ) {
+        throw new Error("Conflicting native host registration; refusing to replace it");
+      }
+      // Read only the expected bytes plus one, even if the file grows.
+      const actual = Buffer.alloc(expected.length + 1);
+      let length = 0;
+      while (length < actual.length) {
+        const bytes = readSync(existing, actual, length, actual.length - length, length);
+        if (bytes === 0) break;
+        length += bytes;
+      }
+      if (length !== expected.length || !actual.subarray(0, length).equals(expected)) {
         throw new Error("Conflicting native host registration; refusing to replace it");
       }
     } finally {
