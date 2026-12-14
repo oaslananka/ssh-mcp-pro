@@ -1,6 +1,18 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { privateDirectory, unchangedOrCreate } from "../../scripts/install-browser-status-host.mjs";
+import {
+  assertTrustedNativeFile,
+  privateDirectory,
+  unchangedOrCreate,
+} from "../../scripts/install-browser-status-host.mjs";
 import { describe, expect, test } from "vitest";
 import {
   makeBrowserNativeHostManifest,
@@ -112,6 +124,44 @@ describe.skipIf(process.platform !== "linux" || process.getuid?.() === 0)(
           "Invalid native host directory segment",
         );
         expect(existsSync(join(root, "escaped"))).toBe(false);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+    test("rejects a private registration directory beneath a writable ancestor before creating files", () => {
+      const root = mkdtempSync(join(tmpdir(), "native-host-ancestry-"));
+      try {
+        const shared = join(root, "shared");
+        const parent = join(shared, "private");
+        mkdirSync(shared, { mode: 0o700 });
+        mkdirSync(parent, { mode: 0o700 });
+        chmodSync(shared, 0o777);
+        expect(() => privateDirectory(parent, "config")).toThrow(
+          "Untrusted native host directory ancestry",
+        );
+        expect(existsSync(join(parent, "config"))).toBe(false);
+        expect(() => unchangedOrCreate(join(parent, "host.sh"), "fixture", 0o700)).toThrow(
+          "Untrusted native host directory ancestry",
+        );
+        expect(existsSync(join(parent, "host.sh"))).toBe(false);
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    });
+
+    test("only accepts native source files owned by the user or root and not writable by others", () => {
+      const root = mkdtempSync(join(tmpdir(), "native-host-source-"));
+      try {
+        const source = join(root, "source.js");
+        const redirected = join(root, "redirected.js");
+        writeFileSync(source, "fixture", { mode: 0o600 });
+        expect(() => assertTrustedNativeFile(source)).not.toThrow();
+        chmodSync(source, 0o666);
+        expect(() => assertTrustedNativeFile(source)).toThrow("not a trusted regular file");
+        chmodSync(source, 0o600);
+        symlinkSync(source, redirected);
+        expect(() => assertTrustedNativeFile(redirected)).toThrow("not a trusted regular file");
       } finally {
         rmSync(root, { recursive: true, force: true });
       }
