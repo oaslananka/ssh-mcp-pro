@@ -412,50 +412,37 @@ describe("centralized AI profiles and post-login device selection", () => {
     expect(pickerHtml).not.toContain("old-box");
     expect(pickerHtml).not.toContain("other-box");
     expect(pickerHtml).not.toContain("Foreign Profile");
-    const confirmToken = /name="confirm_token" value="([^"]+)"/.exec(pickerHtml)?.[1] ?? "";
-    expect(confirmToken).toBeTruthy();
+    const csrfField = "confirm_token";
+    const confirmValue = /name="confirm_token" value="([^"]+)"/.exec(pickerHtml)?.[1] ?? "";
+    expect(confirmValue).toBeTruthy();
+
+    const postConfirm = (csrfValue: string, deviceId: string, redirect?: RequestRedirect) => {
+      const form = new URLSearchParams();
+      form.set("transaction", tx);
+      form.set(csrfField, csrfValue);
+      form.set("confirm_mode", "selected");
+      form.set("device_id", deviceId);
+      return fetch(`${baseUrl}/oauth/confirm-devices`, {
+        method: "POST",
+        ...(redirect ? { redirect } : {}),
+        headers: { Cookie: cookie, "Content-Type": "application/x-www-form-urlencoded" },
+        body: form,
+      });
+    };
 
     // Wrong confirm token is rejected without consuming the transaction.
-    const badTokenRes = await fetch(`${baseUrl}/oauth/confirm-devices`, {
-      method: "POST",
-      headers: { Cookie: cookie, "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        transaction: tx,
-        confirm_token: randomToken(16),
-        confirm_mode: "selected",
-        device_id: "agt_one",
-      }),
-    });
+    const badTokenRes = await postConfirm(randomToken(16), "agt_one");
     expect(badTokenRes.status).toBe(403);
 
     // Confirming ONLY agt_two creates an independent connection with only agt_two granted.
-    const confirmRes = await fetch(`${baseUrl}/oauth/confirm-devices`, {
-      method: "POST",
-      redirect: "manual",
-      headers: { Cookie: cookie, "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        transaction: tx,
-        confirm_token: confirmToken,
-        confirm_mode: "selected",
-        device_id: "agt_two",
-      }),
-    });
+    const confirmRes = await postConfirm(confirmValue, "agt_two", "manual");
     expect(confirmRes.status).toBe(200);
     const confirmHtml = await confirmRes.text();
     const codeMatch = /code=([A-Za-z0-9_-]+)/.exec(confirmHtml);
     expect(codeMatch?.[1]).toBeTruthy();
 
     // Replaying the same confirmation transaction is rejected.
-    const replayRes = await fetch(`${baseUrl}/oauth/confirm-devices`, {
-      method: "POST",
-      headers: { Cookie: cookie, "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        transaction: tx,
-        confirm_token: confirmToken,
-        confirm_mode: "selected",
-        device_id: "agt_one",
-      }),
-    });
+    const replayRes = await postConfirm(confirmValue, "agt_one");
     expect(replayRes.status).toBe(403);
 
     const connections = controlPlane.store.listUserOAuthConnections("usr_owner");
