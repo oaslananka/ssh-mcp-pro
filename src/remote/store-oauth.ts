@@ -57,15 +57,37 @@ export class RemoteOAuthStore {
   }
 
   /** Authorization identity is connection-specific, not the shared OAuth registration. */
-  createOAuthConnection(userId: string, clientId: string, now: string, allDevices = false): string {
+  createOAuthConnection(
+    userId: string,
+    clientId: string,
+    now: string,
+    selection: boolean | "current" = false,
+  ): string {
     const connectionId = "con_" + randomUUID().replaceAll("-", "");
-    this.db
-      .prepare(
-        "INSERT INTO oauth_connections (id, user_id, client_id, status, created_at, all_devices) " +
-          "VALUES (?, ?, ?, 'active', ?, ?)",
-      )
-      .run(connectionId, userId, clientId, now, allDevices ? 1 : 0);
-    return connectionId;
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db
+        .prepare(
+          "INSERT INTO oauth_connections (id, user_id, client_id, status, created_at, all_devices) " +
+            "VALUES (?, ?, ?, 'active', ?, ?)",
+        )
+        .run(connectionId, userId, clientId, now, selection === true ? 1 : 0);
+      if (selection === "current") {
+        // The signed-in owner's current inventory is captured atomically.
+        // Future enrollments are not added to an explicit device grant.
+        this.db
+          .prepare(
+            "INSERT INTO oauth_connection_devices (connection_id, agent_id) " +
+              "SELECT ?, id FROM agents WHERE user_id = ? AND status <> 'revoked'",
+          )
+          .run(connectionId, userId);
+      }
+      this.db.exec("COMMIT");
+      return connectionId;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
   }
 
   getOAuthConnection(

@@ -25,6 +25,7 @@ import {
   reviewerConsentScope,
   resolveConsentDevices,
   resolveConsentScope,
+  type OAuthDeviceSelection,
 } from "./oauth-consent-scopes.js";
 
 /** Pending OAuth authorization transaction. */
@@ -37,8 +38,8 @@ export interface PendingAuthorize {
   state: string;
   expiresAt: number;
   approved?: boolean;
-  /** The user chose "All my devices" on the consent page. */
-  allDevices?: boolean;
+  /** Explicit choice, bound to the browser login transaction. */
+  deviceSelection?: OAuthDeviceSelection;
 }
 
 type AuthorizationIdentity = {
@@ -199,16 +200,19 @@ export class OAuthAuthorizationFlow {
   }
 
   /**
-   * Consent happens before sign-in, so devices cannot be listed here. "All my
-   * devices" includes devices enrolled later and is the default; the device's
-   * own profile still limits what any AI can do on it.
+   * Consent happens before sign-in. Snapshot the signed-in account's current
+   * devices by default; future enrollment is a separate explicit choice.
    */
   private consentDevices(): string {
     return [
       '<fieldset class="permission-options"><legend>Choose devices</legend>',
-      '<label class="permission-option"><input type="radio" name="device_access" value="all" checked>',
-      '<span class="permission-copy"><strong>All my devices</strong>',
-      "<small>Includes devices you add later. Each device's own profile still limits what any AI can do on it. Change this any time under AI clients.</small>",
+      '<label class="permission-option"><input type="radio" name="device_access" value="current" checked>',
+      '<span class="permission-copy"><strong>All my current devices (recommended)</strong>',
+      "<small>Shares devices in your account when you sign in. Devices added later stay private until you select them.</small>",
+      "</span></label>",
+      '<label class="permission-option"><input type="radio" name="device_access" value="all">',
+      '<span class="permission-copy"><strong>Current and future devices</strong>',
+      "<small>Also shares devices you add later. Each device's profile still limits the AI. Change access any time under AI clients.</small>",
       "</span></label>",
       '<label class="permission-option"><input type="radio" name="device_access" value="later">',
       '<span class="permission-copy"><strong>Choose devices later</strong>',
@@ -411,14 +415,14 @@ export class OAuthAuthorizationFlow {
       return;
     }
     const approvedScope = resolveConsentScope(pending.scope, form.grant_mode);
-    const allDevices = resolveConsentDevices(form.device_access);
+    const deviceSelection = resolveConsentDevices(form.device_access);
 
     if (provider === "google") {
       if (!this.config.googleClientId || !this.config.googleClientSecret) {
         throw safeError("FORBIDDEN", "Google OAuth is not configured", 503);
       }
       pending.scope = approvedScope;
-      pending.allDevices = allDevices;
+      pending.deviceSelection = deviceSelection;
       pending.approved = true;
       const googleUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
       googleUrl.searchParams.set("client_id", this.config.googleClientId);
@@ -434,7 +438,7 @@ export class OAuthAuthorizationFlow {
       throw safeError("FORBIDDEN", "GitHub OAuth is not configured", 503);
     }
     pending.scope = approvedScope;
-    pending.allDevices = allDevices;
+    pending.deviceSelection = deviceSelection;
     pending.approved = true;
     const githubUrl = new URL("https://github.com/login/oauth/authorize");
     githubUrl.searchParams.set("client_id", this.config.githubClientId);
@@ -535,7 +539,7 @@ export class OAuthAuthorizationFlow {
         userId,
         pending.clientId,
         now,
-        pending.allDevices === true,
+        pending.deviceSelection === "current" ? "current" : pending.deviceSelection === "all",
       ),
       redirectUri: pending.redirectUri,
       codeChallenge: pending.codeChallenge,

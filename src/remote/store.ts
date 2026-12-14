@@ -221,8 +221,13 @@ export class RemoteStore {
   }
 
   /** Authorization identity is connection-specific, not the shared OAuth registration. */
-  createOAuthConnection(userId: string, clientId: string, now: string, allDevices = false): string {
-    return this.oauth.createOAuthConnection(userId, clientId, now, allDevices);
+  createOAuthConnection(
+    userId: string,
+    clientId: string,
+    now: string,
+    selection: boolean | "current" = false,
+  ): string {
+    return this.oauth.createOAuthConnection(userId, clientId, now, selection);
   }
 
   getOAuthConnection(

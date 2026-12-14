@@ -1,5 +1,5 @@
 export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards() {
-      // Group connections of the same app (for example Claude web and Claude Desktop) together.
+      // Sort labels for discovery, but never equate self-reported names with identity.
       const active = aiConnectionsList.filter(connection => connection.status === 'active')
         .sort((a, b) => a.clientName.localeCompare(b.clientName));
       const disconnected = aiConnectionsList.filter(connection => connection.status === 'revoked');
@@ -24,8 +24,9 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
       const i = aiConnectionsList.indexOf(connection);
       const selected = new Set(connection.deviceIds || []);
       const allDevices = connection.allDevices === true;
-      const sameApp = aiConnectionsList.filter(other => other.status === 'active' &&
-        other.clientName === connection.clientName).length;
+      const sameRegistration = typeof connection.clientId === 'string' && connection.clientId.length > 0
+        ? aiConnectionsList.filter(other => other.status === 'active' &&
+          other.clientId === connection.clientId).length : 0;
       const allChoiceId = 'ai-connection-' + i + '-all';
       const allChoice = devicesError ? '' : '<label class="ai-device-choice ai-device-all" for="' + allChoiceId + '">' +
         '<input id="' + allChoiceId + '" type="checkbox" data-ai-all="' + i + '" ' + (allDevices ? 'checked ' : '') +
@@ -47,7 +48,7 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
         '</div><span class="status-pill online">Connected</span></div>' +
         '<p class="ai-connection-id">Connection ' + escapeHtml(connection.id.slice(-8)) +
         ' · ' + (allDevices ? 'All devices allowed' : selected.size + ' device(s) allowed') +
-        (sameApp > 1 ? ' · ' + sameApp + ' connections from this app' : '') + '</p>' +
+        (sameRegistration > 1 ? ' · ' + sameRegistration + ' connections using this registration' : '') + '</p>' +
         '<fieldset class="ai-device-fieldset"><legend>Devices this AI can access</legend>' + allChoice +
         (choices || (allDevices ? '' : '<p>No devices available. Connect a device first.</p>')) + '</fieldset>' +
         '<div class="ai-client-actions"><button class="btn btn-primary btn-sm" type="button" ' +

@@ -8,9 +8,11 @@ control plane, without disabling the device for other AI connections.
 
 The authorization page asks two questions before you sign in:
 
-- **Devices:** **All my devices** (default) shares every device of the account
-  with this connection, including devices you enroll later. **Choose devices
-  later** shares none until you select them under **AI clients**.
+- **Devices:** **All my current devices** (default) shares the devices in your
+  signed-in account at authorization. New devices remain private.
+  **Current and future devices** explicitly includes later enrollments.
+  **Choose devices later** shares none until you select them under **AI clients**.
+  Existing all-devices grants are unchanged.
 - **Access level:** **Read-only inspection** is the default, limited to requested
   host, device, status, log and file read permissions. **Full access** grants
   every permission the app requested only when explicitly selected. If the app
@@ -23,9 +25,10 @@ an optional choice but is not available yet. Desktop control stays a per-device
 opt-in under **Devices**.
 
 Connecting the same app twice, for example from a web and a desktop client,
-creates two connections. **AI clients** lists them next to each other with the
-number of connections from that app. Choose **All my devices** for both to
-avoid selecting devices again.
+creates two independent connections. **AI clients** sorts by display name and
+shows shared registration counts only for an identical client ID. A display
+name alone does not establish app identity or shared permissions. Choose the
+current-device option on each connection to avoid selecting every device.
 
 ## Configure device access
 
@@ -46,6 +49,11 @@ An authorization made with **Choose devices later**, or from an older
 authorization page without the device choice, starts with no shared devices.
 An AI connected without a selected device receives an empty device list. A
 missing or denied device cannot be accessed by guessing its ID or alias.
+
+Older unbound credentials retain the existing compatibility behavior until
+you save device access in **AI clients**. The dashboard explains that this
+ends legacy access and asks you to confirm; those clients must reconnect.
+New connection-bound grants are enforced regardless of that setting.
 
 ## Shell commands are opt-in per account
 

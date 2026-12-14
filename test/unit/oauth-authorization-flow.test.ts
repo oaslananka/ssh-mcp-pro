@@ -7,6 +7,7 @@ import {
 import { RemoteStore } from "../../src/remote/store.js";
 import { ReviewerSessionHandler } from "../../src/remote/reviewer-session.js";
 import { hashSecret } from "../../src/remote/crypto.js";
+import { createAgentPolicy } from "../../src/remote/policy.js";
 import {
   captureResponse,
   jsonRequest,
@@ -74,7 +75,7 @@ describe("OAuth browser authorization boundary", () => {
       expect(consent.statusCode).toBe(200);
       expect(consent.body).toContain("Read-only inspection (recommended)");
       expect(consent.body).toContain(
-        '<input type="radio" name="device_access" value="all" checked>',
+        '<input type="radio" name="device_access" value="current" checked>',
       );
       expect(consent.body).toContain("Browser control (optional)");
       expect(consent.body).toMatch(/<input type="checkbox" disabled>/u);
@@ -105,7 +106,7 @@ describe("OAuth browser authorization boundary", () => {
       expect(pending.get(transaction)).toMatchObject({
         approved: true,
         scope: "hosts:read",
-        allDevices: true,
+        deviceSelection: "all",
       });
       expect(approval.body).toContain("Continue with GitHub");
       const callback =
@@ -142,6 +143,67 @@ describe("OAuth browser authorization boundary", () => {
       expect(store.listUserOAuthConnections("github:81")).toEqual([
         expect.objectContaining({ clientId: "fixture-client", allDevices: true }),
       ]);
+
+      // The current-device option is bound to the authenticated account.
+      const now = new Date().toISOString();
+      const policy = createAgentPolicy("read-only");
+      const addDevice = (id: string, userId: string, status: "offline" | "revoked" = "offline") =>
+        store.insertAgent({
+          id,
+          userId,
+          alias: id,
+          status,
+          profile: policy.profile,
+          policy,
+          policyVersion: policy.version,
+          createdAt: now,
+          updatedAt: now,
+        });
+      store.upsertUser({ internalId: "github:82", id: "82", login: "other-owner", now });
+      addDevice("agt_current", "github:81");
+      addDevice("agt_revoked", "github:81", "revoked");
+      addDevice("agt_other", "github:82");
+      const currentConsent = captureResponse();
+      await flow.handleAuthorize(
+        request("GET", authorize.pathname + authorize.search),
+        currentConsent as unknown as ServerResponse,
+      );
+      const currentTransaction = [...pending.keys()][0];
+      if (!currentTransaction) throw new Error("Missing current-device transaction");
+      const currentCookie = "ssh_mcp_oauth_tx=" + currentTransaction;
+      await flow.handleApprove(
+        jsonRequest(
+          "POST",
+          "/oauth/approve",
+          {
+            transaction: currentTransaction,
+            provider: "github",
+            grant_mode: "read_only",
+            device_access: "current",
+          },
+          { cookie: currentCookie },
+        ),
+        captureResponse() as unknown as ServerResponse,
+      );
+      const currentResponse = captureResponse();
+      await flow.handleGitHubCallback(
+        request(
+          "GET",
+          "/oauth/callback/github?" +
+            new URLSearchParams({
+              code: "fixture-current-code",
+              state: currentTransaction,
+            }),
+          { cookie: currentCookie },
+        ),
+        currentResponse as unknown as ServerResponse,
+      );
+      const current = store.listUserOAuthConnections("github:81").find((c) => !c.allDevices);
+      expect(current?.deviceIds).toEqual(["agt_current"]);
+      addDevice("agt_future", "github:81");
+      expect(store.listGrantedDevices("github:81", current!.id)).toEqual(["agt_current"]);
+      expect(store.isDeviceGranted("github:81", current!.id, "agt_other")).toBe(false);
+      expect(store.isDeviceGranted("github:81", current!.id, "agt_revoked")).toBe(false);
 
       // A write-only request must not implicitly become a full-access grant.
       authorize.searchParams.set("scope", "files:write");
@@ -180,7 +242,7 @@ describe("OAuth browser authorization boundary", () => {
       );
       expect(pending.get(elevatedTransaction)).toMatchObject({
         scope: "files:write",
-        allDevices: true,
+        deviceSelection: "all",
         approved: true,
       });
     } finally {

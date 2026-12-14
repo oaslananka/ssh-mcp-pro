@@ -197,11 +197,19 @@ describe("AI connection device access", () => {
       const all = store.createOAuthConnection("github:1", "cli_all", now, true);
       expect(store.listGrantedDevices("github:1", all)).toEqual(["agt_first"]);
       expect(store.getDeviceGrantRevision("github:1", all, "agt_first")).toBe(0);
+      // A current-only connection receives the account-owned snapshot, not future devices.
+      const current = store.createOAuthConnection("github:1", "cli_all", now, "current");
+      expect(store.listGrantedDevices("github:1", current)).toEqual(["agt_first"]);
+      expect(store.getDeviceGrantRevision("github:1", current, "agt_first")).toBe(0);
+      expect(store.isDeviceGranted("github:1", current, "agt_foreign")).toBe(false);
       // A device enrolled later is covered without another selection.
       store.insertAgent(agent("agt_later", "github:1"));
       expect(store.isDeviceGranted("github:1", all, "agt_later")).toBe(true);
+      expect(store.isDeviceGranted("github:1", current, "agt_later")).toBe(false);
       expect(store.isDeviceGranted("github:1", all, "agt_foreign")).toBe(false);
-      expect(store.listUserOAuthConnections("github:1")[0]).toMatchObject({
+      expect(
+        store.listUserOAuthConnections("github:1").find((entry) => entry.id === all),
+      ).toMatchObject({
         id: all,
         allDevices: true,
         deviceIds: ["agt_first", "agt_later"],
@@ -211,7 +219,9 @@ describe("AI connection device access", () => {
 
       // Switching to an explicit list ends the all-devices grant and advances the revision.
       store.setOAuthConnectionDevices("github:1", all, ["agt_first"], now);
-      expect(store.listUserOAuthConnections("github:1")[0]?.allDevices).toBe(false);
+      expect(
+        store.listUserOAuthConnections("github:1").find((entry) => entry.id === all)?.allDevices,
+      ).toBe(false);
       expect(store.getDeviceGrantRevision("github:1", all, "agt_first")).toBe(1);
       store.insertAgent(agent("agt_newest", "github:1"));
       expect(store.isDeviceGranted("github:1", all, "agt_newest")).toBe(false);
