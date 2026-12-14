@@ -189,6 +189,7 @@ describe("browser store credentials", () => {
       "ya29.exchanged",
     );
     expect(String(calls[0].init?.body)).toContain("grant_type=urn");
+    expect(calls[0].init?.redirect).toBe("error");
     const failing = fakeFetch([{ status: 400, body: { error: "invalid_grant" } }]);
     await expect(
       chromeAccessToken({ CWS_SERVICE_ACCOUNT_KEY: key }, failing.fetch),
@@ -208,6 +209,7 @@ describe("browser store credentials", () => {
     expect(amoAddonId({}, firefoxManifest)).toBe("browser-control@ssh-mcp-pro");
     expect(amoAddonId({ AMO_ADDON_ID: "other@x" }, firefoxManifest)).toBe("other@x");
     expect(() => amoAddonId({ AMO_ADDON_ID: "a/b" }, firefoxManifest)).toThrow("AMO_ADDON_ID");
+    expect(() => amoAddonId({ AMO_ADDON_ID: ".." }, firefoxManifest)).toThrow("AMO_ADDON_ID");
   });
 });
 
@@ -230,6 +232,7 @@ describe("publish-browser-extension command", () => {
       `https://chromewebstore.googleapis.com/v2/publishers/pub/items/${ITEM}:fetchStatus`,
     ]);
     expect(run.lines.join("\n")).toContain("item reachable");
+    expect(calls.every((call) => call.init?.redirect === "error")).toBe(true);
   });
 
   test("Chrome submit requires the explicit switch", async () => {
@@ -257,7 +260,8 @@ describe("publish-browser-extension command", () => {
     );
     expect(calls[3].url).toMatch(/:publish$/u);
     expect(JSON.parse(String(calls[3].init?.body))).toEqual({ publishType: "STAGED_PUBLISH" });
-    expect(run.lines.at(-1)).toContain("PENDING_REVIEW");
+    expect(calls.every((call) => call.init?.redirect === "error")).toBe(true);
+    expect(run.lines.at(-1)).toBe("Chrome Web Store submission accepted");
   });
 
   test("Chrome submit stops when the upload fails", async () => {
@@ -276,6 +280,59 @@ describe("publish-browser-extension command", () => {
         io(fakeFetch([{ body: {} }]).fetch).io,
       ),
     ).rejects.toThrow("CWS_PUBLISH_TYPE");
+  });
+
+  test("refuses alternate AMO endpoints before sending credentials", async () => {
+    const { fetch, calls } = fakeFetch([]);
+    await expect(
+      main(
+        ["firefox", "check", packageDir(firefoxManifest)],
+        { ...amoEnv, AMO_BASE_URL: "https://example.invalid/api/v5" },
+        io(fetch).io,
+      ),
+    ).rejects.toThrow("AMO_BASE_URL is not supported");
+    expect(calls).toHaveLength(0);
+  });
+
+  test("does not expose provider-controlled error bodies", async () => {
+    const { fetch, calls } = fakeFetch([
+      { status: 401, body: { detail: "fixture-secret\n::error::injected" } },
+    ]);
+    await expect(
+      main(["firefox", "check", packageDir(firefoxManifest)], amoEnv, io(fetch).io),
+    ).rejects.toThrow(/^AMO credential check failed with HTTP 401$/u);
+    expect(calls[0].init?.redirect).toBe("error");
+  });
+
+  test("does not print provider-controlled validation messages", async () => {
+    const { fetch, calls } = fakeFetch([
+      { body: {} },
+      {
+        body: {
+          uuid: "u-1",
+          processed: true,
+          valid: true,
+          validation: {
+            errors: 0,
+            warnings: 1,
+            messages: [{ type: "warning", message: "fixture-secret\n::error::injected" }],
+          },
+        },
+      },
+    ]);
+    const run = io(fetch);
+    await main(["firefox", "check", packageDir(firefoxManifest)], amoEnv, run.io);
+    expect(run.lines.join("\n")).not.toContain("fixture-secret");
+    expect(run.lines.join("\n")).toContain("1 warning(s)");
+    expect(calls.every((call) => call.init?.redirect === "error")).toBe(true);
+  });
+
+  test("rejects API upload identifiers that can change the endpoint path", async () => {
+    const { fetch, calls } = fakeFetch([{ body: {} }, { body: { uuid: "..", processed: false } }]);
+    await expect(
+      main(["firefox", "check", packageDir(firefoxManifest)], amoEnv, io(fetch).io),
+    ).rejects.toThrow("invalid upload identifier");
+    expect(calls).toHaveLength(2);
   });
 
   test("Firefox check validates the package without creating a version", async () => {
@@ -319,7 +376,7 @@ describe("publish-browser-extension command", () => {
       "https://addons.mozilla.org/api/v5/addons/addon/browser-control%40ssh-mcp-pro/versions/",
     );
     expect(JSON.parse(String(calls[2].init?.body))).toEqual({ upload: "u-2", license: "MIT" });
-    expect(run.lines.at(-1)).toContain("1.2.3 submitted");
+    expect(run.lines.at(-1)).toBe("AMO version submitted for review");
   });
 
   test("Firefox stops on invalid packages and rejected credentials", async () => {
