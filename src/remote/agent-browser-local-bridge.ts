@@ -226,6 +226,36 @@ function requireAvailableBridgeSlot(manifestPath: string): void {
   }
 }
 
+function cleanupFailedBridge(
+  server: Server,
+  sockets: Set<Socket>,
+  endpoint: string,
+  manifestPath: string,
+  registered: boolean,
+): Promise<void> {
+  for (const socket of sockets) socket.destroy();
+  return new Promise<void>((done) => {
+    server.close(() => {
+      done();
+    });
+  }).then(() => {
+    if (registered) {
+      try {
+        unlinkSync(manifestPath);
+      } catch {
+        /* fail closed */
+      }
+    }
+    if (process.platform !== "win32") {
+      try {
+        unlinkSync(endpoint);
+      } catch {
+        /* already removed */
+      }
+    }
+  });
+}
+
 /** Only start after verifying the remote agent.ready proof. */
 export async function startBrowserLocalBridge(
   configFile: string,
@@ -284,26 +314,7 @@ export async function startBrowserLocalBridge(
     assertPrivateSupervisorPaths([{ path: manifestPath, kind: "file" }]);
   } catch {
     active = false;
-    for (const socket of sockets) socket.destroy();
-    await new Promise<void>((done) =>
-      server.close(() => {
-        done();
-      }),
-    );
-    if (registered) {
-      try {
-        unlinkSync(manifestPath);
-      } catch {
-        /* fail closed */
-      }
-    }
-    if (process.platform !== "win32") {
-      try {
-        unlinkSync(endpoint);
-      } catch {
-        /* already removed */
-      }
-    }
+    await cleanupFailedBridge(server, sockets, endpoint, manifestPath, registered);
     throw new Error("Could not create private browser bridge");
   }
   let closing: Promise<void> | undefined;
@@ -313,7 +324,9 @@ export async function startBrowserLocalBridge(
       ? {
           dispatch: (action: ActionRequestEnvelope, policy: AgentPolicy, timeoutMs: number) =>
             dispatcher.dispatch(action, policy, timeoutMs),
-          revoke: (reason: string) => dispatcher.revokeAll(reason),
+          revoke: (reason: string) => {
+            dispatcher.revokeAll(reason);
+          },
         }
       : {}),
     close() {

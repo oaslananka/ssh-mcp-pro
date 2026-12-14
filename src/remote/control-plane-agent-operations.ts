@@ -328,29 +328,17 @@ export class RemoteAgentOperations {
     return updated;
   }
 
-  private async dispatchAction(
+  private createSignedActionEnvelope(
+    actionId: string,
     principal: RemotePrincipal,
     agent: RemoteAgentRecord,
     tool: RemoteToolName,
     capability: ActionRecord["capability"],
     args: Record<string, unknown>,
+    issuedAt: string,
+    deadline: string,
     browserAuthority?: { connectionId: string; grantRevision: number },
-  ): Promise<ActionResultEnvelope> {
-    if (agent.status === "revoked") {
-      throw safeError("AGENT_REVOKED", "Agent is revoked", 410);
-    }
-    const live = this.agentConnections.get(agent.id);
-    if (!live) {
-      throw safeError("AGENT_OFFLINE", "Agent is offline", 503);
-    }
-    const actionId = id("act");
-    const timeoutSeconds = Math.min(
-      Number(args.timeout_seconds ?? agent.policy.maxActionTimeoutSeconds),
-      agent.policy.maxActionTimeoutSeconds,
-      this.config.maxActionTimeoutSeconds,
-    );
-    const issuedAt = nowIso();
-    const deadline = new Date(Date.now() + timeoutSeconds * 1000).toISOString();
+  ): ActionRequestEnvelope {
     const envelope: ActionRequestEnvelope = {
       type: "action.request",
       action_id: actionId,
@@ -374,6 +362,43 @@ export class RemoteAgentOperations {
     envelope.signature = signEnvelope(
       envelope as unknown as Record<string, unknown>,
       this.controlPlaneKeyPair.privateKeyPem,
+    );
+    return envelope;
+  }
+
+  private async dispatchAction(
+    principal: RemotePrincipal,
+    agent: RemoteAgentRecord,
+    tool: RemoteToolName,
+    capability: ActionRecord["capability"],
+    args: Record<string, unknown>,
+    browserAuthority?: { connectionId: string; grantRevision: number },
+  ): Promise<ActionResultEnvelope> {
+    if (agent.status === "revoked") {
+      throw safeError("AGENT_REVOKED", "Agent is revoked", 410);
+    }
+    const live = this.agentConnections.get(agent.id);
+    if (!live) {
+      throw safeError("AGENT_OFFLINE", "Agent is offline", 503);
+    }
+    const actionId = id("act");
+    const timeoutSeconds = Math.min(
+      Number(args.timeout_seconds ?? agent.policy.maxActionTimeoutSeconds),
+      agent.policy.maxActionTimeoutSeconds,
+      this.config.maxActionTimeoutSeconds,
+    );
+    const issuedAt = nowIso();
+    const deadline = new Date(Date.now() + timeoutSeconds * 1000).toISOString();
+    const envelope = this.createSignedActionEnvelope(
+      actionId,
+      principal,
+      agent,
+      tool,
+      capability,
+      args,
+      issuedAt,
+      deadline,
+      browserAuthority,
     );
     const action: ActionRecord = {
       id: actionId,

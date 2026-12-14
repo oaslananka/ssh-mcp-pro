@@ -165,7 +165,7 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
       deviceNotice = '';
       const input = document.getElementById('browser-origins-' + id);
       if (!input) return;
-      const origins = input.value.split(/\\r?\\n/).map(s => s.trim()).filter(Boolean);
+      const origins = input.value.split(String.fromCodePoint(10)).map(s => s.trim()).filter(Boolean);
       try {
         const res = await fetch('/api/dashboard/devices/' + encodeURIComponent(id), {
           method: 'PATCH',

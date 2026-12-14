@@ -11,7 +11,7 @@
  * human clicks; physical UI verification remains tracked separately.
  */
 import assert from "node:assert/strict";
-import { execFile, execFileSync, spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -35,33 +35,32 @@ function findBrowserBinaries() {
   if (process.platform === "win32") {
     const candidates = {
       chrome: [
-        "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-        "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+        String.raw`C:\Program Files\Google\Chrome\Application\chrome.exe`,
+        String.raw`C:\Program Files (x86)\Google\Chrome\Application\chrome.exe`,
       ],
       edge: [
-        "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
-        "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe",
+        String.raw`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`,
+        String.raw`C:\Program Files\Microsoft\Edge\Application\msedge.exe`,
       ],
       firefox: [
-        "C:\\Program Files\\Mozilla Firefox\\firefox.exe",
-        "C:\\Program Files (x86)\\Mozilla Firefox\\firefox.exe",
+        String.raw`C:\Program Files\Mozilla Firefox\firefox.exe`,
+        String.raw`C:\Program Files (x86)\Mozilla Firefox\firefox.exe`,
       ],
     };
     return Object.fromEntries(
       Object.entries(candidates).map(([name, paths]) => [name, paths.find((p) => existsSync(p))]),
     );
   }
-  const which = (bin) => {
-    try {
-      return execFileSync("which", [bin], { encoding: "utf8" }).trim() || undefined;
-    } catch {
-      return undefined;
-    }
-  };
+  const firstExisting = (paths) => paths.find((p) => existsSync(p));
   return {
-    chrome: which("google-chrome") ?? which("chromium") ?? which("chromium-browser"),
-    edge: which("microsoft-edge"),
-    firefox: which("firefox"),
+    chrome: firstExisting([
+      "/usr/bin/google-chrome",
+      "/usr/bin/google-chrome-stable",
+      "/usr/bin/chromium",
+      "/usr/bin/chromium-browser",
+    ]),
+    edge: firstExisting(["/usr/bin/microsoft-edge", "/usr/bin/microsoft-edge-stable"]),
+    firefox: firstExisting(["/usr/bin/firefox", "/snap/bin/firefox"]),
   };
 }
 

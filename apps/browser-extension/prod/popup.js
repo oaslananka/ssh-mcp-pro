@@ -28,17 +28,19 @@ function formatRemaining(ms) {
   return `${mins}:${String(secs).padStart(2, "0")}`;
 }
 
+function shareStateLabel(state) {
+  if (state.paused) return "Paused";
+  if (state.session.mode === "control") return "Sharing (Read & Control)";
+  return "Sharing (Read only)";
+}
+
 function render(state) {
   currentState = state;
   agentPill.textContent = state.agentConnected ? "Agent connected" : "Agent offline";
   agentPill.className = state.agentConnected ? "pill pill-ok" : "pill pill-muted";
 
   if (state.active && state.session) {
-    shareState.textContent = state.paused
-      ? "Paused"
-      : state.session.mode === "control"
-        ? "Sharing (Read & Control)"
-        : "Sharing (Read only)";
+    shareState.textContent = shareStateLabel(state);
     countdown.textContent = formatRemaining(state.session.remainingMs);
     tabDetail.textContent = `${state.session.title} — ${state.session.origin}`;
     shareBtn.textContent = "Switch to this tab";
@@ -64,13 +66,17 @@ function render(state) {
 }
 
 async function sendCommand(payload) {
-  const response = await api.runtime.sendMessage(payload);
-  if (!response?.ok) {
-    showFeedback(response?.error || "Could not update sharing state");
-    return;
+  try {
+    const response = await api.runtime.sendMessage(payload);
+    if (!response?.ok) {
+      showFeedback(response?.error || "Could not update sharing state");
+      return;
+    }
+    showFeedback("");
+    render(response);
+  } catch {
+    showFeedback("Background worker unavailable");
   }
-  showFeedback("");
-  render(response);
 }
 
 shareBtn.addEventListener("click", (event) => {
@@ -110,7 +116,7 @@ async function refresh() {
   }
 }
 
-void refresh();
+await refresh();
 setInterval(() => {
   void refresh();
 }, 1_000);

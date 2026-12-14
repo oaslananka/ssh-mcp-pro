@@ -84,6 +84,8 @@ function canonicalAllowedOrigins(raw: readonly string[] | undefined): string[] |
  * device grant revision, OAuth scope/capability, signed policy version, and
  * canonical allowed origins independently.
  */
+const TOOL_CAPABILITY_LOOKUP = new Map<string, string>(Object.entries(TOOL_CAPABILITY_MAP));
+
 export function resolveBrowserAuthority(
   store: AuthorityStore,
   principal: RemotePrincipal,
@@ -91,7 +93,7 @@ export function resolveBrowserAuthority(
   tool: string,
 ): BrowserAuthority | undefined {
   if (!isBrowserTool(tool)) return undefined;
-  const requiredCapability = TOOL_CAPABILITY_MAP[tool];
+  const requiredCapability = TOOL_CAPABILITY_LOOKUP.get(tool);
   const requireControl = requiredCapability === "browser.control";
   const { userId, connectionId, clientId } = principal;
   if (

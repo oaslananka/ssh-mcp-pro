@@ -102,8 +102,12 @@ function connectNative() {
 }
 
 async function execInTab(tabId, func, args = []) {
-  const results = await api.scripting.executeScript({ target: { tabId }, func, args });
-  return results?.[0]?.result;
+  try {
+    const results = await api.scripting.executeScript({ target: { tabId }, func, args });
+    return results?.[0]?.result;
+  } catch {
+    return undefined;
+  }
 }
 
 function fail(message, code = "POLICY_DENIED") {
@@ -180,72 +184,70 @@ async function runScriptCheck(tabId, func, args, fallbackMessage) {
   return res;
 }
 
-async function runAuthorizedOp(op, args, authority, session, tab) {
-  switch (op) {
-    case "tabs.list":
-      return {
-        tabs: [
-          {
-            tab_id: session.tabId,
-            title: tab.title || session.title,
-            url: tab.url,
-            origin: session.origin,
-            mode: session.mode,
-            active: Boolean(tab.active),
-          },
-        ],
-      };
-    case "tab.activate":
+const OP_HANDLERS = new Map([
+  [
+    "tabs.list",
+    async (_args, _authority, session, tab) => ({
+      tabs: [
+        {
+          tab_id: session.tabId,
+          title: tab.title || session.title,
+          url: tab.url,
+          origin: session.origin,
+          mode: session.mode,
+          active: Boolean(tab.active),
+        },
+      ],
+    }),
+  ],
+  [
+    "tab.activate",
+    async (_args, _authority, session) => {
       await api.tabs.update(session.tabId, { active: true });
       return { tab_id: session.tabId, activated: true, origin: session.origin };
-    case "page.read":
-      return execInTab(session.tabId, extractPageSnapshot, [session.documentToken, 16_000, 64]);
-    case "tab.screenshot":
-      return handleScreenshot(session, tab);
-    case "tab.navigate":
-      return handleNavigate(args, authority, session);
-    case "page.click":
-      return handleClick(args, session);
-    case "page.type":
-      return runScriptCheck(
+    },
+  ],
+  [
+    "page.read",
+    (_args, _authority, session) =>
+      execInTab(session.tabId, extractPageSnapshot, [session.documentToken, 16_000, 64]),
+  ],
+  ["tab.screenshot", (_args, _authority, session, tab) => handleScreenshot(session, tab)],
+  ["tab.navigate", (args, authority, session) => handleNavigate(args, authority, session)],
+  ["page.click", (args, _authority, session) => handleClick(args, session)],
+  [
+    "page.type",
+    (args, _authority, session) =>
+      runScriptCheck(
         session.tabId,
         typeIntoElement,
         [String(args?.ref || ""), session.documentToken, String(args?.text || "")],
         "Type denied",
-      );
-    case "page.keys":
-      return runScriptCheck(
+      ),
+  ],
+  [
+    "page.keys",
+    (args, _authority, session) =>
+      runScriptCheck(
         session.tabId,
         pressAllowedKeys,
         [session.documentToken, args?.keys ?? []],
         "Key input denied",
-      );
-    case "page.scroll":
-      return runScriptCheck(
+      ),
+  ],
+  [
+    "page.scroll",
+    (args, _authority, session) =>
+      runScriptCheck(
         session.tabId,
         scrollPageBounded,
         [session.documentToken, args?.delta_x ?? 0, args?.delta_y ?? 400],
         "Scroll denied",
-      );
-    default:
-      throw fail("Unsupported browser operation");
-  }
-}
+      ),
+  ],
+]);
 
-async function handleNativeMessage(message) {
-  if (!message || typeof message !== "object") return;
-  if (message.type === "bridge.ready") {
-    agentConnected = message.available === true;
-    sendStatusToAgent();
-    return;
-  }
-  if (message.type === "bridge.revoke") {
-    controller.stop("Revoked by agent");
-    updateBadge();
-    sendStatusToAgent();
-    return;
-  }
-  if (message.type !== "request" || typeof message.id !== "string") return;
+async function handleBridgeRequest(message) {
   try {
     const state = controller.getState();
     const tab = state.session ? await api.tabs.get(state.session.tabId).catch(() => null) : null;
@@ -261,13 +263,9 @@ async function handleNativeMessage(message) {
       });
       return;
     }
-    const result = await runAuthorizedOp(
-      message.op,
-      message.args || {},
-      message.authority,
-      auth.session,
-      tab,
-    );
+    const handler = OP_HANDLERS.get(message.op);
+    if (!handler) throw fail("Unsupported browser operation");
+    const result = await handler(message.args || {}, message.authority, auth.session, tab);
     postNative({ type: "response", protocol: PROTOCOL, id: message.id, ok: true, result });
   } catch (error) {
     postNative({
@@ -285,12 +283,37 @@ async function handleNativeMessage(message) {
   }
 }
 
+async function handleNativeMessage(message) {
+  if (!message || typeof message !== "object") return;
+  if (message.type === "bridge.ready") {
+    agentConnected = message.available === true;
+    sendStatusToAgent();
+    return;
+  }
+  if (message.type === "bridge.revoke") {
+    controller.stop("Revoked by agent");
+    updateBadge();
+    sendStatusToAgent();
+    return;
+  }
+  if (message.type === "request" && typeof message.id === "string") {
+    await handleBridgeRequest(message);
+  }
+}
+
+function applySessionToggle(type) {
+  if (type === "session.pause") return controller.pause();
+  if (type === "session.resume") return controller.resume();
+  return controller.stop("Stopped by user");
+}
+
 async function handlePopupCommand(message) {
-  switch (message?.type) {
-    case "session.status":
+  try {
+    if (message?.type === "session.status") {
       if (!nativePort) connectNative();
       return { ok: true, agentConnected, ...controller.getState() };
-    case "session.share": {
+    }
+    if (message?.type === "session.share") {
       const tabs = await api.tabs.query({ active: true, currentWindow: true });
       const tab = tabs?.[0];
       if (!tab || typeof tab.id !== "number") return { ok: false, error: "No active tab to share" };
@@ -305,26 +328,24 @@ async function handlePopupCommand(message) {
       sendStatusToAgent();
       return { ok: true, agentConnected, ...next };
     }
-    case "session.pause":
-    case "session.resume":
-    case "session.stop": {
-      const next =
-        message.type === "session.pause"
-          ? controller.pause()
-          : message.type === "session.resume"
-            ? controller.resume()
-            : controller.stop("Stopped by user");
+    if (
+      message?.type === "session.pause" ||
+      message?.type === "session.resume" ||
+      message?.type === "session.stop"
+    ) {
+      const next = applySessionToggle(message.type);
       updateBadge();
       sendStatusToAgent();
       return { ok: true, agentConnected, ...next };
     }
-    case "approval.decide": {
+    if (message?.type === "approval.decide") {
       const handled = controller.decideApproval(message.id, Boolean(message.approved));
       updateBadge();
       return { ok: handled, agentConnected, ...controller.getState() };
     }
-    default:
-      return { ok: false, error: "Unknown popup command" };
+    return { ok: false, error: "Unknown popup command" };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "Operation failed" };
   }
 }
 
@@ -346,11 +367,9 @@ api.tabs.onRemoved.addListener((tabId) => {
 
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== api.runtime.id) return false;
-  void handlePopupCommand(message)
-    .then((result) => sendResponse(result))
-    .catch((error) =>
-      sendResponse({ ok: false, error: error instanceof Error ? error.message : "Operation failed" }),
-    );
+  void handlePopupCommand(message).then((result) => {
+    sendResponse(result);
+  });
   return true;
 });
 

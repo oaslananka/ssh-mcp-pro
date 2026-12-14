@@ -103,7 +103,9 @@ export class BrowserBridgeDispatcher {
 
   registerSocket(socket: Socket, caller: string): void {
     this.extensions.set(socket, { socket, caller, browserName: "default", paused: true });
-    socket.once("close", () => this.unregisterSocket(socket));
+    socket.once("close", () => {
+      this.unregisterSocket(socket);
+    });
   }
 
   unregisterSocket(socket: Socket): void {

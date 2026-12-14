@@ -1,16 +1,15 @@
 import { execFileSync } from "node:child_process";
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  cleanupManagedBaseFiles,
+  ensureLinuxManifestDir,
+  ensureManagedBaseDirs,
+  readManagedText,
+  writeManagedText,
+} from "./agent-browser-host-fs.js";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
 import {
   MANAGED_BROWSER_TARGETS,
@@ -24,8 +23,6 @@ import {
   BROWSER_FIREFOX_EXTENSION_ID,
   BROWSER_NATIVE_HOST_NAME,
 } from "./browser-protocol.js";
-
-const HOST_MARKER_FILE = "host-metadata.json";
 
 export interface BrowserRegistryAdapter {
   readDefault(key: string): string | undefined;
@@ -56,30 +53,45 @@ export interface BrowserInstallTargetStatus {
   issues: string[];
 }
 
+function windowsRegExecutable(): string {
+  const systemRoot = process.env.SystemRoot ?? String.raw`C:\Windows`;
+  return path.win32.join(systemRoot, "System32", "reg.exe");
+}
+
+function parseRegSzDefault(output: string): string | undefined {
+  for (const rawLine of output.split(/\r?\n/u)) {
+    const markerIndex = rawLine.indexOf("REG_SZ");
+    if (markerIndex < 0) continue;
+    const value = rawLine.slice(markerIndex + "REG_SZ".length).trim();
+    if (value.length > 0) return value;
+  }
+  return undefined;
+}
+
 function defaultWindowsRegistry(): BrowserRegistryAdapter {
+  const regExe = windowsRegExecutable();
   return {
     readDefault(key: string): string | undefined {
       try {
-        const out = execFileSync("reg.exe", ["query", key, "/ve"], {
+        const out = execFileSync(regExe, ["query", key, "/ve"], {
           encoding: "utf8",
           stdio: ["ignore", "pipe", "pipe"],
           windowsHide: true,
         });
-        const match = /REG_SZ\s+(.+)$/mu.exec(out);
-        return match?.[1]?.trim();
+        return parseRegSzDefault(out);
       } catch {
         return undefined;
       }
     },
     writeDefault(key: string, value: string): void {
-      execFileSync("reg.exe", ["add", key, "/ve", "/t", "REG_SZ", "/d", value, "/f"], {
+      execFileSync(regExe, ["add", key, "/ve", "/t", "REG_SZ", "/d", value, "/f"], {
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true,
       });
     },
     deleteKey(key: string): void {
       try {
-        execFileSync("reg.exe", ["delete", key, "/f"], {
+        execFileSync(regExe, ["delete", key, "/f"], {
           stdio: ["ignore", "pipe", "pipe"],
           windowsHide: true,
         });
@@ -96,34 +108,32 @@ function defaultHostScript(): string {
 }
 
 function resolveBaseDir(
-  env: Required<Pick<BrowserInstallerEnv, "platform" | "homeDir">> & BrowserInstallerEnv,
+  platform: "win32" | "linux",
+  homeDir: string,
+  localAppData?: string,
 ): string {
-  if (env.platform === "win32") {
+  if (platform === "win32") {
     const root =
-      env.localAppData ??
-      process.env.LOCALAPPDATA ??
-      path.win32.join(env.homeDir, "AppData", "Local");
+      localAppData ?? process.env.LOCALAPPDATA ?? path.win32.join(homeDir, "AppData", "Local");
     return path.win32.join(root, "ssh-mcp-pro", "browser-host");
   }
-  return path.posix.join(env.homeDir, ".local", "share", "ssh-mcp-pro", "browser-host");
+  return path.posix.join(homeDir, ".local", "share", "ssh-mcp-pro", "browser-host");
 }
 
 function resolveEnv(input: BrowserInstallerEnv) {
   const platform = input.platform ?? (process.platform === "win32" ? "win32" : "linux");
-  if (platform !== "win32" && platform !== "linux") {
-    throw new Error("Native browser host installer supports Windows and Linux");
-  }
   if (platform === "linux" && typeof process.getuid === "function" && process.getuid() === 0) {
     throw new Error("Refusing to register user-scoped browser native host as root");
   }
-  const homeDir = input.homeDir ?? realpathSync(os.homedir());
-  const nodeExecutable = input.nodeExecutable ?? realpathSync(process.execPath);
+  const homeDir = input.homeDir ?? os.homedir();
+  const nodeExecutable = input.nodeExecutable ?? process.execPath;
   const hostScript = input.hostScript ?? defaultHostScript();
-  const baseDir = resolveBaseDir({ ...input, platform, homeDir });
+  const baseDir = resolveBaseDir(platform, homeDir, input.localAppData);
   const registry = platform === "win32" ? (input.registry ?? defaultWindowsRegistry()) : undefined;
   return {
     platform,
     homeDir,
+    localAppData: input.localAppData,
     baseDir,
     nodeExecutable,
     hostScript,
@@ -153,40 +163,24 @@ function normalizeTargets(browserArg?: string): ManagedBrowserTarget[] {
 }
 
 function readMetadataVersion(baseDir: string): string | undefined {
-  const file = path.join(baseDir, HOST_MARKER_FILE);
-  if (!existsSync(file)) return undefined;
+  const raw = readManagedText(path.join(baseDir, "host-metadata.json"));
+  if (!raw) return undefined;
   try {
-    const parsed = JSON.parse(readFileSync(file, "utf8")) as { version?: unknown };
+    const parsed = JSON.parse(raw) as { version?: unknown };
     return typeof parsed.version === "string" ? parsed.version : undefined;
   } catch {
     return undefined;
   }
 }
 
-function isManagedManifest(filePath: string, expectedLauncher: string): boolean {
-  if (!existsSync(filePath)) return false;
+function isManagedManifestContent(raw: string | undefined, expectedLauncher: string): boolean {
+  if (!raw) return false;
   try {
-    const stat = lstatSync(filePath);
-    if (!stat.isFile() || stat.isSymbolicLink()) return false;
-    const parsed = JSON.parse(readFileSync(filePath, "utf8")) as { name?: unknown; path?: unknown };
+    const parsed = JSON.parse(raw) as { name?: unknown; path?: unknown };
     return parsed.name === BROWSER_NATIVE_HOST_NAME && parsed.path === expectedLauncher;
   } catch {
     return false;
   }
-}
-
-function ensurePrivateDirectory(dirPath: string, verify = true): void {
-  mkdirSync(dirPath, { recursive: true, mode: 0o700 });
-  if (verify) assertPrivateSupervisorPaths([{ path: dirPath, kind: "directory" }]);
-}
-
-function writeManagedFile(filePath: string, content: string, mode: number, verify = true): void {
-  const existing = lstatSync(filePath, { throwIfNoEntry: false });
-  if (existing?.isSymbolicLink()) {
-    throw new Error(`Refusing to follow symbolic link at ${filePath}`);
-  }
-  writeFileSync(filePath, content, { encoding: "utf8", mode });
-  if (verify) assertPrivateSupervisorPaths([{ path: filePath, kind: "file" }]);
 }
 
 function extensionIdsForBrowser(
@@ -201,6 +195,60 @@ function extensionIdsForBrowser(
   return ids.length > 0 ? ids : [BROWSER_CHROMIUM_DEV_EXTENSION_ID];
 }
 
+function inspectSingleTarget(
+  env: ReturnType<typeof resolveEnv>,
+  browser: ManagedBrowserTarget,
+  installedVersion: string | undefined,
+  extensionIds?: readonly string[],
+): BrowserInstallTargetStatus {
+  const plan = planManagedBrowserHostRegistration({
+    platform: env.platform,
+    browser,
+    baseDir: env.baseDir,
+    homeDir: env.homeDir,
+    nodeExecutable: env.nodeExecutable,
+    hostScript: env.hostScript,
+    extensionIds: extensionIdsForBrowser(browser, extensionIds),
+  });
+  const issues: string[] = [];
+  let conflict = false;
+  const launcherContent = readManagedText(plan.launcher);
+  const manifestContent = readManagedText(plan.manifestFile);
+  if (launcherContent === undefined) issues.push("launcher_missing");
+  if (manifestContent === undefined) {
+    issues.push("manifest_missing");
+  } else if (!isManagedManifestContent(manifestContent, plan.launcher)) {
+    conflict = true;
+    issues.push("foreign_manifest_conflict");
+  }
+  if (env.platform === "win32" && plan.registryKey && env.registry) {
+    const regVal = env.registry.readDefault(plan.registryKey);
+    if (!regVal) {
+      issues.push("registry_missing");
+    } else if (regVal.toLowerCase() !== plan.manifestFile.toLowerCase()) {
+      conflict = true;
+      issues.push("foreign_registry_conflict");
+    }
+  }
+  if (installedVersion && installedVersion !== env.packageVersion) {
+    issues.push(`version_mismatch:${installedVersion}->${env.packageVersion}`);
+  }
+  const installed =
+    manifestContent !== undefined && (!plan.registryKey || !issues.includes("registry_missing"));
+  return {
+    browser,
+    installed,
+    healthy: installed && issues.length === 0,
+    conflict,
+    manifestFile: plan.manifestFile,
+    launcher: plan.launcher,
+    registryKey: plan.registryKey,
+    installedVersion,
+    agentVersion: env.packageVersion,
+    issues,
+  };
+}
+
 export function inspectBrowserHostStatus(
   envInput: BrowserInstallerEnv,
   browserArg?: string,
@@ -209,53 +257,17 @@ export function inspectBrowserHostStatus(
   const env = resolveEnv(envInput);
   const targets = normalizeTargets(browserArg);
   const installedVersion = readMetadataVersion(env.baseDir);
-  return targets.map((browser) => {
-    const plan = planManagedBrowserHostRegistration({
-      platform: env.platform,
-      browser,
-      baseDir: env.baseDir,
-      homeDir: env.homeDir,
-      nodeExecutable: env.nodeExecutable,
-      hostScript: env.hostScript,
-      extensionIds: extensionIdsForBrowser(browser, extensionIds),
-    });
-    const issues: string[] = [];
-    let conflict = false;
-    const launcherExists = existsSync(plan.launcher);
-    const manifestExists = existsSync(plan.manifestFile);
-    if (!launcherExists) issues.push("launcher_missing");
-    if (!manifestExists) {
-      issues.push("manifest_missing");
-    } else if (!isManagedManifest(plan.manifestFile, plan.launcher)) {
-      conflict = true;
-      issues.push("foreign_manifest_conflict");
-    }
-    if (env.platform === "win32" && plan.registryKey && env.registry) {
-      const regVal = env.registry.readDefault(plan.registryKey);
-      if (!regVal) {
-        issues.push("registry_missing");
-      } else if (regVal.toLowerCase() !== plan.manifestFile.toLowerCase()) {
-        conflict = true;
-        issues.push("foreign_registry_conflict");
-      }
-    }
-    if (installedVersion && installedVersion !== env.packageVersion) {
-      issues.push(`version_mismatch:${installedVersion}->${env.packageVersion}`);
-    }
-    const installed = manifestExists && (!plan.registryKey || !issues.includes("registry_missing"));
-    return {
-      browser,
-      installed,
-      healthy: installed && issues.length === 0,
-      conflict,
-      manifestFile: plan.manifestFile,
-      launcher: plan.launcher,
-      registryKey: plan.registryKey,
-      installedVersion,
-      agentVersion: env.packageVersion,
-      issues,
-    };
-  });
+  return targets.map((browser) =>
+    inspectSingleTarget(env, browser, installedVersion, extensionIds),
+  );
+}
+
+function targetAction(
+  unchanged: boolean,
+  previouslyInstalled: boolean,
+): "unchanged" | "installed" | "upgraded" {
+  if (unchanged) return "unchanged";
+  return previouslyInstalled ? "upgraded" : "installed";
 }
 
 function installSingleTarget(
@@ -276,14 +288,12 @@ function installSingleTarget(
   });
   const unchanged =
     prev?.healthy === true &&
-    existsSync(plan.manifestFile) &&
-    readFileSync(plan.manifestFile, "utf8") === plan.manifest &&
-    existsSync(plan.launcher) &&
-    readFileSync(plan.launcher, "utf8") === plan.wrapper;
+    readManagedText(plan.manifestFile) === plan.manifest &&
+    readManagedText(plan.launcher) === plan.wrapper;
   if (!unchanged) {
-    ensurePrivateDirectory(path.dirname(plan.manifestFile), false);
-    writeManagedFile(plan.launcher, plan.wrapper, env.platform === "win32" ? 0o600 : 0o700, false);
-    writeManagedFile(plan.manifestFile, plan.manifest, 0o600, false);
+    if (env.platform === "linux") ensureLinuxManifestDir(env.homeDir, browser);
+    writeManagedText(plan.launcher, plan.wrapper, env.platform === "win32" ? 0o600 : 0o700);
+    writeManagedText(plan.manifestFile, plan.manifest, 0o600);
     pathsToVerify.set(path.dirname(plan.manifestFile), "directory");
     pathsToVerify.set(plan.launcher, "file");
     pathsToVerify.set(plan.manifestFile, "file");
@@ -291,14 +301,9 @@ function installSingleTarget(
       env.registry.writeDefault(plan.registryKey, plan.manifestFile);
     }
   }
-  const action: "unchanged" | "installed" | "upgraded" = unchanged
-    ? "unchanged"
-    : prev?.installed
-      ? "upgraded"
-      : "installed";
   return {
     browser,
-    action,
+    action: targetAction(unchanged, prev?.installed === true),
     manifestFile: plan.manifestFile,
     launcher: plan.launcher,
     registryKey: plan.registryKey,
@@ -325,9 +330,6 @@ export function installBrowserHost(
   }>;
 } {
   const env = resolveEnv(envInput);
-  if (!existsSync(env.hostScript)) {
-    throw new Error(`Native host entry point missing: ${env.hostScript}`);
-  }
   const targets = normalizeTargets(options.browser);
   const statuses = inspectBrowserHostStatus(envInput, options.browser, options.extensionIds);
   const conflicted = statuses.find((item) => item.conflict);
@@ -350,9 +352,8 @@ export function installBrowserHost(
       })),
     };
   }
+  ensureManagedBaseDirs(env.platform, env.homeDir, env.localAppData);
   const pathsToVerify = new Map<string, "directory" | "file">();
-  ensurePrivateDirectory(path.dirname(env.baseDir), false);
-  ensurePrivateDirectory(env.baseDir, false);
   pathsToVerify.set(path.dirname(env.baseDir), "directory");
   pathsToVerify.set(env.baseDir, "directory");
   const results = targets.map((browser) =>
@@ -364,19 +365,47 @@ export function installBrowserHost(
       pathsToVerify,
     ),
   );
-  const markerPath = path.join(env.baseDir, HOST_MARKER_FILE);
-  writeManagedFile(
+  const markerPath = path.join(env.baseDir, "host-metadata.json");
+  writeManagedText(
     markerPath,
     JSON.stringify({ version: env.packageVersion, updatedAt: new Date().toISOString() }, null, 2) +
       "\n",
     0o600,
-    false,
   );
   pathsToVerify.set(markerPath, "file");
   assertPrivateSupervisorPaths(
     [...pathsToVerify.entries()].map(([targetPath, kind]) => ({ path: targetPath, kind })),
   );
   return { mode: "install", platform: env.platform, version: env.packageVersion, targets: results };
+}
+
+function uninstallSingleTarget(
+  env: ReturnType<typeof resolveEnv>,
+  browser: ManagedBrowserTarget,
+): "removed" | "conflict" {
+  const plan = planManagedBrowserHostRegistration({
+    platform: env.platform,
+    browser,
+    baseDir: env.baseDir,
+    homeDir: env.homeDir,
+    nodeExecutable: env.nodeExecutable,
+    hostScript: env.hostScript,
+  });
+  if (env.platform === "win32" && plan.registryKey && env.registry) {
+    const current = env.registry.readDefault(plan.registryKey);
+    if (current && current.toLowerCase() !== plan.manifestFile.toLowerCase()) {
+      return "conflict";
+    }
+    if (current) env.registry.deleteKey(plan.registryKey);
+  }
+  const manifestContent = readManagedText(plan.manifestFile);
+  if (manifestContent !== undefined) {
+    if (!isManagedManifestContent(manifestContent, plan.launcher)) {
+      return "conflict";
+    }
+    rmSync(plan.manifestFile, { force: true });
+  }
+  return "removed";
 }
 
 export function uninstallBrowserHost(
@@ -388,41 +417,13 @@ export function uninstallBrowserHost(
   const removed: ManagedBrowserTarget[] = [];
   const skippedConflicts: ManagedBrowserTarget[] = [];
   for (const browser of targets) {
-    const plan = planManagedBrowserHostRegistration({
-      platform: env.platform,
-      browser,
-      baseDir: env.baseDir,
-      homeDir: env.homeDir,
-      nodeExecutable: env.nodeExecutable,
-      hostScript: env.hostScript,
-    });
-    if (env.platform === "win32" && plan.registryKey && env.registry) {
-      const current = env.registry.readDefault(plan.registryKey);
-      if (current && current.toLowerCase() !== plan.manifestFile.toLowerCase()) {
-        skippedConflicts.push(browser);
-        continue;
-      }
-      if (current) env.registry.deleteKey(plan.registryKey);
-    }
-    if (existsSync(plan.manifestFile)) {
-      if (!isManagedManifest(plan.manifestFile, plan.launcher)) {
-        skippedConflicts.push(browser);
-        continue;
-      }
-      rmSync(plan.manifestFile, { force: true });
-    }
-    removed.push(browser);
+    if (uninstallSingleTarget(env, browser) === "conflict") skippedConflicts.push(browser);
+    else removed.push(browser);
   }
-  const allTargets = normalizeTargets("all");
   const remaining = inspectBrowserHostStatus(envInput, "all").some(
-    (item) => item.installed && !item.conflict && allTargets.includes(item.browser),
+    (item) => item.installed && !item.conflict,
   );
-  if (!remaining && existsSync(env.baseDir)) {
-    for (const file of ["host.cmd", "host.sh", HOST_MARKER_FILE]) {
-      const target = path.join(env.baseDir, file);
-      if (existsSync(target)) rmSync(target, { force: true });
-    }
-  }
+  if (!remaining) cleanupManagedBaseFiles(env.baseDir);
   return { removed, skippedConflicts };
 }
 

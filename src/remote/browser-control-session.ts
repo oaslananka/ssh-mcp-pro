@@ -121,7 +121,6 @@ export class BrowserControlSession {
     if (
       start === undefined ||
       !validBrowserReadBinding(grant) ||
-      (grant.mode !== "read" && grant.mode !== "control") ||
       !Number.isSafeInteger(grant.ttlMs) ||
       grant.ttlMs <= 0 ||
       grant.ttlMs > MAX_READ_SHARE_MS ||
@@ -206,6 +205,29 @@ export class BrowserControlSession {
     return active.refs.get(ref);
   }
 
+  private matchesOpMode(
+    op: BrowserOp,
+    active: ActiveControlShare,
+    policy: BrowserControlPolicy,
+  ): boolean {
+    const isControl = CONTROL_OPS.has(op);
+    if (!READ_OPS.has(op) && !isControl) return false;
+    return !isControl || (active.mode === "control" && policy.canControl);
+  }
+
+  private matchesBindingAndDocument(
+    active: ActiveControlShare,
+    doc: SharedBrowserDocument,
+    policy: BrowserControlPolicy,
+  ): boolean {
+    return (
+      policy.canRead &&
+      sameBrowserReadBinding(active, policy) &&
+      sameDocument(active.document, doc) &&
+      browserUrlAllowed(doc.url, policy.allowedOrigins)
+    );
+  }
+
   /** Verify all 10 security invariants for an operation on the current document. */
   permits(op: BrowserOp, doc: SharedBrowserDocument, policy: BrowserControlPolicy): boolean {
     const now = this.time();
@@ -218,15 +240,8 @@ export class BrowserControlSession {
     if (policy.connectionId !== active.connectionId || doc.tabId !== active.document.tabId) {
       return false;
     }
-    const isControl = CONTROL_OPS.has(op);
-    if (!READ_OPS.has(op) && !isControl) return false;
-    if (isControl && (active.mode !== "control" || !policy.canControl)) return false;
-    if (
-      policy.canRead !== true ||
-      !sameBrowserReadBinding(active, policy) ||
-      !sameDocument(active.document, doc) ||
-      !browserUrlAllowed(doc.url, policy.allowedOrigins)
-    ) {
+    if (!this.matchesOpMode(op, active, policy)) return false;
+    if (!this.matchesBindingAndDocument(active, doc, policy)) {
       this.stop();
       return false;
     }

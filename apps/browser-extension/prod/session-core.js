@@ -59,10 +59,11 @@ function makeToken(prefix) {
 }
 
 export class ExtensionSessionController {
+  session = null;
+  pendingApproval = null;
+
   constructor(nowFn = () => Date.now()) {
     this.now = nowFn;
-    this.session = null;
-    this.pendingApproval = null;
   }
 
   getState() {

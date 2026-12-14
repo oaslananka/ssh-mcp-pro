@@ -217,7 +217,8 @@ describe("browser store credentials", () => {
 describe("release-coupled store workflow", () => {
   test("guards check and submit behind protected main/release and browser-stores environment", () => {
     const workflow = readFileSync(".github/workflows/browser-extension-publish.yml", "utf8");
-    expect(workflow).toContain("workflow_dispatch:");
+    expect(workflow).toContain("workflow_dispatch:\n");
+    expect(workflow).not.toContain("inputs:");
     expect(workflow).toContain("release:\n    types: [published]");
     expect(workflow).toContain("environment: browser-stores");
     expect(workflow).toContain("github.ref == 'refs/heads/main' || github.event_name == 'release'");

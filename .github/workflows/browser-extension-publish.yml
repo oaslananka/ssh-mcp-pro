@@ -2,14 +2,6 @@ name: Browser Extension Stores
 
 on:
   workflow_dispatch:
-    inputs:
-      mode:
-        description: Store action mode (check validates credentials and package; submit uploads for review)
-        type: choice
-        default: check
-        options:
-          - check
-          - submit
   release:
     types: [published]
 
@@ -107,16 +99,12 @@ jobs:
         id: mode
         env:
           EVENT_NAME: ${{ github.event_name }}
-          INPUT_MODE: ${{ inputs.mode }}
           AUTO_SUBMIT: ${{ vars.BROWSER_STORE_AUTO_SUBMIT }}
         run: |
           set -euo pipefail
           MODE="check"
           SUBMIT_FLAG="disabled"
-          if [[ "${EVENT_NAME}" == "workflow_dispatch" && "${INPUT_MODE}" == "submit" ]]; then
-            MODE="submit"
-            SUBMIT_FLAG="enabled"
-          elif [[ "${EVENT_NAME}" == "release" && "${AUTO_SUBMIT}" == "enabled" ]]; then
+          if [[ "${EVENT_NAME}" == "release" && "${AUTO_SUBMIT}" == "enabled" ]]; then
             MODE="submit"
             SUBMIT_FLAG="enabled"
           fi

@@ -7,55 +7,75 @@
  */
 
 export function extractPageSnapshot(documentToken, maxChars = 16_000, maxRefs = 64) {
-  const SENSITIVE_AUTOCOMPLETE = /password|one-time-code|cc-number|cc-csc|cc-exp|webauthn/iu;
-  const SENSITIVE_NAME = /passw|pwd|secret|token|otp|totp|cvv|cvc|card.?num|ssn/iu;
+  const SENSITIVE_TERMS = [
+    "password",
+    "passw",
+    "pwd",
+    "one-time-code",
+    "cc-number",
+    "cc-csc",
+    "cc-exp",
+    "webauthn",
+    "secret",
+    "token",
+    "otp",
+    "totp",
+    "cvv",
+    "cvc",
+    "ssn",
+  ];
 
-  const isSensitiveElement = (el) => {
-    if (!el || !(el instanceof HTMLElement)) return false;
-    const tag = el.tagName.toLowerCase();
-    if (tag === "input") {
-      const type = (el.getAttribute("type") || "text").toLowerCase();
-      if (type === "password" || type === "hidden") return true;
-    }
-    const ac = el.getAttribute("autocomplete") || "";
-    const name = `${el.getAttribute("name") || ""} ${el.getAttribute("id") || ""} ${el.getAttribute("aria-label") || ""}`;
-    return SENSITIVE_AUTOCOMPLETE.test(ac) || SENSITIVE_NAME.test(name);
+  const hasSensitiveHint = (node) => {
+    const tag = node.tagName.toLowerCase();
+    const type = (node.getAttribute("type") || "text").toLowerCase();
+    if (tag === "input" && (type === "password" || type === "hidden")) return true;
+    const meta = [
+      node.getAttribute("autocomplete") || "",
+      node.getAttribute("name") || "",
+      node.getAttribute("id") || "",
+      node.getAttribute("aria-label") || "",
+    ]
+      .join(" ")
+      .toLowerCase();
+    return SENSITIVE_TERMS.some((term) => meta.includes(term));
   };
 
-  const isVisible = (el) => {
-    const style = globalThis.getComputedStyle(el);
-    if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
-      return false;
-    }
-    const rect = el.getBoundingClientRect();
-    return rect.width > 0 && rect.height > 0;
+  const isVisible = (node) => {
+    const style = globalThis.getComputedStyle(node);
+    const rect = node.getBoundingClientRect();
+    return (
+      style.display !== "none" &&
+      style.visibility !== "hidden" &&
+      style.opacity !== "0" &&
+      rect.width > 0 &&
+      rect.height > 0
+    );
   };
 
   document.documentElement.dataset.sshMcpDocToken = String(documentToken);
 
-  const interactiveSelector =
+  const selector =
     "a[href], button, input, textarea, select, [role='button'], [role='link'], [role='tab'], [role='menuitem']";
-  const nodes = Array.from(document.querySelectorAll(interactiveSelector));
+  const nodes = Array.from(document.querySelectorAll(selector));
   const elements = [];
   let sensitiveCount = 0;
 
-  for (const el of nodes) {
-    if (!(el instanceof HTMLElement)) continue;
-    if (isSensitiveElement(el)) {
+  for (const node of nodes) {
+    if (!(node instanceof HTMLElement)) continue;
+    if (hasSensitiveHint(node)) {
       sensitiveCount++;
       continue;
     }
-    if (!isVisible(el)) continue;
-    if (elements.length >= maxRefs) break;
+    if (!isVisible(node) || elements.length >= maxRefs) continue;
     const ref = `e${elements.length + 1}`;
-    el.dataset.sshMcpRef = ref;
-    el.dataset.sshMcpDocToken = String(documentToken);
+    node.dataset.sshMcpRef = ref;
+    node.dataset.sshMcpDocToken = String(documentToken);
     const label = (
-      el.getAttribute("aria-label") ||
-      el.innerText ||
-      el.getAttribute("placeholder") ||
-      el.getAttribute("title") ||
-      el.getAttribute("name") ||
+      node.getAttribute("aria-label") ||
+      node.innerText ||
+      node.getAttribute("placeholder") ||
+      node.getAttribute("title") ||
+      node.getAttribute("name") ||
       ""
     )
       .replaceAll(/\s+/gu, " ")
@@ -63,23 +83,21 @@ export function extractPageSnapshot(documentToken, maxChars = 16_000, maxRefs = 
       .slice(0, 120);
     elements.push({
       ref,
-      tag: el.tagName.toLowerCase(),
-      role: el.getAttribute("role") || undefined,
-      type: el.getAttribute("type") || undefined,
+      tag: node.tagName.toLowerCase(),
+      role: node.getAttribute("role") || undefined,
+      type: node.getAttribute("type") || undefined,
       label,
-      disabled: Boolean("disabled" in el && el.disabled),
+      disabled: Boolean("disabled" in node && node.disabled),
     });
   }
 
   const rawText = (document.body?.innerText || "").replaceAll(/\s+/gu, " ").trim();
-  const text = rawText.slice(0, maxChars);
-
   return {
     title: String(document.title || "").slice(0, 200),
     url: globalThis.location.href,
     origin: globalThis.location.origin,
     documentToken: String(documentToken),
-    text,
+    text: rawText.slice(0, maxChars),
     truncated: rawText.length > maxChars,
     sensitiveFieldsHidden: sensitiveCount,
     elements,
@@ -87,20 +105,41 @@ export function extractPageSnapshot(documentToken, maxChars = 16_000, maxRefs = 
 }
 
 export function detectSensitivePageState() {
-  const SENSITIVE_AUTOCOMPLETE = /password|one-time-code|cc-number|cc-csc|cc-exp|webauthn/iu;
-  const SENSITIVE_NAME = /passw|pwd|secret|otp|totp|cvv|cvc|card.?num|credit.?card/iu;
+  const SENSITIVE_TERMS = [
+    "password",
+    "passw",
+    "pwd",
+    "one-time-code",
+    "cc-number",
+    "cc-csc",
+    "cc-exp",
+    "webauthn",
+    "secret",
+    "otp",
+    "totp",
+    "cvv",
+    "cvc",
+    "credit",
+  ];
   const inputs = Array.from(document.querySelectorAll("input, textarea"));
   let sensitiveVisible = false;
   for (const el of inputs) {
     if (!(el instanceof HTMLElement)) continue;
     const style = globalThis.getComputedStyle(el);
-    if (style.display === "none" || style.visibility === "hidden") continue;
     const rect = el.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) continue;
+    if (style.display === "none" || style.visibility === "hidden" || rect.width <= 0 || rect.height <= 0) {
+      continue;
+    }
     const type = (el.getAttribute("type") || "").toLowerCase();
-    const ac = el.getAttribute("autocomplete") || "";
-    const meta = `${el.getAttribute("name") || ""} ${el.getAttribute("id") || ""} ${el.getAttribute("aria-label") || ""}`;
-    if (type === "password" || SENSITIVE_AUTOCOMPLETE.test(ac) || SENSITIVE_NAME.test(meta)) {
+    const meta = [
+      el.getAttribute("autocomplete") || "",
+      el.getAttribute("name") || "",
+      el.getAttribute("id") || "",
+      el.getAttribute("aria-label") || "",
+    ]
+      .join(" ")
+      .toLowerCase();
+    if (type === "password" || SENSITIVE_TERMS.some((term) => meta.includes(term))) {
       sensitiveVisible = true;
       break;
     }
@@ -109,6 +148,31 @@ export function detectSensitivePageState() {
 }
 
 export function inspectOrClickElement(ref, documentToken, performClick) {
+  const CONSEQUENTIAL_WORDS = new Set([
+    "submit",
+    "pay",
+    "purchase",
+    "checkout",
+    "buy",
+    "order",
+    "delete",
+    "remove",
+    "destroy",
+    "transfer",
+    "send",
+    "confirm",
+    "approve",
+    "authorize",
+    "grant",
+    "revoke",
+    "signout",
+    "logout",
+    "reset",
+    "save",
+    "apply",
+    "publish",
+    "deploy",
+  ]);
   if (document.documentElement.dataset.sshMcpDocToken !== String(documentToken)) {
     return { ok: false, code: "STALE_REF", message: "Page changed; read the page again before clicking" };
   }
@@ -118,7 +182,7 @@ export function inspectOrClickElement(ref, documentToken, performClick) {
       el.dataset.sshMcpRef === String(ref) &&
       el.dataset.sshMcpDocToken === String(documentToken),
   );
-  if (!target || !(target instanceof HTMLElement)) {
+  if (!(target instanceof HTMLElement)) {
     return { ok: false, code: "STALE_REF", message: `Element ${ref} is stale or no longer present` };
   }
   const text = (
@@ -133,19 +197,15 @@ export function inspectOrClickElement(ref, documentToken, performClick) {
     .slice(0, 120);
   const tag = target.tagName.toLowerCase();
   const type = (target.getAttribute("type") || "").toLowerCase();
-  const consequentialPattern =
-    /\b(submit|pay|purchase|checkout|buy|order|delete|remove|destroy|transfer|send|confirm|approve|authorize|grant|revoke|sign.?out|log.?out|reset|save|apply|publish|deploy)\b/iu;
+  const words = text.toLowerCase().split(/[^a-z0-9]+/u);
   const isConsequential =
     type === "submit" ||
     (tag === "button" && target.closest("form") !== null && type !== "button") ||
-    consequentialPattern.test(text);
+    words.some((word) => CONSEQUENTIAL_WORDS.has(word));
 
   if (isConsequential && !performClick) {
-    return {
-      ok: true,
-      requiresConfirmation: true,
-      summary: `Click ${tag}${text ? ` "${text}"` : ` (${ref})`}`,
-    };
+    const descriptor = text ? ` "${text}"` : ` (${ref})`;
+    return { ok: true, requiresConfirmation: true, summary: `Click ${tag}${descriptor}` };
   }
   target.scrollIntoView({ block: "center", inline: "nearest" });
   target.focus();
@@ -154,9 +214,23 @@ export function inspectOrClickElement(ref, documentToken, performClick) {
 }
 
 export function typeIntoElement(ref, documentToken, text) {
-  const SENSITIVE_AUTOCOMPLETE = /password|one-time-code|cc-number|cc-csc|cc-exp|webauthn/iu;
-  const SENSITIVE_NAME = /passw|pwd|secret|token|otp|totp|cvv|cvc|card.?num|ssn/iu;
-
+  const SENSITIVE_TERMS = [
+    "password",
+    "passw",
+    "pwd",
+    "one-time-code",
+    "cc-number",
+    "cc-csc",
+    "cc-exp",
+    "webauthn",
+    "secret",
+    "token",
+    "otp",
+    "totp",
+    "cvv",
+    "cvc",
+    "ssn",
+  ];
   if (document.documentElement.dataset.sshMcpDocToken !== String(documentToken)) {
     return { ok: false, code: "STALE_REF", message: "Page changed; read the page again before typing" };
   }
@@ -166,18 +240,23 @@ export function typeIntoElement(ref, documentToken, text) {
       el.dataset.sshMcpRef === String(ref) &&
       el.dataset.sshMcpDocToken === String(documentToken),
   );
-  if (!target || !(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) {
+  if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) {
     return { ok: false, code: "STALE_REF", message: `Input ${ref} is stale or not editable` };
   }
   const type = (target.getAttribute("type") || "text").toLowerCase();
-  const ac = target.getAttribute("autocomplete") || "";
-  const meta = `${target.getAttribute("name") || ""} ${target.getAttribute("id") || ""} ${target.getAttribute("aria-label") || ""}`;
+  const meta = [
+    target.getAttribute("autocomplete") || "",
+    target.getAttribute("name") || "",
+    target.getAttribute("id") || "",
+    target.getAttribute("aria-label") || "",
+  ]
+    .join(" ")
+    .toLowerCase();
   if (
     type === "password" ||
     type === "hidden" ||
     type === "file" ||
-    SENSITIVE_AUTOCOMPLETE.test(ac) ||
-    SENSITIVE_NAME.test(meta)
+    SENSITIVE_TERMS.some((term) => meta.includes(term))
   ) {
     return { ok: false, code: "POLICY_DENIED", message: "Refusing to type into a sensitive field" };
   }
