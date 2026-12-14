@@ -1,4 +1,6 @@
-import { mkdtempSync, readFileSync, writeFileSync, chmodSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, writeFileSync, chmodSync, rmSync, existsSync } from "node:fs";
+import { once } from "node:events";
+import { createConnection } from "node:net";
 import { randomBytes } from "node:crypto";
 import { prepareAgentEnrollmentKey } from "../../src/remote/agent-enrollment-storage.js";
 import { tmpdir } from "node:os";
@@ -8,6 +10,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import {
   BROWSER_CHROMIUM_DEV_EXTENSION_ID,
   BROWSER_FIREFOX_EXTENSION_ID,
+  BROWSER_NATIVE_HOST_NAME,
 } from "../../src/remote/browser-protocol.js";
 import {
   BROWSER_BRIDGE_METADATA,
@@ -52,15 +55,21 @@ afterEach(async () => {
 
 describe("actual local agent and native-host transport", () => {
   test("rejects other callers and never trusts additional argv", () => {
+    const firefoxManifest = join(tmpdir(), BROWSER_NATIVE_HOST_NAME + ".json");
     expect(validatedNativeCaller([caller])).toBe(caller);
-    expect(validatedNativeCaller([caller, "1234"])).toBe(caller);
-    expect(validatedNativeCaller([BROWSER_FIREFOX_EXTENSION_ID])).toBe(
+    expect(validatedNativeCaller([caller.slice(0, -1)])).toBe(caller);
+    expect(validatedNativeCaller([caller, "--parent-window=1234"])).toBe(caller);
+    expect(validatedNativeCaller([firefoxManifest, BROWSER_FIREFOX_EXTENSION_ID])).toBe(
       BROWSER_FIREFOX_EXTENSION_ID,
     );
     for (const args of [
       [],
       [caller + "extra"],
       [caller, "not-a-handle"],
+      [caller, "1234"],
+      [BROWSER_FIREFOX_EXTENSION_ID],
+      [firefoxManifest, "not-an-addon@unknown"],
+      [join(tmpdir(), "foreign.json"), BROWSER_FIREFOX_EXTENSION_ID],
       [BROWSER_FIREFOX_EXTENSION_ID, "1"],
       ["chrome-extension://unknown/"],
       [caller, "123", "unexpected"],
@@ -122,12 +131,23 @@ describe("actual local agent and native-host transport", () => {
     const bridge = await startBrowserLocalBridge(file);
     bridges.push(bridge);
     await expect(startBrowserLocalBridge(file)).rejects.toThrow("already registered");
-    const manifest = join(join(file, ".."), BROWSER_BRIDGE_METADATA);
-    const original = readFileSync(manifest, "utf8");
-    const parsed = JSON.parse(original) as { token: string };
-    writeFileSync(manifest, JSON.stringify({ ...JSON.parse(original), token: "0".repeat(64) }));
-    await expect(runBrowserNativeHost([caller], file, Readable.from([]))).rejects.toThrow();
-    writeFileSync(manifest, original);
+    // Send an invalid token directly over the real OS pipe; do not rewrite
+    // the protected manifest in a temporary directory.
+    const denied = createConnection(bridge.endpoint);
+    const received: Buffer[] = [];
+    denied.on("data", (data: Buffer) => received.push(data));
+    denied.on("error", () => {});
+    await once(denied, "connect");
+    const closed = once(denied, "close", { signal: AbortSignal.timeout(5000) });
+    denied.write(
+      encodeNativeMessage({
+        type: "host.hello",
+        caller,
+        token: "0".repeat(64),
+      }),
+    );
+    await closed;
+    expect(received).toHaveLength(0);
     await expect(
       runBrowserNativeHost(
         [caller],

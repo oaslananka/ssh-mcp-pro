@@ -216,22 +216,13 @@ export async function startBrowserLocalBridge(configFile: string): Promise<Brows
         active = false;
         for (const socket of sockets) socket.destroy();
         await new Promise<void>((done) => server.close(() => done()));
-        // Do not remove a replaced or redirected file.
+        // This path was created with O_EXCL in the private, owner-only
+        // directory. Do not inspect and then unlink: that is a TOCTOU race.
+        // Local processes with this account's OS identity are the trust boundary.
         try {
-          const stat = lstatSync(manifestPath);
-          if (stat.isFile() && !stat.isSymbolicLink() && stat.nlink === 1) {
-            const content = readFileSync(manifestPath, "utf8");
-            const stored: unknown = JSON.parse(content);
-            if (
-              stored &&
-              typeof stored === "object" &&
-              "token" in stored &&
-              (stored as { token?: unknown }).token === token
-            )
-              unlinkSync(manifestPath);
-          }
+          unlinkSync(manifestPath);
         } catch {
-          /* fail closed; do not remove an ambiguous path */
+          /* already absent; never follow a redirected path */
         }
         if (process.platform !== "win32") {
           try {

@@ -31,6 +31,8 @@
     "scripts/run-staged-checks.mjs",
     "scripts/setup-git-hooks.mjs",
     "scripts/sync-version.mjs",
+    "scripts/build-browser-status.mjs",
+    "scripts/install-browser-status-host.mjs",
     "scripts/test-browser-consent-ui.mjs",
     "scripts/test-browser-native-stdio.mjs",
     "scripts/test-pr-title-lint.mjs",

@@ -37,6 +37,8 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "build:browser-status": "node scripts/build-browser-status.mjs",
+    "browser:status-host": "node scripts/install-browser-status-host.mjs",
     "dev": "tsc -p tsconfig.json -w",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run --project unit --reporter=default --reporter=junit",

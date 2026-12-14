@@ -15,6 +15,28 @@ The build writes only the allowlisted preview assets and a manifest to `artifact
 
 The popup remains disconnected and clearly identifies itself as a local preview. Its restrictive content security policy permits bundled scripts/styles only, with no network connections. The Firefox manifest declares no data collection. These declarations apply to this preview only and must be reassessed before functional store distribution.
 
+## Local agent status test (separate from consent preview)
+
+`pnpm run build && pnpm run build:browser-status` generates independent
+Manifest V3 packages under `artifacts/browser-extension-status` for Chromium
+and Firefox. These packages request only `nativeMessaging` and provide a
+**Check local agent** button; they never inspect a tab, page, cookie or
+browser session. The resulting status is diagnostic and always says browser
+access is disabled.
+
+For Linux test installations only, `pnpm browser:status-host chromium --check`
+prints the planned per-user native host location without modifying it.
+`pnpm browser:status-host chromium --install` or
+`pnpm browser:status-host firefox --install` registers the exact development
+extension identity with the status-only local host. Conflicting registrations
+are not replaced. No system-wide paths or actual user browser profiles were
+modified during the disposable test. Windows status host registration and
+real installed-browser acceptance are not yet implemented or verified.
+
+The Chromium manifest contains only a public development key for a stable
+unpacked ID. It is not a store signing key. Neither this package nor the
+earlier permissionless preview is ready for an extension marketplace.
+
 ## Consent model
 
 The panel uses `BrowserConsentController` and `BrowserReadSession` from the remote source tree. A future trusted extension entrypoint must supply fresh, authenticated local tab and connection snapshots. It must never expose the controller to page scripts or native request arguments.

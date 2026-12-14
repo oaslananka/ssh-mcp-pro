@@ -16,7 +16,7 @@ export const BROWSER_FIREFOX_EXTENSION_ID = "browser-control@ssh-mcp-pro";
  * in the Chromium manifest. Store builds get their own ID, which is passed to
  * `ssh-mcp-pro-agent browser install --extension-id`.
  */
-export const BROWSER_CHROMIUM_DEV_EXTENSION_ID = "fidgedfakgcpdgnmmimdiljpcfoogkhc";
+export const BROWSER_CHROMIUM_DEV_EXTENSION_ID = "ciodlhkncoinpofkfloaehecnmghglgj";
 
 export const BROWSER_PROTOCOL_VERSION = 1;
 

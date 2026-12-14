@@ -1,9 +1,10 @@
 import { createConnection } from "node:net";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, isAbsolute, join } from "node:path";
 import {
   BROWSER_CHROMIUM_DEV_EXTENSION_ID,
   BROWSER_FIREFOX_EXTENSION_ID,
+  BROWSER_NATIVE_HOST_NAME,
 } from "./browser-protocol.js";
 import { decodeNativeMessages, encodeNativeMessage } from "./browser-native-framing.js";
 import { readBrowserBridgeMetadata } from "./agent-browser-local-bridge.js";
@@ -13,13 +14,21 @@ const MAX_NATIVE_STATUS_MESSAGES = 128;
 
 export function validatedNativeCaller(args: readonly string[]): string | undefined {
   if (args.length < 1 || args.length > 2) return undefined;
-  const origin = "chrome-extension://" + BROWSER_CHROMIUM_DEV_EXTENSION_ID + "/";
-  if (args[0] === origin && (args.length === 1 || /^\d{1,20}$/u.test(args[1] ?? ""))) {
-    return origin;
-  }
-  if (args.length === 1 && args[0] === BROWSER_FIREFOX_EXTENSION_ID) {
+  const origin = "chrome-extension://" + BROWSER_CHROMIUM_DEV_EXTENSION_ID;
+  if (
+    (args[0] === origin || args[0] === origin + "/") &&
+    (args.length === 1 || /^--parent-window=[0-9]{1,20}$/u.test(args[1] ?? ""))
+  )
+    return origin + "/";
+  // Firefox: native host manifest path first, add-on ID second.
+  // Only the browser's manifest filename is accepted, not arbitrary paths.
+  if (
+    args.length === 2 &&
+    args[1] === BROWSER_FIREFOX_EXTENSION_ID &&
+    isAbsolute(args[0] ?? "") &&
+    basename(args[0] ?? "") === BROWSER_NATIVE_HOST_NAME + ".json"
+  )
     return BROWSER_FIREFOX_EXTENSION_ID;
-  }
   return undefined;
 }
 

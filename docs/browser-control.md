@@ -1,6 +1,6 @@
 # Browser control (design draft)
 
-> **Not released:** a real agent-local Native Messaging transport now has a dedicated executable and an authenticated, bounded same-user IPC connection. Its current messages cover connection status and pause state only, always with `available: false`. **No browser page access, OAuth connection binding, remote signed dispatch, or installed extension integration is active.** The local consent controller and disconnected preview remain separate. Host registration, browser adapters, installed extension end-to-end acceptance, and both official stores are still missing. Browser MCP operations and public browser scopes remain disabled. The following steps describe the intended finished product, not current user-facing functionality.
+> **Not released:** a real same-user agent/native host transport and separate Chrome/Firefox **status-only** extension builds now exist. The only native messages report connectivity or pause state, always with `available: false`. A private Linux user-scoped registration command has been tested in an isolated home directory, but installed-browser end-to-end acceptance is outstanding; Windows host registration and production browser adapters are not implemented. **No page access, authenticated OAuth connection binding, remote signed dispatch or browser sharing is enabled.** The consent preview is separate, browser MCP operations and public browser scopes remain disabled, and official store publication is deferred.
 
 Browser control lets an AI connection read and use web pages in a connected
 computer's own browser (Chrome, Edge, Chromium, Brave or Firefox) through a
@@ -124,14 +124,17 @@ AI client ──MCP──▶ control plane ──signed WebSocket──▶ devic
    accepts only bounded status/pause messages. Policy updates, disconnect and
    shutdown revoke the local channel. Private storage failures fail closed.
    The absent environment flag and `SSH_MCP_AGENT_BROWSER=off` disable it.
-2. **Native messaging host (executable implemented, registration planned).**
-   The dedicated `ssh-mcp-pro-browser-host` program reads and writes native
-   length-prefixed messages, validates the caller identity and connects with
-   the private agent token. It does **not** accept page requests. The planned
-   `ssh-mcp-pro-agent browser install` CLI will register host
-   `io.github.oaslananka.ssh_mcp_pro` with browser-specific allowlists, but
-   host registration is not yet implemented. The current permissionless
-   preview cannot connect to this executable.
+2. **Native messaging host (status-only executable and Linux development registration).**
+   The dedicated `ssh-mcp-pro-browser-host` executable reads framed native
+   messages, validates Chrome's extension origin or Firefox's manifest path
+   and add-on ID, then connects using the private token. The separate
+   `browser:status-host` development command can register it *only* in the
+   invoking Linux user's browser configuration, with exact allowlists and
+   without replacing a conflicting registration. See
+   [local connection test](#local-connection-test-not-browser-control).
+   It never reads pages. Windows registration and the intended production
+   `ssh-mcp-pro-agent browser install` command are still not implemented.
+   The permissionless consent preview does not pair with it.
 3. **Extension.** A Manifest V3 extension opens a native port only for a locally approved sharing session. In
    both engines, the first implementation is limited to explicit tab selection and read-only operations, with narrow user-granted access. No debugger permission, arbitrary script execution or input automation is enabled.
 4. **Policy enforcement.** The control plane checks the OAuth scope, the
@@ -153,6 +156,55 @@ user: `ssh-mcp-pro-agent run`, or the standard installer, which starts the
 agent at sign-in in the user's session. An agent running as a system service
 under another account cannot be reached by the user's browser and reports
 that no browser is connected.
+
+## Local connection test (not browser control)
+
+A **separate development-only build** can check whether the signed-in device
+agent's private native host is reachable. It has only the `nativeMessaging`
+permission: no host or tab permissions, content scripts, debugger access,
+browser automation or page capture. Clicking **Check local agent** sends a
+fixed, content-free status request and always displays that browser actions
+remain unavailable. The consent-only preview remains permissionless and
+does not connect.
+
+```sh
+pnpm run build
+pnpm run build:browser-status
+```
+
+The deterministic local packages are written to
+`artifacts/browser-extension-status/chromium` and
+`artifacts/browser-extension-status/firefox`. The Chromium development ID is
+pinned with a **public-only** manifest key; the private signing key is not
+stored in the repository. This ID is not the eventual Chrome Web Store ID.
+The Firefox development ID is `browser-control@ssh-mcp-pro`.
+
+A **Linux-only, per-user development registration** is also provided:
+
+```sh
+pnpm browser:status-host chromium --check
+pnpm browser:status-host chromium --install
+# Or explicitly, for Firefox:
+pnpm browser:status-host firefox --install
+```
+
+The `--check` command makes no changes; `--install` writes only an
+owner-controlled launcher and an exact-ID host manifest under the invoking
+user's browser configuration. The installer refuses existing conflicting
+files, symlinks and system-wide registration. A disposable Linux home
+directory passed both Chrome and Firefox registration tests, including
+repeat installation, private file modes and conflict rejection. Native-host
+discovery by a real installed browser is **not yet verified**. Some sandboxed
+Firefox distributions may require their own supported native messaging
+portal. Do not bypass browser restrictions. Windows status host registration
+requires a reviewed executable installer and is not available here.
+
+The device agent creates the local bridge only after a verified signed ready
+proof **and** an enabled canonical site-scoped browser policy **and** local
+`SSH_MCP_AGENT_BROWSER=on`. These requirements are intentionally not
+satisfied by default. Even when connected, the native host reports
+`available: false`, rejects page requests and grants no OAuth authority.
+This is a connectivity diagnostic, not a way to activate browser access.
 
 ## Install the local preview
 
