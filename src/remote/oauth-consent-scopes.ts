@@ -34,10 +34,10 @@ export function resolveConsentScope(requested: string, mode = "read_only"): stri
  * Device choice from the consent form. A form without the field (older page)
  * keeps the previous behaviour: no devices until the user selects them.
  */
-export type OAuthDeviceSelection = "later" | "current" | "all";
+export type OAuthDeviceSelection = "later" | "current" | "all" | "select";
 
 export function resolveConsentDevices(mode: string | undefined): OAuthDeviceSelection {
   if (mode === undefined || mode === "later") return "later";
-  if (mode === "current" || mode === "all") return mode;
+  if (mode === "current" || mode === "all" || mode === "select") return mode;
   throw safeError("INVALID_SCOPE", "Invalid device choice", 400);
 }

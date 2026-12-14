@@ -27,6 +27,13 @@ import {
   resolveConsentScope,
   type OAuthDeviceSelection,
 } from "./oauth-consent-scopes.js";
+import {
+  matchingConfirmToken,
+  parsePostLoginDeviceSelection,
+  renderConsentDeviceOptions,
+  renderPostLoginDeviceSelectionPage,
+} from "./oauth-post-login-consent.js";
+import type { OAuthDeviceConnectionSelection } from "./store-oauth-device-grants.js";
 
 /** Pending OAuth authorization transaction. */
 export interface PendingAuthorize {
@@ -40,6 +47,10 @@ export interface PendingAuthorize {
   approved?: boolean;
   /** Explicit choice, bound to the browser login transaction. */
   deviceSelection?: OAuthDeviceSelection;
+  /** Bound post-login owner awaiting explicit per-device/profile confirmation. */
+  authenticatedUserId?: string;
+  confirmToken?: string;
+  confirmedSelection?: OAuthDeviceConnectionSelection;
 }
 
 type AuthorizationIdentity = {
@@ -199,30 +210,8 @@ export class OAuthAuthorizationFlow {
     return '<small class="shell-note">Shell commands stay off until you turn on <strong>Shell commands for AI</strong> under AI clients in your workspace.</small>';
   }
 
-  /**
-   * Consent happens before sign-in. Snapshot the signed-in account's current
-   * devices by default; future enrollment is a separate explicit choice.
-   */
   private consentDevices(): string {
-    return [
-      '<fieldset class="permission-options"><legend>Choose devices</legend>',
-      '<label class="permission-option"><input type="radio" name="device_access" value="current" checked>',
-      '<span class="permission-copy"><strong>All my current devices (recommended)</strong>',
-      "<small>Shares devices in your account when you sign in. Devices added later stay private until you select them.</small>",
-      "</span></label>",
-      '<label class="permission-option"><input type="radio" name="device_access" value="all">',
-      '<span class="permission-copy"><strong>Current and future devices</strong>',
-      "<small>Also shares devices you add later. Each device's profile still limits the AI. Change access any time under AI clients.</small>",
-      "</span></label>",
-      '<label class="permission-option"><input type="radio" name="device_access" value="later">',
-      '<span class="permission-copy"><strong>Choose devices later</strong>',
-      "<small>The AI sees no devices until you select them under AI clients in your workspace.</small>",
-      "</span></label>",
-      '<label class="permission-option is-disabled"><input type="checkbox" disabled>',
-      '<span class="permission-copy"><strong>Browser control (optional)</strong>',
-      "<small>Not available yet. When released, it stays off unless you turn it on.</small>",
-      "</span></label></fieldset>",
-    ].join("");
+    return renderConsentDeviceOptions();
   }
 
   private consentPermissions(
@@ -481,6 +470,7 @@ export class OAuthAuthorizationFlow {
     provider: "github" | "google",
   ): {
     code: string;
+    state: string;
     pending: PendingAuthorize;
   } {
     const url = new URL(req.url ?? `/oauth/callback/${provider}`, this.config.publicBaseUrl);
@@ -491,12 +481,62 @@ export class OAuthAuthorizationFlow {
     if (
       !code ||
       !pending?.approved ||
+      pending.authenticatedUserId !== undefined ||
       pending.expiresAt < Date.now() ||
       !this.matchingBrowser(req, state)
     ) {
       throw safeError("INVALID_TOKEN", "OAuth transaction is missing or expired");
     }
-    return { code, pending };
+    return { code, state, pending };
+  }
+
+  private finishAuthenticatedCallback(
+    res: ServerResponse,
+    state: string,
+    pending: PendingAuthorize,
+    userId: string,
+  ): void {
+    if (pending.deviceSelection === "select") {
+      const confirmToken = randomToken(24);
+      pending.authenticatedUserId = userId;
+      pending.confirmToken = confirmToken;
+      this.authorizeTransactions.set(state, pending);
+      const client = this.store.getClient(pending.clientId);
+      const redirectHost = new URL(pending.redirectUri).hostname;
+      const clientName = client?.clientName?.trim();
+      renderPostLoginDeviceSelectionPage(res, {
+        transactionId: state,
+        confirmToken,
+        clientLabel: clientName && clientName.length > 0 ? clientName : redirectHost,
+        redirectHost,
+        devices: this.store.listAgents(userId),
+        profiles: this.store.oauthProfiles.listProfiles(userId),
+      });
+      return;
+    }
+    this.completeOAuthCallback(res, pending, userId);
+  }
+
+  /** POST /oauth/confirm-devices */
+  async handleConfirmDevices(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const parsed = await parsePostLoginDeviceSelection(req);
+    const pending = this.authorizeTransactions.get(parsed.transactionId);
+    if (
+      !pending?.approved ||
+      !pending.authenticatedUserId ||
+      pending.expiresAt < Date.now() ||
+      !this.matchingBrowser(req, parsed.transactionId) ||
+      !matchingConfirmToken(pending.confirmToken, parsed.confirmToken)
+    ) {
+      throw safeError("INVALID_TOKEN", "OAuth device confirmation is missing or expired", 403);
+    }
+    this.authorizeTransactions.delete(parsed.transactionId);
+    pending.confirmedSelection = parsed.selection;
+    try {
+      this.completeOAuthCallback(res, pending, pending.authenticatedUserId);
+    } catch {
+      throw safeError("FORBIDDEN", "Selected device or profile is invalid", 400);
+    }
   }
 
   private completeOAuthCallback(
@@ -515,21 +555,24 @@ export class OAuthAuthorizationFlow {
 
   /** GET /oauth/callback/github */
   async handleGitHubCallback(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const { code, pending } = this.consumeOAuthCallback(req, "github");
+    const { code, state, pending } = this.consumeOAuthCallback(req, "github");
     const user = this.identity.upsertGitHubUser(await this.identity.fetchGitHubUser(code));
-    this.completeOAuthCallback(res, pending, user.id);
+    this.finishAuthenticatedCallback(res, state, pending, user.id);
   }
 
   /** GET /oauth/callback/google */
   async handleGoogleCallback(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const { code, pending } = this.consumeOAuthCallback(req, "google");
+    const { code, state, pending } = this.consumeOAuthCallback(req, "google");
     const user = this.identity.upsertGoogleUser(await this.identity.fetchGoogleUser(code));
-    this.completeOAuthCallback(res, pending, user.id);
+    this.finishAuthenticatedCallback(res, state, pending, user.id);
   }
 
   private issueAuthorizationCode(pending: PendingAuthorize, userId: string): string {
     const code = randomToken(32);
     const now = nowIso();
+    const initialSelection: OAuthDeviceConnectionSelection =
+      pending.confirmedSelection ??
+      (pending.deviceSelection === "current" ? "current" : pending.deviceSelection === "all");
     const record: OAuthAuthorizationCode = {
       id: id("code"),
       codeHash: hashSecret(code),
@@ -539,7 +582,7 @@ export class OAuthAuthorizationFlow {
         userId,
         pending.clientId,
         now,
-        pending.deviceSelection === "current" ? "current" : pending.deviceSelection === "all",
+        initialSelection,
       ),
       redirectUri: pending.redirectUri,
       codeChallenge: pending.codeChallenge,

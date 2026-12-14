@@ -2,12 +2,15 @@ import type { DatabaseSync } from "node:sqlite";
 import type { OAuthAuthorizationCode, OAuthRefreshTokenRecord, OAuthClient } from "./types.js";
 import { parseJson, rowString, optionalRowString, tokenUseConflict } from "./store-row-values.js";
 import {
+  assertOwnedActiveDevices,
   completeOAuthDeviceGrantChange,
   createOAuthDeviceConnection,
   isOAuthConnectionAllDevices,
   isOAuthDeviceGranted,
   listOAuthGrantedDevices,
   readOAuthDeviceGrantRevision,
+  validateAgentIdList,
+  type OAuthDeviceConnectionSelection,
 } from "./store-oauth-device-grants.js";
 
 export interface OAuthConnectionSummary {
@@ -18,6 +21,7 @@ export interface OAuthConnectionSummary {
   createdAt: string;
   deviceIds: string[];
   allDevices: boolean;
+  profileId: string | null;
   redirectHosts: string[];
 }
 
@@ -83,7 +87,7 @@ export class RemoteOAuthStore {
     userId: string,
     clientId: string,
     now: string,
-    selection: boolean | "current" = false,
+    selection: OAuthDeviceConnectionSelection = false,
   ): string {
     return createOAuthDeviceConnection(this.db, userId, clientId, now, selection);
   }
@@ -131,30 +135,14 @@ export class RemoteOAuthStore {
       this.setOAuthConnectionAllDevices(userId, connectionId, now);
       return;
     }
-    if (
-      agentIds.length > 100 ||
-      new Set(agentIds).size !== agentIds.length ||
-      agentIds.some(
-        (deviceId) => typeof deviceId !== "string" || !/^agt_[A-Za-z0-9_-]{1,100}$/.test(deviceId),
-      )
-    ) {
-      throw new TypeError("Invalid device selection");
-    }
+    validateAgentIdList(agentIds);
     this.db.exec("BEGIN IMMEDIATE");
     try {
       const connection = this.getOAuthConnection(userId, connectionId);
       if (connection?.status !== "active") {
         throw new Error("AI connection is not available");
       }
-      for (const agentId of agentIds) {
-        if (
-          !this.db
-            .prepare("SELECT 1 FROM agents WHERE id = ? AND user_id = ? AND status <> 'revoked'")
-            .get(agentId, userId)
-        ) {
-          throw new Error("Device does not belong to this account");
-        }
-      }
+      assertOwnedActiveDevices(this.db, userId, agentIds);
       this.db
         .prepare("DELETE FROM oauth_connection_devices WHERE connection_id = ?")
         .run(connectionId);
@@ -162,9 +150,11 @@ export class RemoteOAuthStore {
         "INSERT INTO oauth_connection_devices (connection_id, agent_id) VALUES (?, ?)",
       );
       for (const agentId of agentIds) insert.run(connectionId, agentId);
-      // An explicit selection replaces an all-devices grant.
+      // An explicit selection replaces an all-devices grant and detaches any shared profile.
       this.db
-        .prepare("UPDATE oauth_connections SET all_devices = 0 WHERE id = ? AND user_id = ?")
+        .prepare(
+          "UPDATE oauth_connections SET all_devices = 0, profile_id = NULL WHERE id = ? AND user_id = ?",
+        )
         .run(connectionId, userId);
       completeOAuthDeviceGrantChange(this.db, userId, connectionId, now);
       this.db.exec("COMMIT");
@@ -185,7 +175,9 @@ export class RemoteOAuthStore {
         .prepare("DELETE FROM oauth_connection_devices WHERE connection_id = ?")
         .run(connectionId);
       this.db
-        .prepare("UPDATE oauth_connections SET all_devices = 1 WHERE id = ? AND user_id = ?")
+        .prepare(
+          "UPDATE oauth_connections SET all_devices = 1, profile_id = NULL WHERE id = ? AND user_id = ?",
+        )
         .run(connectionId, userId);
       completeOAuthDeviceGrantChange(this.db, userId, connectionId, now);
       this.db.exec("COMMIT");
@@ -243,7 +235,7 @@ export class RemoteOAuthStore {
     const records = this.db
       .prepare(
         "SELECT c.id, c.client_id AS clientId, c.status, c.created_at AS createdAt, " +
-          "o.client_name AS clientName, o.redirect_uris AS redirectUris " +
+          "c.profile_id AS profileId, o.client_name AS clientName, o.redirect_uris AS redirectUris " +
           "FROM oauth_connections c JOIN oauth_clients o ON o.client_id = c.client_id " +
           "WHERE c.user_id = ? ORDER BY c.created_at DESC LIMIT 100",
       )
@@ -252,6 +244,7 @@ export class RemoteOAuthStore {
       clientId: string;
       status: string;
       createdAt: string;
+      profileId: string | null;
       clientName: string | null;
       redirectUris: string;
     }>;
@@ -263,6 +256,7 @@ export class RemoteOAuthStore {
       createdAt: record.createdAt,
       deviceIds: this.listGrantedDevices(userId, record.id),
       allDevices: isOAuthConnectionAllDevices(this.db, userId, record.id),
+      profileId: record.profileId ?? null,
       redirectHosts: [
         ...new Set(
           parseJson<string[]>(record.redirectUris).flatMap((uri) => {

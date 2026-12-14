@@ -2,6 +2,7 @@ import { DASHBOARD_DEVICE_MANAGEMENT_SCRIPT } from "./web-dashboard-device-manag
 import { DASHBOARD_PAGE_RENDER_SCRIPT } from "./web-dashboard-page-render-script.js";
 import { DASHBOARD_AI_REMOVAL_SCRIPT } from "./web-dashboard-ai-removal-script.js";
 import { DASHBOARD_AI_CLIENT_SCRIPT } from "./web-dashboard-ai-client-script.js";
+import { DASHBOARD_AI_PROFILE_SCRIPT } from "./web-dashboard-ai-profile-script.js";
 import { buildDashboardBrowserSetupCommands } from "./dashboard-enrollment-commands.js";
 import { DASHBOARD_STYLES } from "./web-dashboard-styles.js";
 import { BRAND_STYLES } from "./web-dashboard-brand-styles.js";
@@ -87,6 +88,7 @@ ${AI_CLIENT_STYLES}</style>
     let usageData = currentUser && currentUser.userUsage ? { userUsage: currentUser.userUsage } : null;
     let aiClientsList = [];
     let aiConnectionsList = [];
+    let aiProfilesList = [];
     let strictVisibilityEnabled = false;
     let shellToolsEnabled = false;
     let aiClientsLoaded = false;
@@ -259,7 +261,7 @@ ${AI_CLIENT_STYLES}</style>
       document.querySelector('[data-dashboard-tab="' + tab + '"]')?.focus({ preventScroll: true });
     }
 
-${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOVAL_SCRIPT}    function renderUsagePanel() {
+${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_PROFILE_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOVAL_SCRIPT}    function renderUsagePanel() {
       if (!usageData) return '<div class="card" role="status">Loading usage…</div>';
       const n = value => new Intl.NumberFormat('en-US').format(Number(value || 0));
       const u = usageData.userUsage || usageData;

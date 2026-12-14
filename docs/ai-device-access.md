@@ -10,6 +10,10 @@ The authorization page asks two questions before you sign in:
 
 - **Devices:** **All my current devices** (default) shares the devices in your
   signed-in account at authorization. New devices remain private.
+  **Choose specific devices after sign-in** signs you in first, then shows your
+  enrolled devices (with each device's permission profile, desktop and browser
+  ceilings) so you can pick individual machines or join an existing shared AI
+  profile before finishing authorization.
   **Current and future devices** explicitly includes later enrollments.
   **Choose devices later** shares none until you select them under **AI clients**.
   Existing all-devices grants are unchanged.
@@ -27,8 +31,11 @@ opt-in under **Devices**.
 Connecting the same app twice, for example from a web and a desktop client,
 creates two independent connections. **AI clients** sorts by display name and
 shows shared registration counts only for an identical client ID. A display
-name alone does not establish app identity or shared permissions. Choose the
-current-device option on each connection to avoid selecting every device.
+name alone never merges apps or permissions. To manage multiple connections
+(such as web and desktop) with one device list, create a **Shared AI app
+profile** under **AI clients** and explicitly assign each connection to it (or
+pick that profile during post-login device selection). Each connection keeps its
+own OAuth identity, tokens, scopes and independent **Disconnect this AI** action.
 
 ## Configure device access
 

@@ -159,6 +159,23 @@ export function migrateRemoteStoreSchema(db: DatabaseSync): void {
         enabled_at TEXT NOT NULL
       ) STRICT;
 
+      CREATE TABLE IF NOT EXISTS oauth_client_profiles (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        all_devices INTEGER NOT NULL DEFAULT 0 CHECK(all_devices IN (0, 1)),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(user_id, name)
+      ) STRICT;
+      CREATE INDEX IF NOT EXISTS idx_oauth_client_profiles_user ON oauth_client_profiles(user_id);
+
+      CREATE TABLE IF NOT EXISTS oauth_profile_devices (
+        profile_id TEXT NOT NULL REFERENCES oauth_client_profiles(id) ON DELETE CASCADE,
+        agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+        PRIMARY KEY(profile_id, agent_id)
+      ) STRICT;
+
       CREATE TABLE IF NOT EXISTS audit_events (
         id TEXT PRIMARY KEY,
         user_id TEXT,
@@ -171,25 +188,35 @@ export function migrateRemoteStoreSchema(db: DatabaseSync): void {
       ) STRICT;
     `);
   for (const table of ["oauth_authorization_codes", "oauth_refresh_tokens"]) {
-    const columns = (
-      db.prepare("PRAGMA table_info(" + table + ")").all() as Array<{ name: string }>
-    ).map((column) => column.name);
-    if (!columns.includes("connection_id")) {
+    const columns = new Set(
+      (db.prepare("PRAGMA table_info(" + table + ")").all() as Array<{ name: string }>).map(
+        (column) => column.name,
+      ),
+    );
+    if (!columns.has("connection_id")) {
       db.exec("ALTER TABLE " + table + " ADD COLUMN connection_id TEXT");
     }
   }
-  const connectionColumns = (
-    db.prepare("PRAGMA table_info(oauth_connections)").all() as Array<{ name: string }>
-  ).map((column) => column.name);
-  if (!connectionColumns.includes("device_grant_revision")) {
+  const connectionColumns = new Set(
+    (db.prepare("PRAGMA table_info(oauth_connections)").all() as Array<{ name: string }>).map(
+      (column) => column.name,
+    ),
+  );
+  if (!connectionColumns.has("device_grant_revision")) {
     db.exec(
       "ALTER TABLE oauth_connections ADD COLUMN device_grant_revision INTEGER NOT NULL DEFAULT 0 CHECK(device_grant_revision >= 0)",
     );
   }
   // 1 = every current and future device of the account, instead of explicit rows.
-  if (!connectionColumns.includes("all_devices")) {
+  if (!connectionColumns.has("all_devices")) {
     db.exec(
       "ALTER TABLE oauth_connections ADD COLUMN all_devices INTEGER NOT NULL DEFAULT 0 CHECK(all_devices IN (0, 1))",
+    );
+  }
+  // Optional owner-confirmed shared device profile; credentials and revocation remain independent.
+  if (!connectionColumns.has("profile_id")) {
+    db.exec(
+      "ALTER TABLE oauth_connections ADD COLUMN profile_id TEXT REFERENCES oauth_client_profiles(id) ON DELETE SET NULL",
     );
   }
   migrateShellToolSetting(db);
