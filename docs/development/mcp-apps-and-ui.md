@@ -1,36 +1,72 @@
-# MCP Apps & UI Integration (2026 Specification)
+# MCP Apps & UI Integration
 
-This document outlines the architecture for integrating **MCP Apps** (`ext-apps`), **ChatGPT UI**, and **Claude MCP Apps** with `ssh-mcp-pro`.
+This document describes how `ssh-mcp-pro` ships interactive UI through the
+[MCP Apps extension](https://github.com/modelcontextprotocol/ext-apps)
+(`io.modelcontextprotocol/ui`, app protocol `2026-01-26`) for ChatGPT, Claude
+and other hosts that render MCP Apps.
 
-## Overview
+## Shipped apps
 
-The official [MCP Apps Specification (2026-01-26)](https://github.com/modelcontextprotocol/ext-apps/blob/main/specification/2026-01-26/apps.mdx) and ecosystem platforms ([ChatGPT UI](https://developers.openai.com/plugins/build/chatgpt-ui), [Claude MCP Apps](https://claude.com/docs/connectors/building/mcp-apps/getting-started)) enable MCP servers to render rich, sandboxed interactive UI widgets inside host applications.
+| Resource URI | Linked tool | Needs | Purpose |
+| --- | --- | --- | --- |
+| `ui://ssh-mcp-pro/device-overview.html` | `list_agents` | `agents.read` | Device list with status, OS, profile and desktop badges. |
+| `ui://ssh-mcp-pro/desktop-viewer.html` | `desktop_screenshot` | `desktop.view` | Screen viewer with refresh, full screen and optional control mode. |
 
-## Use Cases for ssh-mcp-pro
+Both are served with MIME type `text/html;profile=mcp-app`, listed by
+`resources/list` only when the principal holds the capability, and read through
+`resources/read`. Tools link to them with `_meta.ui.resourceUri` and
+`_meta.ui.visibility: ["model", "app"]`.
 
-1. **Topology & Host Health Dashboard**:
-   - Visualizing configured SSH hosts, ping latencies, and remote OS status in a responsive dashboard.
-2. **Tunnel & Forwarding Monitor**:
-   - Real-time display of active local/remote tunnels, listening ports, and throughput.
-3. **Interactive Mutation Plan Approval**:
-   - Instead of plain text JSON, rendering human-in-the-loop diff cards for proposed file edits, service restarts, and package installations. Operators review prerequisites, impacted paths, and click "Approve" directly within the chat UI.
+Source: `src/remote/device-overview-app.ts`, `src/remote/desktop-viewer-app.ts`
+and the shared bridge and styles in `src/remote/mcp-app-shared.ts`.
 
-## Component Contract & CSP
+## Host bridge
 
-Interactive MCP Apps components execute in sandboxed iframes. Conforming components must declare Content Security Policy (CSP) headers:
+Apps talk to the host over JSON-RPC 2.0 `postMessage`:
 
-```http
-Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
-```
+| Direction | Method | Use |
+| --- | --- | --- |
+| app → host | `ui/initialize` | Sends `appInfo`, `appCapabilities.availableDisplayModes` and `protocolVersion`; receives host capabilities and `hostContext`. |
+| app → host | `ui/notifications/initialized` | Sent right after initialize; hosts may time out without it. |
+| app → host | `tools/call` | Calls a server tool, for example `desktop_click` from control mode. |
+| app → host | `ui/request-display-mode` | Switches between `inline` and `fullscreen`. |
+| app → host | `ui/open-link` | Opens the dashboard from the device overview. |
+| app → host | `ui/notifications/size-changed` | Reports content height (from a `ResizeObserver`). |
+| host → app | `ui/notifications/tool-input` | Tool arguments, used to learn the device alias. |
+| host → app | `ui/notifications/tool-result` | The tool result to render. |
+| host → app | `ui/notifications/tool-cancelled` | The call was cancelled. |
+| host → app | `ui/notifications/host-context-changed` | Theme, CSS variables, fonts, display mode, safe-area insets. |
+| host → app | `ui/resource-teardown` | Request; the app answers before it is removed. |
 
-Host communication uses the standard JSON-RPC postMessage bridge:
-- `mcp.app.ready`: Announces component initialization to the host.
-- `mcp.app.callTool`: Component triggers an MCP tool call (e.g. `ssh_mutation_plan`).
-- `mcp.app.onEvent`: Receives real-time state updates or streaming logs.
+## Theming
 
-## Platform References
+Apps use the standard MCP Apps CSS variables
+(`--color-background-primary`, `--color-text-primary`, `--border-radius-md`,
+`--font-sans`, …) with `light-dark()` fallbacks, apply `hostContext.styles`
+when the host sends them, and respect `prefers-reduced-motion`.
 
-- Official MCP Apps Documentation: [https://apps.extensions.modelcontextprotocol.io/](https://apps.extensions.modelcontextprotocol.io/)
-- MCP Apps SDK Repository: [https://github.com/modelcontextprotocol/ext-apps](https://github.com/modelcontextprotocol/ext-apps)
-- OpenAI ChatGPT UI: [https://developers.openai.com/plugins/build/chatgpt-ui](https://developers.openai.com/plugins/build/chatgpt-ui)
-- Anthropic Claude MCP Apps: [https://claude.com/docs/connectors/building/mcp-apps/getting-started](https://claude.com/docs/connectors/building/mcp-apps/getting-started)
+## Security and CSP
+
+- `_meta.ui.csp` declares empty `connectDomains` and `resourceDomains`: apps
+  load no remote scripts, fonts or images and make no network calls of their
+  own. Screenshots arrive as data in the tool result.
+- All data goes through server tools with the same OAuth scopes, device grants
+  and agent policy as direct tool calls.
+- For a public ChatGPT submission, set `_meta.ui.domain` to the dedicated
+  widget origin assigned to the app.
+
+## Tool metadata
+
+Every tool carries `title`, explicit `readOnlyHint`, `destructiveHint`,
+`idempotentHint` and `openWorldHint` annotations, and the
+`openai/toolInvocation/invoking` and `openai/toolInvocation/invoked` status
+strings. Tool failures that the model can act on (policy, device, platform)
+are returned as `isError: true` results with a stable `error.code`, not as
+JSON-RPC errors.
+
+## References
+
+- MCP Apps documentation: <https://apps.extensions.modelcontextprotocol.io/>
+- MCP Apps SDK and specification: <https://github.com/modelcontextprotocol/ext-apps>
+- OpenAI Apps SDK: <https://developers.openai.com/apps-sdk>
+- Claude MCP Apps: <https://claude.com/docs/connectors/building/mcp-apps/getting-started>

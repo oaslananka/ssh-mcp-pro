@@ -22,6 +22,8 @@ const READ_ONLY_REMOTE_TOOLS = new Set<RemoteToolName>([
   "file_inspect",
   "process_read",
   "get_audit_events",
+  "desktop_screenshot",
+  "desktop_list_windows",
 ]);
 
 // These hints communicate potential impact to AI clients, not the permission
@@ -41,6 +43,11 @@ const DESTRUCTIVE_REMOTE_TOOLS = new Set<RemoteToolName>([
   "file_manage",
   "restart_service",
   "docker_restart",
+  // A click, drag or keystroke can trigger any action of the focused application.
+  "desktop_click",
+  "desktop_drag",
+  "desktop_type_text",
+  "desktop_press_keys",
 ]);
 
 // Only control-plane inventory and audit reads are confined to the server's

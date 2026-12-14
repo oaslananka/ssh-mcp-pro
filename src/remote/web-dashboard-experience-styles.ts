@@ -242,6 +242,13 @@ body {
 .device-control-panel select,.device-control-actions .btn{min-height:44px}
 .device-control-actions{border-top:1px solid #293343;padding-top:14px}
 .device-meta{display:block;font-family:inherit;font-size:13px;color:#b1bfd2}
+.device-chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 2px}
+.device-chip{display:inline-flex;align-items:center;min-height:22px;padding:0 9px;border-radius:999px;border:1px solid #2f3a4d;background:#161c27;color:#c9d5e6;font-size:12px;font-weight:600;letter-spacing:.01em}
+.device-chip.chip-accent{border-color:#2e5fb8;background:#13213a;color:#b7d4ff}
+.device-chip.chip-warn{border-color:#6b5320;background:#2a2213;color:#f3d48b}
+.device-icon{font-size:18px}
+.device-control-panel label{display:block;margin-top:14px;font-weight:600;font-size:13px}
+.device-desktop-help{font-size:12.5px;color:#9fb0c6;margin:6px 0 4px;max-width:62ch}
 .device-notice{padding:12px 16px;border:1px solid #39536c;background:#142235;color:#dcecff;border-radius:9px;margin-bottom:16px;overflow-wrap:anywhere}
 .device-action-dialog{position:fixed;inset:0;margin:auto;max-width:min(440px,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;padding:24px;border:1px solid #3a455c;border-radius:14px;background:#171b24;color:#f1f5f9;box-shadow:0 24px 70px #0009}
 .device-action-dialog::backdrop{background:#000a}

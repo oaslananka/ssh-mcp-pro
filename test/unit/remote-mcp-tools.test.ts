@@ -216,6 +216,15 @@ describe("remote MCP tool descriptors", () => {
       "Update Device Permissions",
       "Revoke Device Access",
       "Read Audit Events",
+      "Take Desktop Screenshot",
+      "List Desktop Windows",
+      "Focus Desktop Window",
+      "Click on Desktop",
+      "Move Mouse Pointer",
+      "Drag on Desktop",
+      "Scroll on Desktop",
+      "Type Text on Desktop",
+      "Press Keyboard Keys",
     ]);
   });
 

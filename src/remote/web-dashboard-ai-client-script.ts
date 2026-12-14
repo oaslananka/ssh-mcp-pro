@@ -103,7 +103,7 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
       if (aiClientsError) return '<div class="card feedback-error" role="alert"><h2>AI clients unavailable</h2><p>Your permissions have not changed.</p><button class="btn btn-primary" onclick="loadAiClients()">Retry</button></div>';
       const heading = '<div class="ai-clients-intro"><div><span class="eyebrow">ACCOUNT ACCESS</span><h2>Authorized AI clients</h2><p>Assistants with renewable OAuth grants for this ' + escapeHtml(currentUser.provider === 'google' ? 'Google' : 'GitHub') + ' account.</p></div><button class="btn btn-outline btn-sm" onclick="loadAiClients()">Refresh</button></div>';
       const notice = aiClientNotice ? '<p id="aiClientNotice" tabindex="-1" class="ai-client-notice" role="status">' + escapeHtml(aiClientNotice) + '</p>' : '';
-      const deviceControls = renderAiConnectionCards();
+      const deviceControls = renderShellToolsCard() + renderAiConnectionCards();
       if (!aiClientsList.length) return heading + notice + deviceControls;
       const retained = aiClientsList.filter(c => c.canRemove !== true);
       const inactive = aiClientsList.filter(c => c.canRemove === true);
@@ -139,6 +139,40 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
         table + history + '<p class="ai-client-footnote">Shows renewable OAuth grants for this account, not all registered clients. Revocation disables future refreshes, without changing other users or shared registrations. Previously issued access tokens may remain valid until expiry before device restrictions are enabled. Device-scoped connections are checked on each request. Older unbound connections need to reconnect after device controls are enabled. Local stdio MCP has separate permissions.</p></details>';
     }
 
+    function renderShellToolsCard() {
+      const state = shellToolsEnabled
+        ? 'AI connections that were granted shell access can run commands on your shared devices, limited by each device\u2019s permission profile.'
+        : 'Hidden from every AI connection. Status, logs, files and desktop tools keep working.';
+      return '<section class="card shell-tools-card" aria-labelledby="shellToolsTitle"><div class="shell-tools-copy"><span class="eyebrow">COMMAND TOOLS</span>' +
+        '<h3 id="shellToolsTitle">Shell commands for AI</h3><p>' + escapeHtml(state) + '</p><small>Covers run_shell, managed processes and run_shell_as_root.</small></div>' +
+        '<label class="shell-tools-switch"><input type="checkbox" role="switch" ' + (shellToolsEnabled ? 'checked ' : '') +
+        'onchange="changeShellTools(this)" aria-label="Shell commands for AI"><span>' + (shellToolsEnabled ? 'On' : 'Off') + '</span></label></section>';
+    }
+
+    async function changeShellTools(input) {
+      const enabled = input.checked;
+      if (enabled && !window.confirm('Allow AI connections with shell access to run commands on your devices? Each device\u2019s permission profile still applies.')) {
+        input.checked = false;
+        return;
+      }
+      input.disabled = true;
+      try {
+        const response = await fetch('/api/dashboard/settings/shell-tools', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', 'X-SSH-MCP-Dashboard': '1' },
+          body: JSON.stringify({ enabled }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.shellTools !== enabled) throw new Error('Setting not saved');
+        shellToolsEnabled = enabled;
+        aiClientNotice = enabled ? 'Shell commands are on for your AI connections.' : 'Shell commands are off for your AI connections.';
+      } catch (error) {
+        aiClientNotice = 'The shell command setting was not changed. Try again.';
+      }
+      const target = document.getElementById('tabContent');
+      if (activeTab === 'ai-clients' && target) target.innerHTML = renderAiClientsPanel();
+    }
+
     function toggleAiClientDetails(i, button) {
       const details = document.getElementById('ai-client-detail-' + i);
       if (!details) return;
@@ -157,6 +191,7 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
         aiClientsList = data.clients;
         aiConnectionsList = data.connections;
         strictVisibilityEnabled = data.strictVisibility === true;
+        shellToolsEnabled = data.shellTools === true;
         await loadDevices();
         if (generation !== aiLoadGeneration) return false;
         aiClientsError = '';

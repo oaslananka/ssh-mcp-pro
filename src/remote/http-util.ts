@@ -1,4 +1,5 @@
 import { createPublicKey } from "node:crypto";
+import { describeDesktopAccess } from "./desktop-support.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { URL } from "node:url";
 import { LATEST_PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS } from "@modelcontextprotocol/server";
@@ -205,6 +206,7 @@ export function sanitizeAgent(
     host_metadata: host
       ? { hostname: host.hostname, os: host.os, arch: host.arch, platform: host.platform }
       : undefined,
+    desktop: describeDesktopAccess(agent),
     last_seen_at: agent.lastSeenAt,
     created_at: agent.createdAt,
     updated_at: agent.updatedAt,

@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { dashboardPolicyInput } from "./desktop-support.js";
 import type { JwtKeyPair } from "./crypto.js";
 import { addNoStore, readJson, safeError } from "./http-util.js";
 import type { OAuthHandler } from "./oauth-handler.js";
@@ -16,6 +17,7 @@ import { DashboardAuthHandler } from "./web-dashboard-auth.js";
 import {
   handleAiClientMutation,
   handleAiConnectionMutation,
+  handleShellToolsSetting,
 } from "./web-dashboard-ai-connection-routes.js";
 
 export interface WebDashboardDependencies {
@@ -141,6 +143,10 @@ export class WebDashboardHandler {
       this.handleApiAiClients(req, res);
       return true;
     }
+    if (pathname === "/api/dashboard/settings/shell-tools" && req.method === "PUT") {
+      await handleShellToolsSetting(this.deps, this.getPrincipalFromSession(req), req, res);
+      return true;
+    }
     if (pathname.startsWith("/api/dashboard/ai-clients/")) {
       if (req.method === "DELETE" || (req.method === "POST" && pathname.endsWith("/revoke"))) {
         handleAiClientMutation(
@@ -251,6 +257,7 @@ export class WebDashboardHandler {
         clients: this.deps.store.listUserOAuthClients(principal.userId, new Date().toISOString()),
         connections: this.deps.store.listUserOAuthConnections(principal.userId),
         strictVisibility: this.deps.store.isStrictVisibilityEnabled(principal.userId),
+        shellTools: this.deps.store.isShellToolsEnabled(principal.userId),
       },
       addNoStore(),
     );
@@ -424,7 +431,11 @@ export class WebDashboardHandler {
     const owned = this.findOwnedDashboardDevice(req, res, pathname);
     if (!owned) return;
     const body = await readJson(req);
-    const updated = this.deps.updateAgentPolicy(owned.principal, owned.agent, body.policy);
+    const updated = this.deps.updateAgentPolicy(
+      owned.principal,
+      owned.agent,
+      dashboardPolicyInput(owned.agent, body),
+    );
     jsonResponse(res, 200, { device: this.deps.agentHandler.describeAgent(updated) }, addNoStore());
   }
 

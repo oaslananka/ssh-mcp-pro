@@ -172,17 +172,26 @@ describe("OpenAI reviewer sandbox browser authentication", () => {
         name: "get_system_status",
         arguments: { agent_id_or_alias: "reviewer-linux-offline" },
       });
-      expect((offline.error as { data: { code: string } }).data.code).toBe("AGENT_OFFLINE");
+      expect(offline.result).toMatchObject({
+        isError: true,
+        structuredContent: { error: { code: "AGENT_OFFLINE" } },
+      });
       const unknown = await mcpCall("tools/call", {
         name: "get_system_status",
         arguments: { agent_id_or_alias: "not-a-sample-device" },
       });
-      expect((unknown.error as { data: { code: string } }).data.code).toBe("AGENT_NOT_FOUND");
+      expect(unknown.result).toMatchObject({
+        isError: true,
+        structuredContent: { error: { code: "AGENT_NOT_FOUND" } },
+      });
       const deniedTool = await mcpCall("tools/call", {
         name: "run_shell",
         arguments: { agent_id_or_alias: "owner-production-device", command: "id" },
       });
-      expect((deniedTool.error as { data: { code: string } }).data.code).toBe("INVALID_SCOPE");
+      expect(deniedTool.result).toMatchObject({
+        isError: true,
+        structuredContent: { error: { code: "INVALID_SCOPE" } },
+      });
 
       const overScopedPrincipal: RemotePrincipal = {
         userId: REVIEWER_DEMO_USER_ID,
