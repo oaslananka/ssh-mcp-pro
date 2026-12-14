@@ -14,6 +14,8 @@ export const REMOTE_CAPABILITIES = [
   "audit.read",
   "desktop.view",
   "desktop.control",
+  "browser.read",
+  "browser.control",
 ] as const;
 
 export type RemoteCapability = (typeof REMOTE_CAPABILITIES)[number];
@@ -23,7 +25,12 @@ export type RemoteCapability = (typeof REMOTE_CAPABILITIES)[number];
  * from a policy unless explicitly enabled, so agents released before these
  * capabilities existed still accept every policy that leaves them disabled.
  */
-export const OPT_IN_CAPABILITIES = ["desktop.view", "desktop.control"] as const;
+export const OPT_IN_CAPABILITIES = [
+  "desktop.view",
+  "desktop.control",
+  "browser.read",
+  "browser.control",
+] as const;
 
 export type OptInCapability = (typeof OPT_IN_CAPABILITIES)[number];
 
@@ -55,6 +62,8 @@ export const REMOTE_SCOPES = [
   "sudo:exec",
   "desktop:view",
   "desktop:control",
+  "browser:read",
+  "browser:control",
 ] as const;
 
 export type RemoteScope = (typeof REMOTE_SCOPES)[number];
@@ -66,9 +75,12 @@ export const REVIEWER_DEMO_SCOPES = [
   "status:read",
 ] as const satisfies readonly RemoteScope[];
 
-// Public discovery avoids vendor/application-specific grants. Legacy scopes are
-// still accepted for already connected v1.x clients until the next major release.
-export const PUBLIC_REMOTE_SCOPES: readonly RemoteScope[] = REMOTE_SCOPES.filter(
+// Draft browser scopes remain internal until the complete feature is released.
+// Legacy docker grants remain accepted, but are not advertised.
+export const ISSUABLE_REMOTE_SCOPES: readonly RemoteScope[] = REMOTE_SCOPES.filter(
+  (scope) => scope !== "browser:read" && scope !== "browser:control",
+);
+export const PUBLIC_REMOTE_SCOPES: readonly RemoteScope[] = ISSUABLE_REMOTE_SCOPES.filter(
   (scope) => scope !== "docker:manage",
 );
 
@@ -86,6 +98,8 @@ export const SCOPE_CAPABILITY_MAP: Record<RemoteScope, RemoteCapability[]> = {
   "sudo:exec": ["sudo.exec"],
   "desktop:view": ["desktop.view"],
   "desktop:control": ["desktop.control"],
+  "browser:read": ["browser.read"],
+  "browser:control": ["browser.control"],
 };
 
 export type AgentProfileName = "read-only" | "operations" | "full-admin" | "custom";
@@ -103,6 +117,11 @@ export interface AgentPolicy {
   maxOutputBytes: number;
   maxActionTimeoutSeconds: number;
   version: number;
+  /**
+   * Sites browser tools may use. Present only while browser access is on, so
+   * the signed policy of every other device is unchanged.
+   */
+  allowBrowserOrigins?: string[] | undefined;
 }
 
 export interface GitHubUser {
@@ -253,6 +272,15 @@ export const REMOTE_TOOLS = [
   "desktop_scroll",
   "desktop_type_text",
   "desktop_press_keys",
+  "browser_list_tabs",
+  "browser_screenshot",
+  "browser_read_page",
+  "browser_activate_tab",
+  "browser_navigate",
+  "browser_click",
+  "browser_type",
+  "browser_press_keys",
+  "browser_scroll",
 ] as const;
 
 export const DESKTOP_TOOLS = [
@@ -268,6 +296,20 @@ export const DESKTOP_TOOLS = [
 ] as const;
 
 export type DesktopToolName = (typeof DESKTOP_TOOLS)[number];
+
+export const BROWSER_TOOLS = [
+  "browser_list_tabs",
+  "browser_screenshot",
+  "browser_read_page",
+  "browser_activate_tab",
+  "browser_navigate",
+  "browser_click",
+  "browser_type",
+  "browser_press_keys",
+  "browser_scroll",
+] as const;
+
+export type BrowserToolName = (typeof BROWSER_TOOLS)[number];
 
 export type RemoteToolName = (typeof REMOTE_TOOLS)[number];
 
@@ -307,10 +349,23 @@ export const TOOL_CAPABILITY_MAP: Record<RemoteToolName, RemoteCapability> = {
   desktop_scroll: "desktop.control",
   desktop_type_text: "desktop.control",
   desktop_press_keys: "desktop.control",
+  browser_list_tabs: "browser.read",
+  browser_screenshot: "browser.read",
+  browser_read_page: "browser.read",
+  browser_activate_tab: "browser.control",
+  browser_navigate: "browser.control",
+  browser_click: "browser.control",
+  browser_type: "browser.control",
+  browser_press_keys: "browser.control",
+  browser_scroll: "browser.control",
 };
 
 export function isDesktopTool(tool: string): tool is DesktopToolName {
   return (DESKTOP_TOOLS as readonly string[]).includes(tool);
+}
+
+export function isBrowserTool(tool: string): tool is BrowserToolName {
+  return (BROWSER_TOOLS as readonly string[]).includes(tool);
 }
 
 export const REMOTE_ERROR_CODES = [
@@ -357,6 +412,8 @@ export interface ActionRequestEnvelope {
   action_id: string;
   agent_id: string;
   user_id: string;
+  /** Server-assigned OAuth connection identity; required for browser actions only. */
+  connection_id?: string | undefined;
   tool: RemoteToolName;
   capability: RemoteCapability;
   args: Record<string, unknown>;

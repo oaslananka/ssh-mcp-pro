@@ -1,11 +1,12 @@
 import type { ActionResultEnvelope, RemoteToolName } from "./types.js";
-import { isDesktopTool } from "./types.js";
+import { isBrowserTool, isDesktopTool } from "./types.js";
 
 /** Keep managed process command and stdin payloads out of durable action metadata. */
 export function safeStoredActionArgs(
   tool: RemoteToolName,
   args: Record<string, unknown>,
 ): Record<string, unknown> {
+  if (isBrowserTool(tool)) return { redacted: true };
   if (tool === "process_start") return { ...args, command: "[redacted]" };
   if (tool === "process_input") return { ...args, input: "[redacted]" };
   if (tool === "file_content_search") return { ...args, query: "[redacted]" };
@@ -19,6 +20,12 @@ export function safeStoredActionResult(
   tool: RemoteToolName,
   result: ActionResultEnvelope,
 ): ActionResultEnvelope {
+  if (isBrowserTool(tool)) {
+    const stored = { ...result, stdout: "[browser result omitted]" };
+    delete stored.stderr;
+    delete stored.message;
+    return stored;
+  }
   if (!isDesktopTool(tool) || result.stdout === undefined) return result;
   let summary = "[desktop result omitted]";
   try {

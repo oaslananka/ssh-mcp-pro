@@ -97,6 +97,73 @@ describe("AI connection device access", () => {
     }
   });
 
+  test("migrates existing device grants in place and persists revision across reopen", () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "ssh-grant-revision-"));
+    const dbPath = path.join(dir, "legacy.db");
+    const now = new Date().toISOString();
+    let store: RemoteStore | undefined;
+    try {
+      store = new RemoteStore(dbPath);
+      store.upsertUser({ internalId: "github:1", id: "1", login: "fixture", now });
+      store.insertClient({
+        id: "client_row",
+        clientId: "cli_fixture",
+        clientName: "Fixture",
+        redirectUris: ["https://example.test/cb"],
+        grantTypes: ["authorization_code", "refresh_token"],
+        responseTypes: ["code"],
+        tokenEndpointAuthMethod: "none",
+        createdAt: now,
+      });
+      const policy = createAgentPolicy("read-only");
+      store.insertAgent({
+        id: "agt_fixture",
+        alias: "fixture",
+        userId: "github:1",
+        status: "offline",
+        profile: policy.profile,
+        policy,
+        policyVersion: policy.version,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const id = store.createOAuthConnection("github:1", "cli_fixture", now);
+      store.setOAuthConnectionDevices("github:1", id, ["agt_fixture"], now);
+      store.close();
+      store = undefined;
+      const legacy = new DatabaseSync(dbPath);
+      try {
+        legacy.exec("ALTER TABLE oauth_connections DROP COLUMN device_grant_revision");
+      } finally {
+        legacy.close();
+      }
+      store = new RemoteStore(dbPath);
+      expect(store.listGrantedDevices("github:1", id)).toEqual(["agt_fixture"]);
+      expect(store.getOAuthConnection("github:1", id)?.status).toBe("active");
+      expect(store.getDeviceGrantRevision("github:1", id, "agt_fixture")).toBe(0);
+      expect(store.getDeviceGrantRevision("github:2", id, "agt_fixture")).toBeUndefined();
+      expect(() =>
+        store!.setOAuthConnectionDevices("github:1", id, ["agt_missing"], now),
+      ).toThrow();
+      expect(store.getDeviceGrantRevision("github:1", id, "agt_fixture")).toBe(0);
+      store.setOAuthConnectionDevices("github:1", id, ["agt_fixture"], now);
+      expect(store.getDeviceGrantRevision("github:1", id, "agt_fixture")).toBe(1);
+      store.close();
+      store = undefined;
+      store = new RemoteStore(dbPath);
+      expect(store.getDeviceGrantRevision("github:1", id, "agt_fixture")).toBe(1);
+      store.setOAuthConnectionDevices("github:1", id, [], now);
+      expect(store.getDeviceGrantRevision("github:1", id, "agt_fixture")).toBeUndefined();
+      store.setOAuthConnectionDevices("github:1", id, ["agt_fixture"], now);
+      expect(store.getDeviceGrantRevision("github:1", id, "agt_fixture")).toBe(3);
+      store.revokeOAuthConnection("github:1", id, now);
+      expect(store.getDeviceGrantRevision("github:1", id, "agt_fixture")).toBeUndefined();
+    } finally {
+      store?.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("starts with no devices and cannot select another owner's device", () => {
     const store = new RemoteStore(":memory:");
     const now = new Date().toISOString();

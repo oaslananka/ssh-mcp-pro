@@ -24,6 +24,9 @@ const READ_ONLY_REMOTE_TOOLS = new Set<RemoteToolName>([
   "get_audit_events",
   "desktop_screenshot",
   "desktop_list_windows",
+  "browser_list_tabs",
+  "browser_screenshot",
+  "browser_read_page",
 ]);
 
 // These hints communicate potential impact to AI clients, not the permission
@@ -48,6 +51,10 @@ const DESTRUCTIVE_REMOTE_TOOLS = new Set<RemoteToolName>([
   "desktop_drag",
   "desktop_type_text",
   "desktop_press_keys",
+  "browser_navigate",
+  "browser_click",
+  "browser_type",
+  "browser_press_keys",
 ]);
 
 // Only control-plane inventory and audit reads are confined to the server's

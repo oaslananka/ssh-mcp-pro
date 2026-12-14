@@ -1,0 +1,30 @@
+# Browser sharing consent panel
+
+This is an unshipped, permissionless local preview for the planned browser extension. The preview has a real Manifest V3 popup and local entrypoint, but no automatic pairing, network transport, browser permission request or page reader. It never authorizes access. It is not a store release.
+
+## Build a local preview
+
+From the repository root:
+
+```sh
+pnpm run build
+node scripts/build-browser-extension.mjs
+```
+
+The build writes only the allowlisted preview assets and a manifest to `artifacts/browser-extension-preview/chromium` and `artifacts/browser-extension-preview/firefox`. Use the browser's supported developer installation flow in a disposable test profile. In Chrome, use Load unpacked; in Firefox, use Load Temporary Add-on. The Firefox preview has a distinct local ID, `browser-sharing-preview@ssh-mcp-pro`. Neither preview registers a native host or requests browser or host permissions.
+
+The popup remains disconnected and clearly identifies itself as a local preview. Its restrictive content security policy permits bundled scripts/styles only, with no network connections. The Firefox manifest declares no data collection. These declarations apply to this preview only and must be reassessed before functional store distribution.
+
+## Consent model
+
+The panel uses `BrowserConsentController` and `BrowserReadSession` from the remote source tree. A future trusted extension entrypoint must supply fresh, authenticated local tab and connection snapshots. It must never expose the controller to page scripts or native request arguments.
+
+The user reviews the site origin, connection label, read-only scope and duration before starting. Consent offers expire after one minute; only 5-, 15- and 30-minute sessions are supported. Stop, disconnect, expiry or changes to the selected document or policy invalidate sharing. The UI rejects synthetic click events, but this is only a defense in depth; trusted extension isolation and authenticated connection binding are still required.
+
+## Test status
+
+After `pnpm run build`, run `node scripts/test-browser-native-stdio.mjs` on Windows or Linux to validate native-endian framing across real child-process pipes. The fixture accepts only a synthetic ping and returns a fixed unavailable status; it does not register a native host, connect to the agent, or use browser APIs. Ten scenarios passed on both Windows and Linux on 2026-12-14. This is not a production transport acceptance test.
+
+Synthetic loopback browser tests use disposable profiles and do not read or send real page content. After `pnpm run build`, run `node scripts/test-browser-consent-ui.mjs` on a Linux test host with `google-chrome`, Firefox and `geckodriver` installed. The runner verifies a 320-pixel panel in both engines and uses standard WebDriver interaction on the Firefox synthetic fixture. It does not install an extension.
+
+On 2026-12-14 the Firefox preview installed successfully in a disposable MSI test profile via the supported temporary add-on command. WebDriver refused direct navigation to the private extension page; the installed popup interaction test remains incomplete. Do not bypass that browser restriction. Chrome preview installation is not yet verified. Store submission, authenticated native transport and real page access remain out of scope for this preview.

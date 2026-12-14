@@ -269,6 +269,21 @@ describe("remote control plane remote-agent contracts", () => {
       authorizeUrl.searchParams.set("code_challenge", sha256Base64Url(verifier));
       authorizeUrl.searchParams.set("code_challenge_method", "S256");
       authorizeUrl.searchParams.set("resource", "http://127.0.0.1:3000/mcp");
+      for (const scope of ["browser:read", "browser:control"]) {
+        expect(responseBody(metadata).scopes_supported).not.toContain(scope);
+        expect(responseBody(protectedResource).scopes_supported).not.toContain(scope);
+        const deniedUrl = new URL(authorizeUrl);
+        deniedUrl.searchParams.set("scope", "hosts:read " + scope);
+        const denied = captureResponse();
+        await expect(
+          controlPlane.handleHttp(
+            request("GET", deniedUrl.pathname + deniedUrl.search),
+            denied as ServerResponse,
+            "/oauth/authorize",
+          ),
+        ).rejects.toMatchObject({ code: "INVALID_SCOPE" });
+        expect(denied.headers?.Location).toBeUndefined();
+      }
       authorizeUrl.searchParams.set("scope", "hosts:read agents:read");
       authorizeUrl.searchParams.set("state", "round-trip-state");
       const authorize = captureResponse();

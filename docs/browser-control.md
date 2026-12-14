@@ -1,0 +1,182 @@
+# Browser control (design draft)
+
+> **Not released:** the read-only session authorization, strict read request validation and bounded Native Messaging framing primitives have unit tests. The local consent controller and unshipped panel are implemented and tested with synthetic browser fixtures. Permissionless local preview manifests and a disconnected popup entrypoint are available under `artifacts/browser-extension-preview` after building; Firefox temporary installation has passed, but the installed popup interaction and Chrome installation remain unverified. The authenticated production entrypoint, transport, browser adapters and store package are still missing. The draft MCP contracts are deliberately hidden and execution is disabled. The steps below describe the intended product, not current functionality.
+
+Browser control lets an AI connection read and use web pages in a connected
+computer's own browser (Chrome, Edge, Chromium, Brave or Firefox) through a
+small browser extension. The AI works with the browser the person already
+uses: their tabs, their signed-in sessions and their screen size. Everything
+goes through the outbound device agent, so the computer opens no inbound
+port, and no remote-debugging port is ever exposed.
+
+Browser access is **off by default** for every device and every permission
+profile, including `full-admin`. You turn it on per device and list the sites
+the AI may use.
+
+## Planned production setup (not available)
+
+The following describes the intended workflow after authenticated transport, consent, and store acceptance. It cannot be used in the current preview.
+
+1. On the device, install the extension and register it with the agent:
+
+   ```sh
+   ssh-mcp-pro-agent browser install
+   ```
+
+   Then load the future production extension. The current [local preview](#install-the-local-preview) does not pair.
+   The extension popup shows **Connected** once the agent is running.
+
+2. In the dashboard, choose **Manage device** on the device.
+3. Under **Browser access**, pick a level:
+   - **Off**: no browser access.
+   - **Read pages**: list tabs, take screenshots and read page content.
+   - **Read and control**: the above plus opening pages, clicking, typing,
+     key presses and scrolling.
+4. Under **Allowed sites**, list the sites the AI may use, one per line, then
+   save. The new policy is signed and pushed to the agent right away.
+
+The AI connection must also be granted the device (see
+[AI device access](ai-device-access.md)) and the OAuth scopes `browser:read`
+and, for input, `browser:control`.
+
+Browser control needs agent version 1.25.0 or newer. Older agents keep
+working; the dashboard disables the setting for them.
+
+### Allowed sites
+
+Every entry is a site, never a path:
+
+| Entry | Matches |
+| --- | --- |
+| `example.com` | `http://example.com` and `https://example.com` |
+| `https://example.com` | only `https://example.com` |
+| `localhost:3000` | `http://localhost:3000` and `https://localhost:3000` |
+
+An empty list allows nothing. Explicit host names only; wildcard access is not supported. A host with no port covers the default HTTP and HTTPS ports; an explicit port stays exact. Pages outside the list are invisible to the AI:
+`browser_list_tabs` returns only explicitly shared tabs, and every other tool refuses them.
+Browser pages such as settings, extension pages, `file:` URLs and the
+extension stores are never available.
+
+### Local off switch
+
+The device owner keeps two local switches that win over the dashboard:
+
+- **Stop sharing** in the extension popup revokes the session and invalidates pending work. Sharing again requires a new explicit local selection.
+- Starting the agent with `SSH_MCP_AGENT_BROWSER=off` keeps the local bridge
+  closed, so the extension cannot connect at all.
+
+## Tools
+
+| Tool | Access | What it does |
+| --- | --- | --- |
+| `browser_list_tabs` | read | Lists only explicitly shared tabs in an active local session. |
+| `browser_screenshot` | read | Captures the visible part of a tab. Returns an image block. |
+| `browser_read_page` | read | Returns the page text and a numbered list of interactive elements (`ref`). |
+| `browser_activate_tab` | control | Brings a tab to the front of its window. |
+| `browser_navigate` | control | Navigates an explicitly shared tab to an allowed URL. |
+| `browser_click` | control | Clicks an element by a current, locally approved `ref`. |
+| `browser_type` | control | Types bounded text into a non-sensitive field by `ref`. |
+| `browser_press_keys` | control | Uses a limited navigation key such as Escape, Tab or an arrow; no submit keys or browser shortcuts. |
+| `browser_scroll` | control | Scrolls a shared page by a bounded amount. |
+
+Every tool takes `agent_id_or_alias`. Tab actions additionally require explicit `browser` and `tab_id` from a locally approved sharing session. They never fall back to an active tab.
+
+Element references must be scoped to the latest approved top-level document. A navigation or tab closure revokes sharing; outstanding work must be revalidated before a result is returned. The initial read-only authorization primitive permits only tab listing and bounded page reading, not screenshots or input.
+
+### Local user authorization
+
+The extension starts paused. The initial read-only session primitive binds one connection to one explicit tab, exact document and URL, excludes incognito pages, and caps a grant at 30 minutes. It is not itself proof of user consent: only the trusted extension UI may start a session. The device owner explicitly shares a selected tab, with a clear read/control choice and a time-limited session. Browser policy, OAuth scopes, site permissions and the active local session must all allow the operation. Any change of document or origin invalidates element references and requires revalidation. Navigation and clicks that may cause external changes require a separate, local, action-specific approval bound to the exact pending operation. A model-supplied boolean (including `allow_submit`) is not authorization. The extension must reject sensitive fields, stale requests and denied/expired approvals; no arbitrary code execution or browser shortcuts. Screenshots must be suppressed whenever sensitive content cannot be excluded. Pausing, closing the tab or disconnecting ends sharing immediately.
+
+### What the AI cannot do
+
+- Read or fill password, one-time-code or payment card fields. The page reader
+  leaves their values out, and typing into them is refused.
+- Use the browser's saved passwords, autofill data, cookies, history or
+  downloads. The extension does not request those permissions.
+- Reach a site outside the allowed list, including through a navigation.
+- Run its own JavaScript in a page.
+
+## How it works
+
+```text
+AI client ──MCP──▶ control plane ──signed WebSocket──▶ device agent
+                                                         │  local bridge (named pipe or
+                                                         │  Unix socket, per-user token)
+                                                         ▼
+                                           native messaging host (stdio)
+                                                         │  started by the browser for
+                                                         │  this extension only
+                                                         ▼
+                                                 browser extension
+                                                         │  Chromium: narrow read-only adapter (planned)
+                                                         │  Firefox: tabs + scripting
+                                                         ▼
+                                                    browser tabs
+```
+
+1. **Agent bridge.** While the signed policy enables `browser.read` or
+   `browser.control`, the agent listens on a local endpoint: a named pipe on
+   Windows, a Unix socket inside the agent's private configuration directory
+   elsewhere. It writes a random token to `browser-bridge.json` in the same
+   private directory. The bridge closes when the policy turns browser access
+   off.
+2. **Native messaging host.** `ssh-mcp-pro-agent browser install` registers a
+   native messaging host named `io.github.oaslananka.ssh_mcp_pro` for the
+   installed browsers. Its manifest allows only this extension's ID
+   (`allowed_origins` for Chromium browsers, `allowed_extensions` for
+   Firefox). The browser starts the host when the extension connects; the
+   host reads the token and relays length-prefixed JSON messages between the
+   extension and the agent.
+3. **Extension.** A Manifest V3 extension opens a native port only for a locally approved sharing session. In
+   both engines, the first implementation is limited to explicit tab selection and read-only operations, with narrow user-granted access. No debugger permission, arbitrary script execution or input automation is enabled.
+4. **Policy enforcement.** The control plane checks the OAuth scope, the
+   device grant and the device policy. The agent checks the signed policy
+   again. The initial read request accepts only a version, request ID, operation and exact arguments. Connection identity and verified policy must come from a separately authenticated transport context, not request fields or MCP arguments. The draft signed action envelope requires a server-assigned OAuth connection identity for browser actions and rejects connection identity supplied through action arguments. The draft control-plane preflight now requires a verified OAuth connection with an active device grant, read scope and capability, an online device with the matching owner and current policy version, and a nonempty canonical site allowlist. It rejects screenshots and input, and all browser execution remains disabled even when preflight succeeds. The server records a persistent device-grant revision for each OAuth connection. Every successful replacement of the device selection (even an unchanged selection) advances that revision atomically, so restoring a removed grant cannot revive an earlier authority snapshot. A new browser sharing session must require fresh local consent. The local consent and read-session primitives now bind approval to the connection ID, grant revision, policy version and a trusted transport-lifetime identifier. A changed generation invalidates pending offers and read tickets; restoring the old snapshot does not restore consent. The future authenticated adapter must provide and enforce these values, including a new transport identifier on reconnect. Live revocation propagation, actual transport binding, and signed dispatch still need implementation; no browser operations are enabled. Restart, disconnect, rollback or loss of authority must end sharing rather than preserve grants across server versions. The extension revalidates the selected document and local grant immediately before returning a result.
+
+### Browser differences
+
+| | Chrome, Edge, Chromium, Brave | Firefox |
+| --- | --- | --- |
+| Screenshot and input | Disabled pending separate privacy/approval acceptance | Disabled pending separate privacy/approval acceptance |
+| Visible indicator | Planned toolbar sharing indicator | Planned toolbar sharing indicator |
+| Compatibility | Must pass actual Chromium extension tests | Must pass actual Firefox extension tests |
+
+### Agent requirements
+
+The native host runs as the signed-in user, so the agent must run as the same
+user: `ssh-mcp-pro-agent run`, or the standard installer, which starts the
+agent at sign-in in the user's session. An agent running as a system service
+under another account cannot be reached by the user's browser and reports
+that no browser is connected.
+
+## Install the local preview
+
+The only currently buildable extension is the disconnected, permissionless preview. From the repository root:
+
+```sh
+pnpm run build
+node scripts/build-browser-extension.mjs
+```
+
+The preview output is in `artifacts/browser-extension-preview/chromium` and `artifacts/browser-extension-preview/firefox`. See the [preview README](../apps/browser-extension/README.md) for the supported temporary installation procedure and verified test status. The preview cannot pair with the agent, read browser pages, or grant access.
+
+The production registration, browser install/status/uninstall CLI and signed store packages described in the design are planned only, not supported commands in this build. The draft OAuth browser scopes are not advertised or issued until the feature is ready.
+
+## Privacy and audit
+
+- Screenshots and page content are returned to the AI client only. They are
+  not written to the action history; the stored record keeps the tool, device,
+  time and outcome.
+- Browser action arguments and result bodies (including errors, page URLs and text) are omitted from durable action records; only non-content execution metadata is retained.
+- Read tools are annotated as read-only; click, type and key presses as
+  destructive, so AI clients ask for confirmation according to their own
+  approval settings.
+
+## Store publication acceptance (planned)
+
+- Use a single-purpose Manifest V3 extension with bundled, reviewable logic, narrow permissions and optional site access; do not request broad browser data permissions or load remote executable code.
+- Show the user exactly what tab is shared, who can access it, the permission level and remaining session duration. Offer immediate stop and revoke controls. Provide a truthful privacy policy and data-use disclosures, including transfer to the authorized AI client, retention, revocation and deletion.
+- Test on real Chromium and Firefox with synthetic pages, including denial, navigation, expiry, pause, reconnect, sensitive fields and stale references. Reviewer instructions must demonstrate the feature with a safe demo, not personal accounts or credentials.
+- First item upload and Store listing/Privacy configuration use the Chrome Web Store Developer Dashboard. Subsequent updates can use the v2 API with a publisher-linked service account and short-lived credentials. Keep service account keys out of source, extension packages, logs and chat; prefer keyless authentication where supported. Stage releases and verify review status before public rollout.
+
+Official references (checked 2026-12-14): [Chrome Web Store API](https://developer.chrome.com/docs/webstore/using-api/), [service accounts](https://developer.chrome.com/docs/webstore/service-accounts), [program policies](https://developer.chrome.com/docs/webstore/program-policies/policies), [Manifest V3 requirements](https://developer.chrome.com/docs/webstore/program-policies/mv3-requirements), [Native Messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging), [Firefox permissions](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/permissions).

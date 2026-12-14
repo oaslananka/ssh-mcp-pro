@@ -68,7 +68,7 @@ describe("remote MCP tool descriptors", () => {
     const tools = listRemoteToolDescriptors(REMOTE_CAPABILITIES);
 
     expect(tools.map((tool) => tool.name)).toEqual(
-      REMOTE_TOOLS.filter((name) => !name.startsWith("docker_")),
+      REMOTE_TOOLS.filter((name) => !name.startsWith("docker_") && !name.startsWith("browser_")),
     );
     for (const tool of tools) {
       expect(tool.capability).toBe(TOOL_CAPABILITY_MAP[tool.name]);
@@ -225,6 +225,15 @@ describe("remote MCP tool descriptors", () => {
       "Scroll on Desktop",
       "Type Text on Desktop",
       "Press Keyboard Keys",
+      "List Approved Browser Tabs",
+      "View Approved Browser Tab",
+      "Read Approved Browser Page",
+      "Activate Approved Browser Tab",
+      "Navigate Approved Browser Tab",
+      "Click Approved Page Element",
+      "Type Into Approved Page Field",
+      "Use Approved Page Navigation Key",
+      "Scroll Approved Browser Page",
     ]);
   });
 
