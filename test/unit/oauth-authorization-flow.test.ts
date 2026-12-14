@@ -73,6 +73,9 @@ describe("OAuth browser authorization boundary", () => {
       );
       expect(consent.statusCode).toBe(200);
       expect(consent.body).toContain("Read-only inspection (recommended)");
+      expect(consent.body).toContain("Shell commands stay off until you turn on");
+      expect(consent.body).toContain("Sign-in returns to an app on this computer");
+      expect(consent.body).not.toContain("identity published by");
       const transaction = [...pending.keys()][0];
       if (!transaction) throw new Error("Missing authorization transaction");
       const cookie = "ssh_mcp_oauth_tx=" + transaction;
@@ -122,6 +125,72 @@ describe("OAuth browser authorization boundary", () => {
         ),
       ).rejects.toMatchObject({ code: "INVALID_TOKEN" });
       expect(identity.fetchGitHubUser).toHaveBeenCalledTimes(1);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("registers a client from its metadata document and shows who published it", async () => {
+    const config = testConfig(".");
+    const store = new RemoteStore(":memory:");
+    const clientId = "https://app.example.com/oauth/client.json";
+    const fetcher = vi.fn(async (url: URL) => ({
+      status: 200,
+      contentType: "application/json",
+      cacheControl: "max-age=600",
+      body: JSON.stringify({
+        client_id: url.href,
+        client_name: "Example <MCP> Client",
+        redirect_uris: ["https://app.example.com/callback"],
+      }),
+    }));
+    try {
+      const flow = new OAuthAuthorizationFlow(
+        config,
+        store,
+        new Map<string, PendingAuthorize>(),
+        new ReviewerSessionHandler(config, store),
+        {
+          testGitHubUser: () => undefined,
+          testGoogleUser: () => undefined,
+          fetchGitHubUser: vi.fn(),
+          fetchGoogleUser: vi.fn(),
+          upsertGitHubUser: vi.fn(),
+          upsertGoogleUser: vi.fn(),
+        },
+        () => {},
+        fetcher,
+      );
+      const authorize = (redirectUri: string) => {
+        const url = new URL("/oauth/authorize", config.publicBaseUrl);
+        url.search = new URLSearchParams({
+          client_id: clientId,
+          redirect_uri: redirectUri,
+          response_type: "code",
+          code_challenge: "fixture-challenge",
+          code_challenge_method: "S256",
+          resource: config.mcpResourceUrl,
+          scope: "hosts:read",
+        }).toString();
+        return request("GET", url.pathname + url.search);
+      };
+      const consent = captureResponse();
+      await flow.handleAuthorize(
+        authorize("https://app.example.com/callback"),
+        consent as unknown as ServerResponse,
+      );
+      expect(consent.statusCode).toBe(200);
+      expect(consent.body).toContain("Example &lt;MCP&gt; Client");
+      expect(consent.body).toContain("identity published by app.example.com");
+      expect(consent.body).not.toContain("Shell commands stay off");
+      expect(store.getClient(clientId)?.redirectUris).toEqual(["https://app.example.com/callback"]);
+      await expect(
+        flow.handleAuthorize(
+          authorize("https://evil.example.com/callback"),
+          captureResponse() as unknown as ServerResponse,
+        ),
+      ).rejects.toMatchObject({ code: "INVALID_REDIRECT_URI" });
+      expect(fetcher).toHaveBeenCalledTimes(1);
     } finally {
       store.close();
     }

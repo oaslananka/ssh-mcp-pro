@@ -46,6 +46,7 @@ function fixture() {
     aiLoadGeneration: 0,
     aiClientNotice: "",
     strictVisibilityEnabled: true,
+    shellToolsEnabled: false,
     activeTab: "ai-clients",
     devicesError: "",
     devicesList: [

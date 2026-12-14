@@ -10,14 +10,72 @@ import {
 } from "./http-util.js";
 import { listRemoteToolDescriptors } from "./mcp-tools.js";
 import type { RemoteConfig, RemotePrincipal, RemoteToolName } from "./types.js";
-import { TOOL_CAPABILITY_MAP } from "./types.js";
+import { REMOTE_ERROR_CODES, TOOL_CAPABILITY_MAP } from "./types.js";
 import { jsonResponse } from "./util.js";
 import {
   DEVICE_OVERVIEW_RESOURCE_URI,
-  DEVICE_OVERVIEW_MIME,
   createDeviceOverviewAppResource,
 } from "./device-overview-app.js";
+import {
+  DESKTOP_VIEWER_RESOURCE_URI,
+  createDesktopViewerAppResource,
+} from "./desktop-viewer-app.js";
+import { MCP_APP_MIME } from "./mcp-app-shared.js";
 import { SERVER_VERSION } from "../mcp.js";
+
+type ToolContent =
+  { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+
+/** Errors that describe the tool outcome; the model can read and act on them. */
+const TOOL_OUTCOME_ERRORS = new Set<string>(
+  REMOTE_ERROR_CODES.filter(
+    (code) => !["UNAUTHORIZED", "INVALID_TOKEN", "INVALID_CLIENT"].includes(code),
+  ),
+);
+
+/**
+ * Convert a control-plane result to an MCP CallToolResult. A desktop screen
+ * image becomes an image content block and is kept out of structuredContent.
+ */
+export function toCallToolResult(result: Record<string, unknown>): {
+  content: ToolContent[];
+  structuredContent: Record<string, unknown>;
+} {
+  const { image, ...structured } = result;
+  const content: ToolContent[] = [];
+  if (
+    isRecord(image) &&
+    typeof image.data === "string" &&
+    (image.mime_type === "image/png" || image.mime_type === "image/jpeg")
+  ) {
+    content.push({ type: "image", data: image.data, mimeType: image.mime_type });
+  }
+  content.push({ type: "text", text: JSON.stringify(structured, null, 2) });
+  return { content, structuredContent: structured };
+}
+
+/** A tool-level failure with a stable code, readable by the model (isError result). */
+export function toolErrorResult(
+  error: unknown,
+):
+  | { isError: true; content: ToolContent[]; structuredContent: Record<string, unknown> }
+  | undefined {
+  if (!isRecord(error) || typeof error.code !== "string" || !TOOL_OUTCOME_ERRORS.has(error.code)) {
+    return undefined;
+  }
+  const message =
+    typeof error.message === "string" ? error.message : "The tool call did not succeed";
+  // An interrupted execution keeps its established flat shape for existing clients.
+  const structured =
+    error.code === "ACTION_OUTCOME_UNKNOWN"
+      ? { code: error.code, message }
+      : { error: { code: error.code, message } };
+  return {
+    isError: true,
+    content: [{ type: "text", text: JSON.stringify(structured, null, 2) }],
+    structuredContent: structured,
+  };
+}
 
 /** Public MCP server identity advertised to all remote hosts. */
 export const REMOTE_MCP_SERVER_NAME = "ssh-mcp-pro";
@@ -99,7 +157,8 @@ export class RemoteMcpRequestHandler {
     }
     if (method === "resources/read") {
       const params = isRecord(body.params) ? body.params : {};
-      if (!this.canReadDeviceResource(principal, params.uri)) {
+      const resource = this.readAppResource(principal, params.uri);
+      if (!resource) {
         jsonResponse(res, 200, {
           jsonrpc: "2.0",
           id: rpcId,
@@ -107,11 +166,7 @@ export class RemoteMcpRequestHandler {
         });
         return;
       }
-      jsonResponse(res, 200, {
-        jsonrpc: "2.0",
-        id: rpcId,
-        result: { contents: [createDeviceOverviewAppResource(this.config.publicBaseUrl)] },
-      });
+      jsonResponse(res, 200, { jsonrpc: "2.0", id: rpcId, result: { contents: [resource] } });
       return;
     }
     if (method === "tools/list") {
@@ -185,10 +240,11 @@ export class RemoteMcpRequestHandler {
           resources: this.listResources(principal),
         }));
         server.server.setRequestHandler("resources/read", (rpc) => {
-          if (!this.canReadDeviceResource(principal, rpc.params.uri)) {
+          const resource = this.readAppResource(principal, rpc.params.uri);
+          if (!resource) {
             throw safeError("INVALID_SCOPE", "Resource not found", 404);
           }
-          return { contents: [createDeviceOverviewAppResource(this.config.publicBaseUrl)] };
+          return { contents: [resource] };
         });
         server.server.setRequestHandler("tools/list", () => ({
           tools: listRemoteToolDescriptors(principal.capabilities, principal.provider).map(
@@ -209,20 +265,12 @@ export class RemoteMcpRequestHandler {
               name as RemoteToolName,
               rpc.params.arguments ?? {},
             );
-            return {
-              content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
-              structuredContent: result,
-            };
+            return toCallToolResult(result);
           } catch (error) {
-            // An interrupted execution is a tool outcome, not a transport failure.
-            if (isRecord(error) && error.code === "ACTION_OUTCOME_UNKNOWN") {
-              const result = { code: error.code, message: String(error.message) };
-              return {
-                isError: true,
-                content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
-                structuredContent: result,
-              };
-            }
+            // Interrupted executions, policy, capability and device failures are
+            // tool outcomes with a stable code, so the model can explain or recover.
+            const outcome = toolErrorResult(error);
+            if (outcome) return outcome;
             throw error;
           }
         });
@@ -261,6 +309,13 @@ export class RemoteMcpRequestHandler {
     try {
       callResult = await this.callRemoteTool(principal, name, args);
     } catch (error) {
+      // Same model-readable outcome as the modern path for policy, device and
+      // platform failures; authentication failures stay protocol errors.
+      const outcome = toolErrorResult(error);
+      if (outcome) {
+        jsonResponse(res, 200, { jsonrpc: "2.0", id: rpcId, result: outcome });
+        return;
+      }
       const isStructured = error !== null && typeof error === "object" && "message" in error;
       const message = isStructured
         ? String((error as { message: string }).message)
@@ -279,32 +334,52 @@ export class RemoteMcpRequestHandler {
     jsonResponse(res, 200, {
       jsonrpc: "2.0",
       id: rpcId,
-      result: {
-        content: [{ type: "text", text: JSON.stringify(callResult, null, 2) }],
-        structuredContent: callResult,
-      },
+      result: isRecord(callResult)
+        ? toCallToolResult(callResult)
+        : {
+            content: [{ type: "text", text: JSON.stringify(callResult, null, 2) }],
+            structuredContent: callResult,
+          },
     });
   }
 
-  private canReadDeviceResource(principal: RemotePrincipal, uri: unknown): boolean {
-    return uri === DEVICE_OVERVIEW_RESOURCE_URI && principal.capabilities.includes("agents.read");
+  private readAppResource(principal: RemotePrincipal, uri: unknown) {
+    if (uri === DEVICE_OVERVIEW_RESOURCE_URI && principal.capabilities.includes("agents.read")) {
+      return createDeviceOverviewAppResource(this.config.publicBaseUrl);
+    }
+    if (uri === DESKTOP_VIEWER_RESOURCE_URI && principal.capabilities.includes("desktop.view")) {
+      return createDesktopViewerAppResource();
+    }
+    return undefined;
   }
 
   private listResources(principal: RemotePrincipal): Array<{
     uri: string;
     name: string;
+    title: string;
     mimeType: string;
     description: string;
   }> {
-    if (!principal.capabilities.includes("agents.read")) return [];
-    return [
-      {
+    const resources = [];
+    if (principal.capabilities.includes("agents.read")) {
+      resources.push({
         uri: DEVICE_OVERVIEW_RESOURCE_URI,
-        name: "My device overview",
-        mimeType: DEVICE_OVERVIEW_MIME,
+        name: "device-overview",
+        title: "My devices",
+        mimeType: MCP_APP_MIME,
         description: "Read-only account-scoped device overview for MCP Apps hosts",
-      },
-    ];
+      });
+    }
+    if (principal.capabilities.includes("desktop.view")) {
+      resources.push({
+        uri: DESKTOP_VIEWER_RESOURCE_URI,
+        name: "desktop-viewer",
+        title: "Remote desktop",
+        mimeType: MCP_APP_MIME,
+        description: "Interactive view of a device screen captured by desktop_screenshot",
+      });
+    }
+    return resources;
   }
 
   private sendUnauthorized(res: ServerResponse): void {

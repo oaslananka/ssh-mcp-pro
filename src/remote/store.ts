@@ -200,6 +200,14 @@ export class RemoteStore {
     return this.accounts.getUserById(id);
   }
 
+  isShellToolsEnabled(userId: string): boolean {
+    return this.accounts.isShellToolsEnabled(userId);
+  }
+
+  setShellToolsEnabled(userId: string, enabled: boolean, now: string): boolean {
+    return this.accounts.setShellToolsEnabled(userId, enabled, now);
+  }
+
   insertClient(client: OAuthClient): void {
     this.oauth.insertClient(client);
   }

@@ -263,4 +263,18 @@ export class RemoteAccountStore {
       provider: provider === "google" || provider === "demo" ? provider : "github",
     };
   }
+
+  isShellToolsEnabled(userId: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM shell_tool_users WHERE user_id = ?").get(userId);
+  }
+
+  /** Returns true when the stored setting changed. */
+  setShellToolsEnabled(userId: string, enabled: boolean, now: string): boolean {
+    const result = enabled
+      ? this.db
+          .prepare("INSERT OR IGNORE INTO shell_tool_users (user_id, enabled_at) VALUES (?, ?)")
+          .run(userId, now)
+      : this.db.prepare("DELETE FROM shell_tool_users WHERE user_id = ?").run(userId);
+    return Number(result.changes) > 0;
+  }
 }

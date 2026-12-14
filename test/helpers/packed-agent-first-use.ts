@@ -203,8 +203,13 @@ async function verifyGrantedInspection(
     agent_id_or_alias: agentId,
     command: "node --version",
   });
-  expect(denied.result).toBeUndefined();
-  expect(JSON.stringify(denied)).toContain("CAPABILITY_DENIED");
+  // Shell tools are on for the account, so the denial comes from the device policy.
+  expect(denied.error).toBeUndefined();
+  expect(denied.result).toMatchObject({
+    isError: true,
+    structuredContent: { error: { code: "CAPABILITY_DENIED" } },
+  });
+  expect(JSON.stringify(denied)).not.toContain("turned off for this account");
   const audit = await rpc("get_audit_events", { agent_id_or_alias: agentId });
   expect(JSON.stringify(audit)).toContain("action_completed");
   const update = await run("update", "status");
@@ -336,6 +341,7 @@ export async function exercisePackedAgentFirstUse(
     expect((await list()).agents).toEqual([]);
     const connection = controlPlane.store.listUserOAuthConnections("github:169144131")[0]!;
     expect(connection).toBeDefined();
+    controlPlane.store.setShellToolsEnabled("github:169144131", true, nowIso());
     controlPlane.store.setOAuthConnectionDevices(
       "github:169144131",
       connection.id,

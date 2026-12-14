@@ -9,6 +9,7 @@ function render(platform: string, status = "offline", isLiveConnected = false) {
     devicesLoaded: true,
     devicesError: "",
     strictVisibilityEnabled: true,
+    shellToolsEnabled: false,
     devicesList: [
       {
         id: "agt_sample",

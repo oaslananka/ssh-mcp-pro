@@ -22,6 +22,24 @@ New authorizations start with no shared devices. An AI connected without a
 selected device receives an empty device list. A missing or denied device
 cannot be accessed by guessing its ID or alias.
 
+## Shell commands are opt-in per account
+
+`run_shell`, the managed process tools (`process_start`, `process_read`,
+`process_input`, `process_stop`) and `run_shell_as_root` run arbitrary
+commands, so they are **off** for new accounts. While off, no AI connection of
+the account lists or can call them, even when it was granted the
+`shell:exec` or `sudo:exec` scope; a call returns `CAPABILITY_DENIED` with
+a short explanation. Status, logs, file and desktop tools are not affected.
+
+To turn them on, open **AI clients** and switch **Shell commands for AI** on.
+The change applies to the next request of every connection, and turning it off
+again takes effect just as quickly. Each change is recorded in the activity
+audit. The device permission profile and OAuth scopes still have to allow each
+command.
+
+Accounts that already held an active shell or sudo grant when this setting was
+introduced keep shell commands on, so existing connections continue to work.
+
 ## Read device status inside a supporting AI chat
 
 An MCP Apps-enabled host can display **My devices** after an authorized

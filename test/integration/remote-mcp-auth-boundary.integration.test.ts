@@ -205,6 +205,15 @@ describe("remote-agent MCP real HTTP authorization boundary", () => {
 
     const hostsToken = await issueToken(harness, "hosts:read");
     const shellToken = await issueToken(harness, "shell:exec");
+    const hiddenShell = await invoke(harness, "tools/list", {}, shellToken);
+    expect(hiddenShell.body.result).toEqual({ tools: [] });
+    harness.controlPlane.store.upsertUser({
+      id: "1",
+      login: "boundary-test",
+      internalId: "github:1",
+      now: new Date().toISOString(),
+    });
+    harness.controlPlane.store.setShellToolsEnabled("github:1", true, new Date().toISOString());
 
     const hostsList = await invoke(harness, "tools/list", {}, hostsToken);
     const shellList = await invoke(harness, "tools/list", {}, shellToken);
@@ -316,8 +325,9 @@ describe("remote-agent MCP real HTTP authorization boundary", () => {
           token,
         );
         expect(foreign.status).toBe(200);
-        expect(foreign.body.error).toMatchObject({
-          data: { code: "AGENT_NOT_FOUND" },
+        expect(foreign.body.result).toMatchObject({
+          isError: true,
+          structuredContent: { error: { code: "AGENT_NOT_FOUND" } },
         });
       }
       expect(harness.controlPlane.store.getAgent(other.agentId)?.status).toBe("offline");
@@ -335,6 +345,8 @@ describe("remote-agent MCP real HTTP authorization boundary", () => {
     ).tools.find((t) => t.name === "list_agents");
     expect(tool?._meta).toEqual({
       ui: { resourceUri: DEVICE_OVERVIEW_RESOURCE_URI, visibility: ["model", "app"] },
+      "openai/toolInvocation/invoking": expect.any(String),
+      "openai/toolInvocation/invoked": expect.any(String),
     });
 
     const resources = await invoke(harness, "resources/list", {}, readToken);

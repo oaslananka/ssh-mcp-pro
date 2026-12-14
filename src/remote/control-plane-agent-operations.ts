@@ -3,8 +3,9 @@ import { asString, isRecord, safeError } from "./http-util.js";
 import { REVIEWER_DEMO_TOOL_NAMES } from "./mcp-tools.js";
 import { reviewerDemoToolResult } from "./reviewer-demo-fixtures.js";
 import { mergeCustomPolicy } from "./policy.js";
-import { safeStoredActionArgs } from "./action-record-sanitize.js";
-import { hasCapability } from "./scopes.js";
+import { safeStoredActionArgs, safeStoredActionResult } from "./action-record-sanitize.js";
+import { agentSupportsDesktop } from "./desktop-support.js";
+import { hasCapability, isAccountGatedCapability, scopesGrantCapability } from "./scopes.js";
 import type { RemoteStore } from "./store.js";
 import type { OAuthHandler } from "./oauth-handler.js";
 import type { AgentEnrollmentService } from "./agent-enrollment.js";
@@ -21,7 +22,7 @@ import type {
   RemotePrincipal,
   RemoteToolName,
 } from "./types.js";
-import { REVIEWER_DEMO_USER_ID, TOOL_CAPABILITY_MAP } from "./types.js";
+import { REVIEWER_DEMO_USER_ID, TOOL_CAPABILITY_MAP, isDesktopTool } from "./types.js";
 
 const TOOL_CAPABILITIES = new Map<string, RemoteCapability>(Object.entries(TOOL_CAPABILITY_MAP));
 
@@ -172,8 +173,48 @@ export class RemoteAgentOperations {
       });
       throw safeError("CAPABILITY_DENIED", `Agent policy does not allow ${capability}`, 403);
     }
+    if (isDesktopTool(tool)) return this.callDesktopTool(principal, agent, tool, capability, args);
     const actionResult = await this.dispatchAction(principal, agent, tool, capability, args);
     return { action: actionResult };
+  }
+
+  /**
+   * Desktop results are shaped for MCP: geometry stays structured, and the
+   * screen image is returned separately so the MCP layer can emit an image
+   * content block instead of embedding base64 in structured JSON.
+   */
+  private async callDesktopTool(
+    principal: RemotePrincipal,
+    agent: RemoteAgentRecord,
+    tool: RemoteToolName,
+    capability: RemoteCapability,
+    args: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    if (!agentSupportsDesktop(agent.hostMetadata?.agentVersion)) {
+      throw safeError(
+        "UNSUPPORTED_PLATFORM",
+        "This device's agent is too old for desktop control. Update the agent on the device, then retry.",
+        409,
+      );
+    }
+    const result = await this.dispatchAction(principal, agent, tool, capability, args);
+    if (result.status !== "ok") {
+      throw safeError(
+        result.error_code ?? "INTERNAL_ERROR",
+        result.message ?? "The desktop action did not complete",
+        422,
+      );
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(result.stdout ?? "{}");
+    } catch {
+      throw safeError("INTERNAL_ERROR", "The device returned an unreadable desktop result", 502);
+    }
+    if (!isRecord(parsed)) {
+      throw safeError("INTERNAL_ERROR", "The device returned an unreadable desktop result", 502);
+    }
+    return { device: agent.alias, ...parsed };
   }
 
   private requireToolCapability(
@@ -183,6 +224,16 @@ export class RemoteAgentOperations {
   ): ActionRecord["capability"] {
     const capability = requireKnownToolCapability(tool);
     if (!hasCapability(principal.capabilities, capability)) {
+      if (
+        isAccountGatedCapability(capability) &&
+        scopesGrantCapability(principal.scopes, capability)
+      ) {
+        throw safeError(
+          "CAPABILITY_DENIED",
+          "Shell tools are turned off for this account. The account owner can turn them on in the ssh-mcp-pro dashboard under AI clients.",
+          403,
+        );
+      }
       throw safeError("INVALID_SCOPE", `Scope does not grant ${capability}`, 403);
     }
     // Copying reads an existing file before writing the destination. Both permissions
@@ -378,7 +429,7 @@ export class RemoteAgentOperations {
       ...action,
       status: result.status === "ok" ? "completed" : "error",
       completedAt: nowIso(),
-      result,
+      result: safeStoredActionResult(tool, result),
       errorCode: result.error_code,
     });
     this.audit({

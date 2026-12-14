@@ -12,9 +12,34 @@ export const REMOTE_CAPABILITIES = [
   "sudo.exec",
   "agent.admin",
   "audit.read",
+  "desktop.view",
+  "desktop.control",
 ] as const;
 
 export type RemoteCapability = (typeof REMOTE_CAPABILITIES)[number];
+
+/**
+ * Capabilities that no permission profile grants implicitly. They are omitted
+ * from a policy unless explicitly enabled, so agents released before these
+ * capabilities existed still accept every policy that leaves them disabled.
+ */
+export const OPT_IN_CAPABILITIES = ["desktop.view", "desktop.control"] as const;
+
+export type OptInCapability = (typeof OPT_IN_CAPABILITIES)[number];
+
+/**
+ * Capabilities that run arbitrary commands. An account turns them on
+ * explicitly; until then AI connections neither see nor call shell tools,
+ * whatever OAuth scopes they were granted.
+ */
+export const ACCOUNT_GATED_CAPABILITIES = ["shell.exec", "sudo.exec"] as const;
+
+export type CoreCapability = Exclude<RemoteCapability, OptInCapability>;
+
+export const CORE_CAPABILITIES = REMOTE_CAPABILITIES.filter(
+  (capability): capability is CoreCapability =>
+    !(OPT_IN_CAPABILITIES as readonly string[]).includes(capability),
+);
 
 export const REMOTE_SCOPES = [
   "hosts:read",
@@ -28,6 +53,8 @@ export const REMOTE_SCOPES = [
   "files:write",
   "shell:exec",
   "sudo:exec",
+  "desktop:view",
+  "desktop:control",
 ] as const;
 
 export type RemoteScope = (typeof REMOTE_SCOPES)[number];
@@ -57,11 +84,14 @@ export const SCOPE_CAPABILITY_MAP: Record<RemoteScope, RemoteCapability[]> = {
   "files:write": ["files.write"],
   "shell:exec": ["shell.exec"],
   "sudo:exec": ["sudo.exec"],
+  "desktop:view": ["desktop.view"],
+  "desktop:control": ["desktop.control"],
 };
 
 export type AgentProfileName = "read-only" | "operations" | "full-admin" | "custom";
 
-export type CapabilityPolicy = Record<RemoteCapability, boolean>;
+export type CapabilityPolicy = Record<CoreCapability, boolean> &
+  Partial<Record<OptInCapability, boolean>>;
 
 export interface AgentPolicy {
   profile: AgentProfileName;
@@ -214,7 +244,30 @@ export const REMOTE_TOOLS = [
   "update_agent_policy",
   "revoke_agent",
   "get_audit_events",
+  "desktop_screenshot",
+  "desktop_list_windows",
+  "desktop_focus_window",
+  "desktop_click",
+  "desktop_move_mouse",
+  "desktop_drag",
+  "desktop_scroll",
+  "desktop_type_text",
+  "desktop_press_keys",
 ] as const;
+
+export const DESKTOP_TOOLS = [
+  "desktop_screenshot",
+  "desktop_list_windows",
+  "desktop_focus_window",
+  "desktop_click",
+  "desktop_move_mouse",
+  "desktop_drag",
+  "desktop_scroll",
+  "desktop_type_text",
+  "desktop_press_keys",
+] as const;
+
+export type DesktopToolName = (typeof DESKTOP_TOOLS)[number];
 
 export type RemoteToolName = (typeof REMOTE_TOOLS)[number];
 
@@ -245,7 +298,20 @@ export const TOOL_CAPABILITY_MAP: Record<RemoteToolName, RemoteCapability> = {
   update_agent_policy: "agents.admin",
   revoke_agent: "agents.admin",
   get_audit_events: "audit.read",
+  desktop_screenshot: "desktop.view",
+  desktop_list_windows: "desktop.view",
+  desktop_focus_window: "desktop.control",
+  desktop_click: "desktop.control",
+  desktop_move_mouse: "desktop.control",
+  desktop_drag: "desktop.control",
+  desktop_scroll: "desktop.control",
+  desktop_type_text: "desktop.control",
+  desktop_press_keys: "desktop.control",
 };
+
+export function isDesktopTool(tool: string): tool is DesktopToolName {
+  return (DESKTOP_TOOLS as readonly string[]).includes(tool);
+}
 
 export const REMOTE_ERROR_CODES = [
   "UNAUTHORIZED",

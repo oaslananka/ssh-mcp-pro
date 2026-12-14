@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { escape as escapeHtml } from "html-escaper";
 import { URL } from "node:url";
 import { hashSecret, id, nowIso, randomToken } from "./crypto.js";
-import { asString, readJsonOrForm, redirect, safeError } from "./http-util.js";
+import { asString, readJsonOrForm, redirect, safeError, scopeList } from "./http-util.js";
 import type { RemoteStore } from "./store.js";
 import type { ReviewerSessionHandler } from "./reviewer-session.js";
 import type {
@@ -15,6 +15,11 @@ import type {
 import { REVIEWER_DEMO_USER_ID } from "./types.js";
 import { continueBrowserNavigation } from "./oauth-browser-navigation.js";
 import { OAuthClientValidator } from "./oauth-client-validator.js";
+import {
+  ClientMetadataResolver,
+  isMetadataClientId,
+  type MetadataFetcher,
+} from "./oauth-client-metadata.js";
 import {
   readOnlyConsentScope,
   reviewerConsentScope,
@@ -44,6 +49,7 @@ type AuthorizationIdentity = {
 
 export class OAuthAuthorizationFlow {
   private readonly clientValidator: OAuthClientValidator;
+  private readonly clientMetadata: ClientMetadataResolver;
 
   constructor(
     private readonly config: RemoteConfig,
@@ -52,8 +58,10 @@ export class OAuthAuthorizationFlow {
     private readonly reviewerSessions: ReviewerSessionHandler,
     private readonly identity: AuthorizationIdentity,
     audit: (event: Omit<AuditEvent, "id" | "createdAt">) => void,
+    metadataFetcher?: MetadataFetcher,
   ) {
     this.clientValidator = new OAuthClientValidator(config, store, audit);
+    this.clientMetadata = new ClientMetadataResolver(store, audit, metadataFetcher);
   }
 
   private isReviewerEnabled(): boolean {
@@ -83,6 +91,8 @@ export class OAuthAuthorizationFlow {
     const resource = url.searchParams.get("resource") ?? this.config.mcpResourceUrl;
     const scope = url.searchParams.get("scope") ?? "hosts:read agents:read status:read logs:read";
 
+    // An https client_id names a Client ID Metadata Document (CIMD).
+    await this.clientMetadata.ensureClient(clientId);
     this.clientValidator.validateAuthorizeParams(
       clientId,
       redirectUri,
@@ -157,6 +167,34 @@ export class OAuthAuthorizationFlow {
     return false;
   }
 
+  /** Who published the client identity, and a warning when sign-in returns to this computer. */
+  private clientIdentityNotice(clientId: string, redirectHost: string): string {
+    const parts: string[] = [];
+    if (isMetadataClientId(clientId)) {
+      const client = this.store.getClient(clientId);
+      parts.push(
+        '<p class="client-identity"><strong>',
+        escapeHtml(client?.clientName ?? "Unnamed client"),
+        "</strong> · identity published by ",
+        escapeHtml(new URL(clientId).hostname),
+        "</p>",
+      );
+    }
+    if (["localhost", "127.0.0.1", "[::1]"].includes(redirectHost)) {
+      parts.push(
+        '<p class="local-warning">Sign-in returns to an app on this computer. Continue only if you started it yourself.</p>',
+      );
+    }
+    return parts.join("");
+  }
+
+  /** Shell scopes alone do not enable command tools; say so before the user grants them. */
+  private shellScopeNote(scope: string): string {
+    const scopes = scopeList(scope);
+    if (!scopes.includes("shell:exec") && !scopes.includes("sudo:exec")) return "";
+    return '<small class="shell-note">Shell commands stay off until you turn on <strong>Shell commands for AI</strong> under AI clients in your workspace.</small>';
+  }
+
   private consentPermissions(
     reviewerSession: boolean,
     pendingScope: string,
@@ -186,6 +224,7 @@ export class OAuthAuthorizationFlow {
         '<label class="permission-option"><input type="radio" name="grant_mode" value="requested">',
         '<span class="permission-copy"><strong>All requested permissions</strong>',
         "<small>Includes sensitive actions such as file changes and command execution when requested by the client. Grant only if you trust it.</small>",
+        this.shellScopeNote(scope),
         '<small class="scope-preview">',
         escapeHtml(scope),
         "</small></span></label></fieldset>",
@@ -196,6 +235,9 @@ export class OAuthAuthorizationFlow {
       '<p><span class="badge">',
       escapeHtml(scope),
       "</span></p>",
+      this.shellScopeNote(scope)
+        ? '<p class="shell-note-block">' + this.shellScopeNote(scope) + "</p>"
+        : "",
       '<input type="hidden" name="grant_mode" value="requested">',
     ].join("");
   }
@@ -259,7 +301,9 @@ export class OAuthAuthorizationFlow {
 
     const transactionId = id("code");
     this.authorizeTransactions.set(transactionId, pending);
-    const hostname = escapeHtml(new URL(redirectUri).hostname);
+    const redirectHost = new URL(redirectUri).hostname;
+    const hostname = escapeHtml(redirectHost);
+    const identity = this.clientIdentityNotice(pending.clientId, redirectHost);
     const readOnlyScope = reviewerSession ? pending.scope : readOnlyConsentScope(scope);
     const permissions = this.consentPermissions(
       reviewerSession,
@@ -292,7 +336,7 @@ export class OAuthAuthorizationFlow {
         ".card{background:#161b22;border:1px solid #30363d;border-radius:12px;padding:32px;max-width:440px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,0.5);text-align:center;}",
         "h1{font-size:22px;margin:0 0 12px;color:#f0f6fc;}p{font-size:14px;color:#8b949e;line-height:1.5;margin:0 0 24px;}",
         ".badge{background:#21262d;border:1px solid #30363d;border-radius:6px;padding:4px 8px;font-family:monospace;font-size:12px;color:#58a6ff;}",
-        ".permission-options{border:0;padding:0;margin:0 0 18px;text-align:left;min-width:0;}.permission-options legend{font-size:14px;font-weight:600;color:#f0f6fc;margin-bottom:10px;}.permission-option{display:flex;align-items:flex-start;gap:10px;padding:12px;border:1px solid #30363d;border-radius:8px;margin-bottom:10px;cursor:pointer;}.permission-option:focus-within{border-color:#58a6ff;}.permission-option input{accent-color:#58a6ff;margin-top:3px;}.permission-copy{display:flex;flex-direction:column;gap:5px;min-width:0;color:#e6edf3;font-size:14px;}.permission-copy small{color:#a8b4c2;font-size:12px;line-height:1.5;overflow-wrap:anywhere;}.permission-copy .scope-preview{color:#79c0ff;font-family:monospace;}",
+        ".permission-options{border:0;padding:0;margin:0 0 18px;text-align:left;min-width:0;}.permission-options legend{font-size:14px;font-weight:600;color:#f0f6fc;margin-bottom:10px;}.permission-option{display:flex;align-items:flex-start;gap:10px;padding:12px;border:1px solid #30363d;border-radius:8px;margin-bottom:10px;cursor:pointer;}.permission-option:focus-within{border-color:#58a6ff;}.permission-option input{accent-color:#58a6ff;margin-top:3px;}.permission-copy{display:flex;flex-direction:column;gap:5px;min-width:0;color:#e6edf3;font-size:14px;}.permission-copy small{color:#a8b4c2;font-size:12px;line-height:1.5;overflow-wrap:anywhere;}.permission-copy .scope-preview{color:#79c0ff;font-family:monospace;}.shell-note{display:block;color:#f3d48b !important;}.shell-note strong{color:#f3d48b;}.shell-note-block{margin:-12px 0 20px;}.client-identity{margin:-12px 0 16px;color:#c9d1d9;}.local-warning{margin:-8px 0 18px;padding:10px 12px;border:1px solid #6b5320;border-radius:8px;background:#2a2213;color:#f3d48b;font-size:13px;}",
         "</style></head><body>",
         '<div class="card">',
         '<div style="margin-bottom:16px;"><span style="font-size:32px;">🔐</span></div>',
@@ -300,6 +344,7 @@ export class OAuthAuthorizationFlow {
         '<p>Allow client at <strong style="color:#f0f6fc;">',
         hostname,
         "</strong> to access your account:</p>",
+        identity,
         '<form method="post" action="/oauth/approve"><input type="hidden" name="transaction" value="',
         escapeHtml(transactionId),
         '">',
