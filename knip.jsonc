@@ -35,6 +35,7 @@
     "scripts/build-browser-local-read.mjs",
     "scripts/test-browser-local-read-action.mjs",
     "scripts/install-browser-status-host.mjs",
+    "scripts/publish-browser-extension.mjs",
     "scripts/test-browser-consent-ui.mjs",
     "scripts/test-browser-native-stdio.mjs",
     "scripts/test-pr-title-lint.mjs",

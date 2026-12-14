@@ -1,0 +1,98 @@
+name: Browser Extension Stores
+
+on:
+  workflow_dispatch:
+    inputs:
+      store:
+        description: Store to contact.
+        required: true
+        type: choice
+        options:
+          - chrome
+          - firefox
+          - both
+      mode:
+        description: check verifies credentials and validates the package; submit uploads a version for review.
+        required: true
+        type: choice
+        default: check
+        options:
+          - check
+          - submit
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-extension-stores
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+  PNPM_VERSION: 11.29.0
+
+jobs:
+  stores:
+    name: Browser extension stores (${{ inputs.store }}, ${{ inputs.mode }})
+    if: ${{ github.repository == 'oaslananka/ssh-mcp-pro' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # Store credentials live only in this environment (synced from Doppler).
+    # Protect it with required reviewers so a submit run needs approval.
+    environment: browser-stores
+    permissions:
+      contents: read
+      id-token: write # keyless Google sign-in when CWS_WIF_PROVIDER is set
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: 26.3.0
+          package-manager-cache: false
+      - name: Install pinned package manager and dependencies
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare "pnpm@${PNPM_VERSION}" --activate
+          pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build the extension packages
+        run: |
+          set -euo pipefail
+          pnpm run build:browser-status
+      - name: Keyless Google access token
+        id: google
+        if: ${{ inputs.store != 'firefox' && vars.CWS_WIF_PROVIDER != '' }}
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.CWS_WIF_PROVIDER }}
+          service_account: ${{ vars.CWS_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/chromewebstore
+          access_token_lifetime: 600s
+          create_credentials_file: false
+      - name: Chrome Web Store
+        if: ${{ inputs.store != 'firefox' }}
+        env:
+          MODE: ${{ inputs.mode }}
+          BROWSER_STORE_SUBMIT: ${{ inputs.mode == 'submit' && 'enabled' || 'disabled' }}
+          CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          CWS_SERVICE_ACCOUNT_KEY: ${{ secrets.CWS_SERVICE_ACCOUNT_KEY }}
+          CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+          CWS_ITEM_ID: ${{ secrets.CWS_ITEM_ID }}
+          CWS_PUBLISH_TYPE: ${{ vars.CWS_PUBLISH_TYPE }}
+        run: node scripts/publish-browser-extension.mjs chrome "$MODE"
+      - name: Firefox Add-ons
+        if: ${{ inputs.store != 'chrome' }}
+        env:
+          MODE: ${{ inputs.mode }}
+          BROWSER_STORE_SUBMIT: ${{ inputs.mode == 'submit' && 'enabled' || 'disabled' }}
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          AMO_ADDON_ID: ${{ secrets.AMO_ADDON_ID }}
+        run: node scripts/publish-browser-extension.mjs firefox "$MODE"
