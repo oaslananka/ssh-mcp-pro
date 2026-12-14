@@ -24,9 +24,15 @@ function requirements() {
   if (!binary || !isAbsolute(binary)) {
     throw new Error("Set BROWSER_ACCEPTANCE_CHROMIUM to an absolute test Chromium binary.");
   }
-  const require = createRequire(import.meta.url);
-  const moduleName = process.env.BROWSER_ACCEPTANCE_PLAYWRIGHT || "playwright";
-  const chromium = require(moduleName).chromium;
+  const localModule = process.env.BROWSER_ACCEPTANCE_PLAYWRIGHT;
+  if (localModule && !isAbsolute(localModule)) {
+    throw new Error("BROWSER_ACCEPTANCE_PLAYWRIGHT must be an absolute module directory.");
+  }
+  // Both imports are literal and auditable. The optional loader is anchored
+  // inside the developer-selected, already-installed Playwright package.
+  const chromium = localModule
+    ? createRequire(resolve(localModule, "__browser_acceptance__.cjs"))("./index.js").chromium
+    : createRequire(import.meta.url)("playwright").chromium;
   if (!chromium || typeof chromium.launch !== "function") {
     throw new Error("Playwright Chromium is required");
   }
