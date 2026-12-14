@@ -142,6 +142,47 @@ describe("OAuth browser authorization boundary", () => {
       expect(store.listUserOAuthConnections("github:81")).toEqual([
         expect.objectContaining({ clientId: "fixture-client", allDevices: true }),
       ]);
+
+      // A write-only request must not implicitly become a full-access grant.
+      authorize.searchParams.set("scope", "files:write");
+      const elevated = captureResponse();
+      await flow.handleAuthorize(
+        request("GET", authorize.pathname + authorize.search),
+        elevated as unknown as ServerResponse,
+      );
+      expect(elevated.body).toContain(
+        'type="checkbox" name="grant_mode" value="requested" required',
+      );
+      expect(elevated.body).not.toContain('type="hidden" name="grant_mode" value="requested"');
+      const elevatedTransaction = [...pending.keys()][0];
+      if (!elevatedTransaction) throw new Error("Missing elevated authorization transaction");
+      const elevatedCookie = "ssh_mcp_oauth_tx=" + elevatedTransaction;
+      const elevatedForm = {
+        transaction: elevatedTransaction,
+        provider: "github",
+        device_access: "all",
+      };
+      await expect(
+        flow.handleApprove(
+          jsonRequest("POST", "/oauth/approve", elevatedForm, { cookie: elevatedCookie }),
+          captureResponse() as unknown as ServerResponse,
+        ),
+      ).rejects.toMatchObject({ code: "INVALID_SCOPE" });
+      expect(pending.get(elevatedTransaction)?.approved).not.toBe(true);
+      await flow.handleApprove(
+        jsonRequest(
+          "POST",
+          "/oauth/approve",
+          { ...elevatedForm, grant_mode: "requested" },
+          { cookie: elevatedCookie },
+        ),
+        captureResponse() as unknown as ServerResponse,
+      );
+      expect(pending.get(elevatedTransaction)).toMatchObject({
+        scope: "files:write",
+        allDevices: true,
+        approved: true,
+      });
     } finally {
       store.close();
     }

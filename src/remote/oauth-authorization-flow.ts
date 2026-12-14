@@ -237,13 +237,13 @@ export class OAuthAuthorizationFlow {
         '<input type="hidden" name="grant_mode" value="read_only">',
       ].join("");
     }
-    if (readOnlyScope) {
+    if (readOnlyScope && scopeList(readOnlyScope).length < scopeList(scope).length) {
       return [
         this.consentDevices(),
         '<fieldset class="permission-options"><legend>Choose access level</legend>',
         '<label class="permission-option"><input type="radio" name="grant_mode" value="read_only" checked>',
         '<span class="permission-copy"><strong>Read-only inspection (recommended)</strong>',
-        "<small>List hosts, connected devices, and system status. No file changes, commands, or administrator access.</small>",
+        "<small>Inspect devices and system status, and read logs or files when requested. No file changes, commands, desktop control, or administrator access.</small>",
         '<small class="scope-preview">',
         escapeHtml(readOnlyScope),
         "</small></span></label>",
@@ -256,15 +256,26 @@ export class OAuthAuthorizationFlow {
         "</small></span></label></fieldset>",
       ].join("");
     }
+    if (readOnlyScope) {
+      return [
+        this.consentDevices(),
+        '<p>Read-only access</p><p><span class="badge">',
+        escapeHtml(readOnlyScope),
+        "</span></p>",
+        '<input type="hidden" name="grant_mode" value="read_only">',
+      ].join("");
+    }
     return [
       this.consentDevices(),
-      '<p><span class="badge">',
+      '<fieldset class="permission-options"><legend>Choose access level</legend>',
+      "<p>This app did not request any standard read-only permissions. To continue, explicitly approve the requested permissions, or leave without connecting.</p>",
+      '<label class="permission-option"><input type="checkbox" name="grant_mode" value="requested" required>',
+      '<span class="permission-copy"><strong>Approve requested elevated permissions</strong>',
+      "<small>These permissions are not read-only. Device and account policies still apply.</small>",
+      this.shellScopeNote(scope),
+      '<small class="scope-preview">',
       escapeHtml(scope),
-      "</span></p>",
-      this.shellScopeNote(scope)
-        ? '<p class="shell-note-block">' + this.shellScopeNote(scope) + "</p>"
-        : "",
-      '<input type="hidden" name="grant_mode" value="requested">',
+      "</small></span></label></fieldset>",
     ].join("");
   }
 
@@ -399,13 +410,15 @@ export class OAuthAuthorizationFlow {
       this.approveReviewerConsent(req, res, pending, transactionId);
       return;
     }
-    pending.scope = resolveConsentScope(pending.scope, form.grant_mode);
-    pending.allDevices = resolveConsentDevices(form.device_access);
+    const approvedScope = resolveConsentScope(pending.scope, form.grant_mode);
+    const allDevices = resolveConsentDevices(form.device_access);
 
     if (provider === "google") {
       if (!this.config.googleClientId || !this.config.googleClientSecret) {
         throw safeError("FORBIDDEN", "Google OAuth is not configured", 503);
       }
+      pending.scope = approvedScope;
+      pending.allDevices = allDevices;
       pending.approved = true;
       const googleUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
       googleUrl.searchParams.set("client_id", this.config.googleClientId);
@@ -420,6 +433,8 @@ export class OAuthAuthorizationFlow {
     if (!this.config.githubClientId || !this.config.githubClientSecret) {
       throw safeError("FORBIDDEN", "GitHub OAuth is not configured", 503);
     }
+    pending.scope = approvedScope;
+    pending.allDevices = allDevices;
     pending.approved = true;
     const githubUrl = new URL("https://github.com/login/oauth/authorize");
     githubUrl.searchParams.set("client_id", this.config.githubClientId);

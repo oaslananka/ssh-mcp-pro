@@ -11,8 +11,11 @@ The authorization page asks two questions before you sign in:
 - **Devices:** **All my devices** (default) shares every device of the account
   with this connection, including devices you enroll later. **Choose devices
   later** shares none until you select them under **AI clients**.
-- **Access level:** **Read-only inspection** (default when the app asks for
-  more) or **Full access**, which grants every permission the app requested.
+- **Access level:** **Read-only inspection** is the default, limited to requested
+  host, device, status, log and file read permissions. **Full access** grants
+  every permission the app requested only when explicitly selected. If the app
+  requests only elevated permissions, the user must explicitly approve them
+  or leave without connecting. No unrequested permissions are added.
 
 Each device's permission profile still limits what any AI can do on it: full
 access cannot exceed a device set to **Read-only**. Browser control is shown as
@@ -41,8 +44,8 @@ avoid selecting devices again.
 
 An authorization made with **Choose devices later**, or from an older
 authorization page without the device choice, starts with no shared devices.
-An AI connected without a selected device receives an empty device list. A missing or denied device
-cannot be accessed by guessing its ID or alias.
+An AI connected without a selected device receives an empty device list. A
+missing or denied device cannot be accessed by guessing its ID or alias.
 
 ## Shell commands are opt-in per account
 

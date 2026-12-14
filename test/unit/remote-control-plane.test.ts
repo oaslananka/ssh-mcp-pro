@@ -404,7 +404,7 @@ describe("remote control plane remote-agent contracts", () => {
       );
       const clientId = String(responseBody(registered).client_id);
       const requested = "hosts:read agents:read status:read files:write shell:exec";
-      expect(readOnlyConsentScope("hosts:read")).toBeUndefined();
+      expect(readOnlyConsentScope("hosts:read")).toBe("hosts:read");
       expect(readOnlyConsentScope("files:write")).toBeUndefined();
       expect(readOnlyConsentScope(requested)).toBe("hosts:read agents:read status:read");
       for (const [mode, expected] of [
