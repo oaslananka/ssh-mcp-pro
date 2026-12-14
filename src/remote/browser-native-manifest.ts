@@ -72,9 +72,9 @@ export function planLinuxBrowserStatusRegistration(
   const launcher = posix.join(home, ".local", "share", "ssh-mcp-pro", "status-host", "host.sh");
   const chromiumDirectory = browser === "firefox" ? undefined : chromiumProfileDirectory(browser);
   const manifestDirectory =
-    browser === "firefox"
+    chromiumDirectory === undefined
       ? posix.join(home, ".mozilla", "native-messaging-hosts")
-      : posix.join(home, ".config", chromiumDirectory!, "NativeMessagingHosts");
+      : posix.join(home, ".config", chromiumDirectory, "NativeMessagingHosts");
   const manifestFile = posix.join(manifestDirectory, BROWSER_NATIVE_HOST_NAME + ".json");
   const wrapper =
     "#!/bin/sh\nexec " + posixQuote(nodeExecutable) + " " + posixQuote(hostScript) + ' "$@"\n';

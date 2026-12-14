@@ -1,6 +1,13 @@
 #!/usr/bin/env node
 import { createHash, createPublicKey } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync, lstatSync, readdirSync } from "node:fs";
+import {
+  copyFileSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  lstatSync,
+  readdirSync,
+} from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -99,21 +106,14 @@ function verifyBuildDirectory() {
   }
 }
 
-function readStatusAssets() {
-  return {
-    html: readFileSync("apps/browser-extension/status.html", "utf8"),
-    css: readFileSync("apps/browser-extension/status.css", "utf8"),
-    popup: readFileSync("apps/browser-extension/status-popup.js", "utf8"),
-    background: readFileSync("apps/browser-extension/status-background.js", "utf8"),
-  };
-}
-
-function writeStatusAssets(assets, manifest) {
+function writeStatusAssets(manifest) {
   verifyBuildDirectory();
-  writeFileSync("status.html", assets.html, "utf8");
-  writeFileSync("status.css", assets.css, "utf8");
-  writeFileSync("status-popup.js", assets.popup, "utf8");
-  writeFileSync("status-background.js", assets.background, "utf8");
+  // Copy fixed, repository-owned resources byte for byte. Never parse HTML
+  // or mix remote strings into markup during packaging.
+  copyFileSync("../../../apps/browser-extension/status.html", "status.html");
+  copyFileSync("../../../apps/browser-extension/status.css", "status.css");
+  copyFileSync("../../../apps/browser-extension/status-popup.js", "status-popup.js");
+  copyFileSync("../../../apps/browser-extension/status-background.js", "status-background.js");
   writeFileSync("manifest.json", JSON.stringify(manifest, null, 2) + "\n", "utf8");
 }
 
@@ -123,7 +123,6 @@ function buildStatus() {
     process.chdir(root);
     const version = JSON.parse(readFileSync("package.json", "utf8")).version;
     const key = readFileSync("apps/browser-extension/status-public-key.txt", "utf8").trim();
-    const assets = readStatusAssets();
     mkdirSync("artifacts", { recursive: true });
     requireOrdinaryDirectory(lstatSync("artifacts"));
     mkdirSync("artifacts/browser-extension-status", { recursive: true });
@@ -135,10 +134,10 @@ function buildStatus() {
     requireOrdinaryDirectory(lstatSync("firefox"));
     const output = process.cwd();
     process.chdir("chromium");
-    writeStatusAssets(assets, makeStatusManifest("chromium", version, key));
+    writeStatusAssets(makeStatusManifest("chromium", version, key));
     process.chdir(output);
     process.chdir("firefox");
-    writeStatusAssets(assets, makeStatusManifest("firefox", version, key));
+    writeStatusAssets(makeStatusManifest("firefox", version, key));
   } finally {
     process.chdir(previous);
   }
