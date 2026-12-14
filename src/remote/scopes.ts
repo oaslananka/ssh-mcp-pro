@@ -62,5 +62,5 @@ export function scopesGrantCapability(
   scopes: readonly RemoteScope[],
   capability: RemoteCapability,
 ): boolean {
-  return scopes.some((scope) => SCOPE_CAPABILITY_MAP[scope].includes(capability));
+  return capabilitiesFromScopes([...scopes]).includes(capability);
 }

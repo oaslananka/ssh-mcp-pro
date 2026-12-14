@@ -207,8 +207,8 @@ export const fetchClientMetadataDocument: MetadataFetcher = async (url) => {
   if (addresses.length === 0 || addresses.some((entry) => isNonPublicAddress(entry.address))) {
     throw safeError("INVALID_CLIENT", "Client metadata host does not resolve to a public address");
   }
-  const [target] = addresses;
-  if (target === undefined) {
+  const target = addresses.at(0);
+  if (!target) {
     throw safeError("INVALID_CLIENT", "Client metadata host did not resolve");
   }
   const pinned: LookupFunction = (_hostname, options, callback) => {

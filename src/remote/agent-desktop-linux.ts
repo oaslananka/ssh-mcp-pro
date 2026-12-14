@@ -469,11 +469,15 @@ function runHelperWithInput(
   return new Promise((resolve, reject) => {
     const child = spawn(file, args, { env, stdio: ["pipe", "pipe", "ignore"] });
     const chunks: Buffer[] = [];
-    const timer = setTimeout(() => child.kill(), 20_000);
+    const timer = setTimeout(() => {
+      child.kill();
+    }, 20_000);
     child.stdout.on("data", (chunk: Buffer) => {
       chunks.push(chunk);
     });
-    child.once("error", () => reject(desktopUnavailable("Image conversion failed")));
+    child.once("error", () => {
+      reject(desktopUnavailable("Image conversion failed"));
+    });
     child.once("close", (code) => {
       clearTimeout(timer);
       if (code === 0) resolve(Buffer.concat(chunks));

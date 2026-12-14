@@ -25,14 +25,18 @@ function allCapabilities(value: boolean): CapabilityPolicy {
 export function normalizeCapabilityPolicy(
   capabilities: Partial<Record<string, unknown>>,
 ): CapabilityPolicy {
-  const normalized = allCapabilities(false);
-  for (const capability of CORE_CAPABILITIES) {
-    normalized[capability] = capabilities[capability] === true;
-  }
-  for (const capability of OPT_IN_CAPABILITIES) {
-    if (capabilities[capability] === true) normalized[capability] = true;
-  }
-  return normalized;
+  const enabled = new Set(
+    Object.entries(capabilities)
+      .filter(([, value]) => value === true)
+      .map(([name]) => name),
+  );
+  return Object.fromEntries([
+    ...CORE_CAPABILITIES.map((capability) => [capability, enabled.has(capability)]),
+    ...OPT_IN_CAPABILITIES.filter((capability) => enabled.has(capability)).map((capability) => [
+      capability,
+      true,
+    ]),
+  ]) as CapabilityPolicy;
 }
 
 export function createAgentPolicy(profile: AgentProfileName = "read-only"): AgentPolicy {
