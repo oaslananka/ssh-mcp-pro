@@ -10,6 +10,8 @@ import {
   type DesktopWindow,
   type ImageFormat,
   type MouseButton,
+  fromHelperWindow,
+  type HelperWindow,
 } from "./agent-desktop.js";
 import { runHelper } from "./agent-desktop-process.js";
 
@@ -100,48 +102,50 @@ function handle(r) {
 function run(argv) { return JSON.stringify(handle(JSON.parse(argv[0]))); }
 `;
 
-const KEY_CODES: Readonly<Record<string, number>> = {
-  enter: 36,
-  tab: 48,
-  escape: 53,
-  backspace: 51,
-  delete: 117,
-  insert: 114,
-  home: 115,
-  end: 119,
-  pageup: 116,
-  pagedown: 121,
-  up: 126,
-  down: 125,
-  left: 123,
-  right: 124,
-  space: 49,
-  capslock: 57,
-  meta: 55,
-  shift: 56,
-  alt: 58,
-  ctrl: 59,
-  f1: 122,
-  f2: 120,
-  f3: 99,
-  f4: 118,
-  f5: 96,
-  f6: 97,
-  f7: 98,
-  f8: 100,
-  f9: 101,
-  f10: 109,
-  f11: 103,
-  f12: 111,
-  f13: 105,
-  f14: 107,
-  f15: 113,
-  f16: 106,
-  f17: 64,
-  f18: 79,
-  f19: 80,
-  f20: 90,
-};
+const KEY_CODES: ReadonlyMap<string, number> = new Map<string, number>(
+  Object.entries({
+    enter: 36,
+    tab: 48,
+    escape: 53,
+    backspace: 51,
+    delete: 117,
+    insert: 114,
+    home: 115,
+    end: 119,
+    pageup: 116,
+    pagedown: 121,
+    up: 126,
+    down: 125,
+    left: 123,
+    right: 124,
+    space: 49,
+    capslock: 57,
+    meta: 55,
+    shift: 56,
+    alt: 58,
+    ctrl: 59,
+    f1: 122,
+    f2: 120,
+    f3: 99,
+    f4: 118,
+    f5: 96,
+    f6: 97,
+    f7: 98,
+    f8: 100,
+    f9: 101,
+    f10: 109,
+    f11: 103,
+    f12: 111,
+    f13: 105,
+    f14: 107,
+    f15: 113,
+    f16: 106,
+    f17: 64,
+    f18: 79,
+    f19: 80,
+    f20: 90,
+  }),
+);
 
 export class MacDesktopBackend implements DesktopBackend {
   readonly name = "macos";
@@ -244,7 +248,7 @@ export class MacDesktopBackend implements DesktopBackend {
     if (chord.key === "printscreen" || chord.key === "menu") {
       throw desktopUnavailable(`The ${chord.key} key does not exist on macOS`);
     }
-    const code = KEY_CODES[chord.key];
+    const code = KEY_CODES.get(chord.key);
     await this.jxa({
       op: "keys",
       mods: chord.modifiers,
@@ -254,29 +258,8 @@ export class MacDesktopBackend implements DesktopBackend {
   }
 
   async listWindows(): Promise<DesktopWindow[]> {
-    const windows = await this.jxa<
-      Array<{
-        id: string;
-        title: string;
-        app: string;
-        pid: number;
-        x: number;
-        y: number;
-        width: number;
-        height: number;
-        focused: boolean;
-        minimized: boolean;
-      }>
-    >({ op: "windows" });
-    return windows.map((w) => ({
-      id: w.id,
-      title: w.title,
-      app: w.app,
-      pid: w.pid,
-      bounds: { x: w.x, y: w.y, width: w.width, height: w.height },
-      focused: w.focused,
-      minimized: w.minimized,
-    }));
+    const windows = await this.jxa<HelperWindow[]>({ op: "windows" });
+    return windows.map(fromHelperWindow);
   }
 
   focusWindow(id: string): Promise<boolean> {

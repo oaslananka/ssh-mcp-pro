@@ -18,6 +18,7 @@ import {
   EVDEV,
   parseWmctrlWindow,
   parseXrandrMonitor,
+  shellAssignments,
   xKeysym,
 } from "./agent-desktop-linux-parsing.js";
 
@@ -29,22 +30,40 @@ import {
  * standard Xauthority locations.
  */
 
-const X_BUTTON: Record<MouseButton, string> = { left: "1", middle: "2", right: "3" };
-const Y_BUTTON: Record<MouseButton, number> = { left: 0x00, right: 0x01, middle: 0x02 };
+/** xdotool button numbers and ydotool button codes. */
+function xButton(button: MouseButton): string {
+  if (button === "right") return "3";
+  return button === "middle" ? "2" : "1";
+}
+
+function yButton(button: MouseButton): number {
+  if (button === "right") return 0x01;
+  return button === "middle" ? 0x02 : 0x00;
+}
+
+/** The user's runtime directory, for a service started without XDG_RUNTIME_DIR. */
+function runtimeDirectory(env: NodeJS.ProcessEnv): string | undefined {
+  if (env.XDG_RUNTIME_DIR) return env.XDG_RUNTIME_DIR;
+  const uid = process.getuid?.();
+  if (uid === undefined) return undefined;
+  const runtime = `/run/user/${uid}`;
+  return existsSync(runtime) ? runtime : undefined;
+}
+
+function xAuthorityFile(runtime: string | undefined): string | undefined {
+  const candidates = [join(homedir(), ".Xauthority")];
+  if (runtime) candidates.push(join(runtime, "gdm", "Xauthority"));
+  return candidates.find((candidate) => existsSync(candidate));
+}
 
 function sessionEnvironment(): { env: NodeJS.ProcessEnv; wayland: boolean } {
   const env = { ...process.env };
-  const uid = process.getuid?.();
-  const runtime = env.XDG_RUNTIME_DIR ?? (uid === undefined ? undefined : `/run/user/${uid}`);
-  if (runtime && !env.XDG_RUNTIME_DIR && existsSync(runtime)) env.XDG_RUNTIME_DIR = runtime;
+  const runtime = runtimeDirectory(env);
+  if (runtime) env.XDG_RUNTIME_DIR = runtime;
   if (!env.WAYLAND_DISPLAY && runtime && existsSync(join(runtime, "wayland-0")))
     env.WAYLAND_DISPLAY = "wayland-0";
   if (!env.XAUTHORITY) {
-    const candidates = [
-      join(homedir(), ".Xauthority"),
-      ...(runtime ? [join(runtime, "gdm", "Xauthority")] : []),
-    ];
-    const found = candidates.find((candidate) => existsSync(candidate));
+    const found = xAuthorityFile(runtime);
     if (found) env.XAUTHORITY = found;
   }
   // An X authority file for this user means an X session; assume the first display.
@@ -287,7 +306,7 @@ export class LinuxDesktopBackend implements DesktopBackend {
         String(clicks),
         "-D",
         "60",
-        `0x${(0xc0 | Y_BUTTON[button]).toString(16)}`,
+        `0x${(0xc0 | yButton(button)).toString(16)}`,
       ]);
       return;
     }
@@ -301,7 +320,7 @@ export class LinuxDesktopBackend implements DesktopBackend {
       String(clicks),
       "--delay",
       "60",
-      X_BUTTON[button],
+      xButton(button),
       ...this.modifierArgs(modifiers, "keyup"),
     ]);
   }
@@ -314,9 +333,9 @@ export class LinuxDesktopBackend implements DesktopBackend {
   ) {
     if (this.session().wayland) {
       await this.move(from.x, from.y);
-      await this.y(["click", `0x${(0x40 | Y_BUTTON[button]).toString(16)}`]);
+      await this.y(["click", `0x${(0x40 | yButton(button)).toString(16)}`]);
       await this.move(to.x, to.y);
-      await this.y(["click", `0x${(0x80 | Y_BUTTON[button]).toString(16)}`]);
+      await this.y(["click", `0x${(0x80 | yButton(button)).toString(16)}`]);
       return;
     }
     const steps: string[] = [];
@@ -335,10 +354,10 @@ export class LinuxDesktopBackend implements DesktopBackend {
       String(from.y),
       ...this.modifierArgs(modifiers, "keydown"),
       "mousedown",
-      X_BUTTON[button],
+      xButton(button),
       ...steps,
       "mouseup",
-      X_BUTTON[button],
+      xButton(button),
       ...this.modifierArgs(modifiers, "keyup"),
     ]);
   }
@@ -372,7 +391,7 @@ export class LinuxDesktopBackend implements DesktopBackend {
   async pressKeys(chord: KeyChord, repeat: number) {
     if (this.session().wayland) {
       const codes = [...chord.modifiers, chord.key].map((key) => {
-        const code = EVDEV[key];
+        const code = EVDEV.get(key);
         if (code === undefined)
           throw desktopUnavailable(`The key '${key}' is not mapped for Wayland input`);
         return code;
@@ -415,8 +434,8 @@ export class LinuxDesktopBackend implements DesktopBackend {
           this.x(["getwindowgeometry", "--shell", id]).catch(() => ""),
         ]);
         if (!title.trim()) return undefined;
-        const value = (key: string) =>
-          Number(new RegExp(String.raw`^${key}=(-?\d+)$`, "mu").exec(shell)?.[1] ?? 0);
+        const geometry = shellAssignments(shell);
+        const value = (key: string) => geometry.get(key) ?? 0;
         return {
           id,
           title: title.trim(),
@@ -451,7 +470,9 @@ function runHelperWithInput(
     const child = spawn(file, args, { env, stdio: ["pipe", "pipe", "ignore"] });
     const chunks: Buffer[] = [];
     const timer = setTimeout(() => child.kill(), 20_000);
-    child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+    child.stdout.on("data", (chunk: Buffer) => {
+      chunks.push(chunk);
+    });
     child.once("error", () => reject(desktopUnavailable("Image conversion failed")));
     child.once("close", (code) => {
       clearTimeout(timer);

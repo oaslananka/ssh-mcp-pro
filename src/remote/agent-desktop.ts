@@ -38,6 +38,32 @@ export interface DesktopWindow {
   minimized: boolean;
 }
 
+/** A window as the macOS and Windows helpers report it. */
+export interface HelperWindow {
+  id: string;
+  title: string;
+  app: string;
+  pid: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  focused: boolean;
+  minimized: boolean;
+}
+
+export function fromHelperWindow(w: HelperWindow): DesktopWindow {
+  return {
+    id: w.id,
+    title: w.title,
+    app: w.app,
+    pid: w.pid,
+    bounds: { x: w.x, y: w.y, width: w.width, height: w.height },
+    focused: w.focused,
+    minimized: w.minimized,
+  };
+}
+
 /** One operating-system integration. Coordinates are absolute input-space units. */
 export interface DesktopBackend {
   readonly name: string;
@@ -79,12 +105,15 @@ export interface DesktopBackend {
 
 /** Raw bytes of one image; base64 must stay below the 1 MiB agent WebSocket frame. */
 
-const SCROLL_VECTORS = {
-  up: [0, -1],
-  down: [0, 1],
-  left: [-1, 0],
-  right: [1, 0],
-} as const;
+/** Wheel steps for a scroll direction: positive dx is right, positive dy is down. */
+function scrollVector(
+  direction: "up" | "down" | "left" | "right",
+  amount: number,
+): [number, number] {
+  if (direction === "up") return [0, -amount];
+  if (direction === "down") return [0, amount];
+  return direction === "left" ? [-amount, 0] : [amount, 0];
+}
 export const MAX_DESKTOP_IMAGE_BYTES = 600_000;
 
 function denied(message: string): Error {
@@ -368,7 +397,7 @@ export class DesktopController {
     const amount = integer(args.amount, "amount", 1, 50, 3);
     const hasPoint = args.x !== undefined || args.y !== undefined;
     const point = hasPoint ? await this.point(args.x, args.y) : undefined;
-    const [dx, dy] = SCROLL_VECTORS[direction].map((unit) => unit * amount) as [number, number];
+    const [dx, dy] = scrollVector(direction, amount);
     await this.backend.scroll(point?.screen, dx, dy, parseModifiers(args.modifiers));
     return this.afterInput(args, "scroll", { direction, amount, ...(point ? point.image : {}) });
   }

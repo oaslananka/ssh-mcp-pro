@@ -8,7 +8,7 @@ import { MCP_APP_BASE_CSS, MCP_APP_BRIDGE_JS, MCP_APP_MIME } from "./mcp-app-sha
  */
 export const DESKTOP_VIEWER_RESOURCE_URI = "ui://ssh-mcp-pro/desktop-viewer.html";
 
-const DESKTOP_VIEWER_HTML = `<!doctype html>
+const DESKTOP_VIEWER_HTML = String.raw`<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -87,7 +87,7 @@ body { padding: 10px calc(10px + var(--safe-right, 0px)) calc(10px + var(--safe-
   function setBusy(value) { busy = value; stage.classList.toggle("busy", value); refreshButton.disabled = value || !device || !app.canCallTools(); }
   function imageFrom(result) {
     const block = Array.isArray(result && result.content) ? result.content.find((item) => item && item.type === "image") : null;
-    if (!block || typeof block.data !== "string" || !/^image\\/(png|jpeg)$/.test(block.mimeType || "")) return null;
+    if (!block || typeof block.data !== "string" || !/^image\/(png|jpeg)$/.test(block.mimeType || "")) return null;
     return "data:" + block.mimeType + ";base64," + block.data;
   }
   function render(result) {

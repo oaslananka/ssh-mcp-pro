@@ -6,6 +6,7 @@ import {
   ClientMetadataResolver,
   cacheSeconds,
   fetchClientMetadataDocument,
+  isJsonMediaType,
   isMetadataClientId,
   isNonPublicAddress,
   metadataDocumentUrl,
@@ -115,6 +116,15 @@ describe("client metadata documents", () => {
     for (const [body, message] of cases) {
       expect(() => parseClientMetadataDocument(CLIENT_ID, body), message).toThrow(message);
     }
+  });
+
+  test("accept JSON media types with parameters and structured suffixes", () => {
+    expect(isJsonMediaType("application/json")).toBe(true);
+    expect(isJsonMediaType("Application/JSON; charset=utf-8")).toBe(true);
+    expect(isJsonMediaType("application/vnd.example+json")).toBe(true);
+    expect(isJsonMediaType("application/jsonx")).toBe(false);
+    expect(isJsonMediaType("text/json")).toBe(false);
+    expect(isJsonMediaType(undefined)).toBe(false);
   });
 
   test("derive a bounded cache lifetime from Cache-Control", () => {

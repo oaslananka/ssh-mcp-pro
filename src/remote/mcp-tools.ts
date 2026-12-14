@@ -517,23 +517,27 @@ const descriptors: Record<
 };
 
 /** MCP Apps views rendered by hosts that support the io.modelcontextprotocol/ui extension. */
-const TOOL_UI_RESOURCES: Partial<Record<RemoteToolName, string>> = {
-  list_agents: DEVICE_OVERVIEW_RESOURCE_URI,
-  desktop_screenshot: DESKTOP_VIEWER_RESOURCE_URI,
-};
+const TOOL_UI_RESOURCES: ReadonlyMap<RemoteToolName, string> = new Map(
+  Object.entries({
+    list_agents: DEVICE_OVERVIEW_RESOURCE_URI,
+    desktop_screenshot: DESKTOP_VIEWER_RESOURCE_URI,
+  }) as Array<[RemoteToolName, string]>,
+);
 
 /** Short host progress labels (ChatGPT shows them while a call runs; others ignore them). */
-const TOOL_INVOCATION_LABELS: Partial<Record<RemoteToolName, [string, string]>> = {
-  list_agents: ["Checking your devices…", "Devices checked"],
-  desktop_screenshot: ["Capturing the screen…", "Screen captured"],
-  desktop_click: ["Clicking…", "Clicked"],
-  desktop_type_text: ["Typing…", "Typed"],
-  desktop_press_keys: ["Pressing keys…", "Keys pressed"],
-};
+const TOOL_INVOCATION_LABELS: ReadonlyMap<RemoteToolName, [string, string]> = new Map(
+  Object.entries({
+    list_agents: ["Checking your devices…", "Devices checked"],
+    desktop_screenshot: ["Capturing the screen…", "Screen captured"],
+    desktop_click: ["Clicking…", "Clicked"],
+    desktop_type_text: ["Typing…", "Typed"],
+    desktop_press_keys: ["Pressing keys…", "Keys pressed"],
+  }) as Array<[RemoteToolName, [string, string]]>,
+);
 
 function toolMeta(name: RemoteToolName): Record<string, unknown> | undefined {
-  const resourceUri = TOOL_UI_RESOURCES[name];
-  const labels = TOOL_INVOCATION_LABELS[name];
+  const resourceUri = TOOL_UI_RESOURCES.get(name);
+  const labels = TOOL_INVOCATION_LABELS.get(name);
   if (!resourceUri && !labels) return undefined;
   return {
     ...(resourceUri ? { ui: { resourceUri, visibility: ["model", "app"] } } : {}),

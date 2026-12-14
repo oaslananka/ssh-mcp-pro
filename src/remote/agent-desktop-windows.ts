@@ -10,36 +10,49 @@ import {
   type DesktopWindow,
   type ImageFormat,
   type MouseButton,
+  fromHelperWindow,
+  type HelperWindow,
 } from "./agent-desktop.js";
 import { WINDOWS_DESKTOP_CSHARP } from "./agent-desktop-windows-source.js";
 
-const MODIFIER_VK: Record<ModifierKey, number> = { ctrl: 0x11, alt: 0x12, shift: 0x10, meta: 0x5b };
+const MODIFIER_VK: ReadonlyMap<ModifierKey, number> = new Map([
+  ["ctrl", 0x11],
+  ["alt", 0x12],
+  ["shift", 0x10],
+  ["meta", 0x5b],
+]);
 
-const NAMED_VK: Readonly<Record<string, number>> = {
-  enter: 0x0d,
-  tab: 0x09,
-  escape: 0x1b,
-  backspace: 0x08,
-  delete: 0x2e,
-  insert: 0x2d,
-  home: 0x24,
-  end: 0x23,
-  pageup: 0x21,
-  pagedown: 0x22,
-  up: 0x26,
-  down: 0x28,
-  left: 0x25,
-  right: 0x27,
-  space: 0x20,
-  capslock: 0x14,
-  printscreen: 0x2c,
-  menu: 0x5d,
-  ...MODIFIER_VK,
-};
+function modifierCodes(modifiers: readonly ModifierKey[]): number[] {
+  return modifiers.map((modifier) => MODIFIER_VK.get(modifier) ?? 0);
+}
+
+const NAMED_VK: ReadonlyMap<string, number> = new Map<string, number>(
+  Object.entries({
+    enter: 0x0d,
+    tab: 0x09,
+    escape: 0x1b,
+    backspace: 0x08,
+    delete: 0x2e,
+    insert: 0x2d,
+    home: 0x24,
+    end: 0x23,
+    pageup: 0x21,
+    pagedown: 0x22,
+    up: 0x26,
+    down: 0x28,
+    left: 0x25,
+    right: 0x27,
+    space: 0x20,
+    capslock: 0x14,
+    printscreen: 0x2c,
+    menu: 0x5d,
+    ...Object.fromEntries(MODIFIER_VK),
+  }),
+);
 
 /** Resolve a canonical key to a virtual-key code, or a character for layout lookup. */
 export function windowsKey(key: string): { vk: number } | { char: string } {
-  const named = NAMED_VK[key];
+  const named = NAMED_VK.get(key);
   if (named !== undefined) return { vk: named };
   const fn = /^f(\d{1,2})$/u.exec(key);
   if (fn) return { vk: 0x6f + Number(fn[1]) };
@@ -62,7 +75,7 @@ const escapeUnit = (unit: number) => String.raw`\u` + unit.toString(16).padStart
 
 /** JSON with every non-ASCII character escaped, so stdin encoding never matters. */
 export function asciiJson(value: unknown): string {
-  return JSON.stringify(value).replaceAll(/[^\u0000-\u007e]/gu, (char) => {
+  return JSON.stringify(value).replaceAll(/[^ -~]/gu, (char) => {
     const point = char.codePointAt(0) ?? 0;
     if (point <= 0xffff) return escapeUnit(point);
     // Astral characters become a UTF-16 surrogate pair, as JSON requires.
@@ -110,10 +123,9 @@ class PowerShellDesktopHost {
     });
     const lines = createInterface({ input: child.stdout });
     const ready = new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(
-        () => reject(desktopUnavailable("The Windows desktop helper did not start")),
-        45_000,
-      );
+      const timer = setTimeout(() => {
+        reject(desktopUnavailable("The Windows desktop helper did not start"));
+      }, 45_000);
       lines.once("line", (line) => {
         clearTimeout(timer);
         if (line.includes('"ready":true')) resolve();
@@ -130,7 +142,9 @@ class PowerShellDesktopHost {
         );
       });
     });
-    lines.on("line", (line) => this.onLine(line));
+    lines.on("line", (line) => {
+      this.onLine(line);
+    });
     child.once("exit", () => {
       this.child = undefined;
       this.ready = undefined;
@@ -159,7 +173,8 @@ class PowerShellDesktopHost {
     if (message.ok) entry.resolve(message.result);
     else {
       const error = desktopUnavailable(message.message ?? "Desktop operation failed");
-      if (message.code === "key_unavailable") Object.assign(error, { code: "POLICY_DENIED" });
+      if (message.code === "key_unavailable")
+        (error as Error & { code: string }).code = "POLICY_DENIED";
       entry.reject(error);
     }
   }
@@ -167,7 +182,9 @@ class PowerShellDesktopHost {
   async call<T>(op: string, payload: Record<string, unknown> = {}, timeoutMs = 20_000): Promise<T> {
     if (!this.ready) {
       this.ready = this.start();
-      this.ready.catch(() => this.dispose());
+      this.ready.catch(() => {
+        this.dispose();
+      });
     }
     await this.ready;
     const child = this.child;
@@ -236,7 +253,7 @@ export class WindowsDesktopBackend implements DesktopBackend {
       y,
       button,
       clicks,
-      mods: modifiers.map((m) => MODIFIER_VK[m]),
+      mods: modifierCodes(modifiers),
     });
   }
 
@@ -252,7 +269,7 @@ export class WindowsDesktopBackend implements DesktopBackend {
       tx: to.x,
       ty: to.y,
       button,
-      mods: modifiers.map((m) => MODIFIER_VK[m]),
+      mods: modifierCodes(modifiers),
     });
   }
 
@@ -266,7 +283,7 @@ export class WindowsDesktopBackend implements DesktopBackend {
       ...at,
       dx,
       dy,
-      mods: modifiers.map((m) => MODIFIER_VK[m]),
+      mods: modifierCodes(modifiers),
     });
   }
 
@@ -276,36 +293,15 @@ export class WindowsDesktopBackend implements DesktopBackend {
 
   async pressKeys(chord: KeyChord, repeat: number): Promise<void> {
     await this.host.call("keys", {
-      mods: chord.modifiers.map((m) => MODIFIER_VK[m]),
+      mods: modifierCodes(chord.modifiers),
       ...windowsKey(chord.key),
       repeat,
     });
   }
 
   async listWindows(): Promise<DesktopWindow[]> {
-    const windows = await this.host.call<
-      Array<{
-        id: string;
-        title: string;
-        app: string;
-        pid: number;
-        x: number;
-        y: number;
-        width: number;
-        height: number;
-        focused: boolean;
-        minimized: boolean;
-      }>
-    >("windows");
-    return windows.map((w) => ({
-      id: w.id,
-      title: w.title,
-      app: w.app,
-      pid: w.pid,
-      bounds: { x: w.x, y: w.y, width: w.width, height: w.height },
-      focused: w.focused,
-      minimized: w.minimized,
-    }));
+    const windows = await this.host.call<HelperWindow[]>("windows");
+    return windows.map(fromHelperWindow);
   }
 
   focusWindow(id: string): Promise<boolean> {

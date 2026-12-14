@@ -75,8 +75,11 @@ export function isNonPublicAddress(address: string): boolean {
   const family = isIP(address);
   if (family === 4) return blocked.check(address, "ipv4");
   if (family !== 6) return true;
-  const mapped = /^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/iu.exec(address);
-  if (mapped?.[1]) return blocked.check(mapped[1], "ipv4");
+  const prefix = "::ffff:";
+  if (address.toLowerCase().startsWith(prefix)) {
+    const mapped = address.slice(prefix.length);
+    if (isIP(mapped) === 4) return blocked.check(mapped, "ipv4");
+  }
   return blocked.check(address, "ipv6");
 }
 
@@ -119,8 +122,7 @@ function stringArray(value: unknown): string[] | undefined {
     : undefined;
 }
 
-/** Validate a fetched metadata document; only public clients are supported. */
-export function parseClientMetadataDocument(clientId: string, body: string): ClientMetadata {
+function parseJsonObject(body: string): Record<string, unknown> {
   let document: unknown;
   try {
     document = JSON.parse(body);
@@ -130,18 +132,12 @@ export function parseClientMetadataDocument(clientId: string, body: string): Cli
   if (!document || typeof document !== "object" || Array.isArray(document)) {
     throw safeError("INVALID_CLIENT", "Client metadata document must be a JSON object");
   }
-  const fields = document as Record<string, unknown>;
-  if (fields.client_id !== clientId) {
-    throw safeError("INVALID_CLIENT", "Client metadata client_id does not match its URL");
-  }
-  const clientName =
-    typeof fields.client_name === "string" ? fields.client_name.trim().slice(0, 120) : "";
-  if (!clientName) {
-    throw safeError("INVALID_CLIENT", "Client metadata must include client_name");
-  }
-  const redirectUris = stringArray(fields.redirect_uris);
+  return document as Record<string, unknown>;
+}
+
+function metadataRedirectUris(value: unknown): string[] {
+  const redirectUris = stringArray(value) ?? [];
   if (
-    !redirectUris ||
     redirectUris.length === 0 ||
     redirectUris.length > MAX_REDIRECT_URIS ||
     !redirectUris.every((uri) => uri.length <= 2048 && isSafeRedirectUri(uri))
@@ -151,6 +147,27 @@ export function parseClientMetadataDocument(clientId: string, body: string): Cli
       "Client metadata redirect_uris must list 1 to 20 https or loopback URLs",
     );
   }
+  return [...new Set(redirectUris)];
+}
+
+/** Optional string-array field whose entries must all be in the allowed set. */
+function allowedValues(value: unknown, allowed: readonly string[]): boolean {
+  if (value === undefined) return true;
+  return stringArray(value)?.every((entry) => allowed.includes(entry)) ?? false;
+}
+
+/** Validate a fetched metadata document; only public clients are supported. */
+export function parseClientMetadataDocument(clientId: string, body: string): ClientMetadata {
+  const fields = parseJsonObject(body);
+  if (fields.client_id !== clientId) {
+    throw safeError("INVALID_CLIENT", "Client metadata client_id does not match its URL");
+  }
+  const clientName =
+    typeof fields.client_name === "string" ? fields.client_name.trim().slice(0, 120) : "";
+  if (!clientName) {
+    throw safeError("INVALID_CLIENT", "Client metadata must include client_name");
+  }
+  const redirectUris = metadataRedirectUris(fields.redirect_uris);
   const authMethod = fields.token_endpoint_auth_method;
   if (authMethod !== undefined && authMethod !== "none") {
     throw safeError(
@@ -158,16 +175,20 @@ export function parseClientMetadataDocument(clientId: string, body: string): Cli
       "Only public clients (token_endpoint_auth_method none) are supported",
     );
   }
-  const grantTypes = fields.grant_types === undefined ? [] : stringArray(fields.grant_types);
-  if (!grantTypes?.every((grant) => grant === "authorization_code" || grant === "refresh_token")) {
+  if (!allowedValues(fields.grant_types, ["authorization_code", "refresh_token"])) {
     throw safeError("INVALID_CLIENT", "Client metadata grant_types are not supported");
   }
-  const responseTypes =
-    fields.response_types === undefined ? [] : stringArray(fields.response_types);
-  if (!responseTypes?.every((type) => type === "code")) {
+  if (!allowedValues(fields.response_types, ["code"])) {
     throw safeError("INVALID_CLIENT", "Client metadata response_types must be code");
   }
-  return { clientName, redirectUris: [...new Set(redirectUris)] };
+  return { clientName, redirectUris };
+}
+
+/** application/json or an application/*+json media type, ignoring parameters. */
+export function isJsonMediaType(contentType: string | undefined): boolean {
+  const mediaType = (contentType ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  if (!mediaType.startsWith("application/")) return false;
+  return mediaType === "application/json" || mediaType.endsWith("+json");
 }
 
 /** Cache lifetime from Cache-Control, clamped to a safe window. */
@@ -186,8 +207,10 @@ export const fetchClientMetadataDocument: MetadataFetcher = async (url) => {
   if (addresses.length === 0 || addresses.some((entry) => isNonPublicAddress(entry.address))) {
     throw safeError("INVALID_CLIENT", "Client metadata host does not resolve to a public address");
   }
-  const target = addresses[0];
-  if (!target) throw safeError("INVALID_CLIENT", "Client metadata host did not resolve");
+  const [target] = addresses;
+  if (target === undefined) {
+    throw safeError("INVALID_CLIENT", "Client metadata host did not resolve");
+  }
   const pinned: LookupFunction = (_hostname, options, callback) => {
     if (options.all) {
       callback(null, [{ address: target.address, family: target.family }]);
@@ -218,14 +241,14 @@ export const fetchClientMetadataDocument: MetadataFetcher = async (url) => {
           }
           chunks.push(chunk);
         });
-        res.on("end", () =>
+        res.on("end", () => {
           resolve({
             status: res.statusCode ?? 0,
             contentType: res.headers["content-type"],
             cacheControl: res.headers["cache-control"],
             body: Buffer.concat(chunks).toString("utf8"),
-          }),
-        );
+          });
+        });
         res.on("error", reject);
       },
     );
@@ -269,7 +292,7 @@ export class ClientMetadataResolver {
       if (response.status !== 200) {
         throw safeError("INVALID_CLIENT", `Client metadata request returned ${response.status}`);
       }
-      if (!/^application\/(?:[\w.+-]+\+)?json\b/iu.test(response.contentType ?? "")) {
+      if (!isJsonMediaType(response.contentType)) {
         throw safeError("INVALID_CLIENT", "Client metadata must be served as JSON");
       }
       metadata = parseClientMetadataDocument(clientId, response.body);

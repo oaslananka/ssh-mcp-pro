@@ -24,33 +24,35 @@ export const NAMED_KEYS = [
   "menu",
 ] as const;
 
-const ALIASES: Readonly<Record<string, string>> = {
-  return: "enter",
-  esc: "escape",
-  del: "delete",
-  ins: "insert",
-  pgup: "pageup",
-  page_up: "pageup",
-  pgdn: "pagedown",
-  page_down: "pagedown",
-  arrowup: "up",
-  arrowdown: "down",
-  arrowleft: "left",
-  arrowright: "right",
-  spacebar: "space",
-  prtsc: "printscreen",
-  print: "printscreen",
-  bksp: "backspace",
-  control: "ctrl",
-  option: "alt",
-  opt: "alt",
-  cmd: "meta",
-  command: "meta",
-  super: "meta",
-  win: "meta",
-  windows: "meta",
-  apps: "menu",
-};
+const ALIASES: ReadonlyMap<string, string> = new Map<string, string>(
+  Object.entries({
+    return: "enter",
+    esc: "escape",
+    del: "delete",
+    ins: "insert",
+    pgup: "pageup",
+    page_up: "pageup",
+    pgdn: "pagedown",
+    page_down: "pagedown",
+    arrowup: "up",
+    arrowdown: "down",
+    arrowleft: "left",
+    arrowright: "right",
+    spacebar: "space",
+    prtsc: "printscreen",
+    print: "printscreen",
+    bksp: "backspace",
+    control: "ctrl",
+    option: "alt",
+    opt: "alt",
+    cmd: "meta",
+    command: "meta",
+    super: "meta",
+    win: "meta",
+    windows: "meta",
+    apps: "menu",
+  }),
+);
 
 export interface KeyChord {
   modifiers: ModifierKey[];
@@ -65,7 +67,7 @@ function invalid(message: string): Error {
 function canonicalToken(raw: string): string {
   if (raw.length === 1) return raw.toLowerCase();
   const lower = raw.toLowerCase();
-  const resolved = ALIASES[lower] ?? lower;
+  const resolved = ALIASES.get(lower) ?? lower;
   if ((MODIFIER_KEYS as readonly string[]).includes(resolved)) return resolved;
   if ((NAMED_KEYS as readonly string[]).includes(resolved)) return resolved;
   if (/^f(?:[1-9]|1\d|2[0-4])$/u.test(resolved)) return resolved;

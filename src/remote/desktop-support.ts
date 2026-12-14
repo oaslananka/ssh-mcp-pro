@@ -45,11 +45,10 @@ function currentLevel(agent: RemoteAgentRecord): DesktopAccessLevel {
  * change keeps the rest of the current policy; a profile change keeps the
  * current desktop access level, which no profile grants on its own.
  */
-export function dashboardPolicyInput(
+function requestedDesktopLevel(
   agent: RemoteAgentRecord,
-  body: Record<string, unknown>,
-): Record<string, unknown> {
-  const requested = body.desktop;
+  requested: unknown,
+): "off" | "view" | "control" | undefined {
   if (
     requested !== undefined &&
     requested !== "off" &&
@@ -74,6 +73,14 @@ export function dashboardPolicyInput(
       },
     );
   }
+  return requested;
+}
+
+export function dashboardPolicyInput(
+  agent: RemoteAgentRecord,
+  body: Record<string, unknown>,
+): Record<string, unknown> {
+  const requested = requestedDesktopLevel(agent, body.desktop);
   const policy =
     body.policy !== null && typeof body.policy === "object" && !Array.isArray(body.policy)
       ? (body.policy as Record<string, unknown>)

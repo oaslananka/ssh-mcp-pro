@@ -130,8 +130,8 @@ export function imageDimensions(data: Buffer): { width: number; height: number }
   if (data.length < 4 || data[0] !== 0xff || data[1] !== 0xd8) return undefined;
   let offset = 2;
   while (offset + 9 < data.length) {
-    if (data[offset] !== 0xff) return undefined;
-    const marker = data[offset + 1] ?? 0;
+    if (data.readUInt8(offset) !== 0xff) return undefined;
+    const marker = data.readUInt8(offset + 1);
     const length = data.readUInt16BE(offset + 2);
     const isFrame = marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker);
     if (isFrame) {
