@@ -32,10 +32,12 @@ Neither store API creates the first listing in this workflow:
 
 ## Credentials
 
-Keep the values in Doppler (project `ssh-mcp-pro`, a dedicated config such as
-`ci_browser_stores`) and sync that config to the GitHub environment
-`browser-stores` with Doppler's GitHub integration. Do not put them in the
-runtime `prd` config: the hosted server never needs them. Add required
+Keep the values in Doppler (project `ssh-mcp-pro`) in a separate environment
+such as `ci` with its own root config, and sync only that config to the
+GitHub environment `browser-stores` with Doppler's GitHub integration. Do not
+use the runtime `prd` config or a branch config of it: branch configs inherit
+the root's runtime secrets, and the hosted server never needs store
+credentials. Add required
 reviewers to the `browser-stores` environment so each run needs approval.
 
 | Name | Kind | Source |
