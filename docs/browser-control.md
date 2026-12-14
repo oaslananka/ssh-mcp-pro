@@ -1,6 +1,6 @@
 # Browser control (design draft)
 
-> **Not released:** a real same-user agent/native host transport and separate Chrome/Firefox **status-only** extension builds now exist. The only native messages report connectivity or pause state, always with `available: false`. A private Linux user-scoped registration command has been tested in an isolated home directory, the status add-on was installed temporarily in a disposable Firefox profile, and a **real Chromium status-only roundtrip** was accepted on Windows through the installed extension, a temporary native host executable and the local agent socket. Permanent Windows host registration and browser read/control adapters are not implemented; Firefox's native roundtrip is still unverified. **No page access, authenticated OAuth connection binding, remote signed dispatch or browser sharing is enabled.** The consent preview is separate, browser MCP operations and public browser scopes remain disabled, and official store publication is deferred.
+> **Not released:** a real same-user agent/native host transport, separate Chrome/Firefox **status-only** extension builds, and an isolated one-shot **local-read research preview** now exist. The only native messages report connectivity or pause state, always with `available: false`. A private Linux user-scoped registration command has been tested in an isolated home directory, the status add-on was installed temporarily in a disposable Firefox profile, and a **real Chromium status-only roundtrip** was accepted on Windows through the installed extension, a temporary native host executable and the local agent socket. Permanent Windows host registration and browser read/control adapters are not implemented; Firefox's native roundtrip is still unverified. **No page access, authenticated OAuth connection binding, remote signed dispatch or browser sharing is enabled.** The consent preview is separate, browser MCP operations and public browser scopes remain disabled, and official store publication is deferred.
 
 Browser control lets an AI connection read and use web pages in a connected
 computer's own browser (Chrome, Edge, Chromium, Brave or Firefox) through a
@@ -234,6 +234,31 @@ proof **and** an enabled canonical site-scoped browser policy **and** local
 satisfied by default. Even when connected, the native host reports
 `available: false`, rejects page requests and grants no OAuth authority.
 This is a connectivity diagnostic, not a way to activate browser access.
+
+## Local-only page-read research (not remote sharing)
+
+A separate `pnpm run build:browser-local-read` script produces minimal
+developer-only Chromium and Firefox MV3 packages. They request only
+`activeTab` and `scripting`: the user must invoke the toolbar extension
+and click a second local-read button. There is no native Messaging host,
+background worker, network connection, page storage, host-wide grant or
+AI/agent transport. The preview shows only a bounded rendered-text summary
+in its popup, uses `textContent` rather than HTML rendering, and discards
+the output on close. Its code rejects credential/OTP/payment forms,
+incognito, unsafe origins, hidden/editable regions, sensitive descendants
+and navigation during a read. All other URLs and failed permissions are
+refused. This is **not** an authorization to share content with an AI
+connection: the signed OAuth grant, locally approved site and tab, active
+document identity, cancellation, revocation and remote result sanitation
+still need integration.
+
+The extraction function has been tested against actual disposable synthetic
+Chromium pages (public content permitted; credential page rejected). Popup
+message handling has unit coverage. A real **toolbar-granted positive
+activeTab read in the installed add-on is not yet verified**. This
+experimental build must not be published or mistaken for the status-only
+Native Messaging add-on; Chromium development IDs are shared and should
+not be installed simultaneously.
 
 ## Install the local preview
 

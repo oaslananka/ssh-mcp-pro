@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Local page preview</title>
+  <link rel="stylesheet" href="local-read.css">
+</head>
+<body>
+  <main>
+    <h1>Read this tab — locally</h1>
+    <p>Select this extension from the toolbar and approve this one-time read. Nothing is shared with an AI client.</p>
+    <button id="read" type="button">Read the selected tab</button>
+    <output id="status" role="status" aria-live="polite">No page content has been read.</output>
+    <p class="note">Only visible headings and paragraphs. No forms, credentials, cookies, network transmission or retained history. Close this window to discard the preview.</p>
+  </main>
+  <script type="module" src="local-read-popup.js"></script>
+</body>
+</html>

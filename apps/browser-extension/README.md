@@ -57,6 +57,43 @@ The Chromium manifest contains only a public development key for a stable
 unpacked ID. It is not a store signing key. Neither this package nor the
 earlier permissionless preview is ready for an extension marketplace.
 
+## One-shot local page-read research preview (not AI sharing)
+
+This is a **separate, experimental** Manifest V3 package: it never connects
+to the agent, an AI client or the network. The device owner must open the
+extension from the toolbar and click **Read the selected tab**. It requests
+only `activeTab` and `scripting`, which permit a temporary,
+user-invoked read of the selected tab. It has no persistent host grants,
+background scripts, nativeMessaging, cookies or storage permissions.
+
+```sh
+pnpm run build:browser-local-read
+```
+
+Outputs: `artifacts/browser-local-read-preview/chromium` and
+`artifacts/browser-local-read-preview/firefox`. This read preview shares
+a Chromium development ID with the status-only build, so install **one at a
+time** into a disposable test profile. The Firefox read preview uses the
+distinct ID `browser-local-read-preview@ssh-mcp-pro`.
+
+The one-shot, isolated-world reader allows HTTPS pages and HTTP loopback
+test pages only. It refuses private windows, credential/OTP/payment forms
+and prohibited schemes. It returns only up to 12 short rendered heading
+or paragraph excerpts from `main`/`article`; sensitive descendants,
+hidden or editable text are excluded. The popup independently rechecks the
+selected tab before and after reading, displays only validated bounded
+text using `textContent` and discards it on close. **URL query strings are checked in memory only to detect tab changes; they are
+never displayed, saved or transmitted. Cookies, form values and page HTML are
+not collected, and no remote browser commands are possible.**
+
+The extraction function passed a real Chromium synthetic-page test: public
+headings and paragraphs were returned, hidden/form text was omitted and a
+document with a password input was refused. The popup permission-denial and
+tab-change paths are covered by tests. **A real toolbar-granted activeTab
+positive read through the installed popup has not yet been accepted.** This
+local preview does not replace the separate OAuth-bound, time-limited
+sharing controls required by issue #490 and is not store-ready.
+
 ## Consent model
 
 The panel uses `BrowserConsentController` and `BrowserReadSession` from the remote source tree. A future trusted extension entrypoint must supply fresh, authenticated local tab and connection snapshots. It must never expose the controller to page scripts or native request arguments.

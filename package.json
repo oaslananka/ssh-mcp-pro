@@ -38,6 +38,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "build:browser-status": "node scripts/build-browser-status.mjs",
+    "build:browser-local-read": "node scripts/build-browser-local-read.mjs",
     "browser:status-host": "node scripts/install-browser-status-host.mjs",
     "dev": "tsc -p tsconfig.json -w",
     "typecheck": "tsc --noEmit -p tsconfig.json",
