@@ -53,7 +53,11 @@ afterEach(async () => {
   for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-describe("actual local agent and native-host transport", () => {
+// Windows checks private ACLs through PowerShell on each bridge start and host
+// handshake, which takes several seconds under full-suite load.
+const TIMEOUT = { timeout: 20_000 };
+
+describe("actual local agent and native-host transport", TIMEOUT, () => {
   test("rejects other callers and never trusts additional argv", () => {
     const firefoxManifest = join(tmpdir(), BROWSER_NATIVE_HOST_NAME + ".json");
     expect(validatedNativeCaller([caller])).toBe(caller);

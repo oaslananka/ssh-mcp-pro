@@ -62,8 +62,9 @@ extension stores are never available.
 The device owner keeps two local switches that win over the dashboard:
 
 - **Stop sharing** in the extension popup revokes the session and invalidates pending work. Sharing again requires a new explicit local selection.
-- Starting the agent with `SSH_MCP_AGENT_BROWSER=off` keeps the local bridge
-  closed, so the extension cannot connect at all.
+- The local bridge opens only when the agent starts with
+  `SSH_MCP_AGENT_BROWSER=on`. Without it, or with `SSH_MCP_AGENT_BROWSER=off`,
+  the bridge stays closed, so the extension cannot connect at all.
 
 ## Tools
 
