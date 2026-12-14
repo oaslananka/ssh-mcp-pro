@@ -119,7 +119,11 @@ async function waitFor(predicate: () => boolean): Promise<void> {
   throw new Error("Timed out waiting for condition");
 }
 
-describe("remote agent CLI", () => {
+// On Windows every enrollment checks directory and file ACLs through PowerShell,
+// which takes about a second per enrollment and more under full-suite load.
+const ENROLLMENT_TEST_TIMEOUT_MS = 20_000;
+
+describe("remote agent CLI", { timeout: ENROLLMENT_TEST_TIMEOUT_MS }, () => {
   test("agent help and version are usable without enrollment", async () => {
     const stdout = captureStdout();
     try {
