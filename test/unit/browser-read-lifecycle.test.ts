@@ -130,6 +130,17 @@ describe("local read completion guard with synthetic data", () => {
     }
   });
 
+  test("contains synchronous adapter failures without leaking raw errors", async () => {
+    const f = fixture();
+    const work = vi.fn(() => {
+      throw new Error("private synchronous fixture");
+    });
+    expect(await runReadLifecycle(f.session, request, f.context, work, 1000)).toEqual({
+      kind: "failed",
+    });
+    expect(work).toHaveBeenCalledTimes(1);
+  });
+
   test("does not expose raw adapter errors or accept invalid deadlines", async () => {
     const f = fixture();
     const work = vi.fn(async () => {

@@ -64,13 +64,17 @@ export async function runReadLifecycle<T>(
         resolve({ kind: "timeout" });
         controller.abort();
       }, timeoutMs);
-      const task = new Promise<T>((complete) => {
-        complete(work(authorized.request, controller.signal));
-      });
-      void task.then(
-        (value) => resolve({ kind: "completed", value }),
-        () => resolve({ kind: "failed" }),
-      );
+      // The async wrapper captures synchronous adapter throws and rejected
+      // promises without deferring the start of an already authorized task.
+      const complete = async () => {
+        try {
+          const value = await work(authorized.request, controller.signal);
+          resolve({ kind: "completed", value });
+        } catch {
+          resolve({ kind: "failed" });
+        }
+      };
+      void complete();
     });
     if (outcome.kind !== "completed") return outcome;
     const latest = context();

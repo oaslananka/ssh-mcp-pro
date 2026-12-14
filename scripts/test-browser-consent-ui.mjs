@@ -16,13 +16,16 @@ const exec = promisify(execFile);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const app = join(root, "apps", "browser-extension");
 const dist = join(root, "dist", "remote");
-const assets = new Map();
-for (const name of ["consent.html", "consent.css", "consent-panel.js"]) {
-  assets.set(name, await readFile(join(app, name), "utf8"));
+async function loadAssets(directory, names) {
+  return Promise.all(
+    names.map(async (name) => [name, await readFile(join(directory, name), "utf8")]),
+  );
 }
-for (const name of ["browser-origins.js", "browser-read-session.js", "browser-consent.js"]) {
-  assets.set(name, await readFile(join(dist, name), "utf8"));
-}
+const [sourceAssets, compiledAssets] = await Promise.all([
+  loadAssets(app, ["consent.html", "consent.css", "consent-panel.js"]),
+  loadAssets(dist, ["browser-origins.js", "browser-read-session.js", "browser-consent.js"]),
+]);
+const assets = new Map([...sourceAssets, ...compiledAssets]);
 assets.set(
   "consent.html",
   assets.get("consent.html").replace('src="preview-entry.js"', 'src="/fixture.js"'),
@@ -161,6 +164,84 @@ async function availablePort() {
   return port;
 }
 
+// Accept only routes used by the synthetic local fixture, not arbitrary URLs.
+function validFixturePath(path) {
+  if (path === "/status" || path === "/session") return true;
+  const parts = path.split("/");
+  const [, root, sessionId, ...tail] = parts;
+  if (parts[0] !== "" || root !== "session" || !validDriverId(sessionId)) return false;
+  if (tail.length === 0) return true;
+  const route = tail.join("/");
+  if (["url", "window/rect", "execute/sync", "element"].includes(route)) return true;
+  return (
+    tail.length === 3 && tail[0] === "element" && validDriverId(tail[1]) && tail[2] === "click"
+  );
+}
+
+function validDriverId(value) {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= 128 &&
+    [...value].every(
+      (c) =>
+        (c >= "A" && c <= "Z") || (c >= "a" && c <= "z") || (c >= "0" && c <= "9") || c === "-",
+    )
+  );
+}
+
+function readFixtureResponse(response, req, resolve, reject) {
+  const chunks = [];
+  let total = 0;
+  response.on("data", (chunk) => {
+    total += chunk.length;
+    if (total > 1024 * 1024) {
+      req.destroy(new Error("WebDriver fixture response too large"));
+      return;
+    }
+    chunks.push(chunk);
+  });
+  response.once("error", reject);
+  response.once("end", () => {
+    try {
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw new Error("WebDriver fixture request failed: " + response.statusCode);
+      }
+      resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")).value);
+    } catch (error) {
+      reject(error);
+    }
+  });
+}
+
+async function fixtureRequest(port, method, path, body, timeout) {
+  if (!validFixturePath(path)) throw new Error("Unexpected WebDriver fixture endpoint");
+  // Fixed loopback host; no arbitrary URL, proxy or redirect handling.
+  const payload = body === undefined ? undefined : JSON.stringify(body);
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      {
+        hostname: "127.0.0.1",
+        port,
+        path,
+        method,
+        signal: AbortSignal.timeout(timeout),
+        ...(payload === undefined
+          ? {}
+          : {
+              headers: {
+                "Content-Type": "application/json",
+                "Content-Length": Buffer.byteLength(payload),
+              },
+            }),
+      },
+      (response) => readFixtureResponse(response, req, resolve, reject),
+    );
+    req.once("error", reject);
+    req.end(payload);
+  });
+}
+
 async function firefox() {
   received = undefined;
   const snapRoot = join(homedir(), "snap", "firefox", "common");
@@ -181,62 +262,8 @@ async function firefox() {
     });
     const stopped = new Promise((ok) => driver.once("close", ok));
     let sid;
-    async function request(method, path, body, timeout = 15000) {
-      // Only the isolated local fixture's driver endpoints are allowed.
-      if (
-        !/^\/(?:status|session(?:\/[A-Za-z0-9-]+(?:\/(?:url|window\/rect|execute\/sync|element(?:\/[A-Za-z0-9-]+\/click)?))?)?)$/u.test(
-          path,
-        )
-      ) {
-        throw new Error("Unexpected WebDriver fixture endpoint");
-      }
-      // Fixed loopback host; no arbitrary URL, proxy or redirect handling.
-      return new Promise((resolve, reject) => {
-        const payload = body === undefined ? undefined : JSON.stringify(body);
-        const req = httpRequest(
-          {
-            hostname: "127.0.0.1",
-            port,
-            path,
-            method,
-            signal: AbortSignal.timeout(timeout),
-            ...(payload === undefined
-              ? {}
-              : {
-                  headers: {
-                    "Content-Type": "application/json",
-                    "Content-Length": Buffer.byteLength(payload),
-                  },
-                }),
-          },
-          (response) => {
-            const chunks = [];
-            let total = 0;
-            response.on("data", (chunk) => {
-              total += chunk.length;
-              if (total > 1024 * 1024) {
-                req.destroy(new Error("WebDriver fixture response too large"));
-                return;
-              }
-              chunks.push(chunk);
-            });
-            response.once("error", reject);
-            response.once("end", () => {
-              try {
-                if (response.statusCode < 200 || response.statusCode >= 300) {
-                  throw new Error("WebDriver fixture request failed: " + response.statusCode);
-                }
-                resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")).value);
-              } catch (error) {
-                reject(error);
-              }
-            });
-          },
-        );
-        req.once("error", reject);
-        req.end(payload);
-      });
-    }
+    const request = (method, path, body, timeout = 15000) =>
+      fixtureRequest(port, method, path, body, timeout);
     try {
       await until(async () => {
         if (driverError) throw driverError;
