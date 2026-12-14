@@ -32,7 +32,8 @@
   ],
   "bin": {
     "ssh-mcp-pro": "dist/index.js",
-    "ssh-mcp-pro-agent": "dist/agent-bin.js"
+    "ssh-mcp-pro-agent": "dist/agent-bin.js",
+    "ssh-mcp-pro-browser-host": "dist/browser-native-bin.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
 import type { OAuthAuthorizationCode, OAuthRefreshTokenRecord, OAuthClient } from "./types.js";
 import { parseJson, rowString, optionalRowString, tokenUseConflict } from "./store-row-values.js";
+import { readOAuthDeviceGrantRevision } from "./store-oauth-browser-revision.js";
 
 export class RemoteOAuthStore {
   constructor(private readonly db: DatabaseSync) {}
@@ -108,19 +109,7 @@ export class RemoteOAuthStore {
     connectionId: string,
     agentId: string,
   ): number | undefined {
-    const row = this.db
-      .prepare(
-        "SELECT c.device_grant_revision AS revision FROM oauth_connection_devices d " +
-          "JOIN oauth_connections c ON c.id = d.connection_id " +
-          "JOIN agents a ON a.id = d.agent_id " +
-          "WHERE c.user_id = ? AND c.id = ? AND c.status = 'active' " +
-          "AND d.agent_id = ? AND a.user_id = ? AND a.status <> 'revoked'",
-      )
-      .get(userId, connectionId, agentId, userId);
-    const revision = row?.revision;
-    return typeof revision === "number" && Number.isSafeInteger(revision) && revision >= 0
-      ? revision
-      : undefined;
+    return readOAuthDeviceGrantRevision(this.db, userId, connectionId, agentId);
   }
 
   /** Atomic account-owned update. First selection also ends acceptance of unbound legacy tokens. */

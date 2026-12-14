@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { AgentExecutor, defaultHostMetadata } from "./agent-executor.js";
-import { rememberAgentAction } from "./agent-action-replay.js";
+import { AgentBrowserRuntime } from "./agent-browser-runtime.js";
+import { rememberAgentAction, acceptAgentAction } from "./agent-action-replay.js";
 import type { AgentRuntimeState } from "./agent-supervised-child.js";
 export type { AgentRuntimeState } from "./agent-supervised-child.js";
 import { startLocalBrowserEnrollment } from "./agent-browser-enrollment.js";
@@ -31,7 +32,6 @@ import {
 } from "./policy-update-guard.js";
 import { parseControlPlaneEnvelope, parseAgentPolicy } from "./schemas.js";
 import type {
-  ActionRequestEnvelope,
   AgentHelloEnvelope,
   AgentHostMetadata,
   AgentPolicy,
@@ -218,6 +218,7 @@ function applyAgentPolicyUpdate(
   executor: AgentExecutor,
   activity: AgentActivityLog,
   seenPolicyUpdateNonces: Map<string, number>,
+  afterAccepted?: () => void,
 ): void {
   const validation = validatePolicyUpdate(update, config.policy.version, seenPolicyUpdateNonces);
   if (!validation.accepted) {
@@ -229,32 +230,12 @@ function applyAgentPolicyUpdate(
   rememberAcceptedPolicyUpdate(seenPolicyUpdateNonces, update.nonce);
   executor.updatePolicy(update.policy);
   config.policy = update.policy;
+  afterAccepted?.();
   activity.event(
     "ok",
     "policy_updated",
     "Policy updated: " + update.policy.profile + " v" + update.policy.version,
   );
-}
-
-function acceptAgentAction(
-  action: ActionRequestEnvelope,
-  config: AgentConfigFile,
-  activity: AgentActivityLog,
-  seenActions: Map<string, number>,
-): boolean {
-  if (seenActions.has(action.action_id)) {
-    activity.event("warn", "action_replay", "Duplicate action ignored.");
-    return false;
-  }
-  if (new Date(action.deadline).getTime() < Date.now()) {
-    activity.event("warn", "action_expired", "Expired action ignored.");
-    return false;
-  }
-  if (action.policy_version !== config.policy.version) {
-    activity.event("warn", "policy_mismatch", "Action policy version mismatch.");
-    return false;
-  }
-  return true;
 }
 
 async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promise<void> {
@@ -270,15 +251,16 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
   activity.event("info", "agent_starting", "Agent starting. Preparing outbound connection.");
   const seenActions = state?.seenActions ?? new Map<string, number>();
   const seenPolicyUpdateNonces = state?.seenPolicyUpdateNonces ?? new Map<string, number>();
+  const browserRuntime = new AgentBrowserRuntime(configPath(), () => config.policy, activity);
 
   await new Promise<void>((resolve, reject) => {
     const ws = new WebSocketCtor(
       validateAgentWebSocketDestination(config.server, config.websocketUrl),
     );
-    const readyTracker = new AgentReadyTracker(
-      config.controlPlanePublicKeyPem,
-      state?.onVerifiedReady,
-    );
+    const readyTracker = new AgentReadyTracker(config.controlPlanePublicKeyPem, (proof) => {
+      state?.onVerifiedReady?.(proof);
+      browserRuntime.verifiedReady();
+    });
     state?.supervised?.attach(
       () => ws.close(),
       () => executor.hasManagedWork(),
@@ -349,7 +331,9 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
           return;
         }
         if (envelope.type === "policy.update") {
-          applyAgentPolicyUpdate(envelope, config, executor, activity, seenPolicyUpdateNonces);
+          applyAgentPolicyUpdate(envelope, config, executor, activity, seenPolicyUpdateNonces, () =>
+            browserRuntime.revoke(),
+          );
           return;
         }
         const action = envelope;
@@ -377,6 +361,7 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
     let closed = false;
     ws.onerror = () => {
       if (closed) return;
+      browserRuntime.revoke();
       activity.event("error", "socket_error", "Connection error. Checking close reason.");
       errorCloseTimer ??= setTimeout(() => {
         errorCloseTimer = undefined;
@@ -393,6 +378,7 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
     // Policy-denied agents must not loop; ordinary transport losses are recoverable.
     ws.onclose = (event) => {
       if (closed) return;
+      browserRuntime.revoke();
       closed = true;
       if (errorCloseTimer) {
         clearTimeout(errorCloseTimer);
@@ -410,7 +396,10 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
       activity.event("warn", "disconnected", "Connection closed. Reconnecting automatically.");
       reject(new RetryableAgentTransportError("Agent WebSocket connection closed"));
     };
-  }).finally(() => executor.dispose());
+  }).finally(async () => {
+    await browserRuntime.close();
+    executor.dispose();
+  });
 }
 
 function status(): void {

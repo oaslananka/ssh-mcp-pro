@@ -1,0 +1,158 @@
+import { mkdtempSync, readFileSync, writeFileSync, chmodSync, rmSync, existsSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { prepareAgentEnrollmentKey } from "../../src/remote/agent-enrollment-storage.js";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import { afterEach, describe, expect, test } from "vitest";
+import {
+  BROWSER_CHROMIUM_DEV_EXTENSION_ID,
+  BROWSER_FIREFOX_EXTENSION_ID,
+} from "../../src/remote/browser-protocol.js";
+import {
+  BROWSER_BRIDGE_METADATA,
+  browserBridgePermitted,
+  readBrowserBridgeMetadata,
+  startBrowserLocalBridge,
+  type BrowserLocalBridge,
+} from "../../src/remote/agent-browser-local-bridge.js";
+import {
+  validatedNativeCaller,
+  runBrowserNativeHost,
+} from "../../src/remote/agent-browser-native-host.js";
+import {
+  encodeNativeMessage,
+  decodeNativeMessages,
+} from "../../src/remote/browser-native-framing.js";
+import type { AgentPolicy } from "../../src/remote/types.js";
+
+const directories: string[] = [];
+const bridges: BrowserLocalBridge[] = [];
+const caller = "chrome-extension://" + BROWSER_CHROMIUM_DEV_EXTENSION_ID + "/";
+
+function config(): string {
+  const dir =
+    process.platform === "win32"
+      ? join(tmpdir(), "ssh-browser-bridge-" + randomBytes(10).toString("hex"))
+      : mkdtempSync(join(tmpdir(), "ssh-browser-bridge-"));
+  directories.push(dir);
+  const file = join(dir, "agent.json");
+  if (process.platform === "win32") {
+    // Use the same user-only ACL creation as real agent enrollment.
+    prepareAgentEnrollmentKey(file, join(dir, "agent-ed25519.json"));
+  }
+  writeFileSync(file, "{}", { mode: 0o600 });
+  return file;
+}
+
+afterEach(async () => {
+  await Promise.all(bridges.splice(0).map((bridge) => bridge.close()));
+  for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+describe("actual local agent and native-host transport", () => {
+  test("rejects other callers and never trusts additional argv", () => {
+    expect(validatedNativeCaller([caller])).toBe(caller);
+    expect(validatedNativeCaller([caller, "1234"])).toBe(caller);
+    expect(validatedNativeCaller([BROWSER_FIREFOX_EXTENSION_ID])).toBe(
+      BROWSER_FIREFOX_EXTENSION_ID,
+    );
+    for (const args of [
+      [],
+      [caller + "extra"],
+      [caller, "not-a-handle"],
+      [BROWSER_FIREFOX_EXTENSION_ID, "1"],
+      ["chrome-extension://unknown/"],
+      [caller, "123", "unexpected"],
+    ])
+      expect(validatedNativeCaller(args)).toBeUndefined();
+  });
+
+  test("requires explicit local opt-in AND read policy with nonempty origins", () => {
+    const policy = {
+      capabilities: { "browser.read": true },
+      allowBrowserOrigins: ["https://example.test"],
+    } as unknown as AgentPolicy;
+    expect(browserBridgePermitted(policy, "off")).toBe(false);
+    expect(browserBridgePermitted(policy, undefined)).toBe(false);
+    expect(browserBridgePermitted(policy, "on")).toBe(true);
+    expect(browserBridgePermitted({ ...policy, allowBrowserOrigins: ["*"] }, "on")).toBe(false);
+    expect(
+      browserBridgePermitted({ ...policy, allowBrowserOrigins: ["HTTPS://example.test"] }, "on"),
+    ).toBe(false);
+    expect(browserBridgePermitted({ ...policy, allowBrowserOrigins: [] }, "on")).toBe(false);
+    expect(
+      browserBridgePermitted({ ...policy, capabilities: {} as AgentPolicy["capabilities"] }, "on"),
+    ).toBe(false);
+  });
+
+  test("real native framing over private OS socket; no browser actions", async () => {
+    const file = config();
+    const bridge = await startBrowserLocalBridge(file);
+    bridges.push(bridge);
+    const metadata = readBrowserBridgeMetadata(file);
+    expect(metadata.endpoint).toBe(bridge.endpoint);
+    expect(metadata.token).toMatch(/^[a-f0-9]{64}$/u);
+    const frames: Buffer[] = [];
+    await runBrowserNativeHost(
+      [caller],
+      file,
+      Readable.from([
+        encodeNativeMessage({ type: "status", paused: true }),
+        encodeNativeMessage({ type: "status", paused: false }),
+      ]),
+      (frame) => frames.push(frame),
+    );
+    const decoded: Record<string, unknown>[] = [];
+    for await (const message of decodeNativeMessages(Readable.from(frames))) decoded.push(message);
+    expect(decoded).toEqual([
+      { type: "bridge.ready", protocol: 1, available: false },
+      { type: "bridge.status", protocol: 1, available: false, paused: true },
+      { type: "bridge.status", protocol: 1, available: false, paused: false },
+    ]);
+    expect(JSON.stringify(decoded)).not.toContain(metadata.token);
+    await bridge.close();
+    expect(existsSync(join(join(file, ".."), BROWSER_BRIDGE_METADATA))).toBe(false);
+    if (process.platform !== "win32") expect(existsSync(bridge.endpoint)).toBe(false);
+    await expect(runBrowserNativeHost([caller], file, Readable.from([]))).rejects.toThrow();
+  });
+
+  test("wrong token, repeated host, and page operation are refused", async () => {
+    const file = config();
+    const bridge = await startBrowserLocalBridge(file);
+    bridges.push(bridge);
+    await expect(startBrowserLocalBridge(file)).rejects.toThrow("already registered");
+    const manifest = join(join(file, ".."), BROWSER_BRIDGE_METADATA);
+    const original = readFileSync(manifest, "utf8");
+    const parsed = JSON.parse(original) as { token: string };
+    writeFileSync(manifest, JSON.stringify({ ...JSON.parse(original), token: "0".repeat(64) }));
+    await expect(runBrowserNativeHost([caller], file, Readable.from([]))).rejects.toThrow();
+    writeFileSync(manifest, original);
+    await expect(
+      runBrowserNativeHost(
+        [caller],
+        file,
+        Readable.from([
+          encodeNativeMessage({
+            type: "request",
+            protocol: 1,
+            op: "page.read",
+            id: "a",
+            args: { tab_id: 7 },
+          }),
+        ]),
+        () => {},
+      ),
+    ).rejects.toThrow("Unsupported native browser message");
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "rejects a configuration directory readable by other users",
+    async () => {
+      const file = config();
+      chmodSync(join(file, ".."), 0o755);
+      await expect(startBrowserLocalBridge(file)).rejects.toThrow();
+      expect(existsSync(join(join(file, ".."), BROWSER_BRIDGE_METADATA))).toBe(false);
+    },
+  );
+});

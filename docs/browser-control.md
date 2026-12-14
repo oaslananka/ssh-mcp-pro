@@ -1,6 +1,6 @@
 # Browser control (design draft)
 
-> **Not released:** the read-only session authorization, strict read request validation and bounded Native Messaging framing primitives have unit tests. The local consent controller and unshipped panel are implemented and tested with synthetic browser fixtures. Permissionless local preview manifests and a disconnected popup entrypoint are available under `artifacts/browser-extension-preview` after building; Firefox temporary installation has passed, but the installed popup interaction and Chrome installation remain unverified. The authenticated production entrypoint, transport, browser adapters and store package are still missing. The draft MCP contracts are deliberately hidden and execution is disabled. The steps below describe the intended product, not current functionality.
+> **Not released:** a real agent-local Native Messaging transport now has a dedicated executable and an authenticated, bounded same-user IPC connection. Its current messages cover connection status and pause state only, always with `available: false`. **No browser page access, OAuth connection binding, remote signed dispatch, or installed extension integration is active.** The local consent controller and disconnected preview remain separate. Host registration, browser adapters, installed extension end-to-end acceptance, and both official stores are still missing. Browser MCP operations and public browser scopes remain disabled. The following steps describe the intended finished product, not current user-facing functionality.
 
 Browser control lets an AI connection read and use web pages in a connected
 computer's own browser (Chrome, Edge, Chromium, Brave or Firefox) through a
@@ -114,24 +114,29 @@ AI client ──MCP──▶ control plane ──signed WebSocket──▶ devic
                                                     browser tabs
 ```
 
-1. **Agent bridge.** While the signed policy enables `browser.read` or
-   `browser.control`, the agent listens on a local endpoint: a named pipe on
-   Windows, a Unix socket inside the agent's private configuration directory
-   elsewhere. It writes a random token to `browser-bridge.json` in the same
-   private directory. The bridge closes when the policy turns browser access
-   off.
-2. **Native messaging host.** `ssh-mcp-pro-agent browser install` registers a
-   native messaging host named `io.github.oaslananka.ssh_mcp_pro` for the
-   installed browsers. Its manifest allows only this extension's ID
-   (`allowed_origins` for Chromium browsers, `allowed_extensions` for
-   Firefox). The browser starts the host when the extension connects; the
-   host reads the token and relays length-prefixed JSON messages between the
-   extension and the agent.
+1. **Agent bridge (status transport implemented, browser actions disabled).** Only
+   after a verified signed `agent.ready` proof, an explicitly enabled
+   `browser.read` policy with nonempty canonical origins, and the owner's
+   `SSH_MCP_AGENT_BROWSER=on` local opt-in, the agent creates an ephemeral
+   private named pipe (Windows) or Unix socket (Linux/macOS). A random per-run
+   token is stored in the protected agent directory as `browser-bridge.json`
+   and never logged. It authenticates allowlisted native-host callers and
+   accepts only bounded status/pause messages. Policy updates, disconnect and
+   shutdown revoke the local channel. Private storage failures fail closed.
+   The absent environment flag and `SSH_MCP_AGENT_BROWSER=off` disable it.
+2. **Native messaging host (executable implemented, registration planned).**
+   The dedicated `ssh-mcp-pro-browser-host` program reads and writes native
+   length-prefixed messages, validates the caller identity and connects with
+   the private agent token. It does **not** accept page requests. The planned
+   `ssh-mcp-pro-agent browser install` CLI will register host
+   `io.github.oaslananka.ssh_mcp_pro` with browser-specific allowlists, but
+   host registration is not yet implemented. The current permissionless
+   preview cannot connect to this executable.
 3. **Extension.** A Manifest V3 extension opens a native port only for a locally approved sharing session. In
    both engines, the first implementation is limited to explicit tab selection and read-only operations, with narrow user-granted access. No debugger permission, arbitrary script execution or input automation is enabled.
 4. **Policy enforcement.** The control plane checks the OAuth scope, the
    device grant and the device policy. The agent checks the signed policy
-   again. The initial read request accepts only a version, request ID, operation and exact arguments. Connection identity and verified policy must come from a separately authenticated transport context, not request fields or MCP arguments. The draft signed action envelope requires a server-assigned OAuth connection identity for browser actions and rejects connection identity supplied through action arguments. The draft control-plane preflight now requires a verified OAuth connection with an active device grant, read scope and capability, an online device with the matching owner and current policy version, and a nonempty canonical site allowlist. It rejects screenshots and input, and all browser execution remains disabled even when preflight succeeds. The server records a persistent device-grant revision for each OAuth connection. Every successful replacement of the device selection (even an unchanged selection) advances that revision atomically, so restoring a removed grant cannot revive an earlier authority snapshot. A new browser sharing session must require fresh local consent. The local consent and read-session primitives now bind approval to the connection ID, grant revision, policy version and a trusted transport-lifetime identifier. A changed generation invalidates pending offers and read tickets; restoring the old snapshot does not restore consent. The future authenticated adapter must provide and enforce these values, including a new transport identifier on reconnect. Live revocation propagation, actual transport binding, and signed dispatch still need implementation; no browser operations are enabled. Restart, disconnect, rollback or loss of authority must end sharing rather than preserve grants across server versions. The extension revalidates the selected document and local grant immediately before returning a result.
+   again. The initial read request accepts only a version, request ID, operation and exact arguments. Connection identity and verified policy must come from a separately authenticated transport context, not request fields or MCP arguments. The draft signed action envelope requires a server-assigned OAuth connection identity for browser actions and rejects connection identity supplied through action arguments. The draft control-plane preflight now requires a verified OAuth connection with an active device grant, read scope and capability, an online device with the matching owner and current policy version, and a nonempty canonical site allowlist. It rejects screenshots and input, and all browser execution remains disabled even when preflight succeeds. The server records a persistent device-grant revision for each OAuth connection. Every successful replacement of the device selection (even an unchanged selection) advances that revision atomically, so restoring a removed grant cannot revive an earlier authority snapshot. A new browser sharing session must require fresh local consent. The local consent and read-session primitives now bind approval to the connection ID, grant revision, policy version and a trusted transport-lifetime identifier. A changed generation invalidates pending offers and read tickets; restoring the old snapshot does not restore consent. The future authenticated adapter must provide and enforce these values, including a new transport identifier on reconnect. The local native-host transport exists for status only. OAuth connection binding, live revocation of browser sessions, installed browser adapters and signed remote dispatch still need implementation; no browser operations are enabled. Restart, disconnect, rollback or loss of authority must end sharing rather than preserve grants across server versions. The extension revalidates the selected document and local grant immediately before returning a result.
 
 ### Browser differences
 
