@@ -2,6 +2,16 @@ name: Browser Extension Stores
 
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        description: Store action mode (check validates credentials and package; submit uploads for review)
+        type: choice
+        default: check
+        options:
+          - check
+          - submit
+  release:
+    types: [published]
 
 permissions:
   contents: read
@@ -19,9 +29,50 @@ env:
   PNPM_VERSION: 11.29.0
 
 jobs:
+  package:
+    name: Build deterministic browser extension packages
+    if: ${{ github.repository == 'oaslananka/ssh-mcp-pro' && (github.ref == 'refs/heads/main' || github.event_name == 'release') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: 26.3.0
+          package-manager-cache: false
+      - name: Install pinned package manager and dependencies
+        run: |
+          set -euo pipefail
+          corepack enable
+          corepack prepare "pnpm@${PNPM_VERSION}" --activate
+          pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build deterministic production extension packages
+        run: |
+          set -euo pipefail
+          pnpm run build:browser-extension
+      - name: Record package version
+        id: meta
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "JSON.parse(require('node:fs').readFileSync('package.json','utf8')).version")"
+          echo "version=${VERSION}" >> "${GITHUB_OUTPUT}"
+      - name: Upload extension packages and checksums
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: browser-extension-packages-${{ steps.meta.outputs.version }}
+          path: |
+            artifacts/browser-extension/ssh-mcp-pro-browser-*.zip
+            artifacts/browser-extension/SHA256SUMS.txt
+          retention-days: 30
+
   stores:
-    name: Browser extension store check (${{ matrix.store }})
-    if: ${{ github.repository == 'oaslananka/ssh-mcp-pro' && github.ref == 'refs/heads/main' }}
+    name: Browser extension store lifecycle (${{ matrix.store }})
+    needs: package
+    if: ${{ github.repository == 'oaslananka/ssh-mcp-pro' && (github.ref == 'refs/heads/main' || github.event_name == 'release') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -29,7 +80,7 @@ jobs:
       matrix:
         store: [chrome, firefox]
     # Store credentials live only in this environment (synced from Doppler).
-    # Protect this environment with required reviewers and main-only access.
+    # Protect this environment with required reviewers and main/release rules.
     environment: browser-stores
     permissions:
       contents: read
@@ -48,10 +99,29 @@ jobs:
           corepack enable
           corepack prepare "pnpm@${PNPM_VERSION}" --activate
           pnpm install --frozen-lockfile --ignore-scripts
-      - name: Build the extension packages
+      - name: Build deterministic extension packages
         run: |
           set -euo pipefail
-          pnpm run build:browser-status
+          pnpm run build:browser-extension
+      - name: Resolve store mode
+        id: mode
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_MODE: ${{ inputs.mode }}
+          AUTO_SUBMIT: ${{ vars.BROWSER_STORE_AUTO_SUBMIT }}
+        run: |
+          set -euo pipefail
+          MODE="check"
+          SUBMIT_FLAG="disabled"
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" && "${INPUT_MODE}" == "submit" ]]; then
+            MODE="submit"
+            SUBMIT_FLAG="enabled"
+          elif [[ "${EVENT_NAME}" == "release" && "${AUTO_SUBMIT}" == "enabled" ]]; then
+            MODE="submit"
+            SUBMIT_FLAG="enabled"
+          fi
+          echo "store_mode=${MODE}" >> "${GITHUB_OUTPUT}"
+          echo "submit_flag=${SUBMIT_FLAG}" >> "${GITHUB_OUTPUT}"
       - name: Keyless Google access token
         id: google
         if: ${{ matrix.store == 'chrome' && vars.CWS_WIF_PROVIDER != '' }}
@@ -66,17 +136,20 @@ jobs:
       - name: Chrome Web Store
         if: ${{ matrix.store == 'chrome' }}
         env:
-          BROWSER_STORE_SUBMIT: disabled
+          BROWSER_STORE_SUBMIT: ${{ steps.mode.outputs.submit_flag }}
+          EXPECTED_EXTENSION_VERSION: ${{ needs.package.outputs.version }}
           CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
           CWS_SERVICE_ACCOUNT_KEY: ${{ secrets.CWS_SERVICE_ACCOUNT_KEY }}
           CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
           CWS_ITEM_ID: ${{ secrets.CWS_ITEM_ID }}
-        run: node scripts/publish-browser-extension.mjs chrome check
+          CWS_PUBLISH_TYPE: ${{ vars.CWS_PUBLISH_TYPE }}
+        run: node scripts/publish-browser-extension.mjs chrome "${{ steps.mode.outputs.store_mode }}"
       - name: Firefox Add-ons
         if: ${{ matrix.store == 'firefox' }}
         env:
-          BROWSER_STORE_SUBMIT: disabled
+          BROWSER_STORE_SUBMIT: ${{ steps.mode.outputs.submit_flag }}
+          EXPECTED_EXTENSION_VERSION: ${{ needs.package.outputs.version }}
           AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
           AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
           AMO_ADDON_ID: ${{ secrets.AMO_ADDON_ID }}
-        run: node scripts/publish-browser-extension.mjs firefox check
+        run: node scripts/publish-browser-extension.mjs firefox "${{ steps.mode.outputs.store_mode }}"

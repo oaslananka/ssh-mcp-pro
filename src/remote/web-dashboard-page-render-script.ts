@@ -122,6 +122,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                     <span class="device-chip">\${escapeHtml(({ win32: 'Windows', darwin: 'macOS', linux: 'Linux', freebsd: 'FreeBSD' })[dev.host_metadata?.platform] || dev.host_metadata?.os || 'Computer')}</span>
                     <span class="device-chip">\${escapeHtml(dev.profile === 'full-admin' ? 'Full admin' : dev.profile === 'operations' ? 'Operations' : dev.profile === 'read-only' ? 'Read only' : dev.profile)}</span>
                     \${dev.desktop?.control ? '<span class="device-chip chip-accent">Desktop control</span>' : dev.desktop?.view ? '<span class="device-chip chip-accent">Desktop view</span>' : ''}
+                    \${dev.browser?.control ? '<span class="device-chip chip-accent">Browser control</span>' : dev.browser?.read ? '<span class="device-chip chip-accent">Browser read</span>' : ''}
                     \${dev.agent_update_status === 'older_than_server' ? '<span class="device-chip chip-warn">Update recommended</span>' : ''}
                     \${dev.policy_application_state === 'pending' ? '<span class="device-chip chip-warn">Policy not yet applied</span>' : ''}
                   </span>
@@ -150,6 +151,16 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                         <option value="control" \${dev.desktop?.control ? 'selected' : ''}>View and control (mouse and keyboard)</option>
                       </select>
                       <p class="device-desktop-help" id="desktop-help-\${escapeHtml(dev.id)}">\${dev.desktop?.supported ? 'Lets your AI see this screen and, with control, click and type as you. The device owner can switch it off locally with SSH_MCP_AGENT_DESKTOP=off.' : 'Update the agent on this device to enable desktop access.'}</p>
+                      <label for="browser-\${escapeHtml(dev.id)}">Browser access</label>
+                      <select id="browser-\${escapeHtml(dev.id)}" aria-label="Browser access for \${escapeHtml(dev.alias)}" aria-describedby="browser-help-\${escapeHtml(dev.id)}" class="btn btn-outline btn-sm" onchange="changeBrowserAccess(this.dataset.deviceId, this.value)" data-device-id="\${escapeHtml(dev.id)}" \${dev.status === 'revoked' || !dev.browser?.supported ? 'disabled' : ''}>
+                        <option value="off" \${!dev.browser?.read ? 'selected' : ''}>Off</option>
+                        <option value="read" \${dev.browser?.read && !dev.browser?.control ? 'selected' : ''}>Read shared tabs</option>
+                        <option value="control" \${dev.browser?.control ? 'selected' : ''}>Read and control shared tabs</option>
+                      </select>
+                      <p class="device-desktop-help" id="browser-help-\${escapeHtml(dev.id)}">\${dev.browser?.supported ? 'Independent from desktop access. Off by default even for Full admin. Requires local tab sharing in the browser extension and explicit allowed sites.' : 'Update the agent on this device to enable browser access.'}</p>
+                      <label for="browser-origins-\${escapeHtml(dev.id)}">Allowed browser sites (one exact site per line, no wildcards)</label>
+                      <textarea id="browser-origins-\${escapeHtml(dev.id)}" rows="2" class="btn btn-outline btn-sm" style="width:100%;text-align:left;font-family:monospace" placeholder="https://example.com" \${dev.status === 'revoked' ? 'disabled' : ''}>\${escapeHtml((dev.browser?.allowed_origins || []).join('\\n'))}</textarea>
+                      <div><button class="btn btn-outline btn-sm" type="button" onclick="saveBrowserOrigins(this.dataset.deviceId)" data-device-id="\${escapeHtml(dev.id)}" \${dev.status === 'revoked' ? 'disabled' : ''}>Save allowed sites</button></div>
                       <div class="device-control-actions"><button class="btn btn-outline btn-sm" type="button" onclick="revokeDevice(this.dataset.deviceId)" data-device-id="\${escapeHtml(dev.id)}" \${dev.status === 'revoked' ? 'disabled' : ''}>\${dev.status === 'revoked' ? 'Revoked' : 'Revoke access'}</button>
                       <button class="btn btn-danger btn-sm" type="button" onclick="removeDevice(this.dataset.deviceId)" data-device-id="\${escapeHtml(dev.id)}">Remove device</button></div>
                     </div>

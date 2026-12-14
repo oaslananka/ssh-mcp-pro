@@ -141,6 +141,47 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
       await loadDevices();
     }
 
+    async function changeBrowserAccess(id, level) {
+      deviceNotice = '';
+      try {
+        const res = await fetch('/api/dashboard/devices/' + encodeURIComponent(id), {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', 'X-SSH-MCP-Dashboard': '1' },
+          body: JSON.stringify({ browser: level })
+        });
+        const detail = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(detail.error || 'Request failed (HTTP ' + res.status + ').');
+        const browser = detail.device && detail.device.browser;
+        const confirmed = detail.device?.id === id && browser && (level === 'control' ? browser.control : level === 'read' ? browser.read && !browser.control : !browser.read);
+        if (!confirmed) throw new Error('The server did not confirm the change.');
+        deviceNotice = level === 'off' ? 'Browser access turned off.' : level === 'read' ? 'Browser read access enabled. Share a tab locally in the extension.' : 'Browser read and control enabled. Share a tab locally in the extension.';
+      } catch (e) {
+        deviceNotice = 'Could not confirm the browser access change. ' + e.message;
+      }
+      await loadDevices();
+    }
+
+    async function saveBrowserOrigins(id) {
+      deviceNotice = '';
+      const input = document.getElementById('browser-origins-' + id);
+      if (!input) return;
+      const origins = input.value.split(/\\r?\\n/).map(s => s.trim()).filter(Boolean);
+      try {
+        const res = await fetch('/api/dashboard/devices/' + encodeURIComponent(id), {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', 'X-SSH-MCP-Dashboard': '1' },
+          body: JSON.stringify({ allowBrowserOrigins: origins })
+        });
+        const detail = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(detail.error || 'Request failed (HTTP ' + res.status + ').');
+        if (detail.device?.id !== id) throw new Error('The server did not confirm the allowed sites.');
+        deviceNotice = origins.length ? 'Allowed browser sites updated (' + origins.length + ').' : 'Allowed browser sites cleared (all sites denied).';
+      } catch (e) {
+        deviceNotice = 'Could not save allowed browser sites. ' + e.message;
+      }
+      await loadDevices();
+    }
+
     async function changePolicy(id, profile) {
       deviceNotice = '';
       try {

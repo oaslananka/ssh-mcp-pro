@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SSH MCP Pro Browser Sharing</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="header">
+        <h1>SSH MCP Pro</h1>
+        <span id="agentPill" class="pill pill-muted">Checking agent…</span>
+      </header>
+
+      <section class="card" aria-live="polite">
+        <div class="row">
+          <strong id="shareState">Not sharing</strong>
+          <span id="countdown" class="mono"></span>
+        </div>
+        <p id="tabDetail" class="muted">No tab is shared with your AI client.</p>
+      </section>
+
+      <section id="approvalCard" class="card card-warn" hidden aria-live="assertive">
+        <h2>Confirm sensitive action</h2>
+        <p id="approvalSummary"></p>
+        <div class="actions">
+          <button id="approveBtn" type="button" class="btn btn-primary">Approve once</button>
+          <button id="denyBtn" type="button" class="btn btn-danger">Deny</button>
+        </div>
+      </section>
+
+      <section id="shareControls" class="card">
+        <fieldset class="fieldset">
+          <legend>Sharing mode</legend>
+          <label class="radio">
+            <input type="radio" name="mode" value="read" checked />
+            <span>Read pages only (safer default)</span>
+          </label>
+          <label class="radio">
+            <input type="radio" name="mode" value="control" />
+            <span>Read and control (click, type, scroll)</span>
+          </label>
+        </fieldset>
+
+        <label class="field" for="durationSelect">
+          <span>Session limit</span>
+          <select id="durationSelect">
+            <option value="300000">5 minutes</option>
+            <option value="900000" selected>15 minutes</option>
+            <option value="1800000">30 minutes</option>
+          </select>
+        </label>
+
+        <div class="actions">
+          <button id="shareBtn" type="button" class="btn btn-primary">Share this tab</button>
+          <button id="pauseBtn" type="button" class="btn btn-secondary" hidden>Pause</button>
+          <button id="stopBtn" type="button" class="btn btn-danger" hidden>Stop sharing</button>
+        </div>
+      </section>
+
+      <output id="feedback" class="feedback" hidden></output>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

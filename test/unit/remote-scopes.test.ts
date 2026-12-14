@@ -34,13 +34,14 @@ describe("remote scope helpers", () => {
     expect(parseScopes("docker:manage")).toEqual(["docker:manage"]);
   });
 
-  test("unreleased browser scopes are neither advertised nor granted by OAuth", () => {
+  test("browser scopes are issuable via explicit consent only and never in default read-only consent", async () => {
+    const { resolveConsentScope } = await import("../../src/remote/oauth-consent-scopes.js");
     for (const scope of ["browser:read", "browser:control"]) {
-      expect(PUBLIC_REMOTE_SCOPES).not.toContain(scope);
-      expect(() => scopeList(scope)).toThrow(expect.objectContaining({ code: "INVALID_SCOPE" }));
-      expect(() => scopeList("hosts:read " + scope)).toThrow(
-        expect.objectContaining({ code: "INVALID_SCOPE" }),
-      );
+      expect(PUBLIC_REMOTE_SCOPES).toContain(scope);
+      expect(scopeList(scope)).toEqual([scope]);
+      expect(scopeList("hosts:read " + scope)).toEqual(["hosts:read", scope]);
+      expect(resolveConsentScope(`hosts:read ${scope}`, "read_only")).toBe("hosts:read");
+      expect(resolveConsentScope(`hosts:read ${scope}`, "requested")).toBe(`hosts:read ${scope}`);
     }
     expect(scopeList("hosts:read docker:manage")).toEqual(["hosts:read", "docker:manage"]);
   });

@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { AgentExecutor, defaultHostMetadata } from "./agent-executor.js";
+import { runAgentBrowserCommand } from "./agent-browser-installer.js";
 import { AgentBrowserRuntime } from "./agent-browser-runtime.js";
 import { rememberAgentAction, acceptAgentAction } from "./agent-action-replay.js";
 import type { AgentRuntimeState } from "./agent-supervised-child.js";
@@ -241,7 +242,6 @@ function applyAgentPolicyUpdate(
 async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promise<void> {
   const config = requireConfig();
   const WebSocketCtor = runtimeWebSocket();
-  const executor = new AgentExecutor(config.policy, config.privateKeyPem);
   const activity = new AgentActivityLog(configPath(), {
     detail: flags.includes("--verbose") ? "verbose" : undefined,
     showCommands: flags.includes("--show-commands") ? true : undefined,
@@ -252,6 +252,9 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
   const seenActions = state?.seenActions ?? new Map<string, number>();
   const seenPolicyUpdateNonces = state?.seenPolicyUpdateNonces ?? new Map<string, number>();
   const browserRuntime = new AgentBrowserRuntime(configPath(), () => config.policy, activity);
+  const executor = new AgentExecutor(config.policy, config.privateKeyPem, (action, timeoutMs) =>
+    browserRuntime.dispatch(action, timeoutMs),
+  );
 
   await new Promise<void>((resolve, reject) => {
     const ws = new WebSocketCtor(
@@ -332,7 +335,7 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
         }
         if (envelope.type === "policy.update") {
           applyAgentPolicyUpdate(envelope, config, executor, activity, seenPolicyUpdateNonces, () =>
-            browserRuntime.revoke(),
+            browserRuntime.policyUpdated(),
           );
           return;
         }
@@ -508,6 +511,9 @@ export async function runAgentCli(argv: string[], state?: AgentRuntimeState): Pr
       break;
     case "run":
       await runAgent(state, argv.slice(1));
+      break;
+    case "browser":
+      output(JSON.stringify(runAgentBrowserCommand(argv, installedPackageVersion()), null, 2));
       break;
     case "update":
       output(

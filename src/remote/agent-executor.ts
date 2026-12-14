@@ -22,6 +22,10 @@ import {
 import { TOOL_CAPABILITY_MAP, isBrowserTool, isDesktopTool } from "./types.js";
 import { createDesktopController } from "./agent-desktop-backends.js";
 import type { DesktopController } from "./agent-desktop.js";
+import {
+  executeBrowserAction,
+  type BrowserDispatchOutcome,
+} from "./agent-browser-bridge-dispatch.js";
 import type {
   ActionRequestEnvelope,
   ActionResultEnvelope,
@@ -112,6 +116,10 @@ export class AgentExecutor {
   constructor(
     private policy: AgentPolicy,
     private readonly privateKeyPem: string,
+    private readonly browserDispatch?: (
+      action: ActionRequestEnvelope,
+      timeoutMs: number,
+    ) => Promise<BrowserDispatchOutcome>,
   ) {}
 
   get appliedPolicy(): AgentPolicy {
@@ -201,9 +209,11 @@ export class AgentExecutor {
       });
     }
     if (isBrowserTool(action.tool)) {
-      throw Object.assign(new Error("Browser access is not available in this build"), {
-        code: "UNSUPPORTED_PLATFORM" as const,
-      });
+      return executeBrowserAction(
+        action,
+        this.policy.maxActionTimeoutSeconds,
+        this.browserDispatch,
+      );
     }
     if (isDesktopTool(action.tool)) {
       this.desktop ??= createDesktopController();

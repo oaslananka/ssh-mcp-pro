@@ -5,7 +5,7 @@ import { reviewerDemoToolResult } from "./reviewer-demo-fixtures.js";
 import { mergeCustomPolicy } from "./policy.js";
 import { safeStoredActionArgs, safeStoredActionResult } from "./action-record-sanitize.js";
 import { agentSupportsDesktop } from "./desktop-support.js";
-import { resolveBrowserReadAuthority } from "./browser-read-authority.js";
+import { callAuthorizedBrowserTool } from "./control-plane-browser.js";
 import { hasCapability, isAccountGatedCapability, scopesGrantCapability } from "./scopes.js";
 import type { RemoteStore } from "./store.js";
 import type { OAuthHandler } from "./oauth-handler.js";
@@ -109,21 +109,6 @@ export class RemoteAgentOperations {
     }
   }
 
-  private denyUnreleasedBrowserTool(
-    principal: RemotePrincipal,
-    tool: RemoteToolName,
-    args: Record<string, unknown>,
-  ): never {
-    if (tool === "browser_list_tabs" || tool === "browser_read_page") {
-      const agent = this.requireAgent(principal, args);
-      if (!resolveBrowserReadAuthority(this.store, principal, agent.id, tool)) {
-        throw safeError("POLICY_DENIED", "Browser sharing is not authorized", 403);
-      }
-    }
-    // The preflight alone cannot authorize actual browser access.
-    throw safeError("UNSUPPORTED_PLATFORM", "Browser access is not available in this build", 409);
-  }
-
   async callRemoteTool(
     principal: RemotePrincipal,
     tool: RemoteToolName,
@@ -134,7 +119,22 @@ export class RemoteAgentOperations {
     }
 
     const capability = this.requireToolCapability(principal, tool, args);
-    if (isBrowserTool(tool)) this.denyUnreleasedBrowserTool(principal, tool, args);
+    if (isBrowserTool(tool)) {
+      const agent = this.requireAgent(principal, args);
+      return callAuthorizedBrowserTool(
+        {
+          store: this.store,
+          audit: this.audit,
+          dispatchAction: (p, a, t, c, actionArgs, browserAuthority) =>
+            this.dispatchAction(p, a, t, c, actionArgs, browserAuthority),
+        },
+        principal,
+        agent,
+        tool,
+        capability,
+        args,
+      );
+    }
 
     if (tool === "list_hosts") {
       return {
@@ -334,6 +334,7 @@ export class RemoteAgentOperations {
     tool: RemoteToolName,
     capability: ActionRecord["capability"],
     args: Record<string, unknown>,
+    browserAuthority?: { connectionId: string; grantRevision: number },
   ): Promise<ActionResultEnvelope> {
     if (agent.status === "revoked") {
       throw safeError("AGENT_REVOKED", "Agent is revoked", 410);
@@ -355,6 +356,12 @@ export class RemoteAgentOperations {
       action_id: actionId,
       agent_id: agent.id,
       user_id: principal.userId,
+      ...(browserAuthority
+        ? {
+            connection_id: browserAuthority.connectionId,
+            grant_revision: browserAuthority.grantRevision,
+          }
+        : {}),
       tool,
       capability,
       args,

@@ -1,17 +1,36 @@
 # Browser extension store automation
 
-The **Browser Extension Stores** workflow
-(`.github/workflows/browser-extension-publish.yml`) is a manual, main-only
-check of Chrome Web Store credentials and Firefox Add-ons (AMO) credentials
-and package validation. The two stores run independently from a fixed matrix.
-There are no dispatch inputs and no submission step while the built package
-is a disconnected status-only preview (`pnpm run build:browser-status`).
+The **Browser Extension Stores** workflow (`.github/workflows/browser-extension-publish.yml`) builds deterministic Manifest V3 extension packages (`pnpm run build:browser-extension`), uploads versioned ZIP archives and `SHA256SUMS.txt` artifacts, and runs guarded store lifecycle actions for Chrome Web Store (API v2) and Firefox Add-ons / AMO (API v5).
 
-Browser control is still not released (see [browser control](browser-control.md)).
-Once production acceptance, permissions, privacy disclosures, and native host
-packaging are complete, the submission workflow can be enabled in a reviewed
-change. The publisher CLI has a tested submission path, but do not use it to
-submit the preview. Chrome submission defaults to a staged release.
+- **Manual dispatch (`workflow_dispatch`):** runs `check` (default, non-publishing validation) or explicit `submit` on `main`.
+- **Release lifecycle (`release: published`):** builds and uploads deterministic packages automatically; runs `check` by default and submits only when repository variable `BROWSER_STORE_AUTO_SUBMIT` is explicitly set to `enabled` and the protected `browser-stores` environment approves the run.
+- **Arbitrary commits and pull requests** never trigger store submission.
+- **Microsoft Edge:** Edge natively installs extensions from the Chrome Web Store using the same deterministic Chromium MV3 package (`artifacts/browser-extension/chromium`). Dedicated Microsoft Partner Center API automation is optional and only needed if an independent Edge Add-ons listing is created later.
+
+## Security and release controls
+
+- **Version consistency:** `EXPECTED_EXTENSION_VERSION` enforces that `manifest.json` matches `package.json` before any store API call.
+- **Duplicate-version guard:** Chrome submission inspects `fetchStatus()` revision versions and skips re-uploading an already published or submitted version.
+- **Bounded retries:** transient `429`/`502`/`503`/`504` store responses retry up to 3 times with backoff.
+- **Secret-free logs:** API response bodies are never printed; only fixed status messages and HTTP codes are logged.
+- **Rollback strategy:** browser stores do not roll back version numbers in place; publish a patched higher semver release (or unpublish/halt staged rollout in the store dashboard).
+
+## Reviewer demo and permission justification
+
+The production extension declares only four minimal MV3 permissions:
+
+- `activeTab`: lets the user explicitly share the currently focused tab from the popup.
+- `scripting`: injects isolated-world read/interaction helpers on demand only into the user-shared tab.
+- `tabs`: reads tab title/URL to enforce exact origin checks and stops sharing immediately on navigation or close.
+- `nativeMessaging`: connects to the local `io.github.oaslananka.ssh_mcp_pro` native host over same-user OS IPC.
+
+It never requests `<all_urls>`, `cookies`, `history`, `webRequest`, `debugger`, or background storage of page contents.
+
+Reviewer verification steps:
+
+1. Run `pnpm run build:browser-extension` and inspect `artifacts/browser-extension/chromium/manifest.json` and `artifacts/browser-extension/firefox/manifest.json`.
+2. Run `node scripts/test-browser-e2e-acceptance.mjs` to execute the isolated loopback synthetic-page acceptance suite (sensitive password/OTP masking, consequential submit confirmation, stale element ref rejection, cross-origin stop, and native host IPC revocation).
+3. Load the unpacked package in a test profile, open the popup on a test page, verify **Not sharing** is the initial state, click **Share this tab**, verify the toolbar badge (`READ`/`CTRL`), and click **Stop sharing** to confirm immediate termination.
 
 ## One-time manual steps
 
@@ -79,7 +98,7 @@ the acceptance criteria are met and a successful check confirms a new version.
 Locally, with the same variables exported in the shell:
 
 ```bash
-pnpm run build:browser-status
+pnpm run build:browser-extension
 node scripts/publish-browser-extension.mjs chrome check
 node scripts/publish-browser-extension.mjs firefox check
 ```

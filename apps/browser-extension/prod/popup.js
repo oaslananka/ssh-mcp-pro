@@ -1,0 +1,116 @@
+const api = globalThis.browser ?? globalThis.chrome;
+
+const agentPill = document.getElementById("agentPill");
+const shareState = document.getElementById("shareState");
+const countdown = document.getElementById("countdown");
+const tabDetail = document.getElementById("tabDetail");
+const approvalCard = document.getElementById("approvalCard");
+const approvalSummary = document.getElementById("approvalSummary");
+const approveBtn = document.getElementById("approveBtn");
+const denyBtn = document.getElementById("denyBtn");
+const shareBtn = document.getElementById("shareBtn");
+const pauseBtn = document.getElementById("pauseBtn");
+const stopBtn = document.getElementById("stopBtn");
+const durationSelect = document.getElementById("durationSelect");
+const feedback = document.getElementById("feedback");
+
+let currentState = null;
+
+function showFeedback(text) {
+  feedback.textContent = text;
+  feedback.hidden = !text;
+}
+
+function formatRemaining(ms) {
+  const totalSec = Math.max(0, Math.ceil(ms / 1000));
+  const mins = Math.floor(totalSec / 60);
+  const secs = totalSec % 60;
+  return `${mins}:${String(secs).padStart(2, "0")}`;
+}
+
+function render(state) {
+  currentState = state;
+  agentPill.textContent = state.agentConnected ? "Agent connected" : "Agent offline";
+  agentPill.className = state.agentConnected ? "pill pill-ok" : "pill pill-muted";
+
+  if (state.active && state.session) {
+    shareState.textContent = state.paused
+      ? "Paused"
+      : state.session.mode === "control"
+        ? "Sharing (Read & Control)"
+        : "Sharing (Read only)";
+    countdown.textContent = formatRemaining(state.session.remainingMs);
+    tabDetail.textContent = `${state.session.title} — ${state.session.origin}`;
+    shareBtn.textContent = "Switch to this tab";
+    pauseBtn.hidden = false;
+    pauseBtn.textContent = state.paused ? "Resume" : "Pause";
+    stopBtn.hidden = false;
+  } else {
+    shareState.textContent = "Not sharing";
+    countdown.textContent = "";
+    tabDetail.textContent = "No tab is shared with your AI client.";
+    shareBtn.textContent = "Share this tab";
+    pauseBtn.hidden = true;
+    stopBtn.hidden = true;
+  }
+
+  if (state.pendingApproval) {
+    approvalCard.hidden = false;
+    approvalSummary.textContent = `${state.pendingApproval.summary} (${state.pendingApproval.origin})`;
+  } else {
+    approvalCard.hidden = true;
+    approvalSummary.textContent = "";
+  }
+}
+
+async function sendCommand(payload) {
+  const response = await api.runtime.sendMessage(payload);
+  if (!response?.ok) {
+    showFeedback(response?.error || "Could not update sharing state");
+    return;
+  }
+  showFeedback("");
+  render(response);
+}
+
+shareBtn.addEventListener("click", (event) => {
+  if (!event.isTrusted) return;
+  const selected = document.querySelector('input[name="mode"]:checked');
+  const mode = selected ? selected.value : "read";
+  const durationMs = Number(durationSelect.value) || 900_000;
+  void sendCommand({ type: "session.share", mode, durationMs });
+});
+
+pauseBtn.addEventListener("click", (event) => {
+  if (!event.isTrusted) return;
+  void sendCommand({ type: currentState?.paused ? "session.resume" : "session.pause" });
+});
+
+stopBtn.addEventListener("click", (event) => {
+  if (!event.isTrusted) return;
+  void sendCommand({ type: "session.stop" });
+});
+
+approveBtn.addEventListener("click", (event) => {
+  if (!event.isTrusted || !currentState?.pendingApproval) return;
+  void sendCommand({ type: "approval.decide", id: currentState.pendingApproval.id, approved: true });
+});
+
+denyBtn.addEventListener("click", (event) => {
+  if (!event.isTrusted || !currentState?.pendingApproval) return;
+  void sendCommand({ type: "approval.decide", id: currentState.pendingApproval.id, approved: false });
+});
+
+async function refresh() {
+  try {
+    const response = await api.runtime.sendMessage({ type: "session.status" });
+    if (response?.ok) render(response);
+  } catch {
+    showFeedback("Background worker unavailable");
+  }
+}
+
+void refresh();
+setInterval(() => {
+  void refresh();
+}, 1_000);

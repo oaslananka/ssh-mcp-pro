@@ -119,10 +119,10 @@ describe("remote device access isolation between AI connections", () => {
         policy: browserPolicy,
         policyVersion: browserPolicy.version,
       });
-      // Successful server preflight is intentionally not execution authority.
+      // Authorized server preflight dispatches to the live agent and fails closed if offline.
       await expect(
         internal.callRemoteTool(browserPrincipal, "browser_read_page", browserArgs),
-      ).rejects.toMatchObject({ code: "UNSUPPORTED_PLATFORM" });
+      ).rejects.toMatchObject({ code: "AGENT_OFFLINE" });
 
       cp.store.setOAuthConnectionDevices("github:1", connectionA, [], now);
       await expect(

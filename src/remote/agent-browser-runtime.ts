@@ -3,10 +3,11 @@ import {
   startBrowserLocalBridge,
   type BrowserLocalBridge,
 } from "./agent-browser-local-bridge.js";
+import type { BrowserDispatchOutcome } from "./agent-browser-bridge-dispatch.js";
 import type { AgentActivityLog } from "./agent-activity-log.js";
-import type { AgentPolicy } from "./types.js";
+import type { ActionRequestEnvelope, AgentPolicy } from "./types.js";
 
-/** Lifecycle owner for a status-only native bridge bound to signed agent readiness. */
+/** Lifecycle owner for the authenticated native browser bridge bound to signed agent readiness. */
 export class AgentBrowserRuntime {
   private bridge: BrowserLocalBridge | undefined;
   private pending: Promise<void> | undefined;
@@ -26,10 +27,11 @@ export class AgentBrowserRuntime {
   }
 
   private start(): void {
-    if (!this.connected || !browserBridgePermitted(this.policy()) || this.bridge || this.pending)
+    if (!this.connected || !browserBridgePermitted(this.policy()) || this.bridge || this.pending) {
       return;
+    }
     const generation = this.epoch;
-    this.pending = startBrowserLocalBridge(this.configFile)
+    this.pending = startBrowserLocalBridge(this.configFile, { enableDispatch: true })
       .then((bridge) => {
         if (generation !== this.epoch || !this.connected) {
           this.retired.push(bridge.close().catch(() => {}));
@@ -39,7 +41,7 @@ export class AgentBrowserRuntime {
         this.activity.event(
           "ok",
           "browser_bridge_ready",
-          "Private browser bridge ready; actions unavailable.",
+          "Private browser bridge ready for locally approved sessions.",
         );
       })
       .catch(() => {
@@ -54,11 +56,40 @@ export class AgentBrowserRuntime {
       });
   }
 
-  /** Applied policy update or network disconnect always invalidates local status. */
+  async dispatch(
+    action: ActionRequestEnvelope,
+    timeoutMs: number,
+  ): Promise<BrowserDispatchOutcome> {
+    const currentPolicy = this.policy();
+    if (!this.connected || !browserBridgePermitted(currentPolicy) || !this.bridge?.dispatch) {
+      return {
+        ok: false,
+        error: {
+          code: "UNSUPPORTED_PLATFORM",
+          message:
+            "Browser bridge is not active on this device. Start the agent with SSH_MCP_AGENT_BROWSER=on and enable browser access.",
+        },
+      };
+    }
+    return this.bridge.dispatch(action, currentPolicy, timeoutMs);
+  }
+
+  /** Applied policy update revokes active local sessions and restarts if still permitted. */
+  policyUpdated(): void {
+    const stillConnected = this.connected;
+    this.revoke();
+    if (stillConnected) {
+      this.connected = true;
+      this.start();
+    }
+  }
+
+  /** Applied policy update or network disconnect always invalidates local browser sessions. */
   revoke(): void {
     this.connected = false;
     this.epoch++;
     if (this.bridge) {
+      this.bridge.revoke?.("Agent policy updated or disconnected");
       this.retired.push(this.bridge.close().catch(() => {}));
       this.bridge = undefined;
     }

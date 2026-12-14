@@ -68,7 +68,7 @@ describe("remote MCP tool descriptors", () => {
     const tools = listRemoteToolDescriptors(REMOTE_CAPABILITIES);
 
     expect(tools.map((tool) => tool.name)).toEqual(
-      REMOTE_TOOLS.filter((name) => !name.startsWith("docker_") && !name.startsWith("browser_")),
+      REMOTE_TOOLS.filter((name) => !name.startsWith("docker_")),
     );
     for (const tool of tools) {
       expect(tool.capability).toBe(TOOL_CAPABILITY_MAP[tool.name]);
