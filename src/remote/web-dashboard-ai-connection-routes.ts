@@ -69,11 +69,22 @@ export function handleAiClientMutation(
     jsonResponse(res, 401, { error: "Authentication required" }, addNoStore());
     return;
   }
-  const clientId = pathname.slice(
-    "/api/dashboard/ai-clients/".length,
-    operation === "revoke" ? -"/revoke".length : undefined,
-  );
-  if (!/^[a-zA-Z0-9_-]{1,160}$/u.test(clientId)) {
+  let clientId = "";
+  try {
+    clientId = decodeURIComponent(
+      pathname.slice(
+        "/api/dashboard/ai-clients/".length,
+        operation === "revoke" ? -"/revoke".length : undefined,
+      ),
+    );
+  } catch {
+    clientId = "";
+  }
+  // Registered clients use opaque ids; CIMD clients use their https metadata URL.
+  if (
+    !/^[a-zA-Z0-9_-]{1,160}$/u.test(clientId) &&
+    !/^https:\/\/[^\s/?#]+\/[^\s#]{1,2000}$/u.test(clientId)
+  ) {
     jsonResponse(res, 404, { error: "AI client not found" }, addNoStore());
     return;
   }

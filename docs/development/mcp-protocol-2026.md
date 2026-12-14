@@ -17,7 +17,17 @@ Tool names, input parameters and capability requirements remain stable across th
 
 Scope-dependent hosted discovery advertises the SDK's zero TTL and private cache scope. Both hosted eras return HTTP `Cache-Control: no-store` to protect discovery and account-specific tool results from intermediary caching. Keep the SDK's standard request-header validation; do not advertise custom `x-mcp-header` parameters without an actual routing requirement.
 
-JWT validation requires the expected issuer and MCP resource audience, including when the signature is valid. DCR remains available for existing clients with registered redirect URIs and PKCE. Client ID Metadata Documents (CIMD) are the modern migration direction, but accepting arbitrary URL-based client identifiers would require a separate, reviewed metadata-fetch and redirect-validation design plus real host compatibility tests. The server does not advertise CIMD support today. Existing issuer and audience checks remain mandatory.
+JWT validation requires the expected issuer and MCP resource audience, including when the signature is valid. DCR remains available for existing clients with registered redirect URIs and PKCE. Existing issuer and audience checks remain mandatory.
+
+The authorization server also supports Client ID Metadata Documents (CIMD) and advertises `client_id_metadata_document_supported: true`. When `/oauth/authorize` receives an `https` `client_id`, `src/remote/oauth-client-metadata.ts` handles it as follows:
+
+- The URL must use `https`, a host name (not an IP literal), the default port and a path, with no credentials or fragment.
+- The document is fetched only from public addresses. Every resolved address is checked against private, loopback, link-local and reserved ranges, and the connection is pinned to the checked address to prevent DNS rebinding.
+- Redirects are not followed. The response must be JSON, at most 10 KiB, and arrive within 5 seconds.
+- The document's `client_id` must equal the URL exactly. It must include `client_name` and 1 to 20 `https` or loopback `redirect_uris`. Only public clients (`token_endpoint_auth_method: none`) are accepted.
+- The validated client is stored in the normal client registry, so codes, refresh tokens and AI connections work unchanged.
+- The cache follows `Cache-Control`, clamped to 5 minutes to 24 hours. Once the cache expires, the document is fetched again and the stored redirect URIs are updated. A failed fetch fails closed and is audited with the client host only.
+- The consent screen shows the client name and the host that published its identity. It also warns when sign-in returns to a loopback address.
 
 The SDK supports W3C trace context for modern requests. Existing OpenTelemetry is opt-in via configured OTLP export; end-to-end tracing across the hosted control plane and outbound agent is not established by protocol negotiation alone. Do not attach bearer tokens, command arguments, file contents or policy material to tracing metadata. No new exporter, custom headers, Tasks, Skills or interactive elicitation are enabled by this compatibility change.
 
