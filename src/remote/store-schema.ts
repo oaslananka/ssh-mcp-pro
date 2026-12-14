@@ -186,6 +186,12 @@ export function migrateRemoteStoreSchema(db: DatabaseSync): void {
       "ALTER TABLE oauth_connections ADD COLUMN device_grant_revision INTEGER NOT NULL DEFAULT 0 CHECK(device_grant_revision >= 0)",
     );
   }
+  // 1 = every current and future device of the account, instead of explicit rows.
+  if (!connectionColumns.includes("all_devices")) {
+    db.exec(
+      "ALTER TABLE oauth_connections ADD COLUMN all_devices INTEGER NOT NULL DEFAULT 0 CHECK(all_devices IN (0, 1))",
+    );
+  }
   migrateShellToolSetting(db);
 }
 

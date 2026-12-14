@@ -4,12 +4,39 @@ Each OAuth authorization creates its own AI connection. An owner can decide whic
 enrolled devices that connection can see and use through the SSH MCP Pro cloud
 control plane, without disabling the device for other AI connections.
 
+## Choices when you connect an AI app
+
+The authorization page asks two questions before you sign in:
+
+- **Devices:** **All my current devices** (default) shares the devices in your
+  signed-in account at authorization. New devices remain private.
+  **Current and future devices** explicitly includes later enrollments.
+  **Choose devices later** shares none until you select them under **AI clients**.
+  Existing all-devices grants are unchanged.
+- **Access level:** **Read-only inspection** is the default, limited to requested
+  host, device, status, log and file read permissions. **Full access** grants
+  every permission the app requested only when explicitly selected. If the app
+  requests only elevated permissions, the user must explicitly approve them
+  or leave without connecting. No unrequested permissions are added.
+
+Each device's permission profile still limits what any AI can do on it: full
+access cannot exceed a device set to **Read-only**. Browser control is shown as
+an optional choice but is not available yet. Desktop control stays a per-device
+opt-in under **Devices**.
+
+Connecting the same app twice, for example from a web and a desktop client,
+creates two independent connections. **AI clients** sorts by display name and
+shows shared registration counts only for an identical client ID. A display
+name alone does not establish app identity or shared permissions. Choose the
+current-device option on each connection to avoid selecting every device.
+
 ## Configure device access
 
 1. Sign in to the web workspace and open **AI clients**.
-2. Under the authorized connection, select the enrolled devices it may access.
-   Online and offline devices can both be selected. A newly added device is not
-   shared with any existing AI connection automatically.
+2. Under the authorized connection, select **All my devices** or the enrolled
+   devices it may access. Online and offline devices can both be selected. A
+   newly added device is shared automatically only with connections set to
+   **All my devices**.
 3. Select **Save device access**. Once saved, new tool requests use these
    permissions immediately. The **Devices** page displays an inverse summary
    of which AI connections have explicit access.
@@ -18,9 +45,15 @@ control plane, without disabling the device for other AI connections.
    **Revoke device** and **Remove device** under **Devices** are global actions,
    and should not be used merely to disconnect one AI.
 
-New authorizations start with no shared devices. An AI connected without a
-selected device receives an empty device list. A missing or denied device
-cannot be accessed by guessing its ID or alias.
+An authorization made with **Choose devices later**, or from an older
+authorization page without the device choice, starts with no shared devices.
+An AI connected without a selected device receives an empty device list. A
+missing or denied device cannot be accessed by guessing its ID or alias.
+
+Older unbound credentials retain the existing compatibility behavior until
+you save device access in **AI clients**. The dashboard explains that this
+ends legacy access and asks you to confirm; those clients must reconnect.
+New connection-bound grants are enforced regardless of that setting.
 
 ## Shell commands are opt-in per account
 

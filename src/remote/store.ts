@@ -2,7 +2,11 @@ import { createRequire } from "node:module";
 import { migrateRemoteStoreSchema } from "./store-schema.js";
 import { prepareRemoteStoreFile } from "./store-file-permissions.js";
 import { RemoteAccountStore } from "./store-accounts.js";
-import { RemoteOAuthStore } from "./store-oauth.js";
+import {
+  RemoteOAuthStore,
+  type OAuthConnectionSummary,
+  type OAuthClientSummary,
+} from "./store-oauth.js";
 import { parseJson, rowString, optionalRowString, tokenUseConflict } from "./store-row-values.js";
 import {
   type ActionRecord,
@@ -221,8 +225,13 @@ export class RemoteStore {
   }
 
   /** Authorization identity is connection-specific, not the shared OAuth registration. */
-  createOAuthConnection(userId: string, clientId: string, now: string): string {
-    return this.oauth.createOAuthConnection(userId, clientId, now);
+  createOAuthConnection(
+    userId: string,
+    clientId: string,
+    now: string,
+    selection: boolean | "current" = false,
+  ): string {
+    return this.oauth.createOAuthConnection(userId, clientId, now, selection);
   }
 
   getOAuthConnection(
@@ -252,11 +261,11 @@ export class RemoteStore {
     return this.oauth.getDeviceGrantRevision(userId, connectionId, agentId);
   }
 
-  /** Atomic account-owned update. First selection also ends acceptance of unbound legacy tokens. */
+  /** Atomic account-owned update; "all" includes future devices. Ends unbound legacy tokens. */
   setOAuthConnectionDevices(
     userId: string,
     connectionId: string,
-    agentIds: string[],
+    agentIds: string[] | "all",
     now: string,
   ): void {
     this.oauth.setOAuthConnectionDevices(userId, connectionId, agentIds, now);
@@ -270,32 +279,12 @@ export class RemoteStore {
     return this.oauth.removeRevokedOAuthConnection(userId, connectionId);
   }
 
-  listUserOAuthConnections(userId: string): Array<{
-    id: string;
-    clientId: string;
-    clientName: string;
-    status: string;
-    createdAt: string;
-    deviceIds: string[];
-    redirectHosts: string[];
-  }> {
+  listUserOAuthConnections(userId: string): OAuthConnectionSummary[] {
     return this.oauth.listUserOAuthConnections(userId);
   }
 
   /** List only OAuth clients granted by this specific dashboard account. */
-  listUserOAuthClients(
-    userId: string,
-    now: string,
-  ): Array<{
-    clientId: string;
-    clientName: string;
-    redirectHosts: string[];
-    registeredAt: string;
-    lastTokenAt: string;
-    activeGrants: number;
-    canRemove: boolean;
-    scopes: string[];
-  }> {
+  listUserOAuthClients(userId: string, now: string): OAuthClientSummary[] {
     return this.oauth.listUserOAuthClients(userId, now);
   }
 

@@ -1,8 +1,36 @@
 import type { DatabaseSync } from "node:sqlite";
-import { randomUUID } from "node:crypto";
 import type { OAuthAuthorizationCode, OAuthRefreshTokenRecord, OAuthClient } from "./types.js";
 import { parseJson, rowString, optionalRowString, tokenUseConflict } from "./store-row-values.js";
-import { readOAuthDeviceGrantRevision } from "./store-oauth-browser-revision.js";
+import {
+  completeOAuthDeviceGrantChange,
+  createOAuthDeviceConnection,
+  isOAuthConnectionAllDevices,
+  isOAuthDeviceGranted,
+  listOAuthGrantedDevices,
+  readOAuthDeviceGrantRevision,
+} from "./store-oauth-device-grants.js";
+
+export interface OAuthConnectionSummary {
+  id: string;
+  clientId: string;
+  clientName: string;
+  status: string;
+  createdAt: string;
+  deviceIds: string[];
+  allDevices: boolean;
+  redirectHosts: string[];
+}
+
+export interface OAuthClientSummary {
+  clientId: string;
+  clientName: string;
+  redirectHosts: string[];
+  registeredAt: string;
+  lastTokenAt: string;
+  activeGrants: number;
+  canRemove: boolean;
+  scopes: string[];
+}
 
 export class RemoteOAuthStore {
   constructor(private readonly db: DatabaseSync) {}
@@ -51,15 +79,13 @@ export class RemoteOAuthStore {
   }
 
   /** Authorization identity is connection-specific, not the shared OAuth registration. */
-  createOAuthConnection(userId: string, clientId: string, now: string): string {
-    const connectionId = "con_" + randomUUID().replaceAll("-", "");
-    this.db
-      .prepare(
-        "INSERT INTO oauth_connections (id, user_id, client_id, status, created_at) " +
-          "VALUES (?, ?, ?, 'active', ?)",
-      )
-      .run(connectionId, userId, clientId, now);
-    return connectionId;
+  createOAuthConnection(
+    userId: string,
+    clientId: string,
+    now: string,
+    selection: boolean | "current" = false,
+  ): string {
+    return createOAuthDeviceConnection(this.db, userId, clientId, now, selection);
   }
 
   getOAuthConnection(
@@ -78,29 +104,11 @@ export class RemoteOAuthStore {
   }
 
   listGrantedDevices(userId: string, connectionId: string): string[] {
-    return (
-      this.db
-        .prepare(
-          "SELECT d.agent_id AS id FROM oauth_connection_devices d " +
-            "JOIN oauth_connections c ON c.id = d.connection_id " +
-            "JOIN agents a ON a.id = d.agent_id " +
-            "WHERE c.user_id = ? AND c.id = ? AND c.status = 'active' " +
-            "AND a.user_id = ? AND a.status <> 'revoked' ORDER BY d.agent_id",
-        )
-        .all(userId, connectionId, userId) as Array<{ id: string }>
-    ).map((row) => row.id);
+    return listOAuthGrantedDevices(this.db, userId, connectionId);
   }
 
   isDeviceGranted(userId: string, connectionId: string, agentId: string): boolean {
-    return !!this.db
-      .prepare(
-        "SELECT 1 FROM oauth_connection_devices d " +
-          "JOIN oauth_connections c ON c.id = d.connection_id " +
-          "JOIN agents a ON a.id = d.agent_id " +
-          "WHERE c.user_id = ? AND c.id = ? AND c.status = 'active' " +
-          "AND d.agent_id = ? AND a.user_id = ? AND a.status <> 'revoked'",
-      )
-      .get(userId, connectionId, agentId, userId);
+    return isOAuthDeviceGranted(this.db, userId, connectionId, agentId);
   }
 
   /** Current selection generation, only for a currently granted device. */
@@ -116,9 +124,13 @@ export class RemoteOAuthStore {
   setOAuthConnectionDevices(
     userId: string,
     connectionId: string,
-    agentIds: string[],
+    agentIds: string[] | "all",
     now: string,
   ): void {
+    if (agentIds === "all") {
+      this.setOAuthConnectionAllDevices(userId, connectionId, now);
+      return;
+    }
     if (
       agentIds.length > 100 ||
       new Set(agentIds).size !== agentIds.length ||
@@ -150,31 +162,32 @@ export class RemoteOAuthStore {
         "INSERT INTO oauth_connection_devices (connection_id, agent_id) VALUES (?, ?)",
       );
       for (const agentId of agentIds) insert.run(connectionId, agentId);
-      // Every explicit replacement invalidates earlier browser authority snapshots.
-      // Increment inside the same transaction, including empty or unchanged selections.
-      const updated = this.db
-        .prepare(
-          "UPDATE oauth_connections SET device_grant_revision = device_grant_revision + 1 " +
-            "WHERE id = ? AND user_id = ? AND status = 'active' AND device_grant_revision < 9007199254740991",
-        )
+      // An explicit selection replaces an all-devices grant.
+      this.db
+        .prepare("UPDATE oauth_connections SET all_devices = 0 WHERE id = ? AND user_id = ?")
         .run(connectionId, userId);
-      if (Number(updated.changes) !== 1) throw new Error("Device grant revision could not advance");
+      completeOAuthDeviceGrantChange(this.db, userId, connectionId, now);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  /** Grant every current and future device of the account to one connection. */
+  setOAuthConnectionAllDevices(userId: string, connectionId: string, now: string): void {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      if (this.getOAuthConnection(userId, connectionId)?.status !== "active") {
+        throw new Error("AI connection is not available");
+      }
       this.db
-        .prepare("INSERT OR IGNORE INTO oauth_visibility_users (user_id, enabled_at) VALUES (?, ?)")
-        .run(userId, now);
-      // Once strict visibility is enabled, unbound legacy credentials must reauthorize.
+        .prepare("DELETE FROM oauth_connection_devices WHERE connection_id = ?")
+        .run(connectionId);
       this.db
-        .prepare(
-          "UPDATE oauth_refresh_tokens SET revoked_at = ? " +
-            "WHERE user_id = ? AND connection_id IS NULL AND revoked_at IS NULL",
-        )
-        .run(now, userId);
-      this.db
-        .prepare(
-          "UPDATE oauth_authorization_codes SET used_at = ? " +
-            "WHERE user_id = ? AND connection_id IS NULL AND used_at IS NULL",
-        )
-        .run(now, userId);
+        .prepare("UPDATE oauth_connections SET all_devices = 1 WHERE id = ? AND user_id = ?")
+        .run(connectionId, userId);
+      completeOAuthDeviceGrantChange(this.db, userId, connectionId, now);
       this.db.exec("COMMIT");
     } catch (error) {
       this.db.exec("ROLLBACK");
@@ -226,15 +239,7 @@ export class RemoteOAuthStore {
     }
   }
 
-  listUserOAuthConnections(userId: string): Array<{
-    id: string;
-    clientId: string;
-    clientName: string;
-    status: string;
-    createdAt: string;
-    deviceIds: string[];
-    redirectHosts: string[];
-  }> {
+  listUserOAuthConnections(userId: string): OAuthConnectionSummary[] {
     const records = this.db
       .prepare(
         "SELECT c.id, c.client_id AS clientId, c.status, c.created_at AS createdAt, " +
@@ -257,6 +262,7 @@ export class RemoteOAuthStore {
       status: record.status,
       createdAt: record.createdAt,
       deviceIds: this.listGrantedDevices(userId, record.id),
+      allDevices: isOAuthConnectionAllDevices(this.db, userId, record.id),
       redirectHosts: [
         ...new Set(
           parseJson<string[]>(record.redirectUris).flatMap((uri) => {
@@ -318,19 +324,7 @@ export class RemoteOAuthStore {
   }
 
   /** List only OAuth clients granted by this specific dashboard account. */
-  listUserOAuthClients(
-    userId: string,
-    now: string,
-  ): Array<{
-    clientId: string;
-    clientName: string;
-    redirectHosts: string[];
-    registeredAt: string;
-    lastTokenAt: string;
-    activeGrants: number;
-    canRemove: boolean;
-    scopes: string[];
-  }> {
+  listUserOAuthClients(userId: string, now: string): OAuthClientSummary[] {
     const rows = this.db
       .prepare(
         "SELECT c.client_id AS clientId, c.client_name AS clientName, " +

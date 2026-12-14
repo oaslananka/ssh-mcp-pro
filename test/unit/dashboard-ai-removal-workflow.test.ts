@@ -5,6 +5,7 @@ import { DASHBOARD_AI_CLIENT_SCRIPT } from "../../src/remote/web-dashboard-ai-cl
 import { DASHBOARD_AI_REMOVAL_SCRIPT } from "../../src/remote/web-dashboard-ai-removal-script.js";
 const active = {
   id: "con_active",
+  clientId: "client_fixture",
   clientName: "Connected AI",
   status: "active",
   deviceIds: ["agt_fixture"],
@@ -74,12 +75,29 @@ describe("AI connection removal in the dashboard", () => {
     expect(page).toContain("Disconnected connections (1)");
     expect(page).toContain("Old &lt;AI&gt;");
     expect(page).toContain("Redirect hosts (2)");
-    expect(page.split('type="checkbox"')).toHaveLength(2);
+    // One "All my devices" choice plus one device choice for the active connection.
+    expect(page.split('type="checkbox"')).toHaveLength(3);
+    expect(page).toContain("All my devices");
     expect(page.split("Fixture PC")).toHaveLength(2);
     expect(page).toContain('data-connection-id="con_revoked"');
     expect(page).not.toContain('data-connection-id="con_active"');
     f.run("openAiRemoveDialog('con_active')");
     expect(f.elements.aiRemoveDialog.showModal).not.toHaveBeenCalled();
+  });
+
+  test("does not equate same-name clients with the same registration", () => {
+    const f = fixture();
+    f.context.aiConnectionsList = [
+      active,
+      { ...active, id: "con_imitation", clientId: "different_client" },
+    ];
+    expect(f.run<string>("renderAiConnectionCards()")).not.toContain(
+      "connections using this registration",
+    );
+    f.context.aiConnectionsList.push({ ...active, id: "con_second" });
+    expect(
+      f.run<string>("renderAiConnectionCards()").match(/2 connections using this registration/gu),
+    ).toHaveLength(2);
   });
 
   test("cancels safely and removes the exact revoked connection after a confirmed response", async () => {

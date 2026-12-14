@@ -1,5 +1,7 @@
 export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards() {
-      const active = aiConnectionsList.filter(connection => connection.status === 'active');
+      // Sort labels for discovery, but never equate self-reported names with identity.
+      const active = aiConnectionsList.filter(connection => connection.status === 'active')
+        .sort((a, b) => a.clientName.localeCompare(b.clientName));
       const disconnected = aiConnectionsList.filter(connection => connection.status === 'revoked');
       const cards = active.length
         ? '<section class="ai-connection-grid" aria-label="Active AI connections">' +
@@ -21,12 +23,22 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
     function renderActiveAiConnection(connection) {
       const i = aiConnectionsList.indexOf(connection);
       const selected = new Set(connection.deviceIds || []);
+      const allDevices = connection.allDevices === true;
+      const sameRegistration = typeof connection.clientId === 'string' && connection.clientId.length > 0
+        ? aiConnectionsList.filter(other => other.status === 'active' &&
+          other.clientId === connection.clientId).length : 0;
+      const allChoiceId = 'ai-connection-' + i + '-all';
+      const allChoice = devicesError ? '' : '<label class="ai-device-choice ai-device-all" for="' + allChoiceId + '">' +
+        '<input id="' + allChoiceId + '" type="checkbox" data-ai-all="' + i + '" ' + (allDevices ? 'checked ' : '') +
+        'onchange="toggleAiAllDevices(' + i + ', this.checked)">' +
+        '<span><strong>All my devices</strong><small>Includes devices you add later</small></span></label>';
       const choices = devicesError ? '<p role="alert">Devices unavailable. Refresh to retry.</p>' :
         devicesList.filter(device => device.status !== 'revoked').map(device => {
           const choiceId = 'ai-connection-' + i + '-' + device.id;
           return '<label class="ai-device-choice" for="' + escapeHtml(choiceId) + '">' +
             '<input id="' + escapeHtml(choiceId) + '" type="checkbox" data-ai-index="' + i +
-            '" value="' + escapeHtml(device.id) + '" ' + (selected.has(device.id) ? 'checked ' : '') + '>' +
+            '" value="' + escapeHtml(device.id) + '" ' + (selected.has(device.id) ? 'checked ' : '') +
+            (allDevices ? 'disabled ' : '') + '>' +
             '<span><strong>' + escapeHtml(device.alias) + '</strong><small>' +
             (device.isLiveConnected ? 'Online' : 'Offline') + ' · ' +
             escapeHtml(device.profile || 'Device') + '</small></span></label>';
@@ -35,9 +47,10 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
         escapeHtml(connection.clientName) + '</h3>' + renderAiHosts(connection) +
         '</div><span class="status-pill online">Connected</span></div>' +
         '<p class="ai-connection-id">Connection ' + escapeHtml(connection.id.slice(-8)) +
-        ' · ' + selected.size + ' device(s) allowed</p>' +
-        '<fieldset class="ai-device-fieldset"><legend>Devices this AI can access</legend>' +
-        (choices || '<p>No devices available. Connect a device first.</p>') + '</fieldset>' +
+        ' · ' + (allDevices ? 'All devices allowed' : selected.size + ' device(s) allowed') +
+        (sameRegistration > 1 ? ' · ' + sameRegistration + ' connections using this registration' : '') + '</p>' +
+        '<fieldset class="ai-device-fieldset"><legend>Devices this AI can access</legend>' + allChoice +
+        (choices || (allDevices ? '' : '<p>No devices available. Connect a device first.</p>')) + '</fieldset>' +
         '<div class="ai-client-actions"><button class="btn btn-primary btn-sm" type="button" ' +
         'onclick="saveAiConnectionDevices(' + i + ')"' + (devicesError ? ' disabled' : '') +
         '>Save device access</button><button class="btn btn-outline btn-sm" type="button" ' +
@@ -57,9 +70,14 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
         '</details>';
     }
 
+    function toggleAiAllDevices(i, checked) {
+      document.querySelectorAll('[data-ai-index="' + i + '"]').forEach(input => { input.disabled = checked; });
+    }
+
     async function saveAiConnectionDevices(i) {
       const connection = aiConnectionsList[i];
       if (!connection || connection.status !== 'active' || devicesError) return;
+      const allDevices = document.querySelector('[data-ai-all="' + i + '"]')?.checked === true;
       const deviceIds = [...document.querySelectorAll('[data-ai-index="' + i + '"]:checked')]
         .map(input => input.value);
       if (!strictVisibilityEnabled &&
@@ -69,7 +87,7 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
           encodeURIComponent(connection.id) + '/devices', {
           method: 'PUT', headers: {
             'Content-Type': 'application/json', 'X-SSH-MCP-Dashboard': '1'
-          }, body: JSON.stringify({ deviceIds })
+          }, body: JSON.stringify(allDevices ? { allDevices: true } : { deviceIds })
         });
         if (!response.ok) throw new Error('Update not confirmed');
         aiClientNotice = 'Device access saved. New AI requests follow these permissions immediately.';

@@ -299,9 +299,11 @@ tool does not elevate shell permissions or bypass the local device policy.
 
 ## Sharing a device with an AI connection
 
-After authorizing an AI app, open **AI clients** in the browser workspace,
-select the devices for that individual OAuth connection, and select
-**Save device access**. Newly enrolled devices are not shared automatically.
+When you authorize an AI app, **All my devices** is selected by default and
+also covers devices you enroll later. To limit a connection, open **AI
+clients** in the browser workspace, select the devices for that individual
+OAuth connection, and select **Save device access**. Newly enrolled devices are
+shared automatically only with connections set to **All my devices**.
 To stop a single AI's access, use **Disconnect this AI** instead of globally
 revoking the device.
 

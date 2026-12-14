@@ -7,6 +7,11 @@ import {
 } from "../../src/remote/scopes.js";
 import { PUBLIC_REMOTE_SCOPES } from "../../src/remote/types.js";
 import { scopeList } from "../../src/remote/http-util.js";
+import {
+  readOnlyConsentScope,
+  resolveConsentScope,
+  reviewerConsentScope,
+} from "../../src/remote/oauth-consent-scopes.js";
 
 describe("remote scope helpers", () => {
   test("parses only supported OAuth scopes", () => {
@@ -49,5 +54,45 @@ describe("remote scope helpers", () => {
     expect(hasCapability(capabilities, "agent.admin")).toBe(true);
     expect(hasCapability(capabilities, "sudo.exec")).toBe(false);
     expect(allRemoteScopes()).toContain("hosts:read");
+  });
+});
+
+describe("consent device choice", () => {
+  test("defaults older forms to no devices and rejects unknown values", async () => {
+    const { resolveConsentDevices } = await import("../../src/remote/oauth-consent-scopes.js");
+    expect(resolveConsentDevices(undefined)).toBe("later");
+    expect(resolveConsentDevices("later")).toBe("later");
+    expect(resolveConsentDevices("all")).toBe("all");
+    expect(resolveConsentDevices("current")).toBe("current");
+    expect(() => resolveConsentDevices("everything")).toThrow("Invalid device choice");
+  });
+});
+
+describe("default connection access is read-only", () => {
+  test("keeps requested read permissions, without adding permissions", () => {
+    expect(resolveConsentScope("files:read logs:read shell:exec", undefined)).toBe(
+      "logs:read files:read",
+    );
+    expect(resolveConsentScope("files:read", undefined)).toBe("files:read");
+    expect(resolveConsentScope("hosts:read", "read_only")).toBe("hosts:read");
+    expect(readOnlyConsentScope("hosts:read")).toBe("hosts:read");
+    expect(reviewerConsentScope("hosts:read files:read logs:read")).toBe("hosts:read");
+  });
+
+  test.each([
+    "files:write",
+    "shell:exec",
+    "sudo:exec",
+    "desktop:view",
+    "desktop:control",
+    "agents:admin",
+  ])("requires explicit elevated consent for %s", (scope) => {
+    expect(() => resolveConsentScope(scope, undefined)).toThrow(
+      "Read-only consent is not available",
+    );
+    expect(() => resolveConsentScope(scope, "read_only")).toThrow(
+      "Read-only consent is not available",
+    );
+    expect(resolveConsentScope(scope, "requested")).toBe(scope);
   });
 });
