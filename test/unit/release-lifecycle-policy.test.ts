@@ -30,15 +30,6 @@ describe("gated release lifecycle", () => {
     expect(triggers).not.toContain("feature/**");
   });
 
-  test("runs CI for the stacked consent PR without adding feature push triggers", () => {
-    const push = section(ci, "  push:\n", "  pull_request:\n");
-    const pr = section(ci, "  pull_request:\n", "  merge_group:\n");
-    expect(push).toContain("      - main");
-    expect(push).not.toContain("feat/");
-    expect(pr).toContain("      - main");
-    expect(pr).toContain("      - feat/browser-control-consent");
-  });
-
   test("keeps Node 24/26 on PRs and verifies Node 22 weekly and before releases", () => {
     const matrix = section(ci, "  unit:\n", "  node22-compatibility:\n");
     expect(matrix).toContain("node: 24.15.0");

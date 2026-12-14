@@ -17,15 +17,14 @@ export function reviewerConsentScope(requested: string): string | undefined {
   return reviewerScopes.length > 0 ? reviewerScopes.join(" ") : undefined;
 }
 
-export function resolveConsentScope(requested: string, mode: string | undefined): string {
-  const grantMode = mode ?? "read_only";
-  if (grantMode === "read_only") {
+export function resolveConsentScope(requested: string, mode = "read_only"): string {
+  if (mode === "read_only") {
     const narrowed = readOnlyConsentScope(requested);
     if (!narrowed) {
       throw safeError("INVALID_SCOPE", "Read-only consent is not available", 400);
     }
     return narrowed;
-  } else if (grantMode !== "requested") {
+  } else if (mode !== "requested") {
     throw safeError("INVALID_SCOPE", "Invalid access level", 400);
   }
   return scopeList(requested).join(" ");
