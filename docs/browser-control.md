@@ -1,6 +1,6 @@
 # Browser control (design draft)
 
-> **Not released:** a real same-user agent/native host transport and separate Chrome/Firefox **status-only** extension builds now exist. The only native messages report connectivity or pause state, always with `available: false`. A private Linux user-scoped registration command has been tested in an isolated home directory, and the status add-on was installed temporarily in a disposable Firefox profile through standard WebDriver. An installed browser-to-native-host roundtrip is still unverified; Windows host registration and production browser adapters are not implemented. **No page access, authenticated OAuth connection binding, remote signed dispatch or browser sharing is enabled.** The consent preview is separate, browser MCP operations and public browser scopes remain disabled, and official store publication is deferred.
+> **Not released:** a real same-user agent/native host transport and separate Chrome/Firefox **status-only** extension builds now exist. The only native messages report connectivity or pause state, always with `available: false`. A private Linux user-scoped registration command has been tested in an isolated home directory, the status add-on was installed temporarily in a disposable Firefox profile, and a **real Chromium status-only roundtrip** was accepted on Windows through the installed extension, a temporary native host executable and the local agent socket. Permanent Windows host registration and browser read/control adapters are not implemented; Firefox's native roundtrip is still unverified. **No page access, authenticated OAuth connection binding, remote signed dispatch or browser sharing is enabled.** The consent preview is separate, browser MCP operations and public browser scopes remain disabled, and official store publication is deferred.
 
 Browser control lets an AI connection read and use web pages in a connected
 computer's own browser (Chrome, Edge, Chromium, Brave or Firefox) through a
@@ -184,9 +184,17 @@ A **Linux-only, per-user development registration** is also provided:
 ```sh
 pnpm browser:status-host chromium --check
 pnpm browser:status-host chromium --install
-# Or explicitly, for Firefox:
+# Alternatives for different development browsers:
+pnpm browser:status-host chrome-for-testing --install
+pnpm browser:status-host chrome --install
 pnpm browser:status-host firefox --install
 ```
+
+These targets use separate, browser-defined configuration directories:
+`~/.config/chromium/NativeMessagingHosts`,
+`~/.config/google-chrome-for-testing/NativeMessagingHosts`,
+`~/.config/google-chrome/NativeMessagingHosts`, and
+`~/.mozilla/native-messaging-hosts`, respectively.
 
 The `--check` command makes no changes; `--install` writes only an
 owner-controlled launcher and an exact-ID host manifest under the invoking
@@ -196,12 +204,29 @@ directory passed both Chrome and Firefox registration tests, including
 repeat installation, private file modes and conflict rejection. The status
 add-on was also installed successfully in a separate disposable Firefox
 Snap-approved profile with exact add-on ID and `nativeMessaging` permission.
-This is extension **installation only**, not a proven native messaging
-handshake: native-host discovery by a real installed browser is **not yet
-verified**. Some sandboxed
-Firefox distributions may require their own supported native messaging
-portal. Do not bypass browser restrictions. Windows status host registration
-requires a reviewed executable installer and is not available here.
+Firefox acceptance so far is **extension installation only**, not a
+proven native messaging handshake. Some sandboxed Firefox distributions
+may require their own supported native messaging portal. Do not bypass
+browser restrictions.
+
+**Windows Chromium status-only acceptance (2026-12-14):** An isolated
+Chromium for Testing instance with a disposable profile loaded the
+development MV3 extension and its real service worker. The popup opened,
+and clicking **Check local agent** exercised the entire chain:
+extension → registered temporary native host executable → Node.js host →
+owner-only local agent named pipe → extension. The popup reported
+`Local agent reachable. Browser access is not enabled.`, and the
+status-only test exited successfully. The test used a disposable .NET host
+launcher and a new, exact-ID `HKCU\Software\Chromium\NativeMessagingHosts`
+registration only for the duration of the test; before registration it
+verified that the key did not exist, and after completion it verified
+that the key and temporary browser profile, local agent metadata and
+launcher were removed. No public debugging port, production browser
+profile, web page data or browser automation privileges were used.
+This validates the **transport** only; it does **not** constitute a
+shipped Windows native-host installer or enable any browser read/control
+operation. Formal repeatable installed-browser release acceptance is
+still required.
 
 The device agent creates the local bridge only after a verified signed ready
 proof **and** an enabled canonical site-scoped browser policy **and** local
@@ -212,7 +237,7 @@ This is a connectivity diagnostic, not a way to activate browser access.
 
 ## Install the local preview
 
-The only currently buildable extension is the disconnected, permissionless preview. From the repository root:
+The separate consent preview remains permissionless and disconnected. Build it from the repository root:
 
 ```sh
 pnpm run build

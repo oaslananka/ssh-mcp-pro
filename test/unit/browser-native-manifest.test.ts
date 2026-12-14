@@ -43,20 +43,31 @@ describe("native messaging manifest scope", () => {
     const home = "/tmp/status-home";
     const node = "/usr/local/bin/node";
     const host = "/opt/ssh-mcp-pro/dist/browser-native-bin.js";
-    const chrome = planLinuxBrowserStatusRegistration("chromium", home, node, host);
+    const chromium = planLinuxBrowserStatusRegistration("chromium", home, node, host);
+    const chrome = planLinuxBrowserStatusRegistration("chrome", home, node, host);
+    const testing = planLinuxBrowserStatusRegistration("chrome-for-testing", home, node, host);
     const firefox = planLinuxBrowserStatusRegistration("firefox", home, node, host);
     expect(chrome.launcher).toBe(firefox.launcher);
+    expect(chromium.launcher).toBe(chrome.launcher);
+    expect(testing.launcher).toBe(chrome.launcher);
     expect(chrome.launcher).toContain("/.local/share/ssh-mcp-pro/status-host/host.sh");
+    expect(chromium.manifestFile).toContain("/.config/chromium/NativeMessagingHosts/");
     expect(chrome.manifestFile).toContain("/.config/google-chrome/NativeMessagingHosts/");
+    expect(testing.manifestFile).toContain(
+      "/.config/google-chrome-for-testing/NativeMessagingHosts/",
+    );
     expect(firefox.manifestFile).toContain("/.mozilla/native-messaging-hosts/");
     expect(chrome.wrapper).toContain(
       "exec '/usr/local/bin/node' '/opt/ssh-mcp-pro/dist/browser-native-bin.js'",
     );
     expect(chrome.wrapper).toContain('"$@"');
     expect(chrome.wrapper.endsWith("\n")).toBe(true);
-    expect(JSON.parse(chrome.manifest).allowed_origins).toEqual([
-      "chrome-extension://" + BROWSER_CHROMIUM_DEV_EXTENSION_ID + "/",
-    ]);
+    for (const plan of [chromium, chrome, testing]) {
+      expect(JSON.parse(plan.manifest).allowed_origins).toEqual([
+        "chrome-extension://" + BROWSER_CHROMIUM_DEV_EXTENSION_ID + "/",
+      ]);
+      expect(JSON.parse(plan.manifest).allowed_extensions).toBeUndefined();
+    }
     expect(JSON.parse(firefox.manifest).allowed_extensions).toEqual([BROWSER_FIREFOX_EXTENSION_ID]);
   });
 

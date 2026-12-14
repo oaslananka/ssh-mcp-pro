@@ -67,22 +67,54 @@ export function makeStatusManifest(engine, version, publicKeyBase64) {
   };
 }
 
-function requireOrdinaryDirectory(path) {
-  const stat = lstatSync(path);
-  if (!stat.isDirectory() || stat.isSymbolicLink())
+function requireOrdinaryDirectory(stat) {
+  if (!stat.isDirectory() || stat.isSymbolicLink()) {
     throw new Error("Unsafe status build directory");
+  }
 }
 
-function verifyBuildDirectory(path) {
-  requireOrdinaryDirectory(path);
+/**
+ * Validate the entire fixed output set before writing any file. Every file
+ * path is a repository-owned literal, not an extension-supplied filename.
+ */
+function verifyBuildDirectory() {
+  requireOrdinaryDirectory(lstatSync("."));
   const allowed = new Set([...sourceFiles, "manifest.json"]);
-  for (const item of readdirSync(path, { withFileTypes: true })) {
+  for (const item of readdirSync(".", { withFileTypes: true })) {
     if (!allowed.has(item.name) || !item.isFile() || item.isSymbolicLink()) {
       throw new Error("Unexpected status build output");
     }
-    const stat = lstatSync(resolve(path, item.name));
-    if (!stat.isFile() || stat.nlink !== 1) throw new Error("Unsafe existing status output");
   }
+  const existing = [
+    lstatSync("status.html", { throwIfNoEntry: false }),
+    lstatSync("status.css", { throwIfNoEntry: false }),
+    lstatSync("status-popup.js", { throwIfNoEntry: false }),
+    lstatSync("status-background.js", { throwIfNoEntry: false }),
+    lstatSync("manifest.json", { throwIfNoEntry: false }),
+  ];
+  for (const stat of existing) {
+    if (stat && (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1)) {
+      throw new Error("Unsafe existing status output");
+    }
+  }
+}
+
+function readStatusAssets() {
+  return {
+    html: readFileSync("apps/browser-extension/status.html", "utf8"),
+    css: readFileSync("apps/browser-extension/status.css", "utf8"),
+    popup: readFileSync("apps/browser-extension/status-popup.js", "utf8"),
+    background: readFileSync("apps/browser-extension/status-background.js", "utf8"),
+  };
+}
+
+function writeStatusAssets(assets, manifest) {
+  verifyBuildDirectory();
+  writeFileSync("status.html", assets.html, "utf8");
+  writeFileSync("status.css", assets.css, "utf8");
+  writeFileSync("status-popup.js", assets.popup, "utf8");
+  writeFileSync("status-background.js", assets.background, "utf8");
+  writeFileSync("manifest.json", JSON.stringify(manifest, null, 2) + "\n", "utf8");
 }
 
 function buildStatus() {
@@ -91,28 +123,22 @@ function buildStatus() {
     process.chdir(root);
     const version = JSON.parse(readFileSync("package.json", "utf8")).version;
     const key = readFileSync("apps/browser-extension/status-public-key.txt", "utf8").trim();
-    const files = sourceFiles.map((name) =>
-      readFileSync(resolve("apps/browser-extension", name), "utf8"),
-    );
+    const assets = readStatusAssets();
     mkdirSync("artifacts", { recursive: true });
-    requireOrdinaryDirectory("artifacts");
+    requireOrdinaryDirectory(lstatSync("artifacts"));
     mkdirSync("artifacts/browser-extension-status", { recursive: true });
-    requireOrdinaryDirectory("artifacts/browser-extension-status");
+    requireOrdinaryDirectory(lstatSync("artifacts/browser-extension-status"));
     process.chdir("artifacts/browser-extension-status");
-    for (const engine of engines) {
-      mkdirSync(engine, { recursive: true });
-      verifyBuildDirectory(engine);
-      const base = process.cwd();
-      process.chdir(engine);
-      for (const [index, filename] of sourceFiles.entries()) {
-        writeFileSync(filename, files[index], "utf8");
-      }
-      writeFileSync(
-        "manifest.json",
-        JSON.stringify(makeStatusManifest(engine, version, key), null, 2) + "\n",
-      );
-      process.chdir(base);
-    }
+    mkdirSync("chromium", { recursive: true });
+    requireOrdinaryDirectory(lstatSync("chromium"));
+    mkdirSync("firefox", { recursive: true });
+    requireOrdinaryDirectory(lstatSync("firefox"));
+    const output = process.cwd();
+    process.chdir("chromium");
+    writeStatusAssets(assets, makeStatusManifest("chromium", version, key));
+    process.chdir(output);
+    process.chdir("firefox");
+    writeStatusAssets(assets, makeStatusManifest("firefox", version, key));
   } finally {
     process.chdir(previous);
   }

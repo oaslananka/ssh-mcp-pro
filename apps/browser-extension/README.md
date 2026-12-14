@@ -26,18 +26,32 @@ access is disabled.
 
 For Linux test installations only, `pnpm browser:status-host chromium --check`
 prints the planned per-user native host location without modifying it.
-`pnpm browser:status-host chromium --install` or
-`pnpm browser:status-host firefox --install` registers the exact development
-extension identity with the status-only local host. Conflicting registrations
+`pnpm browser:status-host chromium --install` (Chromium),
+`pnpm browser:status-host chrome-for-testing --install` (Chrome for Testing),
+`pnpm browser:status-host chrome --install` (Google Chrome), or
+`pnpm browser:status-host firefox --install` (Firefox) registers the exact
+development extension identity with the status-only local host. Conflicting registrations
 are not replaced. No system-wide paths or actual user browser profiles were
 modified during the disposable registration test. On 2026-12-14 the
 status-only Firefox package also successfully installed as a temporary
 add-on in an isolated Firefox Snap-approved WebDriver profile. The add-on
 ID matched `browser-control@ssh-mcp-pro` with only `nativeMessaging`
-permission. The native host was not registered in that test profile;
+permission. The native host was not registered in that Firefox test profile;
 the installed add-on's background-to-host message exchange and popup
-interaction remain unverified. Windows status host registration has not
-been implemented. No private Firefox extension URL was navigated.
+interaction remain unverified. No private Firefox extension URL was navigated.
+
+The **Windows Chromium status test** on 2026-12-14 went further: a
+temporary browser profile loaded the real MV3 service worker, the popup
+was opened and its check button clicked, and a temporary test-only .NET
+native host passed the status handshake to the actual private Node.js
+agent named pipe. The popup reported the local agent as reachable
+while continuing to show browser access as disabled. The temporary
+`HKCU\Software\Chromium\NativeMessagingHosts` entry did not exist
+before the test and was removed afterward, as were all temporary
+test files and the browser profile. This is **not** an installable
+Windows native-host product; persistent registration, signed device
+authority, user-approved page access and browser control remain
+unimplemented.
 
 The Chromium manifest contains only a public development key for a stable
 unpacked ID. It is not a store signing key. Neither this package nor the

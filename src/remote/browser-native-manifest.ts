@@ -37,6 +37,19 @@ function posixQuote(argument: string): string {
   return "'" + argument.replaceAll("'", "'\\''") + "'";
 }
 
+function chromiumProfileDirectory(browser: string): string {
+  switch (browser) {
+    case "chrome":
+      return "google-chrome";
+    case "chrome-for-testing":
+      return "google-chrome-for-testing";
+    case "chromium":
+      return "chromium";
+    default:
+      throw new Error("Unsupported Chromium browser");
+  }
+}
+
 /** Exact user-scoped paths; no registry/system install and no wildcard IDs. */
 export function planLinuxBrowserStatusRegistration(
   browser: string,
@@ -45,7 +58,7 @@ export function planLinuxBrowserStatusRegistration(
   hostScript: string,
 ) {
   if (
-    (browser !== "chromium" && browser !== "firefox") ||
+    !["chromium", "chrome", "chrome-for-testing", "firefox"].includes(browser) ||
     ![home, nodeExecutable, hostScript].every(
       (value) =>
         typeof value === "string" &&
@@ -57,10 +70,11 @@ export function planLinuxBrowserStatusRegistration(
   )
     throw new Error("Invalid Linux native status host input");
   const launcher = posix.join(home, ".local", "share", "ssh-mcp-pro", "status-host", "host.sh");
+  const chromiumDirectory = browser === "firefox" ? undefined : chromiumProfileDirectory(browser);
   const manifestDirectory =
-    browser === "chromium"
-      ? posix.join(home, ".config", "google-chrome", "NativeMessagingHosts")
-      : posix.join(home, ".mozilla", "native-messaging-hosts");
+    browser === "firefox"
+      ? posix.join(home, ".mozilla", "native-messaging-hosts")
+      : posix.join(home, ".config", chromiumDirectory!, "NativeMessagingHosts");
   const manifestFile = posix.join(manifestDirectory, BROWSER_NATIVE_HOST_NAME + ".json");
   const wrapper =
     "#!/bin/sh\nexec " + posixQuote(nodeExecutable) + " " + posixQuote(hostScript) + ' "$@"\n';
@@ -70,5 +84,5 @@ export function planLinuxBrowserStatusRegistration(
       null,
       2,
     ) + "\n";
-  return { launcher, manifestFile, wrapper, manifest };
+  return { launcher, manifestFile, wrapper, manifest, chromiumDirectory };
 }

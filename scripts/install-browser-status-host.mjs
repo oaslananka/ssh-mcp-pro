@@ -21,7 +21,7 @@ import { fileURLToPath } from "node:url";
 import { planLinuxBrowserStatusRegistration } from "../dist/remote/browser-native-manifest.js";
 
 const project = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const modes = new Set(["chromium", "firefox"]);
+const modes = new Set(["chromium", "chrome", "chrome-for-testing", "firefox"]);
 
 function privateDirectory(parent, segment) {
   const path = join(parent, segment);
@@ -79,7 +79,7 @@ function main() {
   const args = process.argv.slice(2);
   if (args.length !== 2 || !modes.has(args[0]) || !["--check", "--install"].includes(args[1])) {
     throw new Error(
-      "Usage: node scripts/install-browser-status-host.mjs chromium|firefox --check|--install",
+      "Usage: node scripts/install-browser-status-host.mjs chromium|chrome|chrome-for-testing|firefox --check|--install",
     );
   }
   if (process.platform !== "linux" || process.getuid?.() === undefined || process.getuid() === 0)
@@ -103,13 +103,13 @@ function main() {
   const share = privateDirectory(local, "share");
   const app = privateDirectory(share, "ssh-mcp-pro");
   privateDirectory(app, "status-host");
-  if (args[0] === "chromium") {
-    const config = privateDirectory(home, ".config");
-    const google = privateDirectory(config, "google-chrome");
-    privateDirectory(google, "NativeMessagingHosts");
-  } else {
+  if (args[0] === "firefox") {
     const mozilla = privateDirectory(home, ".mozilla");
     privateDirectory(mozilla, "native-messaging-hosts");
+  } else {
+    const config = privateDirectory(home, ".config");
+    const browserDirectory = privateDirectory(config, r.chromiumDirectory);
+    privateDirectory(browserDirectory, "NativeMessagingHosts");
   }
   unchangedOrCreate(r.launcher, r.wrapper, 0o700);
   unchangedOrCreate(r.manifestFile, r.manifest, 0o600);
