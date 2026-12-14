@@ -19,7 +19,30 @@ export interface BrowserReadAuthority {
 }
 
 function sameSites(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((site, index) => site === right[index]);
+  return left.length === right.length && left.every((site, index) => site === right.at(index));
+}
+
+function eligiblePrincipal(principal: RemotePrincipal): boolean {
+  return (
+    principal.provider !== "demo" &&
+    principal.userId !== REVIEWER_DEMO_USER_ID &&
+    hasCapability(principal.capabilities, "browser.read") &&
+    scopesGrantCapability(principal.scopes, "browser.read")
+  );
+}
+
+function currentAgentPolicy(
+  agent: ReturnType<AuthorityStore["getAgent"]>,
+  userId: string,
+): boolean {
+  return (
+    agent?.userId === userId &&
+    agent.status === "online" &&
+    Number.isSafeInteger(agent.policyVersion) &&
+    agent.policyVersion >= 1 &&
+    agent.policyVersion === agent.policy.version &&
+    Object.getOwnPropertyDescriptor(agent.policy.capabilities, "browser.read")?.value === true
+  );
 }
 
 /**
@@ -38,26 +61,15 @@ export function resolveBrowserReadAuthority(
   if (tool !== "browser_list_tabs" && tool !== "browser_read_page") return undefined;
   const { userId, connectionId, clientId } = principal;
   if (
-    principal.provider === "demo" ||
-    userId === REVIEWER_DEMO_USER_ID ||
     !connectionId ||
     !/^con_[0-9a-f]{32}$/u.test(connectionId) ||
     !clientId ||
-    !hasCapability(principal.capabilities, "browser.read") ||
-    !scopesGrantCapability(principal.scopes, "browser.read")
+    !eligiblePrincipal(principal)
   )
     return undefined;
 
   const agent = store.getAgent(agentId);
-  if (
-    agent?.userId !== userId ||
-    agent.status !== "online" ||
-    !Number.isSafeInteger(agent.policyVersion) ||
-    agent.policyVersion < 1 ||
-    agent.policyVersion !== agent.policy.version ||
-    Object.getOwnPropertyDescriptor(agent.policy.capabilities, "browser.read")?.value !== true
-  )
-    return undefined;
+  if (!agent || !currentAgentPolicy(agent, userId)) return undefined;
 
   const connection = store.getOAuthConnection(userId, connectionId);
   if (

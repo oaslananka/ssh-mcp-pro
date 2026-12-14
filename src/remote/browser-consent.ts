@@ -60,7 +60,7 @@ function sameCandidate(original: ConsentCandidate, current: ConsentCandidate): b
     original.policy.canRead === current.policy.canRead &&
     original.connectionLabel === current.connectionLabel &&
     original.policy.allowedOrigins.length === current.policy.allowedOrigins.length &&
-    original.policy.allowedOrigins.every((site, i) => site === current.policy.allowedOrigins[i])
+    original.policy.allowedOrigins.every((site, i) => site === current.policy.allowedOrigins.at(i))
   );
 }
 
@@ -118,7 +118,7 @@ export class BrowserConsentController {
     if (
       status.kind !== "ready" ||
       status.offer !== offer ||
-      !DURATIONS.some((duration) => duration === minutes) ||
+      !DURATIONS.includes(minutes as (typeof DURATIONS)[number]) ||
       !current
     )
       return false;

@@ -16,7 +16,7 @@
       </header>
       <div class="status" data-state="unavailable">
         <span class="dot" aria-hidden="true"></span>
-        <span id="share-status" role="status" aria-live="polite">Not sharing</span>
+        <output id="share-status" aria-live="polite">Not sharing</output>
       </div>
       <section id="unavailable">
         <p id="availability">Connect an authorized AI client and select a tab to review sharing.</p>
@@ -60,5 +60,6 @@
       </section>
       <footer>Sharing is off unless you explicitly start it.</footer>
     </main>
+    <script type="module" src="preview-entry.js"></script>
   </body>
 </html>

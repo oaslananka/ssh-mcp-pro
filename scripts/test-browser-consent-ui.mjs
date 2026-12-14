@@ -3,7 +3,8 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { access, mkdtemp, readFile, rm } from "node:fs/promises";
-import { createServer } from "node:http";
+import { existsSync } from "node:fs";
+import { createServer, request as httpRequest } from "node:http";
 import { createServer as createTcpServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -24,9 +25,7 @@ for (const name of ["browser-origins.js", "browser-read-session.js", "browser-co
 }
 assets.set(
   "consent.html",
-  assets
-    .get("consent.html")
-    .replace("</body>", '<script type="module" src="/fixture.js"></script></body>'),
+  assets.get("consent.html").replace('src="preview-entry.js"', 'src="/fixture.js"'),
 );
 assets.set(
   "narrow.html",
@@ -93,11 +92,9 @@ const server = createServer((request, response) => {
     response.writeHead(404).end();
     return;
   }
-  const mime = name.endsWith(".html")
-    ? "text/html"
-    : name.endsWith(".css")
-      ? "text/css"
-      : "text/javascript";
+  let mime = "text/javascript";
+  if (name.endsWith(".html")) mime = "text/html";
+  else if (name.endsWith(".css")) mime = "text/css";
   response
     .writeHead(200, { "Content-Type": mime + "; charset=utf-8", "Cache-Control": "no-store" })
     .end(body);
@@ -137,7 +134,7 @@ async function chrome() {
   received = undefined;
   await temporary(tmpdir(), async (folder) => {
     await exec(
-      "google-chrome",
+      "/usr/bin/google-chrome",
       [
         "--headless",
         "--no-first-run",
@@ -173,9 +170,8 @@ async function firefox() {
   );
   await temporary(parent, async (folder) => {
     const port = await availablePort();
-    const base = "http://127.0.0.1:" + port;
     const driver = spawn(
-      "geckodriver",
+      existsSync("/snap/bin/geckodriver") ? "/snap/bin/geckodriver" : "/usr/bin/geckodriver",
       ["--host", "127.0.0.1", "--port", String(port), "--profile-root", folder],
       { stdio: "ignore" },
     );
@@ -186,19 +182,60 @@ async function firefox() {
     const stopped = new Promise((ok) => driver.once("close", ok));
     let sid;
     async function request(method, path, body, timeout = 15000) {
-      const response = await fetch(base + path, {
-        method,
-        ...(body === undefined
-          ? {}
-          : { body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }),
-        signal: AbortSignal.timeout(timeout),
-      });
-      const result = await response.json();
-      if (!response.ok)
-        throw new Error(
-          "WebDriver " + method + " " + path + ": " + (result.value?.error ?? response.status),
+      // Only the isolated local fixture's driver endpoints are allowed.
+      if (
+        !/^\/(?:status|session(?:\/[A-Za-z0-9-]+(?:\/(?:url|window\/rect|execute\/sync|element(?:\/[A-Za-z0-9-]+\/click)?))?)?)$/u.test(
+          path,
+        )
+      ) {
+        throw new Error("Unexpected WebDriver fixture endpoint");
+      }
+      // Fixed loopback host; no arbitrary URL, proxy or redirect handling.
+      return new Promise((resolve, reject) => {
+        const payload = body === undefined ? undefined : JSON.stringify(body);
+        const req = httpRequest(
+          {
+            hostname: "127.0.0.1",
+            port,
+            path,
+            method,
+            signal: AbortSignal.timeout(timeout),
+            ...(payload === undefined
+              ? {}
+              : {
+                  headers: {
+                    "Content-Type": "application/json",
+                    "Content-Length": Buffer.byteLength(payload),
+                  },
+                }),
+          },
+          (response) => {
+            const chunks = [];
+            let total = 0;
+            response.on("data", (chunk) => {
+              total += chunk.length;
+              if (total > 1024 * 1024) {
+                req.destroy(new Error("WebDriver fixture response too large"));
+                return;
+              }
+              chunks.push(chunk);
+            });
+            response.once("error", reject);
+            response.once("end", () => {
+              try {
+                if (response.statusCode < 200 || response.statusCode >= 300) {
+                  throw new Error("WebDriver fixture request failed: " + response.statusCode);
+                }
+                resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")).value);
+              } catch (error) {
+                reject(error);
+              }
+            });
+          },
         );
-      return result.value;
+        req.once("error", reject);
+        req.end(payload);
+      });
     }
     try {
       await until(async () => {

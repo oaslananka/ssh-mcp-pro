@@ -40,6 +40,10 @@ export function encodeNativeMessage(value: unknown): Buffer {
   return Buffer.concat([header, Buffer.from(json, "utf8")], HEADER_BYTES + size);
 }
 
+function requireCompleteFrame(headerUsed: number, body: Uint8Array | undefined): void {
+  if (headerUsed !== 0 || body !== undefined) throw new Error("Incomplete native message");
+}
+
 /**
  * Decode a bounded stream of native messaging frames. Accept split or
  * coalesced frames, reject invalid lengths before allocating a body, and
@@ -64,7 +68,7 @@ export async function* decodeNativeMessages(
         headerUsed += count;
         offset += count;
         if (headerUsed !== HEADER_BYTES) continue;
-        const length = size[0]!;
+        const length = size[0] ?? 0;
         requireLength(length);
         body = new Uint8Array(length);
         bodyUsed = 0;
@@ -82,5 +86,5 @@ export async function* decodeNativeMessages(
       }
     }
   }
-  if (headerUsed !== 0 || body !== undefined) throw new Error("Incomplete native message");
+  requireCompleteFrame(headerUsed, body);
 }

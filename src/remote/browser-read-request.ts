@@ -20,6 +20,10 @@ function exactKeys(value: Record<string, unknown>, expected: readonly string[]):
   return keys.length === expected.length && expected.every((key) => Object.hasOwn(value, key));
 }
 
+function validTabId(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 2147483647;
+}
+
 /**
  * Parse a decoded JSON request, never an authority assertion. The authenticated
  * transport must supply connection identity and verified policy separately.
@@ -42,7 +46,7 @@ export function parseBrowserReadRequest(value: unknown): BrowserReadRequest | un
   }
   if (value.op !== "page.read" || !exactKeys(value.args, ["tab_id"])) return undefined;
   const tabId = value.args.tab_id;
-  if (typeof tabId !== "number" || !Number.isInteger(tabId) || tabId < 0 || tabId > 2147483647) {
+  if (!validTabId(tabId)) {
     return undefined;
   }
   return { ...base, op: "page.read", args: { tab_id: tabId } };

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-import { mkdir, readFile, writeFile, lstat, readdir } from "node:fs/promises";
-import { resolve, dirname, join } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync, lstatSync, readdirSync } from "node:fs";
+import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const engines = ["chromium", "firefox"];
+const engines = new Set(["chromium", "firefox"]);
 const sourceNames = ["consent.html", "consent.css", "consent-panel.js", "preview-entry.js"];
 const compiledNames = ["browser-origins.js", "browser-read-session.js", "browser-consent.js"];
 
@@ -13,7 +13,7 @@ export function previewFiles() {
 }
 
 export function makePreviewManifest(engine, version) {
-  if (!engines.includes(engine)) throw new Error("Unsupported browser engine");
+  if (!engines.has(engine)) throw new Error("Unsupported browser engine");
   if (
     typeof version !== "string" ||
     !/^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})$/u.test(version) ||
@@ -46,62 +46,80 @@ export function makePreviewManifest(engine, version) {
   };
 }
 
-async function requireDirectory(path) {
-  const stat = await lstat(path);
+// This is a synchronous, local build of a fixed list of repository-owned
+// assets. Reject links and unexpected output entries before replacing files.
+function requireDirectory(path) {
+  const stat = lstatSync(path);
   if (!stat.isDirectory() || stat.isSymbolicLink()) {
     throw new Error("Expected an ordinary build directory");
   }
 }
 
-async function writePreview() {
-  const { version } = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
-  const entries = new Map();
-  for (const name of sourceNames) {
-    entries.set(name, await readFile(join(root, "apps", "browser-extension", name), "utf8"));
+function validateOutput() {
+  const allowed = new Set([...previewFiles(), "manifest.json"]);
+  for (const entry of readdirSync(".", { withFileTypes: true })) {
+    if (!allowed.has(entry.name) || !entry.isFile() || entry.isSymbolicLink()) {
+      throw new Error("Unexpected preview output entry");
+    }
+    // entry.name is restricted to the fixed asset allowlist above.
+    const stat = lstatSync(entry.name);
+    if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) {
+      throw new Error("Unsafe preview output file");
+    }
   }
-  for (const name of compiledNames) {
-    entries.set(name, await readFile(join(root, "dist", "remote", name), "utf8"));
-  }
-  const html = entries.get("consent.html");
-  if (!html.includes("</body>") || /<script\b/iu.test(html)) {
-    throw new Error("Unexpected preview HTML entrypoint");
-  }
-  entries.set(
-    "consent.html",
-    html.replace("</body>", '  <script type="module" src="preview-entry.js"></script>\n  </body>'),
-  );
+}
 
-  const artifacts = join(root, "artifacts");
-  const output = join(artifacts, "browser-extension-preview");
-  for (const dir of [artifacts, output]) {
-    await mkdir(dir, { recursive: true });
-    await requireDirectory(dir);
-  }
-  const allowedNames = new Set([...previewFiles(), "manifest.json"]);
-  for (const engine of engines) {
-    const target = join(output, engine);
-    await mkdir(target, { recursive: true });
-    await requireDirectory(target);
-    for (const name of await readdir(target)) {
-      if (!allowedNames.has(name)) throw new Error("Unexpected preview output file: " + name);
-      const stat = await lstat(join(target, name));
-      if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) {
-        throw new Error("Unsafe preview output file: " + name);
-      }
-    }
-    for (const [name, content] of entries) {
-      await writeFile(join(target, name), content, "utf8");
-    }
-    await writeFile(
-      join(target, "manifest.json"),
-      JSON.stringify(makePreviewManifest(engine, version), null, 2) + "\n",
-      "utf8",
-    );
-    console.log("Local preview: " + target);
+function writeAssets(assets, manifest) {
+  validateOutput();
+  writeFileSync("consent.html", assets.html);
+  writeFileSync("consent.css", assets.css);
+  writeFileSync("consent-panel.js", assets.panel);
+  writeFileSync("preview-entry.js", assets.entry);
+  writeFileSync("browser-origins.js", assets.origins);
+  writeFileSync("browser-read-session.js", assets.session);
+  writeFileSync("browser-consent.js", assets.consent);
+  writeFileSync("manifest.json", JSON.stringify(manifest, null, 2) + "\n", "utf8");
+}
+
+function writePreview() {
+  // Fixed relative paths below are resolved only from this repository root.
+  // Restore cwd even on error, and never change cwd when imported by tests.
+  const previous = process.cwd();
+  try {
+    process.chdir(root);
+    const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+    const assets = {
+      html: readFileSync("apps/browser-extension/consent.html"),
+      css: readFileSync("apps/browser-extension/consent.css"),
+      panel: readFileSync("apps/browser-extension/consent-panel.js"),
+      entry: readFileSync("apps/browser-extension/preview-entry.js"),
+      origins: readFileSync("dist/remote/browser-origins.js"),
+      session: readFileSync("dist/remote/browser-read-session.js"),
+      consent: readFileSync("dist/remote/browser-consent.js"),
+    };
+    mkdirSync("artifacts", { recursive: true });
+    requireDirectory("artifacts");
+    mkdirSync("artifacts/browser-extension-preview", { recursive: true });
+    requireDirectory("artifacts/browser-extension-preview");
+    process.chdir("artifacts/browser-extension-preview");
+    mkdirSync("chromium", { recursive: true });
+    requireDirectory("chromium");
+    mkdirSync("firefox", { recursive: true });
+    requireDirectory("firefox");
+    const output = process.cwd();
+    process.chdir("chromium");
+    writeAssets(assets, makePreviewManifest("chromium", version));
+    console.log("Local preview: " + process.cwd());
+    process.chdir(output);
+    process.chdir("firefox");
+    writeAssets(assets, makePreviewManifest("firefox", version));
+    console.log("Local preview: " + process.cwd());
+  } finally {
+    process.chdir(previous);
   }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.argv.length !== 2) throw new Error("Preview build accepts no arguments");
-  await writePreview();
+  writePreview();
 }

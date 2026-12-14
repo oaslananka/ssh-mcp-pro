@@ -109,6 +109,21 @@ export class RemoteAgentOperations {
     }
   }
 
+  private denyUnreleasedBrowserTool(
+    principal: RemotePrincipal,
+    tool: RemoteToolName,
+    args: Record<string, unknown>,
+  ): never {
+    if (tool === "browser_list_tabs" || tool === "browser_read_page") {
+      const agent = this.requireAgent(principal, args);
+      if (!resolveBrowserReadAuthority(this.store, principal, agent.id, tool)) {
+        throw safeError("POLICY_DENIED", "Browser sharing is not authorized", 403);
+      }
+    }
+    // The preflight alone cannot authorize actual browser access.
+    throw safeError("UNSUPPORTED_PLATFORM", "Browser access is not available in this build", 409);
+  }
+
   async callRemoteTool(
     principal: RemotePrincipal,
     tool: RemoteToolName,
@@ -119,16 +134,7 @@ export class RemoteAgentOperations {
     }
 
     const capability = this.requireToolCapability(principal, tool, args);
-    if (isBrowserTool(tool)) {
-      if (tool === "browser_list_tabs" || tool === "browser_read_page") {
-        const agent = this.requireAgent(principal, args);
-        if (!resolveBrowserReadAuthority(this.store, principal, agent.id, tool)) {
-          throw safeError("POLICY_DENIED", "Browser sharing is not authorized", 403);
-        }
-      }
-      // The preflight alone cannot authorize actual browser access.
-      throw safeError("UNSUPPORTED_PLATFORM", "Browser access is not available in this build", 409);
-    }
+    if (isBrowserTool(tool)) this.denyUnreleasedBrowserTool(principal, tool, args);
 
     if (tool === "list_hosts") {
       return {

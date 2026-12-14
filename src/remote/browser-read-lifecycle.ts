@@ -64,14 +64,13 @@ export async function runReadLifecycle<T>(
         resolve({ kind: "timeout" });
         controller.abort();
       }, timeoutMs);
-      try {
-        void Promise.resolve(work(authorized.request, controller.signal)).then(
-          (value) => resolve({ kind: "completed", value }),
-          () => resolve({ kind: "failed" }),
-        );
-      } catch {
-        resolve({ kind: "failed" });
-      }
+      const task = new Promise<T>((complete) => {
+        complete(work(authorized.request, controller.signal));
+      });
+      void task.then(
+        (value) => resolve({ kind: "completed", value }),
+        () => resolve({ kind: "failed" }),
+      );
     });
     if (outcome.kind !== "completed") return outcome;
     const latest = context();

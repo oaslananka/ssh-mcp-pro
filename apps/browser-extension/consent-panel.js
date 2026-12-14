@@ -37,6 +37,26 @@ export function mountConsentPanel(root, controller, getCurrent) {
     }
   }
 
+  function updateOffer(state) {
+    if (state.kind === "unavailable") {
+      shownOffer = undefined;
+      origin.textContent = "";
+      connection.textContent = "";
+      countdown.textContent = "–";
+      return;
+    }
+    connection.textContent = state.offer.connectionLabel;
+    origin.textContent = state.offer.origin;
+    shownOffer = state.offer;
+    if (state.kind === "sharing") {
+      const seconds = Math.ceil(state.remainingMs / 1000);
+      countdown.textContent =
+        String(Math.floor(seconds / 60)).padStart(2, "0") +
+        ":" +
+        String(seconds % 60).padStart(2, "0");
+    }
+  }
+
   function refresh() {
     if (closed) return;
     const candidate = current();
@@ -46,11 +66,10 @@ export function mountConsentPanel(root, controller, getCurrent) {
     const changed = previousKind !== state.kind;
     root.querySelector(".status").dataset.state = state.kind;
     if (changed) {
-      status.textContent = sharing
-        ? "Sharing · read-only"
-        : ready
-          ? "Review before sharing"
-          : "Not sharing";
+      let label = "Not sharing";
+      if (sharing) label = "Sharing · read-only";
+      else if (ready) label = "Review before sharing";
+      status.textContent = label;
     }
     unavailable.hidden = sharing || ready;
     details.hidden = !sharing && !ready;
@@ -66,23 +85,7 @@ export function mountConsentPanel(root, controller, getCurrent) {
       (candidate
         ? "Review the selected tab and AI connection before granting access."
         : "Connect an authorized AI client and select a tab to review sharing.");
-    if (ready || sharing) {
-      connection.textContent = state.offer.connectionLabel;
-      origin.textContent = state.offer.origin;
-      shownOffer = state.offer;
-      if (sharing) {
-        const seconds = Math.ceil(state.remainingMs / 1000);
-        countdown.textContent =
-          String(Math.floor(seconds / 60)).padStart(2, "0") +
-          ":" +
-          String(seconds % 60).padStart(2, "0");
-      }
-    } else {
-      shownOffer = undefined;
-      origin.textContent = "";
-      connection.textContent = "";
-      countdown.textContent = "–";
-    }
+    updateOffer(state);
     previousKind = state.kind;
     return state;
   }

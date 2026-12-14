@@ -30,9 +30,9 @@ function splitHostPort(value: string): { host: string; port: string | undefined 
 function hasForbiddenCharacter(value: string): boolean {
   return [...value].some(
     (character) =>
-      character.charCodeAt(0) <= 32 ||
-      character.charCodeAt(0) === 127 ||
-      "/?#@\\%*".includes(character),
+      (character.codePointAt(0) ?? 0) <= 32 ||
+      character.codePointAt(0) === 127 ||
+      String.raw`/?#@\%*`.includes(character),
   );
 }
 
@@ -45,6 +45,14 @@ function isValidPort(port: string | undefined): boolean {
   if (!/^\d{1,5}$/u.test(port)) return false;
   const number = Number(port);
   return number > 0 && number <= 65535 && String(number) === port;
+}
+
+function validParsedSite(parsed: URL, host: string): boolean {
+  if (parsed.pathname !== "/" || !parsed.hostname || isRestrictedHost(parsed.hostname)) {
+    return false;
+  }
+  // Do not silently canonicalize short, octal or hexadecimal IPv4 spellings.
+  return !/^\d+\.\d+\.\d+\.\d+$/u.test(parsed.hostname) || parsed.hostname === host;
 }
 
 /** Return a canonical explicit site, or undefined when the entry is invalid. */
@@ -63,19 +71,11 @@ export function normalizeBrowserOrigin(raw: string): string | undefined {
   } catch {
     return undefined;
   }
-  if (parsed.pathname !== "/" || !parsed.hostname || isRestrictedHost(parsed.hostname)) {
-    return undefined;
-  }
-  // Require canonical IP spellings; do not silently turn a short/octal/hex
-  // IPv4 entry into a different site. DNS names and IPv6 may be normalized.
-  if (/^\d+\.\d+\.\d+\.\d+$/u.test(parsed.hostname) && parsed.hostname !== host) {
-    return undefined;
-  }
+  if (!validParsedSite(parsed, host)) return undefined;
   // Explicit ports on a scheme-less entry must survive URL normalization.
   // Otherwise host:443 would silently widen to default HTTP as well.
-  const canonicalSite = scheme
-    ? parsed.host
-    : `${parsed.hostname}${port === undefined ? "" : `:${port}`}`;
+  const explicitPort = port === undefined ? "" : ":" + port;
+  const canonicalSite = scheme ? parsed.host : parsed.hostname + explicitPort;
   return `${scheme ?? ""}${canonicalSite}`;
 }
 
