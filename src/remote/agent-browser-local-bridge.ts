@@ -50,7 +50,15 @@ function validCaller(caller: unknown): caller is string {
 }
 
 function validToken(value: unknown, expected: string): boolean {
-  if (typeof value !== "string" || !/^[a-f0-9]{64}$/u.test(value)) return false;
+  if (
+    typeof value !== "string" ||
+    value.length !== 64 ||
+    [...value].some(
+      (character) =>
+        !((character >= "0" && character <= "9") || (character >= "a" && character <= "f")),
+    )
+  )
+    return false;
   const left = Buffer.from(value, "utf8");
   const right = Buffer.from(expected, "utf8");
   return left.length === right.length && timingSafeEqual(left, right);
@@ -178,7 +186,7 @@ export async function startBrowserLocalBridge(configFile: string): Promise<Brows
     const metadata: BridgeMetadata = { protocol: 1, endpoint, token };
     const fd = openSync(
       manifestPath,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0),
+      constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
       0o600,
     );
     registered = true;
@@ -191,7 +199,11 @@ export async function startBrowserLocalBridge(configFile: string): Promise<Brows
   } catch {
     active = false;
     for (const socket of sockets) socket.destroy();
-    await new Promise<void>((done) => server.close(() => done()));
+    await new Promise<void>((done) =>
+      server.close(() => {
+        done();
+      }),
+    );
     if (registered) {
       try {
         unlinkSync(manifestPath);
@@ -215,7 +227,11 @@ export async function startBrowserLocalBridge(configFile: string): Promise<Brows
       closing ??= (async () => {
         active = false;
         for (const socket of sockets) socket.destroy();
-        await new Promise<void>((done) => server.close(() => done()));
+        await new Promise<void>((done) =>
+          server.close(() => {
+            done();
+          }),
+        );
         // This path was created with O_EXCL in the private, owner-only
         // directory. Do not inspect and then unlink: that is a TOCTOU race.
         // Local processes with this account's OS identity are the trust boundary.

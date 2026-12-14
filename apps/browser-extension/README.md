@@ -30,8 +30,14 @@ prints the planned per-user native host location without modifying it.
 `pnpm browser:status-host firefox --install` registers the exact development
 extension identity with the status-only local host. Conflicting registrations
 are not replaced. No system-wide paths or actual user browser profiles were
-modified during the disposable test. Windows status host registration and
-real installed-browser acceptance are not yet implemented or verified.
+modified during the disposable registration test. On 2026-12-14 the
+status-only Firefox package also successfully installed as a temporary
+add-on in an isolated Firefox Snap-approved WebDriver profile. The add-on
+ID matched `browser-control@ssh-mcp-pro` with only `nativeMessaging`
+permission. The native host was not registered in that test profile;
+the installed add-on's background-to-host message exchange and popup
+interaction remain unverified. Windows status host registration has not
+been implemented. No private Firefox extension URL was navigated.
 
 The Chromium manifest contains only a public development key for a stable
 unpacked ID. It is not a store signing key. Neither this package nor the

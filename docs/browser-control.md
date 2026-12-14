@@ -1,6 +1,6 @@
 # Browser control (design draft)
 
-> **Not released:** a real same-user agent/native host transport and separate Chrome/Firefox **status-only** extension builds now exist. The only native messages report connectivity or pause state, always with `available: false`. A private Linux user-scoped registration command has been tested in an isolated home directory, but installed-browser end-to-end acceptance is outstanding; Windows host registration and production browser adapters are not implemented. **No page access, authenticated OAuth connection binding, remote signed dispatch or browser sharing is enabled.** The consent preview is separate, browser MCP operations and public browser scopes remain disabled, and official store publication is deferred.
+> **Not released:** a real same-user agent/native host transport and separate Chrome/Firefox **status-only** extension builds now exist. The only native messages report connectivity or pause state, always with `available: false`. A private Linux user-scoped registration command has been tested in an isolated home directory, and the status add-on was installed temporarily in a disposable Firefox profile through standard WebDriver. An installed browser-to-native-host roundtrip is still unverified; Windows host registration and production browser adapters are not implemented. **No page access, authenticated OAuth connection binding, remote signed dispatch or browser sharing is enabled.** The consent preview is separate, browser MCP operations and public browser scopes remain disabled, and official store publication is deferred.
 
 Browser control lets an AI connection read and use web pages in a connected
 computer's own browser (Chrome, Edge, Chromium, Brave or Firefox) through a
@@ -193,8 +193,12 @@ owner-controlled launcher and an exact-ID host manifest under the invoking
 user's browser configuration. The installer refuses existing conflicting
 files, symlinks and system-wide registration. A disposable Linux home
 directory passed both Chrome and Firefox registration tests, including
-repeat installation, private file modes and conflict rejection. Native-host
-discovery by a real installed browser is **not yet verified**. Some sandboxed
+repeat installation, private file modes and conflict rejection. The status
+add-on was also installed successfully in a separate disposable Firefox
+Snap-approved profile with exact add-on ID and `nativeMessaging` permission.
+This is extension **installation only**, not a proven native messaging
+handshake: native-host discovery by a real installed browser is **not yet
+verified**. Some sandboxed
 Firefox distributions may require their own supported native messaging
 portal. Do not bypass browser restrictions. Windows status host registration
 requires a reviewed executable installer and is not available here.

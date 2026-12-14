@@ -61,7 +61,7 @@ export async function runBrowserNativeHost(
       socket.once("error", reject);
       socket.once("close", () => reject(new Error("Browser bridge unavailable")));
     });
-    const stream = decodeNativeMessages(socket)[Symbol.asyncIterator]();
+    const stream = decodeNativeMessages(socket);
     socket.write(encodeNativeMessage({ type: "host.hello", token, caller }));
     const hello = await stream.next();
     if (

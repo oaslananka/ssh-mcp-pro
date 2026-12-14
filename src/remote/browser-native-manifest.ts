@@ -3,14 +3,13 @@ import {
   BROWSER_CHROMIUM_DEV_EXTENSION_ID,
   BROWSER_FIREFOX_EXTENSION_ID,
   BROWSER_NATIVE_HOST_NAME,
-  type BrowserEngine,
 } from "./browser-protocol.js";
 
 /**
  * Generate host manifests for a status-only prototype. The caller is pinned
  * to the fixed local development extension, never a wildcard or model input.
  */
-export function makeBrowserNativeHostManifest(engine: BrowserEngine, executable: string) {
+export function makeBrowserNativeHostManifest(engine: string, executable: string) {
   if (
     (engine !== "chromium" && engine !== "gecko") ||
     typeof executable !== "string" ||
@@ -40,7 +39,7 @@ function posixQuote(argument: string): string {
 
 /** Exact user-scoped paths; no registry/system install and no wildcard IDs. */
 export function planLinuxBrowserStatusRegistration(
-  browser: "chromium" | "firefox",
+  browser: string,
   home: string,
   nodeExecutable: string,
   hostScript: string,
