@@ -7,14 +7,14 @@ import {
   existsSync,
   symlinkSync,
   linkSync,
+  realpathSync,
 } from "node:fs";
 import { once } from "node:events";
 import { execFileSync } from "node:child_process";
-import { privateLeaseFixture } from "../helpers/private-supervisor-fixture.js";
 import { createConnection } from "node:net";
 import { randomBytes } from "node:crypto";
 import { prepareAgentEnrollmentKey } from "../../src/remote/agent-enrollment-storage.js";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, describe, expect, test } from "vitest";
@@ -47,7 +47,10 @@ const caller = "chrome-extension://" + BROWSER_CHROMIUM_DEV_EXTENSION_ID + "/";
 function config(): string {
   const dir =
     process.platform === "win32"
-      ? join(tmpdir(), "ssh-browser-bridge-" + randomBytes(10).toString("hex"))
+      ? join(
+          realpathSync.native(homedir()),
+          ".ssh-browser-bridge-test-" + randomBytes(10).toString("hex"),
+        )
       : mkdtempSync(join(tmpdir(), "ssh-browser-bridge-"));
   directories.push(dir);
   const file = join(dir, "agent.json");
@@ -65,8 +68,8 @@ afterEach(async () => {
 });
 
 // Windows checks private ACLs through PowerShell on each bridge start and host
-// handshake, which takes several seconds under full-suite load.
-const TIMEOUT = { timeout: 20_000 };
+// handshake. Use a bounded but realistic deadline on the cold Windows runner.
+const TIMEOUT = { timeout: process.platform === "win32" ? 60_000 : 20_000 };
 
 describe("actual local agent and native-host transport", TIMEOUT, () => {
   test("rejects other callers and never trusts additional argv", () => {
@@ -216,8 +219,7 @@ describe("actual local agent and native-host transport", TIMEOUT, () => {
   test.skipIf(process.platform !== "win32")(
     "rejects a private configuration whose Windows ancestor grants delete-child to other accounts",
     async () => {
-      const root = privateLeaseFixture("ssh-browser-ancestor-");
-      directories.push(root);
+      const root = join(config(), "..");
       const parent = join(root, "shared");
       mkdirSync(parent);
       const dir = join(parent, "private");
