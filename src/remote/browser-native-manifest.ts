@@ -34,7 +34,7 @@ export function makeBrowserNativeHostManifest(engine: string, executable: string
 }
 
 function posixQuote(argument: string): string {
-  return "'" + argument.replaceAll("'", "'\\''") + "'";
+  return "'" + argument.replaceAll("'", String.raw`'\''`) + "'";
 }
 
 function chromiumProfileDirectory(browser: string): string {

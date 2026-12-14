@@ -12,14 +12,14 @@ import { fileURLToPath } from "node:url";
 import { makeStatusManifest } from "./build-browser-status.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const assetNames = [
+const assetNames = new Set([
   "local-read.html",
   "local-read-popup.js",
   "local-read-extract.js",
   "status.css",
   "local-read.css",
   "manifest.json",
-];
+]);
 const firefoxId = "browser-local-read-preview@ssh-mcp-pro";
 
 export function makeLocalReadPreviewManifest(browser, version, publicKey) {
@@ -50,7 +50,7 @@ function requireSafeDirectory(stat) {
 
 function verifyExistingAssets() {
   for (const entry of readdirSync(".", { withFileTypes: true })) {
-    if (!assetNames.includes(entry.name) || !entry.isFile() || entry.isSymbolicLink()) {
+    if (!assetNames.has(entry.name) || !entry.isFile() || entry.isSymbolicLink()) {
       throw new Error("Unexpected local read build output");
     }
   }
