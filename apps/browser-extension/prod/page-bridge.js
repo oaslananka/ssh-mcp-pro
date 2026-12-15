@@ -315,6 +315,24 @@ export function typeIntoElement(ref, documentToken, text) {
   ) {
     return { ok: false, code: "POLICY_DENIED", message: "Refusing to type into a sensitive field" };
   }
+  const style = globalThis.getComputedStyle(target);
+  const rect = target.getBoundingClientRect();
+  const editableType =
+    target instanceof HTMLTextAreaElement ||
+    ["text", "search", "email", "url", "tel", "number"].includes(target.type);
+  if (
+    !editableType ||
+    target.readOnly ||
+    target.matches(":disabled") ||
+    target.closest("[inert], [aria-disabled='true'], [aria-readonly='true']") ||
+    style.display === "none" ||
+    style.visibility !== "visible" ||
+    style.opacity === "0" ||
+    rect.width <= 0 ||
+    rect.height <= 0
+  ) {
+    return { ok: false, code: "POLICY_DENIED", message: "Target is not an editable visible field" };
+  }
   const value = String(text).slice(0, 2000);
   target.value = value;
   target.dispatchEvent(new Event("input", { bubbles: true }));

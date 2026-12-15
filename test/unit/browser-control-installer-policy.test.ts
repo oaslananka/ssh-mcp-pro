@@ -14,6 +14,7 @@ import {
   cleanupManagedBaseFiles,
   ensureLinuxManifestDir,
   ensureManagedBaseDirs,
+  managedFileExists,
   readManagedText,
   writeManagedText,
 } from "../../src/remote/agent-browser-host-fs.js";
@@ -65,6 +66,7 @@ describe("browser host fs, policy, control-plane, manifest, and runtime edge cov
     linkSync(original, managed);
     expect(() => writeManagedText(managed, "replacement", 0o600)).toThrow();
     expect(readFileSync(original, "utf8")).toBe("preserve this fixture");
+    expect(managedFileExists(managed)).toBe(true);
     expect(readManagedText(managed)).toBeUndefined();
   });
 
@@ -138,7 +140,14 @@ describe("browser host fs, policy, control-plane, manifest, and runtime edge cov
     expect(readManagedText(cmdFile)).toBe("echo hi\n");
     expect(readManagedText(shFile)).toBe("#!/bin/sh\n");
     expect(() => readManagedText(join(base, "unmanaged.txt"))).toThrow("Unsupported managed host");
+    expect(managedFileExists(cmdFile)).toBe(true);
+    expect(managedFileExists(shFile)).toBe(true);
+    expect(() => managedFileExists(join(base, "unmanaged.txt"))).toThrow(
+      "Unsupported managed host",
+    );
     cleanupManagedBaseFiles(base);
+    expect(managedFileExists(cmdFile)).toBe(false);
+    expect(managedFileExists(join(dir, "missing-dir", "host.cmd"))).toBe(false);
     expect(readManagedText(cmdFile)).toBeUndefined();
     cleanupManagedBaseFiles(join(dir, "missing-dir"));
 

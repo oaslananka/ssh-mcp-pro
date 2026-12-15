@@ -64,9 +64,39 @@ function literalFileFor(filePath: string): LiteralManagedFile {
   }
 }
 
+/** Keep metadata inspection on the same closed filename set as openLiteral. */
+function statLiteral(file: LiteralManagedFile) {
+  switch (file) {
+    case "host.cmd":
+      return lstatSync("host.cmd");
+    case "host.sh":
+      return lstatSync("host.sh");
+    case "host-metadata.json":
+      return lstatSync("host-metadata.json");
+    case "io.github.oaslananka.ssh_mcp_pro.json":
+      return lstatSync("io.github.oaslananka.ssh_mcp_pro.json");
+    case "io.github.oaslananka.ssh_mcp_pro.chromium.json":
+      return lstatSync("io.github.oaslananka.ssh_mcp_pro.chromium.json");
+    case "io.github.oaslananka.ssh_mcp_pro.gecko.json":
+      return lstatSync("io.github.oaslananka.ssh_mcp_pro.gecko.json");
+  }
+}
+
+/** A redirected entry is present, not absent; callers must still validate it. */
+export function managedFileExists(filePath: string): boolean {
+  const literal = literalFileFor(filePath);
+  try {
+    withDirectory(path.dirname(filePath), () => statLiteral(literal));
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
 function verifyManagedDescriptor(fd: number, literal: LiteralManagedFile): number {
   const opened = fstatSync(fd);
-  const current = lstatSync(literal);
+  const current = statLiteral(literal);
   if (
     !opened.isFile() ||
     !current.isFile() ||

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { lstatSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,6 +7,7 @@ import {
   cleanupManagedBaseFiles,
   ensureLinuxManifestDir,
   ensureManagedBaseDirs,
+  managedFileExists,
   readManagedText,
   writeManagedText,
 } from "./agent-browser-host-fs.js";
@@ -422,19 +423,10 @@ function uninstallSingleTarget(
     path.dirname(plan.manifestFile),
   );
   let manifestContent: string | undefined;
-  if (manifestDirectoryExists) {
-    let present = true;
-    try {
-      lstatSync(plan.manifestFile);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-      present = false;
-    }
-    if (present) {
-      assertPrivateSupervisorPaths([{ path: plan.manifestFile, kind: "file" }]);
-      manifestContent = readManagedText(plan.manifestFile);
-      if (!isManagedManifestContent(manifestContent, plan.launcher)) return "conflict";
-    }
+  if (manifestDirectoryExists && managedFileExists(plan.manifestFile)) {
+    assertPrivateSupervisorPaths([{ path: plan.manifestFile, kind: "file" }]);
+    manifestContent = readManagedText(plan.manifestFile);
+    if (!isManagedManifestContent(manifestContent, plan.launcher)) return "conflict";
   }
   if (env.platform === "win32" && plan.registryKey && env.registry) {
     const current = env.registry.readDefault(plan.registryKey);

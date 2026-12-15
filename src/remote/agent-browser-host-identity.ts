@@ -1,7 +1,7 @@
 import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { readManagedText } from "./agent-browser-host-fs.js";
+import { managedFileExists, readManagedText } from "./agent-browser-host-fs.js";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
 import { isValidChromiumExtensionId } from "./browser-native-manifest.js";
 
@@ -61,12 +61,7 @@ export function readHostIdentity(
   baseDir: string,
 ): { version: string; chromiumExtensionIds: string[] } | undefined {
   const file = path.join(baseDir, "host-metadata.json");
-  try {
-    lstatSync(file);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw error;
-  }
+  if (!managedFileExists(file)) return undefined;
   assertTrustedHostDirectory(baseDir);
   assertPrivateSupervisorPaths([{ path: file, kind: "file" }]);
   const raw = readManagedText(file);

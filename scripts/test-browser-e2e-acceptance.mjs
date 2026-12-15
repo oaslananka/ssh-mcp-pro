@@ -137,6 +137,21 @@ async function startFixtureServer() {
       // 3. Safe typing works; sensitive field typing unconditionally refuses.
       const typed = typeIntoElement(noteRef, "doc_v1", "hello synthetic");
       out.typedOk = typed.ok === true && document.getElementById("note").value === "hello synthetic";
+      const note = document.getElementById("note");
+      let blockedEvents = 0;
+      note.addEventListener("input", () => { blockedEvents++; });
+      note.addEventListener("change", () => { blockedEvents++; });
+      note.readOnly = true;
+      const readonlyDenied = typeIntoElement(noteRef, "doc_v1", "bad readonly").ok === false;
+      note.readOnly = false;
+      note.disabled = true;
+      const disabledDenied = typeIntoElement(noteRef, "doc_v1", "bad disabled").ok === false;
+      note.disabled = false;
+      note.style.display = "none";
+      const hiddenDenied = typeIntoElement(noteRef, "doc_v1", "bad hidden").ok === false;
+      note.style.display = "";
+      out.nonEditableDenied = readonlyDenied && disabledDenied && hiddenDenied &&
+        blockedEvents === 0 && note.value === "hello synthetic";
       document.getElementById("secretPw").dataset.sshMcpRef = "e99";
       document.getElementById("secretPw").dataset.sshMcpDocToken = "doc_v1";
       const pwAttempt = typeIntoElement("e99", "doc_v1", "override");
