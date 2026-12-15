@@ -218,10 +218,12 @@ describe("release-coupled store workflow", () => {
   test("guards check and submit behind protected main/release and browser-stores environment", () => {
     const workflow = readFileSync(".github/workflows/browser-extension-publish.yml", "utf8");
     expect(workflow).toContain("workflow_dispatch:\n");
-    expect(workflow).not.toContain("inputs:");
-    expect(workflow).toContain("release:\n    types: [published]");
+    expect(workflow).toContain("release_tag:");
+    expect(workflow).toContain("check_stores:");
+    expect(workflow).not.toContain("release:\n    types: [published]");
     expect(workflow).toContain("environment: browser-stores");
-    expect(workflow).toContain("github.ref == 'refs/heads/main' || github.event_name == 'release'");
+    expect(workflow).toContain("github.ref == 'refs/heads/main'");
+    expect(workflow).toContain("needs.package.outputs.is_release == 'true'");
     expect(workflow).toContain("store: [chrome, firefox]");
     expect(workflow).toContain("pnpm run build:browser-extension");
     expect(workflow).toContain("EXPECTED_EXTENSION_VERSION:");

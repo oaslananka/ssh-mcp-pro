@@ -2,8 +2,8 @@
 
 The **Browser Extension Stores** workflow (`.github/workflows/browser-extension-publish.yml`) builds deterministic Manifest V3 extension packages (`pnpm run build:browser-extension`), uploads versioned ZIP archives and `SHA256SUMS.txt` artifacts, and runs guarded store lifecycle actions for Chrome Web Store (API v2) and Firefox Add-ons / AMO (API v5).
 
-- **Manual dispatch (`workflow_dispatch`):** runs `check` (default, non-publishing validation) or explicit `submit` on `main`.
-- **Release lifecycle (`release: published`):** builds and uploads deterministic packages automatically; runs `check` by default and submits only when repository variable `BROWSER_STORE_AUTO_SUBMIT` is explicitly set to `enabled` and the protected `browser-stores` environment approves the run.
+- **Manual dispatch:** builds packages without store credentials by default. Supply a published stable release tag and select check_stores to validate without submission.
+- **Release lifecycle:** after verified npm publication, the Release workflow dispatches this workflow with the exact release tag. The source must match the published version and be an ancestor of main. Store jobs are optional: enable repository variable BROWSER_STORE_AUTOMATION_ENABLED only after credential provisioning and acceptance. Submission additionally requires BROWSER_STORE_AUTO_SUBMIT=enabled in the protected browser-stores environment. Explicit check_stores always remains check-only.
 - **Arbitrary commits and pull requests** never trigger store submission.
 - **Microsoft Edge:** Edge natively installs extensions from the Chrome Web Store using the same deterministic Chromium MV3 package (`artifacts/browser-extension/chromium`). Dedicated Microsoft Partner Center API automation is optional and only needed if an independent Edge Add-ons listing is created later.
 
@@ -88,7 +88,7 @@ a new HS256 token that expires after one minute.
 
 ## Running
 
-Start **Browser Extension Stores** from the Actions tab on main.
+Start **Browser Extension Stores** from the Actions tab on main. To validate store credentials, supply the published release tag and enable check_stores. A default run builds packages only.
 The fixed Chrome check reads the item status. The independent Firefox check
 signs in and uploads the package to AMO's validator without creating a
 version; this does send the package to Mozilla. Neither job submits an

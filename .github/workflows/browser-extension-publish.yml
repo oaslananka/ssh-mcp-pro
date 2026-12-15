@@ -2,8 +2,16 @@ name: Browser Extension Stores
 
 on:
   workflow_dispatch:
-  release:
-    types: [published]
+    inputs:
+      release_tag:
+        description: Published stable SSH MCP Pro release tag (empty builds current main)
+        type: string
+        required: false
+        default: ""
+      check_stores:
+        description: Validate stores without submitting (requires release tag)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,19 +31,48 @@ env:
 jobs:
   package:
     name: Build deterministic browser extension packages
-    if: ${{ github.repository == 'oaslananka/ssh-mcp-pro' && (github.ref == 'refs/heads/main' || github.event_name == 'release') }}
+    if: ${{ github.repository == 'oaslananka/ssh-mcp-pro' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
       version: ${{ steps.meta.outputs.version }}
+      source_sha: ${{ steps.source.outputs.sha }}
+      is_release: ${{ steps.source.outputs.is_release }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         with:
           node-version: 26.3.0
           package-manager-cache: false
+      - name: Resolve verified release source
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+          CHECK_STORES: ${{ inputs.check_stores }}
+        run: |
+          set -euo pipefail
+          IS_RELEASE=false
+          if [[ -n "$RELEASE_TAG" ]]; then
+            [[ "$RELEASE_TAG" =~ ^ssh-mcp-pro-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease | jq -e '(.isDraft == false) and (.isPrerelease == false)' >/dev/null
+            TAG_SHA="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${RELEASE_TAG}" --jq .sha)"
+            [[ "$TAG_SHA" =~ ^[0-9a-f]{40}$ ]]
+            git merge-base --is-ancestor "$TAG_SHA" HEAD
+            git checkout --detach "$TAG_SHA"
+            VERSION="$(node -p "require('./package.json').version")"
+            test "$RELEASE_TAG" = "ssh-mcp-pro-v${VERSION}"
+            test "$(npm view "ssh-mcp-pro@${VERSION}" version --silent --prefer-online)" = "$VERSION"
+            IS_RELEASE=true
+          elif [[ "$CHECK_STORES" == "true" ]]; then
+            echo "Store validation requires a published release tag." >&2
+            exit 1
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "is_release=$IS_RELEASE" >> "$GITHUB_OUTPUT"
       - name: Install pinned package manager and dependencies
         run: |
           set -euo pipefail
@@ -64,7 +101,7 @@ jobs:
   stores:
     name: Browser extension store lifecycle (${{ matrix.store }})
     needs: package
-    if: ${{ github.repository == 'oaslananka/ssh-mcp-pro' && (github.ref == 'refs/heads/main' || github.event_name == 'release') }}
+    if: ${{ github.repository == 'oaslananka/ssh-mcp-pro' && github.ref == 'refs/heads/main' && needs.package.outputs.is_release == 'true' && (inputs.check_stores || vars.BROWSER_STORE_AUTOMATION_ENABLED == 'enabled') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -81,6 +118,7 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           persist-credentials: false
+          ref: ${{ needs.package.outputs.source_sha }}
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         with:
           node-version: 26.3.0
@@ -98,13 +136,13 @@ jobs:
       - name: Resolve store mode
         id: mode
         env:
-          EVENT_NAME: ${{ github.event_name }}
+          CHECK_STORES: ${{ inputs.check_stores }}
           AUTO_SUBMIT: ${{ vars.BROWSER_STORE_AUTO_SUBMIT }}
         run: |
           set -euo pipefail
           MODE="check"
           SUBMIT_FLAG="disabled"
-          if [[ "${EVENT_NAME}" == "release" && "${AUTO_SUBMIT}" == "enabled" ]]; then
+          if [[ "${CHECK_STORES}" != "true" && "${AUTO_SUBMIT}" == "enabled" ]]; then
             MODE="submit"
             SUBMIT_FLAG="enabled"
           fi
