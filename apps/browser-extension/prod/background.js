@@ -101,13 +101,11 @@ function connectNative() {
   });
 }
 
-async function execInTab(tabId, func, args = []) {
-  try {
-    const results = await api.scripting.executeScript({ target: { tabId }, func, args });
-    return results?.[0]?.result;
-  } catch {
-    return undefined;
-  }
+function execInTab(tabId, func, args = []) {
+  return api.scripting.executeScript({ target: { tabId }, func, args }).then(
+    (results) => results?.[0]?.result,
+    () => undefined,
+  );
 }
 
 function fail(message, code = "POLICY_DENIED") {

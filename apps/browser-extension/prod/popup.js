@@ -65,18 +65,20 @@ function render(state) {
   }
 }
 
-async function sendCommand(payload) {
-  try {
-    const response = await api.runtime.sendMessage(payload);
-    if (!response?.ok) {
-      showFeedback(response?.error || "Could not update sharing state");
-      return;
-    }
-    showFeedback("");
-    render(response);
-  } catch {
-    showFeedback("Background worker unavailable");
-  }
+function sendCommand(payload) {
+  return api.runtime.sendMessage(payload).then(
+    (response) => {
+      if (!response?.ok) {
+        showFeedback(response?.error || "Could not update sharing state");
+        return;
+      }
+      showFeedback("");
+      render(response);
+    },
+    () => {
+      showFeedback("Background worker unavailable");
+    },
+  );
 }
 
 shareBtn.addEventListener("click", (event) => {

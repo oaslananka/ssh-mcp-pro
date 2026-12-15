@@ -24,17 +24,13 @@ export function extractPageSnapshot(documentToken, maxChars = 16_000, maxRefs = 
     "cvc",
     "ssn",
   ];
+  const LABEL_ATTRS = ["aria-label", "placeholder", "title", "name"];
 
   const hasSensitiveHint = (node) => {
-    const tag = node.tagName.toLowerCase();
-    const type = (node.getAttribute("type") || "text").toLowerCase();
-    if (tag === "input" && (type === "password" || type === "hidden")) return true;
-    const meta = [
-      node.getAttribute("autocomplete") || "",
-      node.getAttribute("name") || "",
-      node.getAttribute("id") || "",
-      node.getAttribute("aria-label") || "",
-    ]
+    const type = (node.getAttribute("type") ?? "text").toLowerCase();
+    if (node.tagName === "INPUT" && ["password", "hidden"].includes(type)) return true;
+    const meta = ["autocomplete", "name", "id", "aria-label"]
+      .map((attr) => node.getAttribute(attr) ?? "")
       .join(" ")
       .toLowerCase();
     return SENSITIVE_TERMS.some((term) => meta.includes(term));
@@ -43,24 +39,25 @@ export function extractPageSnapshot(documentToken, maxChars = 16_000, maxRefs = 
   const isVisible = (node) => {
     const style = globalThis.getComputedStyle(node);
     const rect = node.getBoundingClientRect();
-    return (
-      style.display !== "none" &&
-      style.visibility !== "hidden" &&
-      style.opacity !== "0" &&
-      rect.width > 0 &&
-      rect.height > 0
+    return ![style.display === "none", style.visibility === "hidden", style.opacity === "0", rect.width <= 0, rect.height <= 0].some(
+      Boolean,
     );
+  };
+
+  const readLabel = (node) => {
+    const candidates = [node.getAttribute("aria-label"), node.innerText, ...LABEL_ATTRS.map((a) => node.getAttribute(a))];
+    const picked = candidates.find((v) => typeof v === "string" && v.trim().length > 0) ?? "";
+    return picked.replaceAll(/\s+/gu, " ").trim().slice(0, 120);
   };
 
   document.documentElement.dataset.sshMcpDocToken = String(documentToken);
 
   const selector =
     "a[href], button, input, textarea, select, [role='button'], [role='link'], [role='tab'], [role='menuitem']";
-  const nodes = Array.from(document.querySelectorAll(selector));
   const elements = [];
   let sensitiveCount = 0;
 
-  for (const node of nodes) {
+  for (const node of document.querySelectorAll(selector)) {
     if (!(node instanceof HTMLElement)) continue;
     if (hasSensitiveHint(node)) {
       sensitiveCount++;
@@ -70,30 +67,19 @@ export function extractPageSnapshot(documentToken, maxChars = 16_000, maxRefs = 
     const ref = `e${elements.length + 1}`;
     node.dataset.sshMcpRef = ref;
     node.dataset.sshMcpDocToken = String(documentToken);
-    const label = (
-      node.getAttribute("aria-label") ||
-      node.innerText ||
-      node.getAttribute("placeholder") ||
-      node.getAttribute("title") ||
-      node.getAttribute("name") ||
-      ""
-    )
-      .replaceAll(/\s+/gu, " ")
-      .trim()
-      .slice(0, 120);
     elements.push({
       ref,
       tag: node.tagName.toLowerCase(),
-      role: node.getAttribute("role") || undefined,
-      type: node.getAttribute("type") || undefined,
-      label,
+      role: node.getAttribute("role") ?? undefined,
+      type: node.getAttribute("type") ?? undefined,
+      label: readLabel(node),
       disabled: Boolean("disabled" in node && node.disabled),
     });
   }
 
-  const rawText = (document.body?.innerText || "").replaceAll(/\s+/gu, " ").trim();
+  const rawText = (document.body?.innerText ?? "").replaceAll(/\s+/gu, " ").trim();
   return {
-    title: String(document.title || "").slice(0, 200),
+    title: String(document.title ?? "").slice(0, 200),
     url: globalThis.location.href,
     origin: globalThis.location.origin,
     documentToken: String(documentToken),
