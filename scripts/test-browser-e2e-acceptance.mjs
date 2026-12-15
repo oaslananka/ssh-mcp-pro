@@ -11,6 +11,7 @@
  * human clicks; physical UI verification remains tracked separately.
  */
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
@@ -70,8 +71,28 @@ async function startFixtureServer() {
   const popupCss = readFileSync(join(PROD_DIR, "popup.css"), "utf8");
   const popupHtml = readFileSync(join(PROD_DIR, "popup.html"), "utf8");
 
+  const reports = new Map();
   const server = createServer((req, res) => {
-    const url = req.url || "/";
+    const requestUrl = new URL(req.url || "/", "http://127.0.0.1");
+    const url = requestUrl.pathname;
+    const reportId = requestUrl.searchParams.get("report");
+    if (req.method === "POST" && url === "/result" && reports.get(reportId) === null) {
+      let body = "";
+      req.setEncoding("utf8");
+      req.on("data", (chunk) => {
+        body += chunk;
+        if (body.length > 8192) req.destroy();
+      });
+      req.on("end", () => {
+        if (reports.get(reportId) !== null) {
+          res.writeHead(409).end();
+          return;
+        }
+        reports.set(reportId, body);
+        res.writeHead(204).end();
+      });
+      return;
+    }
     if (url === "/page-bridge.js") {
       res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8" });
       res.end(pageBridgeSource);
@@ -227,6 +248,14 @@ async function startFixtureServer() {
     el.type = "application/json";
     el.textContent = JSON.stringify(out);
     document.body.appendChild(el);
+    const reportId = new URL(location.href).searchParams.get("report");
+    if (reportId) {
+      // The disposable Firefox screenshot command has no dump-dom output.
+      // Submit only the synthetic assertion report before module completion.
+      const report = new XMLHttpRequest();
+      report.open("POST", "/result?report=" + encodeURIComponent(reportId), false);
+      report.send(JSON.stringify(out));
+    }
   </script>
 </body></html>`);
       return;
@@ -237,7 +266,7 @@ async function startFixtureServer() {
 
   await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
   const address = server.address();
-  return { server, baseUrl: `http://127.0.0.1:${address.port}` };
+  return { server, reports, baseUrl: `http://127.0.0.1:${address.port}` };
 }
 
 async function runChromiumEngineAcceptance(label, binary, url) {
@@ -261,42 +290,50 @@ async function runChromiumEngineAcceptance(label, binary, url) {
       /<script id="acceptance-result" type="application\/json">([\s\S]*?)<\/script>/u.exec(html);
     assert.ok(match, `${label}: missing acceptance-result JSON in DOM output`);
     const result = JSON.parse(match[1]);
-    assert.equal(
-      result.ok,
-      true,
-      `${label}: browser DOM acceptance failed: ${JSON.stringify(result)}`,
-    );
-    assert.equal(result.sensitiveDetected, true);
-    assert.equal(result.sensitiveHiddenCount, 2);
-    assert.equal(result.textNeverContainsSecret, true);
-    assert.equal(result.refsFound, true);
-    assert.equal(result.typedOk, true);
-    assert.equal(result.pwRefused, true);
-    assert.equal(result.safeClickOk, true);
-    assert.equal(result.probeIsReadOnly, true);
-    assert.equal(result.changedTargetDenied, true);
-    assert.equal(result.changedSensitiveDenied, true);
-    assert.equal(result.inertClickDenied, true);
-    assert.equal(result.deniedClickEvents, true);
-    assert.equal(result.oldSnapshotRefDenied, true);
-    assert.equal(result.dangerRequiresConfirm, true);
-    assert.equal(result.staleRejected, true);
-    assert.equal(result.keysOk, true);
-    assert.equal(result.badKeyRefused, true);
-    assert.equal(result.scrollOk, true);
-    assert.equal(result.cleanAfterRemoval, true);
-    assert.equal(result.sessionAllowed, true);
-    assert.equal(result.sessionPausedBlocks, true);
-    assert.equal(result.crossOriginStops, true);
+    assertDomAcceptance(label, result);
     return { browser: label, mode: "isolated_headless_dom", passed: true, result };
   } finally {
     rmSync(profileDir, { recursive: true, force: true });
   }
 }
 
-async function runFirefoxAcceptance(binary, url) {
+function assertDomAcceptance(label, result) {
+  assert.equal(
+    result.ok,
+    true,
+    `${label}: browser DOM acceptance failed: ${JSON.stringify(result)}`,
+  );
+  assert.equal(result.sensitiveDetected, true);
+  assert.equal(result.sensitiveHiddenCount, 2);
+  assert.equal(result.textNeverContainsSecret, true);
+  assert.equal(result.refsFound, true);
+  assert.equal(result.typedOk, true);
+  assert.equal(result.pwRefused, true);
+  assert.equal(result.safeClickOk, true);
+  assert.equal(result.probeIsReadOnly, true);
+  assert.equal(result.changedTargetDenied, true);
+  assert.equal(result.changedSensitiveDenied, true);
+  assert.equal(result.inertClickDenied, true);
+  assert.equal(result.deniedClickEvents, true);
+  assert.equal(result.oldSnapshotRefDenied, true);
+  assert.equal(result.dangerRequiresConfirm, true);
+  assert.equal(result.staleRejected, true);
+  assert.equal(result.keysOk, true);
+  assert.equal(result.badKeyRefused, true);
+  assert.equal(result.scrollOk, true);
+  assert.equal(result.cleanAfterRemoval, true);
+  assert.equal(result.sessionAllowed, true);
+  assert.equal(result.sessionPausedBlocks, true);
+  assert.equal(result.crossOriginStops, true);
+}
+
+async function runFirefoxAcceptance(binary, url, reports) {
   const profileDir = mkdtempSync(join(tmpdir(), "ssh-mcp-firefox-"));
   const shotPath = join(profileDir, "firefox-fixture.png");
+  const reportId = randomUUID();
+  reports.set(reportId, null);
+  const fixtureUrl = new URL(url);
+  fixtureUrl.searchParams.set("report", reportId);
   try {
     const { stdout: versionOut } = await execFileAsync(binary, ["--version"], {
       encoding: "utf8",
@@ -306,7 +343,15 @@ async function runFirefoxAcceptance(binary, url) {
     // Verify real isolated Firefox headless rendering against the loopback fixture without touching user profiles.
     await execFileAsync(
       binary,
-      ["--headless", "--no-remote", "-profile", profileDir, "--screenshot", shotPath, url],
+      [
+        "--headless",
+        "--no-remote",
+        "-profile",
+        profileDir,
+        "--screenshot",
+        shotPath,
+        fixtureUrl.href,
+      ],
       { timeout: 30_000 },
     );
     assert.equal(existsSync(shotPath), true, "Firefox did not render synthetic fixture screenshot");
@@ -316,14 +361,20 @@ async function runFirefoxAcceptance(binary, url) {
       "89504e470d0a1a0a",
       "Invalid PNG from Firefox",
     );
+    const body = reports.get(reportId);
+    assert.ok(typeof body === "string", "Firefox did not report DOM assertions");
+    const result = JSON.parse(body);
+    assertDomAcceptance("firefox", result);
     return {
       browser: "firefox",
       version,
-      mode: "isolated_headless_render",
+      mode: "isolated_headless_dom",
+      result,
       passed: true,
       bytes: png.length,
     };
   } finally {
+    reports.delete(reportId);
     rmSync(profileDir, { recursive: true, force: true });
   }
 }
@@ -524,7 +575,7 @@ async function runNativeHostRoundtripAcceptance() {
 async function main() {
   const pkgBuild = buildProductionBrowserExtensions();
   const binaries = findBrowserBinaries();
-  const { server, baseUrl } = await startFixtureServer();
+  const { server, baseUrl, reports } = await startFixtureServer();
   const report = {
     version: pkgBuild.version,
     evidenceType: "automated_isolated_synthetic_browsers",
@@ -544,7 +595,9 @@ async function main() {
       );
     }
     if (binaries.firefox) {
-      report.browsers.push(await runFirefoxAcceptance(binaries.firefox, `${baseUrl}/harness`));
+      report.browsers.push(
+        await runFirefoxAcceptance(binaries.firefox, `${baseUrl}/harness`, reports),
+      );
     }
     assert.ok(report.browsers.length > 0, "No supported browser binaries found on this machine");
     report.nativeHostRoundtrip = await runNativeHostRoundtripAcceptance();
