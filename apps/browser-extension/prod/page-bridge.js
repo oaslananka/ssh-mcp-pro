@@ -256,15 +256,18 @@ export function inspectOrClickElement(
   // A reference is not authority over a field whose attributes changed since
   // the snapshot or since the confirmation probe. Revalidate before reading
   // its label and again before the click (each invocation runs this guard).
-  const currentType = (target.getAttribute("type") || "text").toLowerCase();
-  const metadata = ["autocomplete", "name", "id", "aria-label"]
-    .map((attribute) => target.getAttribute(attribute) ?? "")
-    .join(" ")
-    .toLowerCase();
-  if (
-    (target.tagName === "INPUT" && ["password", "hidden", "file"].includes(currentType)) ||
-    SENSITIVE_TERMS.some((term) => metadata.includes(term))
-  ) {
+  function isSensitiveTarget(element) {
+    const currentType = (element.getAttribute("type") || "text").toLowerCase();
+    const metadata = ["autocomplete", "name", "id", "aria-label"]
+      .map((attribute) => element.getAttribute(attribute) ?? "")
+      .join(" ")
+      .toLowerCase();
+    return (
+      (element.tagName === "INPUT" && ["password", "hidden", "file"].includes(currentType)) ||
+      SENSITIVE_TERMS.some((term) => metadata.includes(term))
+    );
+  }
+  if (isSensitiveTarget(target)) {
     return { ok: false, code: "POLICY_DENIED", message: "Refusing to click a sensitive field" };
   }
   const text = readLabel(target);
