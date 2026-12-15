@@ -240,6 +240,19 @@ jobs:
       - name: Install
         run: pnpm install --frozen-lockfile --ignore-scripts
 
+      - name: Ensure encrypted backup test tools
+        run: |
+          set -euo pipefail
+          if ! test -x /usr/bin/age || ! command -v age-keygen >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y age
+          fi
+          test -x /usr/bin/age
+          test -x /usr/bin/openssl
+          for tool in python3 openssl age age-keygen; do
+            command -v "$tool"
+          done
+
       - name: Start SSH fixture
         run: pnpm run docker:ssh-fixture:up
 
@@ -251,6 +264,7 @@ jobs:
           pnpm run test:integration
           pnpm run check:fixture-results integration
         env:
+          SSH_MCP_REQUIRE_BACKUP_TESTS: "true"
           RUN_SSH_INTEGRATION: "1"
           TEST_SSH_HOST: localhost
           TEST_SSH_PORT: "2222"

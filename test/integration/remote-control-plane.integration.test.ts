@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import net from "node:net";
 import os from "node:os";
@@ -114,17 +115,23 @@ function config(baseUrl: string, dir: string, overrides: Partial<RemoteConfig> =
 async function startHarness(
   overrides: Partial<RemoteConfig> = {},
   fixtureDirectory?: string,
+  fixturePort?: number,
 ): Promise<{
   baseUrl: string;
   controlPlane: RemoteControlPlane;
   server: ReturnType<typeof createServer>;
 }> {
-  const port = await freePort();
+  const port = fixturePort ?? (await freePort());
   const baseUrl = `http://127.0.0.1:${port}`;
   const dir = fixtureDirectory ?? mkdtempSync(path.join(os.tmpdir(), "sshautomator-remote-"));
   const controlPlane = new RemoteControlPlane(config(baseUrl, dir, overrides));
   await controlPlane.initialize();
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+    // Disk-backed recovery fixtures deliberately restart the same endpoint.
+    // Do not retain HTTP keep-alive connections across those writer changes.
+    if (overrides.databaseUrl && overrides.databaseUrl !== ":memory:") {
+      res.shouldKeepAlive = false;
+    }
     void controlPlane
       .handleHttp(req, res, new URL(req.url ?? "/", baseUrl).pathname)
       .catch((error) => {
@@ -139,6 +146,10 @@ async function startHarness(
 }
 
 async function issueTestAccessToken(baseUrl: string, scope: string): Promise<string> {
+  return (await issueTestCredentials(baseUrl, scope)).accessToken;
+}
+
+async function issueTestCredentials(baseUrl: string, scope: string) {
   const redirectUri = `${baseUrl}/callback-${randomToken(6)}`;
   const registration = await jsonFetch(`${baseUrl}/oauth/register`, {
     method: "POST",
@@ -173,7 +184,11 @@ async function issueTestAccessToken(baseUrl: string, scope: string): Promise<str
     }),
     expectedStatus: 200,
   });
-  return String(token.access_token);
+  return {
+    accessToken: String(token.access_token),
+    refreshToken: String(token.refresh_token),
+    clientId,
+  };
 }
 
 function signedHello(
@@ -977,6 +992,287 @@ describe("remote control plane and outbound agent flow", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   }, 15_000);
+
+  const hasRecoveryTools =
+    process.platform !== "win32" &&
+    existsSync("/usr/bin/age") &&
+    existsSync("/usr/bin/openssl") &&
+    spawnSync("age-keygen", ["--version"], { timeout: 2000 }).status === 0 &&
+    spawnSync("python3", ["--version"], { timeout: 2000 }).status === 0;
+  test.skipIf(!hasRecoveryTools && process.env.SSH_MCP_REQUIRE_BACKUP_TESTS !== "true")(
+    "restores an encrypted application database and signing identity without losing post-cutover grants",
+    async () => {
+      expect(hasRecoveryTools, "Required recovery fixture tools are missing").toBe(true);
+      const root = mkdtempSync(path.join(os.tmpdir(), "ssh-recovery-fixture-"));
+      const source = path.join(root, "source");
+      const target = path.join(root, "target");
+      const reverse = path.join(root, "reverse");
+      for (const dir of [source, target, reverse]) mkdirSync(dir, { mode: 0o700 });
+      let harness: Awaited<ReturnType<typeof startHarness>> | undefined;
+      let live: RuntimeWebSocket | undefined;
+      let executor: AgentExecutor | undefined;
+      let wireError: unknown;
+      const owner = "github:169144131";
+      const scope = "agents:read agents:admin status:read";
+      const repo = process.cwd();
+      const run = (file: "python3" | "age-keygen", args: string[]) => {
+        const result = spawnSync(file, args, {
+          cwd: root,
+          encoding: "utf8",
+          timeout: 30_000,
+          env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
+        });
+        if (result.status !== 0) throw new Error("Synthetic backup command failed: " + file);
+        return result.stdout.trim();
+      };
+      const configFor = (dir: string) => ({
+        databaseUrl: path.join(dir, "sshautomator.db"),
+        controlPlaneSigningKeyPath: path.join(dir, "control-plane-ed25519.json"),
+        jwtSigningKeyPath: path.join(dir, "jwt-ed25519.json"),
+      });
+      async function stopWriter() {
+        live?.close();
+        live = undefined;
+        executor?.dispose();
+        executor = undefined;
+        if (!harness) return;
+        const previous = harness;
+        harness = undefined;
+        previous.controlPlane.close();
+        await new Promise<void>((resolve) => previous.server.close(() => resolve()));
+      }
+      try {
+        harness = await startHarness(configFor(source), root);
+        const { baseUrl } = harness;
+        const port = Number(new URL(baseUrl).port);
+        const active = await issueTestCredentials(baseUrl, scope);
+        expect(active.refreshToken).toMatch(/^[a-zA-Z0-9_-]{32,128}$/u);
+        const revoked = await issueTestCredentials(baseUrl, scope);
+        const activeHeaders = { Authorization: "Bearer " + active.accessToken };
+        const revokedHeaders = { Authorization: "Bearer " + revoked.accessToken };
+        const connections = harness.controlPlane.store.listUserOAuthConnections(owner);
+        const activeConnection = connections.find((c) => c.clientId === active.clientId)!;
+        const revokedConnection = connections.find((c) => c.clientId === revoked.clientId)!;
+        const enrollment = await jsonFetch(baseUrl + "/api/agents/enrollment-tokens", {
+          method: "POST",
+          headers: activeHeaders,
+          body: JSON.stringify({ alias: "recovery-fixture", requested_profile: "read-only" }),
+          expectedStatus: 201,
+        });
+        const keys = generateEd25519PemKeyPair();
+        const enrolled = await jsonFetch(baseUrl + "/api/agents/enroll", {
+          method: "POST",
+          body: JSON.stringify({
+            token: String(enrollment.enrollment_token),
+            public_key: keys.publicKeyPem,
+            host: defaultHostMetadata(),
+          }),
+          expectedStatus: 200,
+        });
+        const agentId = String(enrolled.agent_id);
+        const serverKey = String(enrolled.control_plane_public_key);
+        const policy = enrolled.policy as AgentPolicy;
+        for (const connection of [activeConnection, revokedConnection]) {
+          harness.controlPlane.store.setOAuthConnectionDevices(
+            owner,
+            connection.id,
+            [agentId],
+            nowIso(),
+          );
+        }
+        const jwks = await jsonFetch(baseUrl + "/oauth/jwks.json", { expectedStatus: 200 });
+        const getAgents = (headers: Record<string, string>, status = 200) =>
+          jsonFetch(baseUrl + "/api/agents", { headers, expectedStatus: status });
+        expect((await getAgents(activeHeaders)).agents).toEqual([
+          expect.objectContaining({ id: agentId }),
+        ]);
+        async function signedAction(headers: Record<string, string>) {
+          executor = new AgentExecutor(policy, keys.privateKeyPem);
+          const agent = executor;
+          const ws = new (wsCtor())(String(enrolled.websocket_url));
+          live = ws;
+          const hello = signedHello(agentId, keys.privateKeyPem, policy);
+          const tracker = new AgentReadyTracker(serverKey);
+          tracker.recordHello(hello);
+          await new Promise<void>((resolve, reject) => {
+            const timeout = setTimeout(
+              () => reject(new Error("Recovery fixture handshake timed out")),
+              5000,
+            );
+            ws.onopen = () => ws.send(JSON.stringify(hello));
+            ws.onerror = (error) => {
+              clearTimeout(timeout);
+              reject(error);
+            };
+            ws.onmessage = (event) => {
+              try {
+                const payload = JSON.parse(String(event.data)) as Record<string, unknown>;
+                if (tracker.accept(payload.ready_proof) !== "verified")
+                  throw new Error("Restored readiness signature rejected");
+                expect(payload.type).toBe("agent.ready");
+                const ack = createAppliedPolicyAck(
+                  payload.policy_challenge,
+                  agentId,
+                  hello.nonce,
+                  policy,
+                  serverKey,
+                  keys.privateKeyPem,
+                );
+                if (!ack) throw new Error("Restored policy proof rejected");
+                ws.onmessage = (actionEvent) => {
+                  void (async () => {
+                    const message = JSON.parse(String(actionEvent.data)) as Record<string, unknown>;
+                    if (!verifyEnvelope(message, serverKey))
+                      throw new Error("Restored action signature rejected");
+                    const envelope = parseControlPlaneEnvelope(message);
+                    if (envelope.type !== "action.request" || envelope.agent_id !== agentId)
+                      throw new Error("Unexpected recovery action");
+                    const result = await agent.execute(envelope);
+                    if (
+                      !verifyEnvelope(
+                        result as unknown as Record<string, unknown>,
+                        keys.publicKeyPem,
+                      )
+                    )
+                      throw new Error("Invalid agent result");
+                    ws.send(JSON.stringify(result));
+                  })().catch((error) => {
+                    wireError = error;
+                    ws.close();
+                  });
+                };
+                ws.send(JSON.stringify(ack));
+                clearTimeout(timeout);
+                resolve();
+              } catch (error) {
+                clearTimeout(timeout);
+                reject(error);
+              }
+            };
+          });
+          await expect
+            .poll(
+              async () =>
+                (
+                  await jsonFetch(baseUrl + "/api/agents/" + agentId, {
+                    headers,
+                    expectedStatus: 200,
+                  })
+                ).agent,
+            )
+            .toMatchObject({ policy_application_state: "applied" });
+          const reply = await jsonFetch(baseUrl + "/mcp", {
+            method: "POST",
+            headers,
+            expectedStatus: 200,
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              method: "tools/call",
+              params: { name: "get_system_status", arguments: { agent_id_or_alias: agentId } },
+            }),
+          });
+          expect(reply.result).toMatchObject({ structuredContent: { action: { status: "ok" } } });
+          expect(wireError).toBeUndefined();
+        }
+        await signedAction(activeHeaders);
+        await stopWriter();
+
+        run("age-keygen", ["-o", "age-identity.txt"]);
+        const recipient = run("age-keygen", ["-y", "age-identity.txt"]);
+        const identity = path.join(root, "age-identity.txt");
+        function snapshot(from: string, to: string, file: string) {
+          // The only inputs are our own disposable fixture and generated keys.
+          run("python3", [
+            path.join(repo, "scripts/create-encrypted-backup.py"),
+            "--source-dir",
+            from,
+            "--recipient",
+            recipient,
+            "--output",
+            file,
+          ]);
+          const archive = path.join(root, file);
+          const verified = run("python3", [
+            path.join(repo, "scripts/verify-encrypted-backup.py"),
+            "--archive",
+            archive,
+            "--identity",
+            identity,
+          ]);
+          expect(JSON.parse(verified)).toMatchObject({
+            status: "pass",
+            database: "ok",
+            validatedKeyPairs: 2,
+          });
+          // Test-only extraction uses the production verifier's safe member selection
+          // into a new private fixture directory, never a live service path.
+          run("python3", [
+            path.join(repo, "test/helpers/restore-encrypted-fixture.py"),
+            archive,
+            identity,
+            to,
+          ]);
+        }
+        snapshot(source, target, "forward.tar.gz.age");
+        harness = await startHarness(configFor(target), root, port);
+        expect(await jsonFetch(baseUrl + "/oauth/jwks.json", { expectedStatus: 200 })).toEqual(
+          jwks,
+        );
+        expect((await getAgents(activeHeaders)).agents).toEqual([
+          expect.objectContaining({ id: agentId }),
+        ]);
+        await signedAction(activeHeaders);
+        // OAuth token endpoint requests use the standard form encoding.
+        const refreshBody = new URLSearchParams({
+          grant_type: "refresh_token",
+          client_id: active.clientId,
+        });
+        refreshBody.set("refresh_token", active.refreshToken);
+        const refresh = (expectedStatus: number) =>
+          jsonFetch(baseUrl + "/oauth/token", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: refreshBody.toString(),
+            expectedStatus,
+          });
+        const refreshed = await refresh(200);
+        const resumedHeaders = { Authorization: "Bearer " + String(refreshed.access_token) };
+        // New committed authorization changes on the destination must survive reverse migration.
+        expect(
+          harness.controlPlane.store.revokeOAuthConnection(owner, revokedConnection.id, nowIso()),
+        ).toBe(true);
+        await getAgents(revokedHeaders, 401);
+        const newClient = await issueTestCredentials(baseUrl, scope);
+        const newConnection = harness.controlPlane.store
+          .listUserOAuthConnections(owner)
+          .find((c) => c.clientId === newClient.clientId)!;
+        harness.controlPlane.store.setOAuthConnectionDevices(
+          owner,
+          newConnection.id,
+          [agentId],
+          nowIso(),
+        );
+        await stopWriter();
+
+        snapshot(target, reverse, "reverse.tar.gz.age");
+        harness = await startHarness(configFor(reverse), root, port);
+        expect(await jsonFetch(baseUrl + "/oauth/jwks.json", { expectedStatus: 200 })).toEqual(
+          jwks,
+        );
+        await getAgents(revokedHeaders, 401);
+        expect(await refresh(400)).toMatchObject({ error: "invalid_grant" });
+        expect(
+          (await getAgents({ Authorization: "Bearer " + newClient.accessToken })).agents,
+        ).toEqual([expect.objectContaining({ id: agentId })]);
+        await signedAction(resumedHeaders);
+      } finally {
+        await stopWriter();
+        rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+      }
+    },
+    60_000,
+  );
 
   test("modern tool discovery is private and scope-specific; malformed requests never invoke tools", async () => {
     const { baseUrl, controlPlane, server } = await startHarness();

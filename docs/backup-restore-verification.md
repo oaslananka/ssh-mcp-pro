@@ -103,3 +103,32 @@ Run synthetic creation and verification tests (no production credentials or data
 ~~~bash
 python3 test/unit/backup_restore_verifier_test.py
 ~~~
+
+## Rehearse reverse migration after destination writes
+
+Do not start the previous writer with its stale pre-cutover database. Record
+which image and database format can safely consume the **latest** destination
+state. Stop the active writer before the final reverse-migration snapshot;
+verify and restore that snapshot into an isolated destination directory, then
+rehearse startup with a compatible application version. Check unchanged
+signing identities, existing OAuth access and refresh, enrolled-agent signed
+reconnection, newly granted devices, and revoked connections. Confirm used
+refresh tokens remain unusable. If compatibility or data integrity is uncertain,
+keep the current writer intact and do not switch ingress or discard either
+recovery archive.
+
+For a local regression rehearsal on Linux with the tools above, use:
+
+~~~bash
+SSH_MCP_REQUIRE_BACKUP_TESTS=true pnpm exec vitest run --project integration \
+  test/integration/remote-control-plane.integration.test.ts \
+  -t "restores an encrypted application database"
+~~~
+
+This uses a disposable SQLite database, generated keys and three sequential
+loopback application instances: source, forward restore and reverse restore
+of the latest destination state. It verifies the original JWKS, signed agent
+actions and OAuth continuity, a new connection grant, a revoked connection and
+refresh-token replay rejection. It does not use production credentials, prove
+cross-version compatibility, verify an independent offsite identity or perform
+a live rollback. Those remain separate operational acceptance gates.
