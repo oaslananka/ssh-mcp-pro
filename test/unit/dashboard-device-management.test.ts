@@ -15,6 +15,7 @@ function fixture() {
     deviceActionConfirm: button(),
     deviceActionCancel: button(),
     deviceNotice: button(),
+    "browser-origins-agt_sample": { value: "https://example.com" },
   };
   const fetch = vi.fn<typeof globalThis.fetch>();
   const context = createContext({
@@ -124,6 +125,35 @@ describe("device management browser workflow", () => {
     f.fetch.mockResolvedValueOnce(response({ devices: [verified] }));
     await f.run<Promise<void>>("changePolicy('agt_sample', 'operations')");
     expect(f.context.deviceNotice).toBe("Permission profile updated and verified on the device.");
+  });
+
+  test("does not claim allowed sites were saved when the browser is off", async () => {
+    const f = fixture();
+    const device = { ...sample, browser: { read: false, allowed_origins: [] } };
+    f.fetch.mockResolvedValueOnce(response({ device }));
+    f.fetch.mockResolvedValueOnce(response({ devices: [device] }));
+    await f.run<Promise<void>>("saveBrowserOrigins('agt_sample')");
+    expect(f.context.deviceNotice).toContain("Could not save allowed browser sites");
+  });
+
+  test("reports the canonical saved count and confirms clearing only with an empty list", async () => {
+    const f = fixture();
+    f.elements["browser-origins-agt_sample"].value = "HTTPS://Example.com/\nhttps://example.com";
+    const device = { ...sample, browser: { read: true, allowed_origins: ["https://example.com"] } };
+    f.fetch.mockResolvedValueOnce(response({ device }));
+    f.fetch.mockResolvedValueOnce(response({ devices: [device] }));
+    await f.run<Promise<void>>("saveBrowserOrigins('agt_sample')");
+    expect(f.context.deviceNotice).toBe("Allowed browser sites updated (1).");
+    f.elements["browser-origins-agt_sample"].value = "";
+    f.fetch.mockResolvedValueOnce(response({ device }));
+    f.fetch.mockResolvedValueOnce(response({ devices: [device] }));
+    await f.run<Promise<void>>("saveBrowserOrigins('agt_sample')");
+    expect(f.context.deviceNotice).toContain("Could not save allowed browser sites");
+    const cleared = { ...device, browser: { read: true, allowed_origins: [] } };
+    f.fetch.mockResolvedValueOnce(response({ device: cleared }));
+    f.fetch.mockResolvedValueOnce(response({ devices: [cleared] }));
+    await f.run<Promise<void>>("saveBrowserOrigins('agt_sample')");
+    expect(f.context.deviceNotice).toBe("Allowed browser sites cleared (all sites denied).");
   });
 
   test("locks duplicate confirmation while a request is pending", async () => {
