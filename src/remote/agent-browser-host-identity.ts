@@ -1,8 +1,11 @@
-import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { managedFileExists, readManagedText } from "./agent-browser-host-fs.js";
-import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
+import {
+  assertExistingPrivateSupervisorDirectory,
+  assertPrivateSupervisorPaths,
+  assertTrustedPosixAncestry,
+} from "./agent-supervisor-permissions.js";
 import { isValidChromiumExtensionId } from "./browser-native-manifest.js";
 
 export function managedHostDirectory(
@@ -20,34 +23,13 @@ export function managedHostDirectory(
 
 export function assertTrustedHostDirectory(directory: string): void {
   assertPrivateSupervisorPaths([{ path: directory, kind: "directory" }], directory);
-  if (process.platform === "win32") return;
-  const uid = process.getuid?.();
-  if (uid === undefined) throw new Error("Missing local owner");
-  let parent = path.dirname(directory);
-  for (;;) {
-    const stat = lstatSync(parent);
-    if (
-      !stat.isDirectory() ||
-      (stat.uid !== 0 && stat.uid !== uid) ||
-      ((stat.mode & 0o022) !== 0 && (stat.mode & 0o1000) === 0)
-    ) {
-      throw new Error("Untrusted managed host ancestry");
-    }
-    const next = path.dirname(parent);
-    if (next === parent) break;
-    parent = next;
-  }
+  assertTrustedPosixAncestry(directory, "Untrusted managed host ancestry");
 }
 
 /** Reject an existing unsafe registration directory before touching its files or registry. */
 export function assertExistingTrustedHostDirectory(directory: string): boolean {
-  try {
-    lstatSync(directory);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
-    throw error;
-  }
-  assertTrustedHostDirectory(directory);
+  if (!assertExistingPrivateSupervisorDirectory(directory)) return false;
+  assertTrustedPosixAncestry(directory, "Untrusted managed host ancestry");
   return true;
 }
 export function normalizeChromiumIds(ids: readonly string[]): string[] {

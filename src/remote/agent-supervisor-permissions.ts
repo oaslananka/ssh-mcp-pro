@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { lstatSync, realpathSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 
 type PrivatePath = { path: string; kind: "file" | "directory" };
 
@@ -77,9 +77,17 @@ function assertWindowsAcl(paths: string[], ancestorOf?: string): void {
   }
 }
 
-function validateLocalPath({ path, kind }: PrivatePath): string {
+function validateLocalPath(entry: PrivatePath): string;
+function validateLocalPath(entry: PrivatePath, allowMissing: true): string | undefined;
+function validateLocalPath({ path, kind }: PrivatePath, allowMissing = false): string | undefined {
   const absolute = resolve(path);
-  const entry = lstatSync(absolute);
+  let entry;
+  try {
+    entry = lstatSync(absolute);
+  } catch (error) {
+    if (allowMissing && (error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
   if (kind === "file" ? !entry.isFile() || entry.nlink !== 1 : !entry.isDirectory())
     throw new Error("Supervisor path must be a real " + kind);
   const actual = realpathSync.native(absolute);
@@ -103,7 +111,36 @@ export function assertPrivateSupervisorPaths(
   paths: PrivatePath[],
   windowsAncestorOf?: string,
 ): void {
-  const validated = paths.map(validateLocalPath);
+  const validated = paths.map((entry) => validateLocalPath(entry));
   if (process.platform === "win32" && validated.length > 0)
     assertWindowsAcl(validated, windowsAncestorOf);
+}
+
+/** A missing leaf is optional; a redirected, inaccessible or unsafe existing entry is not. */
+export function assertExistingPrivateSupervisorDirectory(directory: string): boolean {
+  const validated = validateLocalPath({ path: directory, kind: "directory" }, true);
+  if (validated === undefined) return false;
+  if (process.platform === "win32") assertWindowsAcl([validated], validated);
+  return true;
+}
+
+/** Root/current-user owned sticky ancestors are permitted (for example /tmp). */
+export function assertTrustedPosixAncestry(directory: string, message: string): void {
+  if (process.platform === "win32") return;
+  const uid = process.getuid?.();
+  if (uid === undefined) throw new Error(message);
+  let parent = dirname(resolve(directory));
+  for (;;) {
+    const stat = lstatSync(parent);
+    if (
+      !stat.isDirectory() ||
+      (stat.uid !== 0 && stat.uid !== uid) ||
+      ((stat.mode & 0o022) !== 0 && (stat.mode & 0o1000) === 0)
+    ) {
+      throw new Error(message);
+    }
+    const next = dirname(parent);
+    if (next === parent) break;
+    parent = next;
+  }
 }

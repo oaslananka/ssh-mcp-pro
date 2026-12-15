@@ -5,6 +5,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -104,6 +105,35 @@ describe("browser host fs, policy, control-plane, manifest, and runtime edge cov
         chmodSync(marker, 0o644);
         expect(() => readHostIdentity(base)).toThrow();
       }
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "distinguishes absent directories from unsafe entries and shared ancestors",
+    () => {
+      const root = makeTempDir("ssh-mcp-host-dir-");
+      const parent = join(root, "parent");
+      const base = join(parent, "private");
+      mkdirSync(parent, { mode: 0o700 });
+      mkdirSync(base, { mode: 0o700 });
+      expect(assertExistingTrustedHostDirectory(base)).toBe(true);
+      expect(assertExistingTrustedHostDirectory(join(parent, "missing"))).toBe(false);
+      const file = join(parent, "file");
+      writeFileSync(file, "unchanged", { mode: 0o600 });
+      expect(() => assertExistingTrustedHostDirectory(file)).toThrow();
+      const redirected = join(parent, "redirected");
+      symlinkSync(base, redirected);
+      expect(() => assertExistingTrustedHostDirectory(redirected)).toThrow();
+      const dangling = join(parent, "dangling");
+      symlinkSync(join(parent, "missing"), dangling);
+      expect(() => assertExistingTrustedHostDirectory(dangling)).toThrow();
+      chmodSync(parent, 0o777);
+      expect(() => assertExistingTrustedHostDirectory(base)).toThrow(
+        "Untrusted managed host ancestry",
+      );
+      chmodSync(parent, 0o1777);
+      expect(assertExistingTrustedHostDirectory(base)).toBe(true);
+      expect(readFileSync(file, "utf8")).toBe("unchanged");
     },
   );
 
