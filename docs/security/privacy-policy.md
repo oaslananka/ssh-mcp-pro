@@ -20,10 +20,10 @@ SSH private keys, passwords, passphrases and API tokens should not be entered in
 
 The **SSH MCP Pro Browser Sharing** extension operates locally on your computer and communicates only with your own local `ssh-mcp-pro-agent` over same-user OS native messaging.
 
-- **No background collection:** The extension collects no telemetry, analytics, browsing history, cookies, saved passwords, or autofill data (`data_collection_permissions.required: ["none"]`).
-- **Explicit per-tab consent:** Page text, interactive element labels, or visible tab screenshots are accessed only for the single tab you explicitly share from the extension popup, only for allowed exact origins configured on your device, and only until the session timer expires or you click **Pause** or **Stop sharing**.
-- **Sensitive field protection:** Password, one-time-code, and payment-card fields are excluded from page reads, blocked from typing, and suppress tab screenshots when visible.
-- **No durable page storage:** Browser page text, element snapshots, and screenshots are relayed in-flight to the AI client you authorized and are redacted from hosted action records rather than stored durably on the server.
+- **No background collection:** The extension does not collect telemetry or analytics, query browsing history, or access browser cookie, password-manager or autofill stores. Firefox declares browsing activity, website content and website interaction data because explicitly shared tab data is transmitted outside the browser.
+- **Explicit per-tab consent:** Page text, URLs, titles and interactive element labels are accessed only for the single tab you explicitly share from the extension popup, only for allowed exact origins configured on your device, and only until the session timer expires or you click **Pause** or **Stop sharing**.
+- **Sensitive field protection:** Password, one-time-code, and payment-card fields are excluded from page reads, blocked from typing, and screenshots are disabled pending safe exact-tab capture. Visible page text may nevertheless contain personal or confidential information; share only intended content.
+- **No durable page storage:** Browser page text and element snapshots are relayed in-flight to the AI client you authorized and are redacted from hosted action records rather than stored durably on the server.
 
 ## Retention and removal
 

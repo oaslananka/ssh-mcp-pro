@@ -100,7 +100,10 @@ export class ExtensionSessionController {
     if (typeof tabId !== "number" || !Number.isInteger(tabId) || tabId < 0 || !origin) {
       throw new Error("Only normal http/https tabs can be shared");
     }
-    const boundedDuration = Math.max(60_000, Math.min(Number(durationMs) || 900_000, MAX_DURATION_MS));
+    const boundedDuration = Math.max(
+      60_000,
+      Math.min(Number(durationMs) || 900_000, MAX_DURATION_MS),
+    );
     const safeMode = mode === "control" ? "control" : "read";
     this.clearPendingApproval("Session replaced");
     this.session = {
@@ -120,6 +123,7 @@ export class ExtensionSessionController {
   pause() {
     if (!this.session) return this.getState();
     this.session.paused = true;
+    this.rotateDocumentToken();
     this.clearPendingApproval("Sharing paused locally");
     return this.getState();
   }
@@ -212,12 +216,20 @@ export class ExtensionSessionController {
           };
     }
     if (requestedTabId !== undefined && requestedTabId !== this.session.tabId) {
-      return { ok: false, code: "POLICY_DENIED", message: "Requested tab is not the locally shared tab" };
+      return {
+        ok: false,
+        code: "POLICY_DENIED",
+        message: "Requested tab is not the locally shared tab",
+      };
     }
     const liveOrigin = canonicalOrigin(currentTabUrl);
     if (!liveOrigin || liveOrigin !== this.session.origin) {
       this.stop("Shared tab origin no longer matches");
-      return { ok: false, code: "POLICY_DENIED", message: "Shared tab origin changed; sharing stopped" };
+      return {
+        ok: false,
+        code: "POLICY_DENIED",
+        message: "Shared tab origin changed; sharing stopped",
+      };
     }
     if (!originMatchesAllowlist(liveOrigin, authority.allowed_origins)) {
       return {
@@ -245,11 +257,16 @@ export class ExtensionSessionController {
       return {
         ok: false,
         code: "CAPABILITY_DENIED",
-        message: "Control actions require both device browser control policy and local Control sharing",
+        message:
+          "Control actions require both device browser control policy and local Control sharing",
       };
     }
     if (!needsControl && authority.can_read !== true) {
-      return { ok: false, code: "CAPABILITY_DENIED", message: "Device policy does not allow browser reading" };
+      return {
+        ok: false,
+        code: "CAPABILITY_DENIED",
+        message: "Device policy does not allow browser reading",
+      };
     }
     const originCheck = this.verifyTargetAndOrigin(op, authority, requestedTabId, currentTabUrl);
     return originCheck.ok ? { ok: true, session: this.session } : originCheck;
@@ -261,7 +278,10 @@ export class ExtensionSessionController {
       return Promise.resolve({ approved: false, reason: "Sharing is not active" });
     }
     if (this.pendingApproval) {
-      return Promise.resolve({ approved: false, reason: "Another action is awaiting local approval" });
+      return Promise.resolve({
+        approved: false,
+        reason: "Another action is awaiting local approval",
+      });
     }
     const id = makeToken("apr");
     return new Promise((resolve) => {

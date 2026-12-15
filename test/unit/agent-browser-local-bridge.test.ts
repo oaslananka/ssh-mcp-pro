@@ -80,6 +80,14 @@ describe("actual local agent and native-host transport", TIMEOUT, () => {
     expect(validatedNativeCaller([firefoxManifest, BROWSER_FIREFOX_EXTENSION_ID])).toBe(
       BROWSER_FIREFOX_EXTENSION_ID,
     );
+    if (process.platform === "win32") {
+      expect(
+        validatedNativeCaller([
+          join(tmpdir(), BROWSER_NATIVE_HOST_NAME + ".gecko.json"),
+          BROWSER_FIREFOX_EXTENSION_ID,
+        ]),
+      ).toBe(BROWSER_FIREFOX_EXTENSION_ID);
+    }
     for (const args of [
       [],
       [caller + "extra"],

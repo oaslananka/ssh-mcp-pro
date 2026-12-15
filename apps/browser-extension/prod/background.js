@@ -4,7 +4,6 @@ import {
   originMatchesAllowlist,
 } from "./session-core.js";
 import {
-  detectSensitivePageState,
   extractPageSnapshot,
   inspectOrClickElement,
   pressAllowedKeys,
@@ -112,21 +111,13 @@ function fail(message, code = "POLICY_DENIED") {
   return Object.assign(new Error(message), { code });
 }
 
-async function handleScreenshot(session, tab) {
-  const check = await execInTab(session.tabId, detectSensitivePageState, []);
-  if (check?.sensitiveVisible) {
-    throw fail("Screenshot blocked because a password or sensitive field is visible");
-  }
-  await api.tabs.update(session.tabId, { active: true });
-  const dataUrl = await api.tabs.captureVisibleTab(tab.windowId, { format: "png" });
-  const base64 = dataUrl.replace(/^data:image\/png;base64,/u, "");
-  if (base64.length > 700_000) throw fail("Screenshot exceeds safe transfer size");
-  return {
-    tab_id: session.tabId,
-    origin: session.origin,
-    title: tab.title || session.title,
-    image: { data: base64, mime_type: "image/png" },
-  };
+function handleScreenshot() {
+  // captureVisibleTab targets the active window tab, not a stable document ID.
+  // Never return a potentially unrelated tab or an unverified image.
+  throw fail(
+    "Browser screenshots are disabled until safe exact-tab capture is available",
+    "CAPABILITY_DENIED",
+  );
 }
 
 async function handleNavigate(args, authority, session) {
@@ -210,7 +201,7 @@ const OP_HANDLERS = new Map([
     (_args, _authority, session) =>
       execInTab(session.tabId, extractPageSnapshot, [session.documentToken, 16_000, 64]),
   ],
-  ["tab.screenshot", (_args, _authority, session, tab) => handleScreenshot(session, tab)],
+  ["tab.screenshot", handleScreenshot],
   ["tab.navigate", (args, authority, session) => handleNavigate(args, authority, session)],
   ["page.click", (args, _authority, session) => handleClick(args, session)],
   [
@@ -249,7 +240,17 @@ async function handleBridgeRequest(message) {
   try {
     const state = controller.getState();
     const tab = state.session ? await api.tabs.get(state.session.tabId).catch(() => null) : null;
-    const requestedTabId = typeof message.args?.tab_id === "number" ? message.args.tab_id : undefined;
+    const current = controller.getState();
+    if (
+      !state.session ||
+      !current.session ||
+      current.paused ||
+      current.session.documentToken !== state.session.documentToken
+    ) {
+      throw fail("Sharing changed before the browser request could start");
+    }
+    const requestedTabId =
+      typeof message.args?.tab_id === "number" ? message.args.tab_id : undefined;
     const auth = controller.authorize(message.op, message.authority, requestedTabId, tab?.url);
     if (!auth.ok || !tab) {
       postNative({
@@ -263,7 +264,24 @@ async function handleBridgeRequest(message) {
     }
     const handler = OP_HANDLERS.get(message.op);
     if (!handler) throw fail("Unsupported browser operation");
+    const documentToken = auth.session.documentToken;
+    const port = nativePort;
     const result = await handler(message.args || {}, message.authority, auth.session, tab);
+    if (message.op === "page.read" || message.op === "tabs.list") {
+      const liveTab = await api.tabs.get(auth.session.tabId).catch(() => null);
+      const liveState = controller.getState();
+      if (
+        !liveTab ||
+        !liveState.session ||
+        liveState.paused ||
+        liveState.session.documentToken !== documentToken ||
+        nativePort !== port ||
+        canonicalOrigin(liveTab.url) !== auth.session.origin ||
+        (message.op === "page.read" && (!result || result.origin !== auth.session.origin))
+      ) {
+        throw fail("Sharing changed before the browser result could be returned");
+      }
+    }
     postNative({ type: "response", protocol: PROTOCOL, id: message.id, ok: true, result });
   } catch (error) {
     postNative({
@@ -314,7 +332,8 @@ async function handlePopupCommand(message) {
     if (message?.type === "session.share") {
       const tabs = await api.tabs.query({ active: true, currentWindow: true });
       const tab = tabs?.[0];
-      if (!tab || typeof tab.id !== "number") return { ok: false, error: "No active tab to share" };
+      if (!tab || typeof tab.id !== "number" || tab.incognito)
+        return { ok: false, error: "No eligible active tab to share" };
       const next = controller.startShare({
         tabId: tab.id,
         url: tab.url,
@@ -349,7 +368,9 @@ async function handlePopupCommand(message) {
 
 api.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.url || changeInfo.status === "loading") {
-    if (controller.handleTabUpdated(tabId, changeInfo.url ?? tab?.url, changeInfo.title ?? tab?.title)) {
+    if (
+      controller.handleTabUpdated(tabId, changeInfo.url ?? tab?.url, changeInfo.title ?? tab?.title)
+    ) {
       updateBadge();
       sendStatusToAgent();
     }

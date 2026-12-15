@@ -53,6 +53,7 @@ function buildManifest(target, version) {
     description:
       "Share an explicitly chosen browser tab with your authorized SSH MCP Pro AI client with local consent and instant stop.",
     permissions: ["activeTab", "scripting", "tabs", "nativeMessaging"],
+    incognito: "not_allowed",
     action: {
       default_title: "SSH MCP Pro Browser Sharing",
       default_popup: "popup.html",
@@ -83,9 +84,9 @@ function buildManifest(target, version) {
     browser_specific_settings: {
       gecko: {
         id: FIREFOX_ADDON_ID,
-        strict_min_version: "128.0",
+        strict_min_version: "140.0",
         data_collection_permissions: {
-          required: ["none"],
+          required: ["browsingActivity", "websiteContent", "websiteActivity"],
         },
       },
     },

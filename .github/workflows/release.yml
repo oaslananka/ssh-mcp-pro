@@ -342,4 +342,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.artifact.outputs.tag }}
-        run: gh workflow run browser-extension-publish.yml --repo "$GITHUB_REPOSITORY" --ref main -f "release_tag=${RELEASE_TAG}"
+        run: gh workflow run browser-extension-publish.yml --repo "$GITHUB_REPOSITORY" --ref "$RELEASE_TAG"

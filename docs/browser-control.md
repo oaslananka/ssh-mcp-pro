@@ -78,7 +78,7 @@ The device owner keeps two local switches that win over the dashboard:
 | Tool | Access | What it does |
 | --- | --- | --- |
 | `browser_list_tabs` | read | Lists only explicitly shared tabs in an active local session. |
-| `browser_screenshot` | read | Captures the visible part of a tab. Returns an image block. |
+| `browser_screenshot` | read | Temporarily unavailable: exact-tab screenshot capture must be verified before enabling. |
 | `browser_read_page` | read | Returns the page text and a numbered list of interactive elements (`ref`). |
 | `browser_activate_tab` | control | Brings a tab to the front of its window. |
 | `browser_navigate` | control | Navigates an explicitly shared tab to an allowed URL. |

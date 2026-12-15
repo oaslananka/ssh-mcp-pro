@@ -37,7 +37,9 @@ export function validatedNativeCaller(args: readonly string[]): string | undefin
     args.length === 2 &&
     args[1] === BROWSER_FIREFOX_EXTENSION_ID &&
     isAbsolute(args[0] ?? "") &&
-    basename(args[0] ?? "") === BROWSER_NATIVE_HOST_NAME + ".json"
+    (basename(args[0] ?? "") === BROWSER_NATIVE_HOST_NAME + ".json" ||
+      (process.platform === "win32" &&
+        basename(args[0] ?? "") === BROWSER_NATIVE_HOST_NAME + ".gecko.json"))
   ) {
     return BROWSER_FIREFOX_EXTENSION_ID;
   }

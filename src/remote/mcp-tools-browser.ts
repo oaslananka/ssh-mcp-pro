@@ -38,7 +38,8 @@ export const BROWSER_TOOL_DESCRIPTORS: Record<BrowserToolName, BrowserDescriptor
   },
   browser_screenshot: {
     title: "View Approved Browser Tab",
-    description: "Capture a locally approved tab if its content can be shared safely.",
+    description:
+      "Temporarily unavailable pending safe exact-tab capture. Use browser_read_page for approved page text.",
     inputSchema: schema(tabProps, tabRequired),
   },
   browser_read_page: {

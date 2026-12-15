@@ -1,0 +1,134 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+
+const origin = "https://fixture.example";
+const authority = {
+  connection_id: "fixture",
+  grant_revision: 1,
+  can_read: true,
+  can_control: true,
+  allowed_origins: [origin],
+};
+let listener;
+let receive;
+let sent;
+let tab;
+let executeScript;
+let capture;
+
+beforeEach(async () => {
+  vi.resetModules();
+  sent = [];
+  tab = { id: 7, windowId: 1, url: origin + "/docs", title: "Fixture", active: true };
+  executeScript = vi.fn(async () => [{ result: { sensitiveVisible: false } }]);
+  capture = vi.fn(async () => "data:image/png;base64,fixture");
+  vi.stubGlobal("chrome", {
+    action: { setBadgeText: vi.fn(), setBadgeBackgroundColor: vi.fn() },
+    runtime: {
+      id: "fixture-extension",
+      connectNative: () => ({
+        onMessage: {
+          addListener(fn) {
+            receive = fn;
+          },
+        },
+        onDisconnect: { addListener() {} },
+        postMessage(message) {
+          sent.push(message);
+        },
+      }),
+      onMessage: {
+        addListener(fn) {
+          listener = fn;
+        },
+      },
+    },
+    tabs: {
+      get: async () => tab,
+      query: async () => [tab],
+      update: vi.fn(async () => tab),
+      captureVisibleTab: capture,
+      onUpdated: { addListener() {} },
+      onRemoved: { addListener() {} },
+    },
+    scripting: { executeScript },
+  });
+  await import("../../apps/browser-extension/prod/background.js");
+  receive({ type: "bridge.ready", protocol: 1, available: true });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function popup(message) {
+  return new Promise((resolve) => listener(message, { id: "fixture-extension" }, resolve));
+}
+
+async function request(op, id) {
+  receive({ type: "request", id, op, authority, args: { tab_id: 7 } });
+  await vi.waitFor(() => expect(sent.some((item) => item.id === id)).toBe(true));
+  return sent.find((item) => item.id === id);
+}
+
+describe("production browser background privacy boundary", () => {
+  test("never captures an active window when the exact tab cannot be guaranteed", async () => {
+    expect((await popup({ type: "session.share", mode: "read" })).ok).toBe(true);
+    expect((await request("tab.screenshot", "capture")).ok).toBe(false);
+    expect(capture).not.toHaveBeenCalled();
+  });
+
+  test("does not release an in-flight page read after local stop", async () => {
+    await popup({ type: "session.share", mode: "read" });
+    let finish;
+    executeScript.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const pending = request("page.read", "read");
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    await popup({ type: "session.stop" });
+    finish([{ result: { origin, text: "private fixture text" } }]);
+    const result = await pending;
+    expect(result.ok).toBe(false);
+    expect(JSON.stringify(result)).not.toContain("private fixture text");
+  });
+
+  test("allows a completed read of the currently shared origin", async () => {
+    await popup({ type: "session.share", mode: "read" });
+    executeScript.mockResolvedValue([{ result: { origin, text: "public fixture" } }]);
+    expect(await request("page.read", "read-ok")).toMatchObject({
+      ok: true,
+      result: { text: "public fixture" },
+    });
+  });
+
+  test("rejects a read completed after pause and resume", async () => {
+    await popup({ type: "session.share", mode: "read" });
+    let finish;
+    executeScript.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const pending = request("page.read", "paused-read");
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    await popup({ type: "session.pause" });
+    await popup({ type: "session.resume" });
+    finish([{ result: { origin, text: "private fixture text" } }]);
+    expect(await pending).toMatchObject({ ok: false });
+  });
+
+  test("rejects results from an unexpected origin and private tab sharing", async () => {
+    await popup({ type: "session.share", mode: "read" });
+    executeScript.mockResolvedValue([
+      { result: { origin: "https://other.example", text: "private fixture text" } },
+    ]);
+    expect(await request("page.read", "foreign-read")).toMatchObject({ ok: false });
+    await popup({ type: "session.stop" });
+    tab.incognito = true;
+    expect(await popup({ type: "session.share", mode: "read" })).toMatchObject({ ok: false });
+  });
+});

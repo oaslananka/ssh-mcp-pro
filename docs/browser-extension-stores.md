@@ -2,8 +2,8 @@
 
 The **Browser Extension Stores** workflow (`.github/workflows/browser-extension-publish.yml`) builds deterministic Manifest V3 extension packages (`pnpm run build:browser-extension`), uploads versioned ZIP archives and `SHA256SUMS.txt` artifacts, and runs guarded store lifecycle actions for Chrome Web Store (API v2) and Firefox Add-ons / AMO (API v5).
 
-- **Manual dispatch:** builds packages without store credentials by default. Supply a published stable release tag and select check_stores to validate without submission.
-- **Release lifecycle:** after verified npm publication, the Release workflow dispatches this workflow with the exact release tag. The source must match the published version and be an ancestor of main. Store jobs are optional: enable repository variable BROWSER_STORE_AUTOMATION_ENABLED only after credential provisioning and acceptance. Submission additionally requires BROWSER_STORE_AUTO_SUBMIT=enabled in the protected browser-stores environment. Explicit check_stores always remains check-only.
+- **Manual dispatch:** builds packages without store credentials by default. Dispatch on a published stable release tag to build that exact version. There are no workflow inputs.
+- **Release lifecycle:** after verified npm publication, the Release workflow dispatches this workflow with the exact release tag. The event commit must match the published tag and version and be an ancestor of main. Store jobs are optional: enable repository variable BROWSER_STORE_AUTOMATION_ENABLED only after credential provisioning and acceptance. Submission additionally requires BROWSER_STORE_AUTO_SUBMIT=enabled in the protected browser-stores environment. For credential checks keep BROWSER_STORE_AUTO_SUBMIT=disabled; main dispatches never access the stores.
 - **Arbitrary commits and pull requests** never trigger store submission.
 - **Microsoft Edge:** Edge natively installs extensions from the Chrome Web Store using the same deterministic Chromium MV3 package (`artifacts/browser-extension/chromium`). Dedicated Microsoft Partner Center API automation is optional and only needed if an independent Edge Add-ons listing is created later.
 
@@ -44,7 +44,7 @@ Neither store API creates the first listing in this workflow:
    summary, categories and license. The add-on ID is the manifest's
    `browser_specific_settings.gecko.id` (`browser-control@ssh-mcp-pro`). New
    add-ons must declare `data_collection_permissions`; the build declares
-   `required: ["none"]`.
+   browsing activity, website content and website activity. Firefox 140+ is required for built-in consent.
 3. **Native host origin:** the Chrome Web Store assigns a new extension ID; the
    development `key` is removed from store packages. Add the store ID to the
    native host's allowed origins before releasing a version that uses native
@@ -58,7 +58,7 @@ GitHub environment `browser-stores` with Doppler's GitHub integration. Do not
 use the runtime `prd` config or a branch config of it: branch configs inherit
 the root's runtime secrets, and the hosted server never needs store
 credentials. Add required
-reviewers to the `browser-stores` environment so each run needs approval. Restrict that environment and the Google Workload Identity Federation trust condition to the approved repository and main branch/environment identity. Do not sync runtime secrets.
+reviewers to the `browser-stores` environment so each run needs approval. Restrict that environment and the Google Workload Identity Federation trust condition to the approved repository, protected release tags and environment identity. Do not sync runtime secrets.
 
 | Name | Kind | Source |
 | --- | --- | --- |
@@ -88,7 +88,7 @@ a new HS256 token that expires after one minute.
 
 ## Running
 
-Start **Browser Extension Stores** from the Actions tab on main. To validate store credentials, supply the published release tag and enable check_stores. A default run builds packages only.
+Start **Browser Extension Stores** from the Actions tab on main. To validate store credentials, enable BROWSER_STORE_AUTOMATION_ENABLED, keep BROWSER_STORE_AUTO_SUBMIT=disabled, and dispatch the workflow on the corrected stable release tag. A main dispatch builds preview packages only. Do not dispatch historic tags that predate this contract.
 The fixed Chrome check reads the item status. The independent Firefox check
 signs in and uploads the package to AMO's validator without creating a
 version; this does send the package to Mozilla. Neither job submits an

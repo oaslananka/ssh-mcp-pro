@@ -147,7 +147,7 @@ describe("gated release lifecycle", () => {
   test("dispatches the immutable browser extension release after npm verification", () => {
     const publishing = release.slice(release.indexOf("  publish-npm:"));
     expect(publishing).toContain("gh workflow run browser-extension-publish.yml");
-    expect(publishing).toContain('-f "release_tag=${RELEASE_TAG}"');
+    expect(publishing).toContain('--ref "$RELEASE_TAG"');
     expect(publishing.indexOf("Verify public npm version")).toBeLessThan(
       publishing.indexOf("gh workflow run browser-extension-publish.yml"),
     );
@@ -155,7 +155,9 @@ describe("gated release lifecycle", () => {
     expect(stores).toContain("git merge-base --is-ancestor");
     expect(stores).toContain("ref: ${{ needs.package.outputs.source_sha }}");
     expect(stores).toContain("vars.BROWSER_STORE_AUTOMATION_ENABLED == 'enabled'");
-    expect(stores).toContain("inputs.check_stores");
+    expect(stores).not.toContain("inputs:");
+    expect(stores).toContain("refs/remotes/origin/main");
+    expect(stores).toContain("GITHUB_SHA");
     expect(stores).toContain("environment: browser-stores");
   });
 });

@@ -1,4 +1,4 @@
-﻿import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -360,8 +360,13 @@ describe("production extension deterministic packaging", () => {
       "nativeMessaging",
     ]);
     const ffManifest = JSON.parse(readFileSync(join(out1, "firefox", "manifest.json"), "utf8"));
+    expect(ffManifest.browser_specific_settings.gecko.strict_min_version).toBe("140.0");
     expect(ffManifest.browser_specific_settings.gecko.data_collection_permissions.required).toEqual(
-      ["none"],
+      ["browsingActivity", "websiteContent", "websiteActivity"],
     );
+    expect(ffManifest.incognito).toBe("not_allowed");
+    expect(
+      JSON.parse(readFileSync(join(out1, "chromium", "manifest.json"), "utf8")).incognito,
+    ).toBe("not_allowed");
   });
 });
