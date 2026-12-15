@@ -121,6 +121,29 @@ describe("production browser background privacy boundary", () => {
     expect(await pending).toMatchObject({ ok: false });
   });
 
+  test("inspects an ordinary click without mutation, then sends a separate bound execution", async () => {
+    await popup({ type: "session.share", mode: "control" });
+    executeScript
+      .mockResolvedValueOnce([
+        {
+          result: {
+            ok: true,
+            requiresConfirmation: false,
+            summary: "Click fixture",
+            fingerprint: "fixture-proof",
+          },
+        },
+      ])
+      .mockResolvedValueOnce([{ result: { ok: true, clicked: "fixture-ref" } }]);
+    expect(await request("page.click", "ordinary-click")).toMatchObject({
+      ok: true,
+      result: { clicked: "fixture-ref" },
+    });
+    expect(executeScript).toHaveBeenCalledTimes(2);
+    expect(executeScript.mock.calls[0][0].world).toBe("ISOLATED");
+    expect(executeScript.mock.calls[0][0].args[2]).toBe(false);
+    expect(executeScript.mock.calls[1][0].args.slice(2)).toEqual([true, "fixture-proof", false]);
+  });
   test("rejects an old click probe before it can request approval in a replacement session", async () => {
     await popup({ type: "session.share", mode: "control" });
     let finish;

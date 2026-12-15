@@ -39,18 +39,31 @@ export function extractPageSnapshot(documentToken, maxChars = 16_000, maxRefs = 
   const isVisible = (node) => {
     const style = globalThis.getComputedStyle(node);
     const rect = node.getBoundingClientRect();
-    return ![style.display === "none", style.visibility === "hidden", style.opacity === "0", rect.width <= 0, rect.height <= 0].some(
-      Boolean,
-    );
+    return ![
+      style.display === "none",
+      style.visibility === "hidden",
+      style.opacity === "0",
+      rect.width <= 0,
+      rect.height <= 0,
+    ].some(Boolean);
   };
 
   const readLabel = (node) => {
-    const candidates = [node.getAttribute("aria-label"), node.innerText, ...LABEL_ATTRS.map((a) => node.getAttribute(a))];
+    const candidates = [
+      node.getAttribute("aria-label"),
+      node.innerText,
+      ...LABEL_ATTRS.map((a) => node.getAttribute(a)),
+    ];
     const picked = candidates.find((v) => typeof v === "string" && v.trim().length > 0) ?? "";
     return picked.replaceAll(/\s+/gu, " ").trim().slice(0, 120);
   };
 
-  document.documentElement.dataset.sshMcpDocToken = String(documentToken);
+  // Keep reference bindings in the extension world, not page-controlled DOM attributes.
+  const nonceBytes = new Uint8Array(12);
+  globalThis.crypto.getRandomValues(nonceBytes);
+  const nonce = Array.from(nonceBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const refs = new Map();
+  globalThis.__sshMcpDocumentRefs = { document, token: String(documentToken), refs };
 
   const selector =
     "a[href], button, input, textarea, select, [role='button'], [role='link'], [role='tab'], [role='menuitem']";
@@ -64,9 +77,8 @@ export function extractPageSnapshot(documentToken, maxChars = 16_000, maxRefs = 
       continue;
     }
     if (!isVisible(node) || elements.length >= maxRefs) continue;
-    const ref = `e${elements.length + 1}`;
-    node.dataset.sshMcpRef = ref;
-    node.dataset.sshMcpDocToken = String(documentToken);
+    const ref = "e" + (elements.length + 1) + "_" + nonce;
+    refs.set(ref, node);
     elements.push({
       ref,
       tag: node.tagName.toLowerCase(),
@@ -113,7 +125,12 @@ export function detectSensitivePageState() {
     if (!(el instanceof HTMLElement)) continue;
     const style = globalThis.getComputedStyle(el);
     const rect = el.getBoundingClientRect();
-    if (style.display === "none" || style.visibility === "hidden" || rect.width <= 0 || rect.height <= 0) {
+    if (
+      style.display === "none" ||
+      style.visibility === "hidden" ||
+      rect.width <= 0 ||
+      rect.height <= 0
+    ) {
       continue;
     }
     const type = (el.getAttribute("type") || "").toLowerCase();
@@ -133,7 +150,13 @@ export function detectSensitivePageState() {
   return { sensitiveVisible };
 }
 
-export function inspectOrClickElement(ref, documentToken, performClick) {
+export function inspectOrClickElement(
+  ref,
+  documentToken,
+  performClick,
+  expectedFingerprint,
+  approved = false,
+) {
   const CONSEQUENTIAL_WORDS = new Set([
     "submit",
     "pay",
@@ -159,17 +182,25 @@ export function inspectOrClickElement(ref, documentToken, performClick) {
     "publish",
     "deploy",
   ]);
-  if (document.documentElement.dataset.sshMcpDocToken !== String(documentToken)) {
-    return { ok: false, code: "STALE_REF", message: "Page changed; read the page again before clicking" };
+  const state = globalThis.__sshMcpDocumentRefs;
+  if (state?.document !== document || state.token !== String(documentToken)) {
+    return {
+      ok: false,
+      code: "STALE_REF",
+      message: "Page changed; read the page again before clicking",
+    };
   }
-  const target = Array.from(document.querySelectorAll("[data-ssh-mcp-ref]")).find(
-    (el) =>
-      el instanceof HTMLElement &&
-      el.dataset.sshMcpRef === String(ref) &&
-      el.dataset.sshMcpDocToken === String(documentToken),
-  );
-  if (!(target instanceof HTMLElement)) {
-    return { ok: false, code: "STALE_REF", message: `Element ${ref} is stale or no longer present` };
+  const target = state.refs.get(String(ref));
+  if (
+    !(target instanceof HTMLElement) ||
+    !target.isConnected ||
+    target.ownerDocument !== document
+  ) {
+    return {
+      ok: false,
+      code: "STALE_REF",
+      message: `Element ${ref} is stale or no longer present`,
+    };
   }
   const text = (
     target.getAttribute("aria-label") ||
@@ -189,12 +220,46 @@ export function inspectOrClickElement(ref, documentToken, performClick) {
     (tag === "button" && target.closest("form") !== null && type !== "button") ||
     words.some((word) => CONSEQUENTIAL_WORDS.has(word));
 
-  if (isConsequential && !performClick) {
-    const descriptor = text ? ` "${text}"` : ` (${ref})`;
-    return { ok: true, requiresConfirmation: true, summary: `Click ${tag}${descriptor}` };
+  const style = globalThis.getComputedStyle(target);
+  const rect = target.getBoundingClientRect();
+  if (
+    target.matches(":disabled") ||
+    style.display === "none" ||
+    style.visibility === "hidden" ||
+    style.opacity === "0" ||
+    rect.width <= 0 ||
+    rect.height <= 0
+  ) {
+    return { ok: false, code: "POLICY_DENIED", message: "Target is no longer visible and enabled" };
   }
-  target.scrollIntoView({ block: "center", inline: "nearest" });
-  target.focus();
+  const form = target.closest("form");
+  const fingerprint = JSON.stringify([
+    tag,
+    text,
+    type,
+    target.getAttribute("href"),
+    target.getAttribute("formaction"),
+    form?.action,
+    form?.method,
+    isConsequential,
+  ]);
+  if (!performClick) {
+    const descriptor = text ? ' "' + text + '"' : " (" + ref + ")";
+    return {
+      ok: true,
+      requiresConfirmation: isConsequential,
+      summary: "Click " + tag + descriptor,
+      fingerprint,
+    };
+  }
+  if (fingerprint !== expectedFingerprint || (isConsequential && approved !== true)) {
+    return {
+      ok: false,
+      code: "POLICY_DENIED",
+      message: "Click target changed or needs approval; read again",
+    };
+  }
+  // Do not invoke focus/scroll handlers between the final check and the click.
   target.click();
   return { ok: true, requiresConfirmation: false, clicked: ref, label: text };
 }
@@ -217,16 +282,20 @@ export function typeIntoElement(ref, documentToken, text) {
     "cvc",
     "ssn",
   ];
-  if (document.documentElement.dataset.sshMcpDocToken !== String(documentToken)) {
-    return { ok: false, code: "STALE_REF", message: "Page changed; read the page again before typing" };
+  const state = globalThis.__sshMcpDocumentRefs;
+  if (state?.document !== document || state.token !== String(documentToken)) {
+    return {
+      ok: false,
+      code: "STALE_REF",
+      message: "Page changed; read the page again before typing",
+    };
   }
-  const target = Array.from(document.querySelectorAll("[data-ssh-mcp-ref]")).find(
-    (el) =>
-      el instanceof HTMLElement &&
-      el.dataset.sshMcpRef === String(ref) &&
-      el.dataset.sshMcpDocToken === String(documentToken),
-  );
-  if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) {
+  const target = state.refs.get(String(ref));
+  if (
+    !(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) ||
+    !target.isConnected ||
+    target.ownerDocument !== document
+  ) {
     return { ok: false, code: "STALE_REF", message: `Input ${ref} is stale or not editable` };
   }
   const type = (target.getAttribute("type") || "text").toLowerCase();
@@ -247,7 +316,6 @@ export function typeIntoElement(ref, documentToken, text) {
     return { ok: false, code: "POLICY_DENIED", message: "Refusing to type into a sensitive field" };
   }
   const value = String(text).slice(0, 2000);
-  target.focus();
   target.value = value;
   target.dispatchEvent(new Event("input", { bubbles: true }));
   target.dispatchEvent(new Event("change", { bubbles: true }));
@@ -256,7 +324,6 @@ export function typeIntoElement(ref, documentToken, text) {
 
 export function pressAllowedKeys(documentToken, keys) {
   const ALLOWED = new Set([
-    "Enter",
     "Tab",
     "Escape",
     "ArrowUp",
@@ -265,36 +332,50 @@ export function pressAllowedKeys(documentToken, keys) {
     "ArrowRight",
     "PageUp",
     "PageDown",
-    "Home",
-    "End",
-    "Backspace",
-    "Space",
   ]);
-  if (document.documentElement.dataset.sshMcpDocToken !== String(documentToken)) {
+  if (
+    globalThis.__sshMcpDocumentRefs?.document !== document ||
+    globalThis.__sshMcpDocumentRefs.token !== String(documentToken)
+  ) {
     return { ok: false, code: "STALE_REF", message: "Page changed; read the page again" };
   }
-  const list = Array.isArray(keys) ? keys.slice(0, 16) : [keys];
-  const target = document.activeElement instanceof HTMLElement ? document.activeElement : document.body;
+  const list = Array.isArray(keys) ? keys : [keys];
+  if (list.length === 0 || list.length > 16 || list.some((key) => !ALLOWED.has(key))) {
+    return {
+      ok: false,
+      code: "POLICY_DENIED",
+      message: "Only approved navigation keys are allowed",
+    };
+  }
+  const target =
+    document.activeElement instanceof HTMLElement ? document.activeElement : document.body;
   const pressed = [];
-  for (const raw of list) {
-    const key = String(raw);
-    if (!ALLOWED.has(key)) {
-      return { ok: false, code: "POLICY_DENIED", message: `Key "${key}" is not allowed` };
-    }
-    const domKey = key === "Space" ? " " : key;
-    target.dispatchEvent(new KeyboardEvent("keydown", { key: domKey, bubbles: true, cancelable: true }));
-    target.dispatchEvent(new KeyboardEvent("keyup", { key: domKey, bubbles: true, cancelable: true }));
+  for (const key of list) {
+    const domKey = key;
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", { key: domKey, bubbles: true, cancelable: true }),
+    );
+    target.dispatchEvent(
+      new KeyboardEvent("keyup", { key: domKey, bubbles: true, cancelable: true }),
+    );
     pressed.push(key);
   }
   return { ok: true, keys: pressed };
 }
 
 export function scrollPageBounded(documentToken, dx, dy) {
-  if (document.documentElement.dataset.sshMcpDocToken !== String(documentToken)) {
+  if (
+    globalThis.__sshMcpDocumentRefs?.document !== document ||
+    globalThis.__sshMcpDocumentRefs.token !== String(documentToken)
+  ) {
     return { ok: false, code: "STALE_REF", message: "Page changed; read the page again" };
   }
   const clampedX = Math.max(-2000, Math.min(2000, Number(dx) || 0));
   const clampedY = Math.max(-2000, Math.min(2000, Number(dy) || 0));
   globalThis.scrollBy({ left: clampedX, top: clampedY, behavior: "instant" });
-  return { ok: true, scrollX: Math.round(globalThis.scrollX), scrollY: Math.round(globalThis.scrollY) };
+  return {
+    ok: true,
+    scrollX: Math.round(globalThis.scrollX),
+    scrollY: Math.round(globalThis.scrollY),
+  };
 }

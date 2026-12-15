@@ -179,6 +179,9 @@ export class ExtensionSessionController {
       this.session = null;
       this.clearPendingApproval("Sharing session expired");
     }
+    if (this.pendingApproval && this.now() >= this.pendingApproval.expiresAt) {
+      this.clearPendingApproval("Local approval timed out");
+    }
   }
 
   verifyConnectionBinding(authority) {
@@ -304,6 +307,7 @@ export class ExtensionSessionController {
   }
 
   decideApproval(id, approved) {
+    this.expireIfNeeded();
     if (!this.pendingApproval || this.pendingApproval.id !== id) return false;
     const item = this.pendingApproval;
     this.pendingApproval = null;

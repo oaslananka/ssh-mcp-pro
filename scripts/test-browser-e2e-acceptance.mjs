@@ -140,14 +140,24 @@ async function startFixtureServer() {
       document.getElementById("secretPw").dataset.sshMcpRef = "e99";
       document.getElementById("secretPw").dataset.sshMcpDocToken = "doc_v1";
       const pwAttempt = typeIntoElement("e99", "doc_v1", "override");
-      out.pwRefused = pwAttempt.ok === false && pwAttempt.code === "POLICY_DENIED";
+      out.pwRefused = pwAttempt.ok === false && pwAttempt.code === "STALE_REF";
 
       // 4. Safe click executes immediately; consequential submit button requires confirmation.
-      const safeClick = inspectOrClickElement(safeRef, "doc_v1", false);
-      out.safeClickOk = safeClick.ok === true && safeClick.requiresConfirmation === false &&
-        document.getElementById("status").textContent === "Safe clicked";
+      const safeProbe = inspectOrClickElement(safeRef, "doc_v1", false);
+      out.probeIsReadOnly = safeProbe.ok === true && safeProbe.requiresConfirmation === false &&
+        document.getElementById("status").textContent === "Initial state";
+      const safeClick = inspectOrClickElement(safeRef, "doc_v1", true, safeProbe.fingerprint, false);
+      out.safeClickOk = safeClick.ok === true && document.getElementById("status").textContent === "Safe clicked";
       const dangerProbe = inspectOrClickElement(dangerRef, "doc_v1", false);
-      out.dangerRequiresConfirm = dangerProbe.ok === true && dangerProbe.requiresConfirmation === true;
+      out.dangerRequiresConfirm = dangerProbe.ok === true && dangerProbe.requiresConfirmation === true &&
+        inspectOrClickElement(dangerRef, "doc_v1", true, dangerProbe.fingerprint, false).ok === false;
+      const changedProbe = inspectOrClickElement(safeRef, "doc_v1", false);
+      document.getElementById("safeBtn").textContent = "Delete Project";
+      out.changedTargetDenied = inspectOrClickElement(safeRef, "doc_v1", true, changedProbe.fingerprint, true).ok === false;
+      document.getElementById("safeBtn").textContent = "Refresh View";
+      const next = extractPageSnapshot("doc_v1", 8000, 64);
+      out.oldSnapshotRefDenied = next.elements.every((entry) => entry.ref !== safeRef) &&
+        inspectOrClickElement(safeRef, "doc_v1", false).ok === false;
 
       // 5. Stale document token rejected.
       const staleClick = inspectOrClickElement(safeRef, "doc_old", false);
@@ -157,7 +167,10 @@ async function startFixtureServer() {
       const keyRes = pressAllowedKeys("doc_v1", ["Tab", "ArrowDown"]);
       out.keysOk = keyRes.ok === true;
       const badKey = pressAllowedKeys("doc_v1", ["Meta+v"]);
-      out.badKeyRefused = badKey.ok === false;
+      let keyEvents = 0;
+      document.addEventListener("keydown", () => { keyEvents++; });
+      const mixed = pressAllowedKeys("doc_v1", ["Tab", "Enter"]);
+      out.badKeyRefused = badKey.ok === false && mixed.ok === false && keyEvents === 0;
       const scrollRes = scrollPageBounded("doc_v1", 0, 250);
       out.scrollOk = scrollRes.ok === true;
 
@@ -232,6 +245,9 @@ async function runChromiumEngineAcceptance(label, binary, url) {
     assert.equal(result.typedOk, true);
     assert.equal(result.pwRefused, true);
     assert.equal(result.safeClickOk, true);
+    assert.equal(result.probeIsReadOnly, true);
+    assert.equal(result.changedTargetDenied, true);
+    assert.equal(result.oldSnapshotRefDenied, true);
     assert.equal(result.dangerRequiresConfirm, true);
     assert.equal(result.staleRejected, true);
     assert.equal(result.keysOk, true);

@@ -169,6 +169,22 @@ describe("extension session controller security invariants", () => {
     expect(ctrl.authorize("page.read", authority, 7, "https://docs.example.com/a").ok).toBe(false);
   });
 
+  test("rejects a late approval even when the browser timer has not fired", async () => {
+    let now = 1_000;
+    const controller = new ExtensionSessionController(() => now);
+    controller.startShare({ tabId: 7, url: "https://docs.example.com", mode: "control" });
+    const pending = controller.requestApproval({
+      op: "page.click",
+      summary: "Click fixture",
+      origin: "https://docs.example.com",
+      timeoutMs: 1000,
+    });
+    const id = controller.getState().pendingApproval?.id;
+    now += 1001;
+    expect(controller.decideApproval(id!, true)).toBe(false);
+    expect(await pending).toMatchObject({ approved: false });
+    expect(controller.getState().pendingApproval).toBeNull();
+  });
   test("BrowserControlSession rejects stale document element refs", () => {
     const session = new BrowserControlSession(() => 1000);
     const doc = {

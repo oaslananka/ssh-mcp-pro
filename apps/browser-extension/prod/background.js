@@ -101,7 +101,7 @@ function connectNative() {
 }
 
 function execInTab(tabId, func, args = []) {
-  return api.scripting.executeScript({ target: { tabId }, func, args }).then(
+  return api.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func, args }).then(
     (results) => results?.[0]?.result,
     () => undefined,
   );
@@ -151,20 +151,28 @@ async function handleClick(args, session, revalidate) {
   ]);
   if (!probe?.ok) throw fail(probe?.message || "Click denied", probe?.code);
   await revalidate();
-  if (!probe.requiresConfirmation) return probe;
-  updateBadge();
-  const decision = await controller.requestApproval({
-    op: "page.click",
-    summary: probe.summary,
-    origin: session.origin,
-  });
-  updateBadge();
-  if (!decision.approved) throw fail(decision.reason || "Consequential click denied locally");
-  await revalidate();
+  if (typeof probe.fingerprint !== "string" || !probe.fingerprint)
+    throw fail("Missing click target proof");
+  let approved = false;
+  if (probe.requiresConfirmation) {
+    const pending = controller.requestApproval({
+      op: "page.click",
+      summary: probe.summary,
+      origin: session.origin,
+    });
+    updateBadge();
+    const decision = await pending;
+    updateBadge();
+    if (!decision.approved) throw fail(decision.reason || "Consequential click denied locally");
+    approved = true;
+    await revalidate();
+  }
   const clicked = await execInTab(session.tabId, inspectOrClickElement, [
     ref,
     session.documentToken,
     true,
+    probe.fingerprint,
+    approved,
   ]);
   if (!clicked?.ok) throw fail(clicked?.message || "Click failed after approval", clicked?.code);
   return clicked;
