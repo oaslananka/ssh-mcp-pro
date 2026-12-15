@@ -71,6 +71,56 @@ function config(): string {
   return file;
 }
 
+function installerFixture(file: string, home: string) {
+  const platform = process.platform === "win32" ? "win32" : "linux";
+  const registrations = new Map<string, string>();
+  return {
+    platform,
+    registrations,
+    env: {
+      platform: platform as "win32" | "linux",
+      homeDir: home,
+      localAppData: home,
+      nodeExecutable: process.execPath,
+      hostScript: file,
+      packageVersion: "1.25.0",
+      registry: {
+        readDefault: (key: string) => registrations.get(key),
+        writeDefault: (key: string, value: string) => {
+          registrations.set(key, value);
+        },
+        deleteKey: (key: string) => {
+          registrations.delete(key);
+        },
+      },
+    },
+  };
+}
+
+function grantUnsafeAncestorAccess(parent: string): void {
+  if (process.platform !== "win32") {
+    chmodSync(parent, 0o777);
+    return;
+  }
+  const script = [
+    "$ErrorActionPreference='Stop'",
+    "$p=$env:SSH_MCP_TEST_PARENT",
+    "$acl=[IO.Directory]::GetAccessControl($p)",
+    "$sid=[Security.Principal.SecurityIdentifier]::new('S-1-1-0')",
+    "$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'DeleteSubdirectoriesAndFiles','None','None','Allow'))",
+    "[IO.Directory]::SetAccessControl($p,$acl)",
+  ].join("\n");
+  execFileSync(
+    join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+    ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+    {
+      env: { ...process.env, SSH_MCP_TEST_PARENT: parent },
+      timeout: 20_000,
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+}
+
 afterEach(async () => {
   await Promise.all(bridges.splice(0).map((bridge) => bridge.close()));
   for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -168,24 +218,7 @@ describe("actual local agent and native-host transport", TIMEOUT, () => {
     const storeId = "abcdefghijklmnopabcdefghijklmnop";
     const unknownId = "ponmlkjihgfedcbaponmlkjihgfedcba";
     const origin = "chrome-extension://" + storeId + "/";
-    const registryValues = new Map<string, string>();
-    const env = {
-      platform: platform as "win32" | "linux",
-      homeDir: dir,
-      localAppData: dir,
-      nodeExecutable: process.execPath,
-      hostScript: file,
-      packageVersion: "1.25.0",
-      registry: {
-        readDefault: (key: string) => registryValues.get(key),
-        writeDefault: (key: string, value: string) => {
-          registryValues.set(key, value);
-        },
-        deleteKey: (key: string) => {
-          registryValues.delete(key);
-        },
-      },
-    };
+    const { env } = installerFixture(file, dir);
     vi.stubEnv(platform === "win32" ? "LOCALAPPDATA" : "HOME", dir);
     vi.stubEnv("SSH_MCP_BROWSER_EXTENSION_ID", undefined);
     try {
@@ -239,25 +272,7 @@ describe("actual local agent and native-host transport", TIMEOUT, () => {
     const realHome = join(root, "real-home");
     const redirectedHome = join(root, "redirected-home");
     mkdirSync(realHome, { mode: 0o700 });
-    const platform = process.platform === "win32" ? "win32" : "linux";
-    const registrations = new Map<string, string>();
-    const env = {
-      platform: platform as "win32" | "linux",
-      homeDir: realHome,
-      localAppData: realHome,
-      nodeExecutable: process.execPath,
-      hostScript: file,
-      packageVersion: "1.25.0",
-      registry: {
-        readDefault: (key: string) => registrations.get(key),
-        writeDefault: (key: string, value: string) => {
-          registrations.set(key, value);
-        },
-        deleteKey: (key: string) => {
-          registrations.delete(key);
-        },
-      },
-    };
+    const { env, registrations, platform } = installerFixture(file, realHome);
     const installed = installBrowserHost(env, {
       browser: "chrome",
       extensionIds: ["abcdefghijklmnopabcdefghijklmnop"],
@@ -285,25 +300,7 @@ describe("actual local agent and native-host transport", TIMEOUT, () => {
     const root = join(file, "..");
     const parent = join(root, "parent");
     mkdirSync(parent, { mode: 0o700 });
-    const platform = process.platform === "win32" ? "win32" : "linux";
-    const registrations = new Map<string, string>();
-    const env = {
-      platform: platform as "win32" | "linux",
-      homeDir: parent,
-      localAppData: parent,
-      nodeExecutable: process.execPath,
-      hostScript: file,
-      packageVersion: "1.25.0",
-      registry: {
-        readDefault: (key: string) => registrations.get(key),
-        writeDefault: (key: string, value: string) => {
-          registrations.set(key, value);
-        },
-        deleteKey: (key: string) => {
-          registrations.delete(key);
-        },
-      },
-    };
+    const { env, registrations, platform } = installerFixture(file, parent);
     const installed = installBrowserHost(env, {
       browser: "chrome",
       extensionIds: ["abcdefghijklmnopabcdefghijklmnop"],
@@ -311,25 +308,7 @@ describe("actual local agent and native-host transport", TIMEOUT, () => {
     const manifest = installed.targets[0]!.manifestFile;
     const marker = join(managedHostDirectory(platform, parent, parent), "host-metadata.json");
     const before = [...registrations];
-    if (platform === "win32") {
-      const script = [
-        "$ErrorActionPreference='Stop'",
-        "$p=$env:SSH_MCP_TEST_PARENT",
-        "$acl=[IO.Directory]::GetAccessControl($p)",
-        "$sid=[Security.Principal.SecurityIdentifier]::new('S-1-1-0')",
-        "$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'DeleteSubdirectoriesAndFiles','None','None','Allow'))",
-        "[IO.Directory]::SetAccessControl($p,$acl)",
-      ].join("\n");
-      execFileSync(
-        join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
-        ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
-        {
-          env: { ...process.env, SSH_MCP_TEST_PARENT: parent },
-          timeout: 20_000,
-          stdio: ["ignore", "pipe", "pipe"],
-        },
-      );
-    } else chmodSync(parent, 0o777);
+    grantUnsafeAncestorAccess(parent);
     expect(() => uninstallBrowserHost(env, "chrome")).toThrow();
     expect(existsSync(manifest)).toBe(true);
     expect(existsSync(marker)).toBe(true);
@@ -418,23 +397,7 @@ describe("actual local agent and native-host transport", TIMEOUT, () => {
       prepareAgentEnrollmentKey(file, join(dir, "agent-ed25519.json"));
       writeFileSync(file, "{}", { mode: 0o600 });
       // This ACE applies only to the synthetic parent, not the private child.
-      const script = [
-        "$ErrorActionPreference='Stop'",
-        "$p=$env:SSH_MCP_TEST_PARENT",
-        "$acl=[IO.Directory]::GetAccessControl($p)",
-        "$sid=[Security.Principal.SecurityIdentifier]::new('S-1-1-0')",
-        "$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'DeleteSubdirectoriesAndFiles','None','None','Allow'))",
-        "[IO.Directory]::SetAccessControl($p,$acl)",
-      ].join("\n");
-      execFileSync(
-        join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
-        ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
-        {
-          env: { ...process.env, SSH_MCP_TEST_PARENT: parent },
-          timeout: 20_000,
-          stdio: ["ignore", "pipe", "pipe"],
-        },
-      );
+      grantUnsafeAncestorAccess(parent);
       let bridge: BrowserLocalBridge | undefined;
       try {
         await expect(
