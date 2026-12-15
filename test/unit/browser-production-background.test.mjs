@@ -57,7 +57,9 @@ beforeEach(async () => {
   receive({ type: "bridge.ready", protocol: 1, available: true });
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await popup({ type: "session.stop" });
+  if (vi.isFakeTimers()) vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -79,6 +81,42 @@ async function request(op, id, args = {}, grant = authority) {
 }
 
 describe("production browser background privacy boundary", () => {
+  test("expires idle sharing and clears the badge and agent grant without a new request", async () => {
+    vi.useFakeTimers();
+    await popup({ type: "session.share", mode: "read", durationMs: 300_000 });
+    expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: "READ" });
+    expect(sent.filter((item) => item.type === "status").at(-1)).toMatchObject({ paused: false });
+    await vi.advanceTimersByTimeAsync(299_999);
+    expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: "READ" });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: "" });
+    expect(sent.filter((item) => item.type === "status").at(-1)).toMatchObject({ paused: true });
+    expect(await popup({ type: "session.status" })).toMatchObject({ active: false });
+  });
+
+  test("replacing a grant cancels the old expiry deadline", async () => {
+    vi.useFakeTimers();
+    await popup({ type: "session.share", mode: "read", durationMs: 300_000 });
+    await vi.advanceTimersByTimeAsync(240_000);
+    await popup({ type: "session.share", mode: "control", durationMs: 300_000 });
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: "CTRL" });
+    expect((await popup({ type: "session.status" })).active).toBe(true);
+    await vi.advanceTimersByTimeAsync(240_000);
+    expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: "" });
+    expect(sent.filter((item) => item.type === "status").at(-1)).toMatchObject({ paused: true });
+  });
+
+  test("stopping a share cancels its idle expiry timer", async () => {
+    vi.useFakeTimers();
+    await popup({ type: "session.share", mode: "read", durationMs: 300_000 });
+    expect(vi.getTimerCount()).toBe(1);
+    await popup({ type: "session.stop" });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: "" });
+    expect(sent.filter((item) => item.type === "status").at(-1)).toMatchObject({ paused: true });
+  });
+
   test("shares the exact popup-selected tab even if the worker has no current window", async () => {
     chrome.tabs.query.mockResolvedValue([]);
     expect(await popup({ type: "session.share", mode: "read" })).toMatchObject({

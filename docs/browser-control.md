@@ -1,6 +1,6 @@
 # Browser control
 
-> **Distribution status:** Consent-based browser sharing, user-scoped Windows/Linux native host installation, deterministic Manifest V3 packages, and release-coupled store automation are implemented. Automated evidence covers isolated Chrome and Edge DOM operations, installed production Chromium read-only sharing on Windows, and installed production Firefox native messaging with sharing off on Windows. Physical local consent, real authorized-client acceptance, and Firefox browser operations remain to be verified. Official store listings still require initial listing creation, credential provisioning, and external review.
+> **Distribution status:** Consent-based browser sharing, user-scoped Windows/Linux native host installation, deterministic Manifest V3 packages, and release-coupled store automation are implemented. Automated evidence covers isolated Chrome and Edge DOM operations, installed production Chromium read-only and control sharing on Windows, and installed production Firefox native messaging with sharing off on Windows. Physical local consent, real authorized-client acceptance, and Firefox browser operations remain to be verified. Official store listings still require initial listing creation, credential provisioning, and external review.
 
 Browser control lets an AI connection read and use explicitly shared web pages in a connected computer's own browser (Google Chrome, Chromium, Microsoft Edge, or Mozilla Firefox) through a minimal-permission Manifest V3 extension. Everything travels through the outbound device agent over private local OS IPC (Windows named pipe or Linux private Unix socket), so no inbound port or remote-debugging port is ever opened.
 
@@ -97,7 +97,7 @@ Element references are scoped to the latest approved top-level document and snap
 
 ### Local user authorization
 
-The extension starts paused. The initial read-only session primitive binds one connection to one explicit tab, exact document and URL, excludes incognito pages, and caps a grant at 30 minutes. It is not itself proof of user consent: only the trusted extension UI may start a session. The device owner explicitly shares a selected tab, with a clear read/control choice and a time-limited session. Browser policy, OAuth scopes, site permissions and the active local session must all allow the operation. Any change of document or origin invalidates element references and requires revalidation. Read the page again to obtain fresh opaque references; references from a previous snapshot are not reusable. Click inspection is read-only, and execution rechecks the target and approval deadline. Navigation and clicks that may cause external changes require a separate, local, action-specific approval bound to the exact pending operation. A model-supplied boolean (including `allow_submit`) is not authorization. The extension must reject sensitive fields, stale requests and denied/expired approvals; no arbitrary code execution or browser shortcuts. Screenshots must be suppressed whenever sensitive content cannot be excluded. Pausing, closing the tab or disconnecting ends sharing immediately.
+The extension starts paused. The initial read-only session primitive binds one connection to one explicit tab, exact document and URL, excludes incognito pages, and caps a grant at 30 minutes. It is not itself proof of user consent: only the trusted extension UI may start a session. The device owner explicitly shares a selected tab, with a clear read/control choice and a time-limited session. Browser policy, OAuth scopes, site permissions and the active local session must all allow the operation. Any change of document or origin invalidates element references and requires revalidation. Read the page again to obtain fresh opaque references; references from a previous snapshot are not reusable. Click inspection is read-only, and execution rechecks the target and approval deadline. Navigation and clicks that may cause external changes require a separate, local, action-specific approval bound to the exact pending operation. A model-supplied boolean (including `allow_submit`) is not authorization. The extension must reject sensitive fields, stale requests and denied/expired approvals; no arbitrary code execution or browser shortcuts. Screenshots must be suppressed whenever sensitive content cannot be excluded. Pausing blocks access without extending the deadline. Expiry, tab closure or disconnect ends the grant; expiry also clears the toolbar badge and notifies the native agent without waiting for another request.
 
 ### What the AI cannot do
 
@@ -136,7 +136,7 @@ AI client ──MCP──▶ control plane ──signed WebSocket──▶ devic
 | --- | --- | --- |
 | Production package | Chromium MV3 ZIP | Firefox MV3 ZIP (Firefox 140+) |
 | Screenshot | Disabled | Disabled |
-| Automated evidence | Isolated Chrome/Edge DOM operations; installed Chromium read-only sharing | Installed native messaging and default denial on Windows; sharing operations unverified |
+| Automated evidence | Isolated Chrome/Edge DOM operations; installed Chromium read-only/control and lifecycle checks | Installed native messaging and default denial on Windows; sharing operations unverified |
 | Store distribution | Initial listing and review pending | Initial listing and review pending |
 
 ### Agent requirements
@@ -155,7 +155,15 @@ private native messaging bridge were exercised with synthetic test data:
 - Chromium for Testing 153: a browser-simulated toolbar interaction shared an
   exact test tab in read-only mode. Reading, hidden-text exclusion,
   wrong-tab rejection, disabled screenshots, denial of control in read-only
-  mode, pause, resume and stop passed. Initial test timing failures required
+  mode, pause, resume and stop passed. Control-mode type and click, sensitive
+  field exclusion, rejection of stale references and model-supplied approval,
+  local denial of a consequential action, and revocation also passed. A denied
+  first request did not bind the session; cross-origin navigation and native
+  disconnect terminated sharing, and reconnect required a fresh local grant.
+  With the popup closed and no new browser requests, the real five-minute
+  grant expired after 300 seconds, notified the agent, cleared the badge
+  and denied subsequent read/list requests.
+  Initial test timing failures required
   waiting for the test document and visible controls before interaction.
 - Firefox 162 with geckodriver 0.37.1: the production XPI installed temporarily
   with its declared add-on ID. The actual extension connected through the
@@ -165,7 +173,7 @@ private native messaging bridge were exercised with synthetic test data:
 Temporary native host registrations and browser profiles were removed.
 The tests used no personal profile, store-signed extension, real remote
 AI connection or physical user approval. Firefox consent and page operations,
-remaining control scenarios and full real-client acceptance are still open.
+remaining browser-specific scenarios and full real-client acceptance are still open.
 
 ## Local connection test (not browser control)
 

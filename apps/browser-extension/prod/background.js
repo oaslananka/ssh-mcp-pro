@@ -19,6 +19,9 @@ const controller = new ExtensionSessionController();
 let nativePort = null;
 let agentConnected = false;
 let reconnectTimer = null;
+let expiryTimer = null;
+let expiryDeadline = null;
+let reportedPaused = null;
 
 function browserLabel() {
   const ua = globalThis.navigator?.userAgent || "";
@@ -27,8 +30,30 @@ function browserLabel() {
   return "chrome";
 }
 
-function updateBadge() {
+function scheduleSessionExpiry(state) {
+  const deadline = state.session?.expiresAt ?? null;
+  if (deadline === expiryDeadline) return;
+  if (expiryTimer !== null) clearTimeout(expiryTimer);
+  expiryTimer = null;
+  expiryDeadline = deadline;
+  if (deadline !== null) {
+    expiryTimer = setTimeout(() => {
+      expiryTimer = null;
+      expiryDeadline = null;
+      syncSharingState();
+    }, state.session.remainingMs);
+  }
+}
+
+function syncSharingState() {
   const state = controller.getState();
+  scheduleSessionExpiry(state);
+  sendStatusToAgent(state);
+  renderBadge(state);
+  return state;
+}
+
+function renderBadge(state) {
   if (!api.action?.setBadgeText) return;
   if (state.pendingApproval) {
     api.action.setBadgeText({ text: "WAIT" });
@@ -51,17 +76,22 @@ function updateBadge() {
 }
 
 function postNative(message) {
-  if (!nativePort) return;
+  if (!nativePort) return false;
   try {
     nativePort.postMessage(message);
+    return true;
   } catch {
     agentConnected = false;
+    return false;
   }
 }
 
-function sendStatusToAgent() {
-  const state = controller.getState();
-  postNative({ type: "status", protocol: PROTOCOL, paused: !state.active || state.paused });
+function sendStatusToAgent(state) {
+  const paused = !state.active || state.paused;
+  if (!agentConnected || paused === reportedPaused) return;
+  if (postNative({ type: "status", protocol: PROTOCOL, paused })) {
+    reportedPaused = paused;
+  }
 }
 
 function scheduleReconnect() {
@@ -87,8 +117,9 @@ function connectNative() {
   nativePort.onDisconnect.addListener(() => {
     nativePort = null;
     agentConnected = false;
+    reportedPaused = null;
     controller.stop("Native host disconnected");
-    updateBadge();
+    syncSharingState();
     scheduleReconnect();
   });
   const state = controller.getState();
@@ -134,9 +165,9 @@ async function handleNavigate(args, authority, session, revalidate) {
         "Navigate shared tab to " + targetOrigin + " (sharing ends; share the new site locally)",
       origin: targetOrigin,
     });
-    updateBadge();
+    syncSharingState();
     const decision = await pending;
-    updateBadge();
+    syncSharingState();
     if (!decision.approved) throw fail(decision.reason || "Navigation denied locally");
   }
   await revalidate();
@@ -144,8 +175,7 @@ async function handleNavigate(args, authority, session, revalidate) {
     // Approval permits navigation, not ongoing access to a different origin.
     // Stop before dispatch so a rejected update cannot corrupt the sharing grant.
     controller.stop("Cross-origin navigation approved; share the new site locally");
-    updateBadge();
-    sendStatusToAgent();
+    syncSharingState();
   } else {
     controller.rotateDocumentToken();
   }
@@ -171,9 +201,9 @@ async function handleClick(args, session, revalidate) {
       summary: probe.summary,
       origin: session.origin,
     });
-    updateBadge();
+    syncSharingState();
     const decision = await pending;
-    updateBadge();
+    syncSharingState();
     if (!decision.approved) throw fail(decision.reason || "Consequential click denied locally");
     approved = true;
     await revalidate();
@@ -355,7 +385,7 @@ async function handleBridgeRequest(message) {
       },
     });
   } finally {
-    updateBadge();
+    syncSharingState();
   }
 }
 
@@ -363,13 +393,13 @@ async function handleNativeMessage(message) {
   if (!message || typeof message !== "object") return;
   if (message.type === "bridge.ready") {
     agentConnected = message.available === true;
-    sendStatusToAgent();
+    reportedPaused = null;
+    syncSharingState();
     return;
   }
   if (message.type === "bridge.revoke") {
     controller.stop("Revoked by agent");
-    updateBadge();
-    sendStatusToAgent();
+    syncSharingState();
     return;
   }
   if (message.type === "request" && typeof message.id === "string") {
@@ -387,7 +417,7 @@ async function handlePopupCommand(message) {
   try {
     if (message?.type === "session.status") {
       if (!nativePort) connectNative();
-      return { ok: true, agentConnected, ...controller.getState() };
+      return { ok: true, agentConnected, ...syncSharingState() };
     }
     if (message?.type === "session.share") {
       if (
@@ -414,8 +444,7 @@ async function handlePopupCommand(message) {
         mode: message.mode,
         durationMs: message.durationMs,
       });
-      updateBadge();
-      sendStatusToAgent();
+      syncSharingState();
       return { ok: true, agentConnected, ...next };
     }
     if (
@@ -424,13 +453,12 @@ async function handlePopupCommand(message) {
       message?.type === "session.stop"
     ) {
       const next = applySessionToggle(message.type);
-      updateBadge();
-      sendStatusToAgent();
+      syncSharingState();
       return { ok: true, agentConnected, ...next };
     }
     if (message?.type === "approval.decide") {
       const handled = controller.decideApproval(message.id, Boolean(message.approved));
-      updateBadge();
+      syncSharingState();
       return { ok: handled, agentConnected, ...controller.getState() };
     }
     return { ok: false, error: "Unknown popup command" };
@@ -444,16 +472,14 @@ api.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     if (
       controller.handleTabUpdated(tabId, changeInfo.url ?? tab?.url, changeInfo.title ?? tab?.title)
     ) {
-      updateBadge();
-      sendStatusToAgent();
+      syncSharingState();
     }
   }
 });
 
 api.tabs.onRemoved.addListener((tabId) => {
   if (controller.handleTabRemoved(tabId)) {
-    updateBadge();
-    sendStatusToAgent();
+    syncSharingState();
   }
 });
 
@@ -466,4 +492,4 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 connectNative();
-updateBadge();
+syncSharingState();
