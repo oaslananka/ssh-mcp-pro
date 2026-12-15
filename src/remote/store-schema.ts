@@ -220,6 +220,25 @@ export function migrateRemoteStoreSchema(db: DatabaseSync): void {
     );
   }
   migrateShellToolSetting(db);
+  removeShadowedStandaloneGrants(db);
+}
+
+/** Remove obsolete fallback grants without changing current effective authorization. */
+function removeShadowedStandaloneGrants(db: DatabaseSync): void {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec(
+      "DELETE FROM oauth_connection_devices WHERE connection_id IN " +
+        "(SELECT id FROM oauth_connections WHERE profile_id IS NOT NULL OR all_devices = 1)",
+    );
+    db.exec(
+      "UPDATE oauth_connections SET all_devices = 0 WHERE profile_id IS NOT NULL AND all_devices = 1",
+    );
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 }
 
 /**
