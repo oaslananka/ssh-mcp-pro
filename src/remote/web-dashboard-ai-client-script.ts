@@ -4,11 +4,89 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
         .sort((a, b) => a.clientName.localeCompare(b.clientName));
       const disconnected = aiConnectionsList.filter(connection => connection.status === 'revoked');
       const cards = active.length
-        ? '<section class="ai-connection-grid" aria-label="Active AI connections">' +
-          active.map(renderActiveAiConnection).join('') + '</section>'
+        ? '<section aria-label="Active AI connections" class="ai-provider-list">' +
+          renderAiProviderGroups(active) + '</section>'
         : '<section class="card ai-clients-empty"><h3>No active AI connections</h3>' +
           '<p>Authorize an AI app first, then choose which devices it may access.</p></section>';
       return cards + (disconnected.length ? renderDisconnectedAiConnections(disconnected) : '');
+    }
+
+    function renderAiProviderGroups(connections) {
+      const groups = new Map();
+      for (const connection of connections) {
+        let name;
+        switch (connection.providerGroup) {
+          case 'chatgpt': name = 'ChatGPT'; break;
+          case 'claude': name = 'Claude'; break;
+          case 'google': name = 'Google'; break;
+          default: name = connection.clientName;
+        }
+        const key = ['chatgpt', 'claude', 'google'].includes(connection.providerGroup)
+          ? connection.providerGroup : 'connection:' + connection.id;
+        if (!groups.has(key)) groups.set(key, { name, provider: connection.providerGroup, connections: [] });
+        groups.get(key).connections.push(connection);
+      }
+      return Array.from(groups.values()).sort((a, b) => a.name.localeCompare(b.name)).map(group => {
+        const count = group.connections.length;
+        const renewable = group.connections.filter(c => Number(c.renewableGrants) > 0).length;
+        return '<details class="card ai-provider-group"><summary><span><strong>' +
+          escapeHtml(group.name) + '</strong><small>' + count + (count === 1 ? ' connection' : ' connections') +
+          ' · ' + renewable + ' renewable</small></span></summary>' +
+          '<p class="ai-profile-note">Connections are grouped by recognized callback provider. Separate integrations and credentials remain independent.</p>' +
+          renderAiProviderDeviceControls(group) +
+          '<div class="ai-connection-grid">' + group.connections.map(renderActiveAiConnection).join('') +
+          '</div></details>';
+      }).join('');
+    }
+
+    function renderAiProviderDeviceControls(group) {
+      if (!['chatgpt', 'claude', 'google'].includes(group.provider) || group.connections.length < 2 ||
+          group.connections.some(c => c.profileId) || devicesError) return '';
+      const provider = group.provider;
+      const all = group.connections.every(c => c.allDevices === true);
+      const devices = devicesList.filter(d => d.status !== 'revoked');
+      const choices = devices.map(d => {
+        const checked = group.connections.every(c => c.allDevices === true || (c.deviceIds || []).includes(d.id));
+        return '<label class="ai-device-choice"><input type="checkbox" data-group-device="' + provider + '" value="' +
+          escapeHtml(d.id) + '"' + (checked ? ' checked' : '') + (all ? ' disabled' : '') +
+          '><span><strong>' + escapeHtml(d.alias) + '</strong></span></label>';
+      }).join('');
+      return '<details class="ai-connection-history"><summary>Manage device access for all ' + group.connections.length +
+        ' connections</summary><p>Only devices shared by every connection are initially selected. Saving replaces each connection’s device list. Independent tokens and scopes stay separate.</p>' +
+        '<fieldset class="ai-device-fieldset"><legend>Shared device selection</legend>' +
+        '<label class="ai-device-choice"><input type="checkbox" data-group-all="' + provider + '"' +
+        (all ? ' checked' : '') + ' onchange="toggleProviderAllDevices(this.dataset.groupAll,this.checked)">' +
+        '<span><strong>All my devices</strong><small>Includes future devices</small></span></label>' + choices +
+        '</fieldset><button class="btn btn-primary btn-sm" type="button" data-provider="' + provider +
+        '" onclick="saveProviderDevices(this.dataset.provider)">Apply to these connections</button></details>';
+    }
+
+    function toggleProviderAllDevices(provider, checked) {
+      if (!['chatgpt', 'claude', 'google'].includes(provider)) return;
+      document.querySelectorAll('[data-group-device="' + provider + '"]').forEach(input => { input.disabled = checked; });
+    }
+
+    async function saveProviderDevices(provider) {
+      if (!['chatgpt', 'claude', 'google'].includes(provider) || devicesError) return;
+      const connections = aiConnectionsList.filter(c => c.status === 'active' && c.providerGroup === provider);
+      if (connections.length < 2 || connections.some(c => c.profileId)) return;
+      const all = document.querySelector('[data-group-all="' + provider + '"]')?.checked === true;
+      const deviceIds = [...document.querySelectorAll('[data-group-device="' + provider + '"]:checked')].map(input => input.value);
+      if (!window.confirm('Replace device access for these ' + connections.length + ' connections? This may grant access to additional devices' +
+          (all ? ', including future devices' : '') + '. Older unbound sessions may need to reconnect.')) return;
+      try {
+        const res = await fetch('/api/dashboard/ai-provider-devices', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', 'X-SSH-MCP-Dashboard': '1' },
+          body: JSON.stringify({ provider, connectionIds: connections.map(c => c.id), ...(all ? {allDevices:true} : {deviceIds}) })
+        });
+        const result = await res.json().catch(() => ({}));
+        if (!res.ok || result.updated !== true || result.connectionCount !== connections.length) throw new Error('Update not confirmed');
+        aiClientNotice = 'Device access saved for ' + connections.length + ' connections.';
+      } catch {
+        aiClientNotice = 'Could not confirm group update. Refresh and retry.';
+      }
+      await loadAiClients();
     }
 
     function renderAiHosts(connection) {
@@ -55,17 +133,22 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
           '</select></label>' : '';
       const deviceControlsHtml = assignedProfile
         ? '<p class="ai-profile-managed">Managed by shared profile <strong>' + escapeHtml(assignedProfile.name) +
-          '</strong>. Edit devices in the profile card above, or switch back to Standalone.</p>'
+          '</strong>. Edit devices in the shared profile under Advanced, or switch back to Standalone.</p>'
         : '<fieldset class="ai-device-fieldset"><legend>Devices this AI can access</legend>' + allChoice +
           (choices || (allDevices ? '' : '<p>No devices available. Connect a device first.</p>')) + '</fieldset>';
       const saveBtn = assignedProfile ? '' : '<button class="btn btn-primary btn-sm" type="button" ' +
         'onclick="saveAiConnectionDevices(' + i + ')"' + (devicesError ? ' disabled' : '') + '>Save device access</button>';
       return '<article class="card ai-connection-card"><div class="ai-connection-top"><div><h3>' +
         escapeHtml(connection.clientName) + '</h3>' + renderAiHosts(connection) +
-        '</div><span class="status-pill online">Connected</span></div>' +
+        '</div><span class="status-pill' + (Number(connection.renewableGrants) > 0 ? ' online' : '') + '">' +
+        (Number(connection.renewableGrants) > 0 ? 'Connected' : Number(connection.pendingAuthorizations) > 0
+          ? 'Authorization pending' : 'No renewable grant') + '</span></div>' +
         '<p class="ai-connection-id">Connection ' + escapeHtml(connection.id.slice(-8)) +
         ' · ' + (allDevices ? 'All devices allowed' : selected.size + ' device(s) allowed') +
         (sameRegistration > 1 ? ' · ' + sameRegistration + ' connections using this registration' : '') + '</p>' +
+        '<p class="ai-profile-note">Created: ' + escapeHtml(connection.createdAt ? new Date(connection.createdAt).toLocaleString() : 'Not recorded') +
+        '<br>Last refresh credential issued: ' + escapeHtml(connection.lastTokenAt ? new Date(connection.lastTokenAt).toLocaleString() : 'Not recorded') +
+        '<br>Last tool activity: Not recorded</p>' +
         profileSelect + deviceControlsHtml +
         '<div class="ai-client-actions">' + saveBtn + '<button class="btn btn-outline btn-sm" type="button" ' +
         'onclick="disconnectAiConnection(' + i + ')">Disconnect this AI</button></div></article>';
@@ -136,7 +219,9 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
       const heading = '<div class="ai-clients-intro"><div><span class="eyebrow">ACCOUNT ACCESS</span><h2>Authorized AI clients</h2><p>Assistants with renewable OAuth grants for this ' + escapeHtml(currentUser.provider === 'google' ? 'Google' : 'GitHub') + ' account.</p></div><button class="btn btn-outline btn-sm" onclick="loadAiClients()">Refresh</button></div>';
       const notice = aiClientNotice ? '<p id="aiClientNotice" tabindex="-1" class="ai-client-notice" role="status">' + escapeHtml(aiClientNotice) + '</p>' : '';
       const profilesHtml = typeof renderAiProfilesSection === 'function' ? renderAiProfilesSection() : '';
-      const deviceControls = renderShellToolsCard() + profilesHtml + renderAiConnectionCards();
+      const deviceControls = renderAiConnectionCards() + renderShellToolsCard() +
+        (profilesHtml ? '<details class="card ai-connection-history"><summary>Advanced · shared device profiles</summary>' +
+          profilesHtml + '</details>' : '');
       if (!aiClientsList.length) return heading + notice + deviceControls;
       const retained = aiClientsList.filter(c => c.canRemove !== true);
       const inactive = aiClientsList.filter(c => c.canRemove === true);

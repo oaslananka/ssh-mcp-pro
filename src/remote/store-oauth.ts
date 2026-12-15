@@ -1,10 +1,17 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { OAuthAuthorizationCode, OAuthRefreshTokenRecord, OAuthClient } from "./types.js";
+import type {
+  OAuthAuthorizationCode,
+  OAuthRefreshTokenRecord,
+  OAuthClient,
+  OAuthConnectionIntent,
+} from "./types.js";
+import { oauthProviderGroup, type OAuthProviderGroup } from "./oauth-provider-group.js";
 import { parseJson, rowString, optionalRowString, tokenUseConflict } from "./store-row-values.js";
 import {
   assertOwnedActiveDevices,
   completeOAuthDeviceGrantChange,
   createOAuthDeviceConnection,
+  insertOAuthDeviceConnection,
   isOAuthConnectionAllDevices,
   isOAuthDeviceGranted,
   listOAuthGrantedDevices,
@@ -23,6 +30,10 @@ export interface OAuthConnectionSummary {
   allDevices: boolean;
   profileId: string | null;
   redirectHosts: string[];
+  providerGroup?: OAuthProviderGroup | undefined;
+  lastTokenAt?: string | undefined;
+  renewableGrants: number;
+  pendingAuthorizations: number;
 }
 
 export interface OAuthClientSummary {
@@ -131,32 +142,10 @@ export class RemoteOAuthStore {
     agentIds: string[] | "all",
     now: string,
   ): void {
-    if (agentIds === "all") {
-      this.setOAuthConnectionAllDevices(userId, connectionId, now);
-      return;
-    }
-    validateAgentIdList(agentIds);
+    if (agentIds !== "all") validateAgentIdList(agentIds);
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      const connection = this.getOAuthConnection(userId, connectionId);
-      if (connection?.status !== "active") {
-        throw new Error("AI connection is not available");
-      }
-      assertOwnedActiveDevices(this.db, userId, agentIds);
-      this.db
-        .prepare("DELETE FROM oauth_connection_devices WHERE connection_id = ?")
-        .run(connectionId);
-      const insert = this.db.prepare(
-        "INSERT INTO oauth_connection_devices (connection_id, agent_id) VALUES (?, ?)",
-      );
-      for (const agentId of agentIds) insert.run(connectionId, agentId);
-      // An explicit selection replaces an all-devices grant and detaches any shared profile.
-      this.db
-        .prepare(
-          "UPDATE oauth_connections SET all_devices = 0, profile_id = NULL WHERE id = ? AND user_id = ?",
-        )
-        .run(connectionId, userId);
-      completeOAuthDeviceGrantChange(this.db, userId, connectionId, now);
+      this.writeStandaloneDeviceGrant(userId, connectionId, agentIds, now);
       this.db.exec("COMMIT");
     } catch (error) {
       this.db.exec("ROLLBACK");
@@ -166,20 +155,73 @@ export class RemoteOAuthStore {
 
   /** Grant every current and future device of the account to one connection. */
   setOAuthConnectionAllDevices(userId: string, connectionId: string, now: string): void {
+    this.setOAuthConnectionDevices(userId, connectionId, "all", now);
+  }
+
+  private writeStandaloneDeviceGrant(
+    userId: string,
+    connectionId: string,
+    agentIds: string[] | "all",
+    now: string,
+  ): void {
+    if (this.getOAuthConnection(userId, connectionId)?.status !== "active") {
+      throw new Error("AI connection is not available");
+    }
+    if (agentIds !== "all") assertOwnedActiveDevices(this.db, userId, agentIds);
+    this.db
+      .prepare("DELETE FROM oauth_connection_devices WHERE connection_id = ?")
+      .run(connectionId);
+    if (agentIds !== "all") {
+      const insert = this.db.prepare(
+        "INSERT INTO oauth_connection_devices (connection_id, agent_id) VALUES (?, ?)",
+      );
+      for (const agentId of agentIds) insert.run(connectionId, agentId);
+    }
+    this.db
+      .prepare(
+        "UPDATE oauth_connections SET all_devices = ?, profile_id = NULL WHERE id = ? AND user_id = ?",
+      )
+      .run(agentIds === "all" ? 1 : 0, connectionId, userId);
+    completeOAuthDeviceGrantChange(this.db, userId, connectionId, now);
+  }
+
+  /** One explicit, atomic device-list update for the displayed standalone provider group. */
+  setOAuthProviderDevices(
+    userId: string,
+    provider: OAuthProviderGroup,
+    connectionIds: string[],
+    agentIds: string[] | "all",
+    now: string,
+  ): void {
+    if (
+      connectionIds.length < 2 ||
+      connectionIds.length > 100 ||
+      new Set(connectionIds).size !== connectionIds.length
+    )
+      throw new Error("Invalid connection list");
+    if (agentIds !== "all") validateAgentIdList(agentIds);
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      if (this.getOAuthConnection(userId, connectionId)?.status !== "active") {
-        throw new Error("AI connection is not available");
-      }
-      this.db
-        .prepare("DELETE FROM oauth_connection_devices WHERE connection_id = ?")
-        .run(connectionId);
-      this.db
+      const count = this.db
         .prepare(
-          "UPDATE oauth_connections SET all_devices = 1, profile_id = NULL WHERE id = ? AND user_id = ?",
+          "SELECT COUNT(*) AS count FROM oauth_connections WHERE user_id = ? AND status = 'active'",
         )
-        .run(connectionId, userId);
-      completeOAuthDeviceGrantChange(this.db, userId, connectionId, now);
+        .get(userId);
+      if (Number(count?.count) > 100) throw new Error("Too many connections for a group update");
+      const current = this.listUserOAuthConnections(userId).filter(
+        (connection) => connection.status === "active" && connection.providerGroup === provider,
+      );
+      if (
+        current.length !== connectionIds.length ||
+        current.some(
+          (connection) => connection.profileId !== null || !connectionIds.includes(connection.id),
+        )
+      ) {
+        throw new Error("Group membership or shared profile changed; refresh before editing");
+      }
+      for (const connection of current) {
+        this.writeStandaloneDeviceGrant(userId, connection.id, agentIds, now);
+      }
       this.db.exec("COMMIT");
     } catch (error) {
       this.db.exec("ROLLBACK");
@@ -232,14 +274,20 @@ export class RemoteOAuthStore {
   }
 
   listUserOAuthConnections(userId: string): OAuthConnectionSummary[] {
+    const now = new Date().toISOString();
     const records = this.db
       .prepare(
         "SELECT c.id, c.client_id AS clientId, c.status, c.created_at AS createdAt, " +
-          "c.profile_id AS profileId, o.client_name AS clientName, o.redirect_uris AS redirectUris " +
+          "c.profile_id AS profileId, o.client_name AS clientName, o.redirect_uris AS redirectUris, " +
+          "(SELECT MAX(t.created_at) FROM oauth_refresh_tokens t WHERE t.connection_id = c.id AND t.user_id = c.user_id) AS lastTokenAt, " +
+          "(SELECT COUNT(DISTINCT t.family_id) FROM oauth_refresh_tokens t WHERE t.connection_id = c.id AND t.user_id = c.user_id " +
+          "AND t.revoked_at IS NULL AND t.used_at IS NULL AND t.expires_at > ?) AS renewableGrants, " +
+          "(SELECT COUNT(*) FROM oauth_authorization_codes a WHERE a.connection_id = c.id AND a.user_id = c.user_id " +
+          "AND a.used_at IS NULL AND a.expires_at > ?) AS pendingAuthorizations " +
           "FROM oauth_connections c JOIN oauth_clients o ON o.client_id = c.client_id " +
-          "WHERE c.user_id = ? ORDER BY c.created_at DESC LIMIT 100",
+          "WHERE c.user_id = ? ORDER BY (c.status = 'active') DESC, c.created_at DESC LIMIT 100",
       )
-      .all(userId) as Array<{
+      .all(now, now, userId) as Array<{
       id: string;
       clientId: string;
       status: string;
@@ -247,6 +295,9 @@ export class RemoteOAuthStore {
       profileId: string | null;
       clientName: string | null;
       redirectUris: string;
+      lastTokenAt: string | null;
+      renewableGrants: number;
+      pendingAuthorizations: number;
     }>;
     return records.map((record) => ({
       id: record.id,
@@ -257,6 +308,10 @@ export class RemoteOAuthStore {
       deviceIds: this.listGrantedDevices(userId, record.id),
       allDevices: isOAuthConnectionAllDevices(this.db, userId, record.id),
       profileId: record.profileId ?? null,
+      providerGroup: oauthProviderGroup(parseJson<string[]>(record.redirectUris)),
+      lastTokenAt: record.lastTokenAt ?? undefined,
+      renewableGrants: Number(record.renewableGrants),
+      pendingAuthorizations: Number(record.pendingAuthorizations),
       redirectHosts: [
         ...new Set(
           parseJson<string[]>(record.redirectUris).flatMap((uri) => {
@@ -269,6 +324,114 @@ export class RemoteOAuthStore {
         ),
       ],
     }));
+  }
+
+  private canReplaceConnection(
+    userId: string,
+    connectionId: string,
+    clientId: string,
+    redirectUri: string,
+  ): boolean {
+    const existing = this.getOAuthConnection(userId, connectionId);
+    const next = this.getClient(clientId);
+    if (existing?.status !== "active" || !next?.redirectUris.includes(redirectUri)) return false;
+    if (existing.clientId === clientId) return true;
+    const previous = this.getClient(existing.clientId);
+    const provider = oauthProviderGroup(next.redirectUris);
+    if (
+      !provider ||
+      !previous ||
+      oauthProviderGroup(previous.redirectUris) !== provider ||
+      !previous.redirectUris.includes(redirectUri)
+    )
+      return false;
+    // A registration alone does not establish a completed connection.
+    return !!this.db
+      .prepare(
+        "SELECT 1 FROM oauth_authorization_codes a WHERE a.user_id = ? AND a.connection_id = ? " +
+          "AND a.client_id = ? AND a.redirect_uri = ? AND a.used_at IS NOT NULL " +
+          "AND EXISTS (SELECT 1 FROM oauth_refresh_tokens t WHERE t.connection_id = a.connection_id AND t.user_id = a.user_id) LIMIT 1",
+      )
+      .get(userId, connectionId, existing.clientId, redirectUri);
+  }
+
+  listReconnectCandidates(
+    userId: string,
+    clientId: string,
+    redirectUri: string,
+  ): OAuthConnectionSummary[] {
+    return this.listUserOAuthConnections(userId).filter((connection) =>
+      this.canReplaceConnection(userId, connection.id, clientId, redirectUri),
+    );
+  }
+
+  /** Commit the new token family and connection together, before retiring any predecessor. */
+  redeemAuthorizationCode(codeHash: string, now: string, refresh?: OAuthRefreshTokenRecord): void {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const code = this.getAuthorizationCodeByHash(codeHash);
+      if (!code || code.usedAt || code.expiresAt <= now)
+        throw tokenUseConflict("Authorization code expired or used");
+      if (code.connectionIntent) {
+        if (!code.connectionId) throw new Error("Missing deferred connection identity");
+        const intent = code.connectionIntent;
+        let selection: OAuthDeviceConnectionSelection;
+        let replaced: string | undefined;
+        if ("replaceConnectionId" in intent) {
+          replaced = intent.replaceConnectionId;
+          if (!this.canReplaceConnection(code.userId, replaced, code.clientId, code.redirectUri)) {
+            throw new Error("Selected connection is no longer available");
+          }
+          const existing = this.db
+            .prepare(
+              "SELECT profile_id AS profileId, all_devices AS allDevices FROM oauth_connections WHERE id = ? AND user_id = ? AND status = 'active'",
+            )
+            .get(replaced, code.userId);
+          if (!existing) throw new Error("Selected connection is no longer available");
+          // Preserve the effective device grant as it exists at redemption time.
+          selection =
+            typeof existing.profileId === "string"
+              ? { profileId: existing.profileId }
+              : existing.allDevices === 1
+                ? true
+                : { deviceIds: this.listGrantedDevices(code.userId, replaced) };
+        } else {
+          selection = intent.selection;
+        }
+        insertOAuthDeviceConnection(
+          this.db,
+          code.connectionId,
+          code.userId,
+          code.clientId,
+          now,
+          selection,
+        );
+        if (replaced && !this.revokeOAuthConnection(code.userId, replaced, now)) {
+          throw new Error("Selected connection was already replaced");
+        }
+      } else if (code.connectionId) {
+        const connection = this.getOAuthConnection(code.userId, code.connectionId);
+        if (connection?.status !== "active" || connection.clientId !== code.clientId) {
+          throw new Error("Authorization connection is no longer available");
+        }
+      }
+      this.markAuthorizationCodeUsed(codeHash, now);
+      if (refresh) {
+        if (
+          refresh.connectionId !== code.connectionId ||
+          refresh.clientId !== code.clientId ||
+          refresh.userId !== code.userId ||
+          refresh.resource !== code.resource
+        ) {
+          throw new Error("Refresh credential does not match authorization");
+        }
+        this.createRefreshToken(refresh);
+      }
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
   }
 
   /** A zero refresh count alone does not prove a client is safe to remove. */
@@ -524,8 +687,8 @@ export class RemoteOAuthStore {
     this.db
       .prepare(
         `INSERT INTO oauth_authorization_codes
-         (id, code_hash, client_id, user_id, redirect_uri, code_challenge, code_challenge_method, resource, scope, expires_at, used_at, created_at, connection_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (id, code_hash, client_id, user_id, redirect_uri, code_challenge, code_challenge_method, resource, scope, expires_at, used_at, created_at, connection_id, connection_intent)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         code.id,
@@ -541,6 +704,7 @@ export class RemoteOAuthStore {
         code.usedAt ?? null,
         code.createdAt,
         code.connectionId ?? null,
+        code.connectionIntent ? JSON.stringify(code.connectionIntent) : null,
       );
   }
 
@@ -560,6 +724,10 @@ export class RemoteOAuthStore {
       codeChallenge: rowString(row, "code_challenge"),
       codeChallengeMethod: "S256",
       connectionId: optionalRowString(row, "connection_id"),
+      connectionIntent:
+        typeof row.connection_intent === "string"
+          ? parseJson<OAuthConnectionIntent>(row.connection_intent)
+          : undefined,
       resource: rowString(row, "resource"),
       scope: rowString(row, "scope"),
       expiresAt: rowString(row, "expires_at"),

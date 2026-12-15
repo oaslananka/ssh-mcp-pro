@@ -275,6 +275,16 @@ export class RemoteStore {
     this.oauth.setOAuthConnectionDevices(userId, connectionId, agentIds, now);
   }
 
+  setOAuthProviderDevices(
+    userId: string,
+    provider: import("./oauth-provider-group.js").OAuthProviderGroup,
+    connectionIds: string[],
+    agentIds: string[] | "all",
+    now: string,
+  ): void {
+    this.oauth.setOAuthProviderDevices(userId, provider, connectionIds, agentIds, now);
+  }
+
   revokeOAuthConnection(userId: string, connectionId: string, now: string): boolean {
     return this.oauth.revokeOAuthConnection(userId, connectionId, now);
   }
@@ -338,6 +348,18 @@ export class RemoteStore {
 
   getAuthorizationCodeByHash(codeHash: string): OAuthAuthorizationCode | undefined {
     return this.oauth.getAuthorizationCodeByHash(codeHash);
+  }
+
+  listReconnectCandidates(
+    userId: string,
+    clientId: string,
+    redirectUri: string,
+  ): OAuthConnectionSummary[] {
+    return this.oauth.listReconnectCandidates(userId, clientId, redirectUri);
+  }
+
+  redeemAuthorizationCode(codeHash: string, now: string, refresh?: OAuthRefreshTokenRecord): void {
+    this.oauth.redeemAuthorizationCode(codeHash, now, refresh);
   }
 
   markAuthorizationCodeUsed(codeHash: string, usedAt: string): void {

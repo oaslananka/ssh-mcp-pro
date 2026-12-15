@@ -162,7 +162,7 @@ has Git, Docker, a database, or other applications installed:
   `process_start`, `process_read`, `process_input` and `process_stop` tools.
   The shell is the native PowerShell on Windows or `sh` on Unix. Shell
   commands are off for new accounts; turn on **Shell commands for AI** under
-  **AI clients** in the dashboard
+  **Connected AI Apps** in the dashboard
   (see [AI device access](docs/ai-device-access.md#shell-commands-are-opt-in-per-account)).
 - **Find and inspect files:** `file_search`, `file_content_search`,
   `file_inspect` (`stat` / `list`) and `file_read`.

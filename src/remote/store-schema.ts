@@ -197,6 +197,20 @@ export function migrateRemoteStoreSchema(db: DatabaseSync): void {
       db.exec("ALTER TABLE " + table + " ADD COLUMN connection_id TEXT");
     }
   }
+  const codeColumns = new Set(
+    (
+      db.prepare("PRAGMA table_info(oauth_authorization_codes)").all() as Array<{ name: string }>
+    ).map((column) => column.name),
+  );
+  if (!codeColumns.has("connection_intent")) {
+    db.exec("ALTER TABLE oauth_authorization_codes ADD COLUMN connection_intent TEXT");
+  }
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_oauth_codes_connection ON oauth_authorization_codes(connection_id, user_id)",
+  );
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_oauth_refresh_connection ON oauth_refresh_tokens(connection_id, user_id)",
+  );
   const connectionColumns = new Set(
     (db.prepare("PRAGMA table_info(oauth_connections)").all() as Array<{ name: string }>).map(
       (column) => column.name,

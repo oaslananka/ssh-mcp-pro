@@ -75,7 +75,7 @@ export function serveBrowserSetupPage(res: ServerResponse, publicBaseUrl: string
       <li class="step"><span class="num">02 · CONNECT YOUR AI</span><h2>Add the MCP server to your AI app</h2>
         <p>In a compatible ChatGPT, Claude, Gemini or other MCP client, add the SSH MCP Pro MCP server using the URL below and sign in:</p>
         <code>__MCP_URL__</code>
-        <p>In the dashboard, open <strong>AI connections</strong> for platform-specific setup instructions. Available connection options depend on your AI app and account.</p>
+        <p>In the dashboard, open <strong>AI Setup</strong> for platform-specific setup instructions. Available connection options depend on your AI app and account.</p>
       </li>
       <li class="step"><span class="num">03 · USE THIS EXTENSION</span><h2>Share a tab when you want AI browser control</h2>
         <p>Enable browser access for your device in SSH MCP Pro. No individual website entries are needed on updated agents; advanced restrictions remain optional. Open the tab you want to use, click the extension icon, then select <strong>Start sharing</strong>. Use <strong>Pause</strong>, <strong>Resume</strong> or <strong>Stop sharing</strong> at any time. <strong>Read only</strong> is optional.</p>

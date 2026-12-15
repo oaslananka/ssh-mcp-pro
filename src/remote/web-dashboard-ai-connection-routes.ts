@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { addNoStore, readJson } from "./http-util.js";
+import { addNoStore, readJson, safeError } from "./http-util.js";
 import type { RemoteStore } from "./store.js";
 import type { AuditEvent, RemotePrincipal } from "./types.js";
 import { jsonResponse } from "./util.js";
@@ -162,4 +162,62 @@ export async function handleShellToolsSetting(
     });
   }
   jsonResponse(res, 200, { shellTools: body.enabled }, addNoStore());
+}
+
+/** Explicit account-owned group update; a stale group or shared profile fails atomically. */
+export async function handleAiProviderDevices(
+  deps: { store: RemoteStore; audit: (event: Omit<AuditEvent, "id" | "createdAt">) => void },
+  principal: RemotePrincipal | undefined,
+  req: IncomingMessage,
+  res: ServerResponse,
+): Promise<void> {
+  if (!principal) {
+    jsonResponse(res, 401, { error: "Authentication required" }, addNoStore());
+    return;
+  }
+  const body = await readJson(req);
+  const provider = body.provider;
+  const connections = body.connectionIds;
+  if (
+    (provider !== "chatgpt" && provider !== "claude" && provider !== "google") ||
+    !Array.isArray(connections) ||
+    connections.length < 2 ||
+    connections.length > 100 ||
+    !connections.every(
+      (id): id is string => typeof id === "string" && /^con_[a-f0-9]{32}$/u.test(id),
+    )
+  ) {
+    throw safeError("FORBIDDEN", "Invalid AI provider group", 400);
+  }
+  let selection: string[] | "all";
+  if (body.allDevices === true && body.deviceIds === undefined) {
+    selection = "all";
+  } else if (
+    body.allDevices === undefined &&
+    Array.isArray(body.deviceIds) &&
+    body.deviceIds.length <= 100 &&
+    body.deviceIds.every((id): id is string => typeof id === "string")
+  ) {
+    selection = body.deviceIds;
+  } else {
+    throw safeError("FORBIDDEN", "Select all devices or at most 100 devices", 400);
+  }
+  try {
+    deps.store.setOAuthProviderDevices(
+      principal.userId,
+      provider,
+      connections,
+      selection,
+      new Date().toISOString(),
+    );
+  } catch {
+    throw safeError("FORBIDDEN", "Group or device selection changed; refresh and retry", 409);
+  }
+  deps.audit({
+    userId: principal.userId,
+    eventType: "ai_provider_devices_updated",
+    severity: "warn",
+    metadata: { provider, connection_count: connections.length, all_devices: selection === "all" },
+  });
+  jsonResponse(res, 200, { updated: true, connectionCount: connections.length }, addNoStore());
 }

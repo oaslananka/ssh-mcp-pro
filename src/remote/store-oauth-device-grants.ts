@@ -149,47 +149,57 @@ export function createOAuthDeviceConnection(
   now: string,
   selection: OAuthDeviceConnectionSelection,
 ): string {
-  if (typeof selection === "object" && "deviceIds" in selection) {
-    validateAgentIdList(selection.deviceIds);
-  }
   const connectionId = "con_" + randomUUID().replaceAll("-", "");
   db.exec("BEGIN IMMEDIATE");
   try {
-    let profileId: string | null = null;
-    if (typeof selection === "object" && "profileId" in selection) {
-      if (
-        typeof selection.profileId !== "string" ||
-        !/^prf_[a-f0-9]{32}$/u.test(selection.profileId) ||
-        !db
-          .prepare("SELECT 1 FROM oauth_client_profiles WHERE id = ? AND user_id = ?")
-          .get(selection.profileId, userId)
-      ) {
-        throw new Error("AI profile does not belong to this account");
-      }
-      profileId = selection.profileId;
-    }
-    db.prepare(
-      "INSERT INTO oauth_connections (id, user_id, client_id, status, created_at, all_devices, profile_id) " +
-        "VALUES (?, ?, ?, 'active', ?, ?, ?)",
-    ).run(connectionId, userId, clientId, now, selection === true ? 1 : 0, profileId);
-    if (selection === "current") {
-      // The signed-in owner's current inventory is captured atomically.
-      // Future enrollments are not added to an explicit device grant.
-      db.prepare(
-        "INSERT INTO oauth_connection_devices (connection_id, agent_id) " +
-          "SELECT ?, id FROM agents WHERE user_id = ? AND status <> 'revoked'",
-      ).run(connectionId, userId);
-    } else if (typeof selection === "object" && "deviceIds" in selection) {
-      assertOwnedActiveDevices(db, userId, selection.deviceIds);
-      const insert = db.prepare(
-        "INSERT INTO oauth_connection_devices (connection_id, agent_id) VALUES (?, ?)",
-      );
-      for (const agentId of selection.deviceIds) insert.run(connectionId, agentId);
-    }
+    insertOAuthDeviceConnection(db, connectionId, userId, clientId, now, selection);
     db.exec("COMMIT");
     return connectionId;
   } catch (error) {
     db.exec("ROLLBACK");
     throw error;
+  }
+}
+
+/** Insert a connection within an existing write transaction. */
+export function insertOAuthDeviceConnection(
+  db: DatabaseSync,
+  connectionId: string,
+  userId: string,
+  clientId: string,
+  now: string,
+  selection: OAuthDeviceConnectionSelection,
+): void {
+  if (typeof selection === "object" && "deviceIds" in selection) {
+    validateAgentIdList(selection.deviceIds);
+  }
+  let profileId: string | null = null;
+  if (typeof selection === "object" && "profileId" in selection) {
+    if (
+      typeof selection.profileId !== "string" ||
+      !/^prf_[a-f0-9]{32}$/u.test(selection.profileId) ||
+      !db
+        .prepare("SELECT 1 FROM oauth_client_profiles WHERE id = ? AND user_id = ?")
+        .get(selection.profileId, userId)
+    ) {
+      throw new Error("AI profile does not belong to this account");
+    }
+    profileId = selection.profileId;
+  }
+  db.prepare(
+    "INSERT INTO oauth_connections (id, user_id, client_id, status, created_at, all_devices, profile_id) " +
+      "VALUES (?, ?, ?, 'active', ?, ?, ?)",
+  ).run(connectionId, userId, clientId, now, selection === true ? 1 : 0, profileId);
+  if (selection === "current") {
+    db.prepare(
+      "INSERT INTO oauth_connection_devices (connection_id, agent_id) " +
+        "SELECT ?, id FROM agents WHERE user_id = ? AND status <> 'revoked'",
+    ).run(connectionId, userId);
+  } else if (typeof selection === "object" && "deviceIds" in selection) {
+    assertOwnedActiveDevices(db, userId, selection.deviceIds);
+    const insert = db.prepare(
+      "INSERT INTO oauth_connection_devices (connection_id, agent_id) VALUES (?, ?)",
+    );
+    for (const agentId of selection.deviceIds) insert.run(connectionId, agentId);
   }
 }

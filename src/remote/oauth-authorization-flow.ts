@@ -51,6 +51,7 @@ export interface PendingAuthorize {
   authenticatedUserId?: string;
   confirmToken?: string;
   confirmedSelection?: OAuthDeviceConnectionSelection;
+  replaceConnectionId?: string;
 }
 
 type AuthorizationIdentity = {
@@ -207,7 +208,7 @@ export class OAuthAuthorizationFlow {
   private shellScopeNote(scope: string): string {
     const scopes = scopeList(scope);
     if (!scopes.includes("shell:exec") && !scopes.includes("sudo:exec")) return "";
-    return '<small class="shell-note">Shell commands stay off until you turn on <strong>Shell commands for AI</strong> under AI clients in your workspace.</small>';
+    return '<small class="shell-note">Shell commands stay off until you turn on <strong>Shell commands for AI</strong> under Connected AI Apps in your workspace.</small>';
   }
 
   private consentDevices(): string {
@@ -496,7 +497,12 @@ export class OAuthAuthorizationFlow {
     pending: PendingAuthorize,
     userId: string,
   ): void {
-    if (pending.deviceSelection === "select") {
+    const reconnectCandidates = this.store.listReconnectCandidates(
+      userId,
+      pending.clientId,
+      pending.redirectUri,
+    );
+    if (pending.deviceSelection === "select" || reconnectCandidates.length > 0) {
       const confirmToken = randomToken(24);
       pending.authenticatedUserId = userId;
       pending.confirmToken = confirmToken;
@@ -511,6 +517,7 @@ export class OAuthAuthorizationFlow {
         redirectHost,
         devices: this.store.listAgents(userId),
         profiles: this.store.oauthProfiles.listProfiles(userId),
+        reconnectCandidates,
       });
       return;
     }
@@ -532,6 +539,17 @@ export class OAuthAuthorizationFlow {
     }
     this.authorizeTransactions.delete(parsed.transactionId);
     pending.confirmedSelection = parsed.selection;
+    if (parsed.replaceConnectionId !== undefined) {
+      const candidates = this.store.listReconnectCandidates(
+        pending.authenticatedUserId,
+        pending.clientId,
+        pending.redirectUri,
+      );
+      if (!candidates.some((candidate) => candidate.id === parsed.replaceConnectionId)) {
+        throw safeError("FORBIDDEN", "Selected connection is unavailable", 400);
+      }
+      pending.replaceConnectionId = parsed.replaceConnectionId;
+    }
     try {
       this.completeOAuthCallback(res, pending, pending.authenticatedUserId);
     } catch {
@@ -573,22 +591,48 @@ export class OAuthAuthorizationFlow {
     const initialSelection: OAuthDeviceConnectionSelection =
       pending.confirmedSelection ??
       (pending.deviceSelection === "current" ? "current" : pending.deviceSelection === "all");
+    const selection: OAuthDeviceConnectionSelection =
+      initialSelection === "current"
+        ? {
+            deviceIds: this.store
+              .listAgents(userId)
+              .filter((agent) => agent.status !== "revoked")
+              .map((agent) => agent.id),
+          }
+        : initialSelection;
+    // Validate the owner's selection now; validate again inside redemption.
+    if (typeof selection === "object" && "deviceIds" in selection) {
+      const owned = new Set(
+        this.store
+          .listAgents(userId)
+          .filter((agent) => agent.status !== "revoked")
+          .map((agent) => agent.id),
+      );
+      if (selection.deviceIds.some((device) => !owned.has(device)))
+        throw new Error("Invalid device selection");
+    }
+    if (typeof selection === "object" && "profileId" in selection) {
+      const profileId = selection.profileId;
+      if (
+        !this.store.oauthProfiles.listProfiles(userId).some((profile) => profile.id === profileId)
+      ) {
+        throw new Error("Invalid shared profile");
+      }
+    }
     const record: OAuthAuthorizationCode = {
       id: id("code"),
       codeHash: hashSecret(code),
       clientId: pending.clientId,
       userId,
-      connectionId: this.store.createOAuthConnection(
-        userId,
-        pending.clientId,
-        now,
-        initialSelection,
-      ),
+      connectionId: id("con"),
+      connectionIntent: pending.replaceConnectionId
+        ? { replaceConnectionId: pending.replaceConnectionId }
+        : { selection },
       redirectUri: pending.redirectUri,
       codeChallenge: pending.codeChallenge,
       codeChallengeMethod: "S256",
       resource: pending.resource,
-      scope: pending.scope,
+      scope: scopeList(pending.scope).join(" "),
       expiresAt: new Date(Date.now() + this.config.authCodeTtlSeconds * 1000).toISOString(),
       createdAt: now,
     };
