@@ -30,7 +30,7 @@ Reviewer verification steps:
 
 1. Run `pnpm run build:browser-extension` and inspect `artifacts/browser-extension/chromium/manifest.json` and `artifacts/browser-extension/firefox/manifest.json`.
 2. Run `node scripts/test-browser-e2e-acceptance.mjs` to execute the isolated loopback synthetic-page acceptance suite (sensitive password/OTP masking, consequential submit confirmation, stale element ref rejection, cross-origin stop, and native host IPC revocation).
-3. Load the unpacked package in a test profile, open the popup on a test page, verify **Not sharing** is the initial state, click **Share this tab**, verify the toolbar badge (`READ`/`CTRL`), and click **Stop sharing** to confirm immediate termination.
+3. Load the unpacked package in a test profile, open the popup on a test page, verify **Not sharing** is the initial state, see the **New here? Setup guide** link, click **Start sharing**, verify the toolbar badge (`CTRL`, or `READ` with optional Read only), and click **Stop sharing** to confirm immediate termination.
 
 ## One-time manual steps
 
@@ -58,25 +58,41 @@ Chrome requires a manual first listing. AMO supports first-listing creation thro
 
 ## Credentials
 
-Keep the values in Doppler (project `ssh-mcp-pro`) in a separate environment
-such as `ci` with its own root config, and sync only that config to the
-GitHub environment `browser-stores` with Doppler's GitHub integration. Do not
-use the runtime `prd` config or a branch config of it: branch configs inherit
-the root's runtime secrets, and the hosted server never needs store
-credentials. Add required
-reviewers to the `browser-stores` environment so each run needs approval. Restrict that environment and the Google Workload Identity Federation trust condition to the approved repository, protected release tags and environment identity. Do not sync runtime secrets.
+Store API credentials live in Doppler project `ssh-mcp-pro`, **root config
+`ci`**, not `prd` or any derived branch config. The
+`browser-stores` GitHub environment stores exactly one bootstrap secret:
+`DOPPLER_TOKEN`, a **read-only service token restricted to
+`ssh-mcp-pro/ci`**. The workflow installs the pinned Doppler CLI and
+injects only this config into the actual Chrome/Firefox publication commands
+(`doppler run --no-fallback`). This avoids copying store API keys
+into GitHub or giving release jobs runtime database/OAuth/signing secrets.
+Rotate the scoped service token in Doppler and update the GitHub environment
+secret if compromised. Limit the environment to the verified `main`
+and `ssh-mcp-pro-v*` refs and restrict Google Workload Identity
+Federation to the repository and environment identity.
+
+Keep repository flag `BROWSER_STORE_AUTOMATION_ENABLED` and environment
+flag `BROWSER_STORE_AUTO_SUBMIT` disabled until the first Chrome
+listing is manually published, Firefox review is complete, credentials are
+verified and the public
+`https://ssh-mcp-pro.oaslananka.dev/browser-setup` guide returns 200.
+The workflow additionally checks this public guide in submit mode; it will
+not advertise an unserved installation page. Once enabled, the existing
+release workflow automatically dispatches immutable-tag store jobs after
+verified npm publication. No extra server or recurring timer is required.
 
 | Name | Kind | Source |
 | --- | --- | --- |
-| `CWS_PUBLISHER_ID` | secret | Chrome Developer Dashboard > Publisher > Settings |
-| `CWS_ITEM_ID` | secret | Item ID shown on the item's Package tab |
-| `CWS_SERVICE_ACCOUNT_KEY` | secret, only without keyless sign-in | JSON key of the publisher's service account |
-| `CWS_WIF_PROVIDER` | variable, keyless sign-in | Workload Identity Federation provider resource name |
-| `CWS_SERVICE_ACCOUNT` | variable, keyless sign-in | Service account email added in the dashboard |
-| `CWS_PUBLISH_TYPE` | CLI variable, future submission only | `STAGED_PUBLISH` (default) or `DEFAULT_PUBLISH` |
-| `AMO_JWT_ISSUER` | secret | AMO API key (JWT issuer) |
-| `AMO_JWT_SECRET` | secret | AMO API secret |
-| `AMO_ADDON_ID` | secret, optional | Optional existing listing slug or ID; must resolve to the manifest GUID |
+| `DOPPLER_TOKEN` | GitHub **environment secret only** | Read-only token for Doppler `ssh-mcp-pro/ci` |
+| `CWS_PUBLISHER_ID` | Doppler `ci` | Chrome Developer Dashboard > Publisher > Settings |
+| `CWS_ITEM_ID` | Doppler `ci` | 32-character extension ID shown in item's Package tab |
+| `CWS_SERVICE_ACCOUNT_KEY` | Doppler `ci`, only if keyless sign-in is impossible | Service account JSON, prefer keyless |
+| `CWS_WIF_PROVIDER` | GitHub environment variable | Keyless Workload Identity Federation provider |
+| `CWS_SERVICE_ACCOUNT` | GitHub environment variable | Service account email added to Chrome publisher |
+| `CWS_PUBLISH_TYPE` | GitHub environment variable, optional | `STAGED_PUBLISH` (default) or `DEFAULT_PUBLISH` |
+| `AMO_JWT_ISSUER` | Doppler `ci` | AMO API key (JWT issuer) |
+| `AMO_JWT_SECRET` | Doppler `ci` | AMO API secret |
+| `AMO_ADDON_ID` | Doppler `ci`, optional | Existing add-on slug or ID, matching the manifest GUID |
 
 Chrome service account setup: enable the Chrome Web Store API in a Google
 Cloud project, create a service account without extra roles, and add its email
@@ -94,7 +110,16 @@ a new HS256 token that expires after one minute.
 
 ## Running
 
-Start **Browser Extension Stores** from the Actions tab on main. To validate store credentials, enable BROWSER_STORE_AUTOMATION_ENABLED, keep BROWSER_STORE_AUTO_SUBMIT=disabled, and dispatch the workflow on the corrected stable release tag. A main dispatch builds preview packages only. Do not dispatch historic tags that predate this contract.
+Once the initial Chrome listing is manually published and provider
+credentials exist, verify them in **check mode**: set repository
+`BROWSER_STORE_AUTOMATION_ENABLED=enabled`, keep environment
+`BROWSER_STORE_AUTO_SUBMIT=disabled` and manually dispatch
+**Browser Extension Stores** at the latest eligible stable release tag.
+The Firefox check uploads to AMO's validator but does not create a version.
+After both credential checks succeed and the hosted guide is live, enable
+`BROWSER_STORE_AUTO_SUBMIT=enabled`. Future eligible release tags
+submit automatically. A main dispatch builds preview packages only; do not
+dispatch older tags that predate this contract.
 The fixed Chrome check reads the item status. The independent Firefox check
 signs in and uploads the package to AMO's validator without creating a
 version; this does send the package to Mozilla. Neither job submits an

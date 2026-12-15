@@ -94,8 +94,8 @@ jobs:
       fail-fast: false
       matrix:
         store: [chrome, firefox]
-    # Store credentials live only in this environment (synced from Doppler).
-    # Protect this environment with required reviewers and main/release rules.
+    # Only the read-only ssh-mcp-pro/ci Doppler bootstrap token lives in this
+    # protected environment. Store secrets never enter the hosted prd config.
     environment: browser-stores
     permissions:
       contents: read
@@ -119,6 +119,8 @@ jobs:
         run: |
           set -euo pipefail
           pnpm run build:browser-extension
+      - name: Install pinned Doppler CLI
+        uses: dopplerhq/cli-action@014df23b1329b615816a38eb5f473bb9000700b1 # v3
       - name: Resolve store mode
         id: mode
         env:
@@ -133,6 +135,14 @@ jobs:
           fi
           echo "store_mode=${MODE}" >> "${GITHUB_OUTPUT}"
           echo "submit_flag=${SUBMIT_FLAG}" >> "${GITHUB_OUTPUT}"
+      - name: Verify public setup guide before store submission
+        if: ${{ steps.mode.outputs.store_mode == 'submit' }}
+        run: |
+          set -euo pipefail
+          PAGE="$(curl --fail --silent --show-error --max-time 20 --max-redirs 0 https://ssh-mcp-pro.oaslananka.dev/browser-setup)"
+          grep -Fq 'Start sharing' <<< "${PAGE}"
+          grep -Fq 'https://ssh-mcp-pro.oaslananka.dev/mcp' <<< "${PAGE}"
+          echo "Verified public browser setup guide and MCP endpoint."
       - name: Keyless Google access token
         id: google
         if: ${{ matrix.store == 'chrome' && vars.CWS_WIF_PROVIDER != '' }}
@@ -150,17 +160,19 @@ jobs:
           BROWSER_STORE_SUBMIT: ${{ steps.mode.outputs.submit_flag }}
           EXPECTED_EXTENSION_VERSION: ${{ needs.package.outputs.version }}
           CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
-          CWS_SERVICE_ACCOUNT_KEY: ${{ secrets.CWS_SERVICE_ACCOUNT_KEY }}
-          CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
-          CWS_ITEM_ID: ${{ secrets.CWS_ITEM_ID }}
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
           CWS_PUBLISH_TYPE: ${{ vars.CWS_PUBLISH_TYPE }}
-        run: node scripts/publish-browser-extension.mjs chrome "${{ steps.mode.outputs.store_mode }}"
+        run: |
+          set -euo pipefail
+          test -n "${DOPPLER_TOKEN}" || { echo "Missing browser-stores Doppler read token"; exit 1; }
+          doppler run --no-fallback --project ssh-mcp-pro --config ci -- node scripts/publish-browser-extension.mjs chrome "${{ steps.mode.outputs.store_mode }}"
       - name: Firefox Add-ons
         if: ${{ matrix.store == 'firefox' }}
         env:
           BROWSER_STORE_SUBMIT: ${{ steps.mode.outputs.submit_flag }}
           EXPECTED_EXTENSION_VERSION: ${{ needs.package.outputs.version }}
-          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
-          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
-          AMO_ADDON_ID: ${{ secrets.AMO_ADDON_ID }}
-        run: node scripts/publish-browser-extension.mjs firefox "${{ steps.mode.outputs.store_mode }}"
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "${DOPPLER_TOKEN}" || { echo "Missing browser-stores Doppler read token"; exit 1; }
+          doppler run --no-fallback --project ssh-mcp-pro --config ci -- node scripts/publish-browser-extension.mjs firefox "${{ steps.mode.outputs.store_mode }}"

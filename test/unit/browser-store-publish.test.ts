@@ -232,6 +232,18 @@ describe("release-coupled store workflow", () => {
     expect(workflow).toContain("pnpm run build:browser-extension");
     expect(workflow).toContain("EXPECTED_EXTENSION_VERSION:");
     expect(workflow).toContain('SUBMIT_FLAG="disabled"');
+    expect(workflow).toContain("dopplerhq/cli-action@014df23b1329b615816a38eb5f473bb9000700b1");
+    expect(workflow).toContain(
+      "doppler run --no-fallback --project ssh-mcp-pro --config ci -- node scripts/publish-browser-extension.mjs chrome",
+    );
+    expect(workflow).toContain(
+      "doppler run --no-fallback --project ssh-mcp-pro --config ci -- node scripts/publish-browser-extension.mjs firefox",
+    );
+    expect(workflow).toContain("secrets.DOPPLER_TOKEN");
+    expect(workflow).not.toContain("secrets.CWS_PUBLISHER_ID");
+    expect(workflow).not.toContain("secrets.AMO_JWT_SECRET");
+    expect(workflow).toContain("Verify public setup guide before store submission");
+    expect(workflow).toContain("ssh-mcp-pro.oaslananka.dev/browser-setup");
   });
 });
 
