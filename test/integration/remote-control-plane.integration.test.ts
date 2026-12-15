@@ -1223,15 +1223,20 @@ describe("remote control plane and outbound agent flow", () => {
           expect.objectContaining({ id: agentId }),
         ]);
         await signedAction(activeHeaders);
-        const refreshed = await jsonFetch(baseUrl + "/oauth/token", {
-          method: "POST",
-          expectedStatus: 200,
-          body: JSON.stringify({
-            grant_type: "refresh_token",
-            client_id: active.clientId,
-            refresh_token: String(active.refreshToken),
-          }),
+        // OAuth token endpoint requests use the standard form encoding.
+        const refreshBody = new URLSearchParams({
+          grant_type: "refresh_token",
+          client_id: active.clientId,
         });
+        refreshBody.set("refresh_token", active.refreshToken);
+        const refresh = (expectedStatus: number) =>
+          jsonFetch(baseUrl + "/oauth/token", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: refreshBody.toString(),
+            expectedStatus,
+          });
+        const refreshed = await refresh(200);
         const resumedHeaders = { Authorization: "Bearer " + String(refreshed.access_token) };
         // New committed authorization changes on the destination must survive reverse migration.
         expect(
@@ -1256,15 +1261,7 @@ describe("remote control plane and outbound agent flow", () => {
           jwks,
         );
         await getAgents(revokedHeaders, 401);
-        await jsonFetch(baseUrl + "/oauth/token", {
-          method: "POST",
-          expectedStatus: 400,
-          body: JSON.stringify({
-            grant_type: "refresh_token",
-            client_id: active.clientId,
-            refresh_token: String(active.refreshToken),
-          }),
-        });
+        expect(await refresh(400)).toMatchObject({ error: "invalid_grant" });
         expect(
           (await getAgents({ Authorization: "Bearer " + newClient.accessToken })).agents,
         ).toEqual([expect.objectContaining({ id: agentId })]);
