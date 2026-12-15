@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { rmSync } from "node:fs";
+import { lstatSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +12,7 @@ import {
 } from "./agent-browser-host-fs.js";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
 import {
+  assertExistingTrustedHostDirectory,
   assertTrustedHostDirectory,
   managedHostDirectory,
   normalizeChromiumIds,
@@ -417,6 +418,24 @@ function uninstallSingleTarget(
     nodeExecutable: env.nodeExecutable,
     hostScript: env.hostScript,
   });
+  const manifestDirectoryExists = assertExistingTrustedHostDirectory(
+    path.dirname(plan.manifestFile),
+  );
+  let manifestContent: string | undefined;
+  if (manifestDirectoryExists) {
+    let present = true;
+    try {
+      lstatSync(plan.manifestFile);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      present = false;
+    }
+    if (present) {
+      assertPrivateSupervisorPaths([{ path: plan.manifestFile, kind: "file" }]);
+      manifestContent = readManagedText(plan.manifestFile);
+      if (!isManagedManifestContent(manifestContent, plan.launcher)) return "conflict";
+    }
+  }
   if (env.platform === "win32" && plan.registryKey && env.registry) {
     const current = env.registry.readDefault(plan.registryKey);
     if (current && current.toLowerCase() !== plan.manifestFile.toLowerCase()) {
@@ -424,11 +443,7 @@ function uninstallSingleTarget(
     }
     if (current) env.registry.deleteKey(plan.registryKey);
   }
-  const manifestContent = readManagedText(plan.manifestFile);
   if (manifestContent !== undefined) {
-    if (!isManagedManifestContent(manifestContent, plan.launcher)) {
-      return "conflict";
-    }
     const shared =
       env.platform === "win32" &&
       browser !== "firefox" &&
@@ -458,6 +473,8 @@ export function uninstallBrowserHost(
 ): { removed: ManagedBrowserTarget[]; skippedConflicts: ManagedBrowserTarget[] } {
   const env = resolveEnv(envInput);
   const targets = normalizeTargets(browserArg);
+  assertExistingTrustedHostDirectory(env.baseDir);
+  readHostIdentity(env.baseDir);
   const removed: ManagedBrowserTarget[] = [];
   const skippedConflicts: ManagedBrowserTarget[] = [];
   for (const browser of targets) {

@@ -233,6 +233,108 @@ describe("actual local agent and native-host transport", TIMEOUT, () => {
     }
   });
 
+  test("refuses redirected installer directories before removing registrations or files", () => {
+    const file = config();
+    const root = join(file, "..");
+    const realHome = join(root, "real-home");
+    const redirectedHome = join(root, "redirected-home");
+    mkdirSync(realHome, { mode: 0o700 });
+    const platform = process.platform === "win32" ? "win32" : "linux";
+    const registrations = new Map<string, string>();
+    const env = {
+      platform: platform as "win32" | "linux",
+      homeDir: realHome,
+      localAppData: realHome,
+      nodeExecutable: process.execPath,
+      hostScript: file,
+      packageVersion: "1.25.0",
+      registry: {
+        readDefault: (key: string) => registrations.get(key),
+        writeDefault: (key: string, value: string) => {
+          registrations.set(key, value);
+        },
+        deleteKey: (key: string) => {
+          registrations.delete(key);
+        },
+      },
+    };
+    const installed = installBrowserHost(env, {
+      browser: "chrome",
+      extensionIds: ["abcdefghijklmnopabcdefghijklmnop"],
+    });
+    const manifest = installed.targets[0]!.manifestFile;
+    const marker = join(managedHostDirectory(platform, realHome, realHome), "host-metadata.json");
+    const before = [...registrations];
+    symlinkSync(realHome, redirectedHome, platform === "win32" ? "junction" : "dir");
+    try {
+      expect(() =>
+        uninstallBrowserHost(
+          { ...env, homeDir: redirectedHome, localAppData: redirectedHome },
+          "chrome",
+        ),
+      ).toThrow();
+      expect(existsSync(manifest)).toBe(true);
+      expect(existsSync(marker)).toBe(true);
+      expect([...registrations]).toEqual(before);
+    } finally {
+      rmSync(redirectedHome);
+    }
+  });
+  test("preserves registrations and metadata if an installed host ancestor becomes unsafe", () => {
+    const file = config();
+    const root = join(file, "..");
+    const parent = join(root, "parent");
+    mkdirSync(parent, { mode: 0o700 });
+    const platform = process.platform === "win32" ? "win32" : "linux";
+    const registrations = new Map<string, string>();
+    const env = {
+      platform: platform as "win32" | "linux",
+      homeDir: parent,
+      localAppData: parent,
+      nodeExecutable: process.execPath,
+      hostScript: file,
+      packageVersion: "1.25.0",
+      registry: {
+        readDefault: (key: string) => registrations.get(key),
+        writeDefault: (key: string, value: string) => {
+          registrations.set(key, value);
+        },
+        deleteKey: (key: string) => {
+          registrations.delete(key);
+        },
+      },
+    };
+    const installed = installBrowserHost(env, {
+      browser: "chrome",
+      extensionIds: ["abcdefghijklmnopabcdefghijklmnop"],
+    });
+    const manifest = installed.targets[0]!.manifestFile;
+    const marker = join(managedHostDirectory(platform, parent, parent), "host-metadata.json");
+    const before = [...registrations];
+    if (platform === "win32") {
+      const script = [
+        "$ErrorActionPreference='Stop'",
+        "$p=$env:SSH_MCP_TEST_PARENT",
+        "$acl=[IO.Directory]::GetAccessControl($p)",
+        "$sid=[Security.Principal.SecurityIdentifier]::new('S-1-1-0')",
+        "$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'DeleteSubdirectoriesAndFiles','None','None','Allow'))",
+        "[IO.Directory]::SetAccessControl($p,$acl)",
+      ].join("\n");
+      execFileSync(
+        join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+        ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+        {
+          env: { ...process.env, SSH_MCP_TEST_PARENT: parent },
+          timeout: 20_000,
+          stdio: ["ignore", "pipe", "pipe"],
+        },
+      );
+    } else chmodSync(parent, 0o777);
+    expect(() => uninstallBrowserHost(env, "chrome")).toThrow();
+    expect(existsSync(manifest)).toBe(true);
+    expect(existsSync(marker)).toBe(true);
+    expect([...registrations]).toEqual(before);
+  });
   test("wrong token, repeated host, and page operation are refused", async () => {
     const file = config();
     const bridge = await startBrowserLocalBridge(file);

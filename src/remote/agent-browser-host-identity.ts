@@ -39,6 +39,17 @@ export function assertTrustedHostDirectory(directory: string): void {
   }
 }
 
+/** Reject an existing unsafe registration directory before touching its files or registry. */
+export function assertExistingTrustedHostDirectory(directory: string): boolean {
+  try {
+    lstatSync(directory);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+  assertTrustedHostDirectory(directory);
+  return true;
+}
 export function normalizeChromiumIds(ids: readonly string[]): string[] {
   if (ids.length > 8 || ids.some((id) => !isValidChromiumExtensionId(id))) {
     throw new Error("Invalid managed Chromium extension identity");
