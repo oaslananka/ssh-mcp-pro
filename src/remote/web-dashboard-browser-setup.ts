@@ -2,14 +2,20 @@ import type { ServerResponse } from "node:http";
 
 const escapeHtml = (text: string): string =>
   text.replace(/[&<>"']/gu, (character) => {
-    const replacements: Record<string, string> = {
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;",
-    };
-    return replacements[character] ?? character;
+    switch (character) {
+      case "&":
+        return "&amp;";
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case '"':
+        return "&quot;";
+      case "'":
+        return "&#39;";
+      default:
+        return character;
+    }
   });
 
 /** Public onboarding for store users who have not connected an agent yet. */
