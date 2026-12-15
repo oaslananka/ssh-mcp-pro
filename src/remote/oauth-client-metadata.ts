@@ -168,15 +168,29 @@ export function parseClientMetadataDocument(clientId: string, body: string): Cli
     throw safeError("INVALID_CLIENT", "Client metadata must include client_name");
   }
   const redirectUris = metadataRedirectUris(fields.redirect_uris);
+  // CIMD metadata advertises a *client's* capabilities, which can exceed
+  // the methods implemented by our authorization server. A legacy singular
+  // auth-method preference is not binding when a plural list also advertises
+  // the server's PKCE public-client method (none).
   const authMethod = fields.token_endpoint_auth_method;
-  if (authMethod !== undefined && authMethod !== "none") {
+  const supportedMethods = fields.token_endpoint_auth_methods_supported;
+  if (
+    (authMethod !== undefined && authMethod !== "none" && authMethod !== "private_key_jwt") ||
+    (supportedMethods !== undefined &&
+      (!stringArray(supportedMethods) || !(supportedMethods as string[]).includes("none"))) ||
+    (supportedMethods === undefined && authMethod !== undefined && authMethod !== "none")
+  ) {
     throw safeError(
       "INVALID_CLIENT",
       "Only public clients (token_endpoint_auth_method none) are supported",
     );
   }
-  if (!allowedValues(fields.grant_types, ["authorization_code", "refresh_token"])) {
-    throw safeError("INVALID_CLIENT", "Client metadata grant_types are not supported");
+  // CIMD may also describe grants such as JWT bearer, which our token
+  // endpoint does NOT accept. Require an authorization-code path but ignore
+  // optional, well-formed additional grant declarations (never persist them).
+  const clientGrants = fields.grant_types;
+  if (clientGrants !== undefined && !stringArray(clientGrants)?.includes("authorization_code")) {
+    throw safeError("INVALID_CLIENT", "Client metadata must support authorization_code");
   }
   if (!allowedValues(fields.response_types, ["code"])) {
     throw safeError("INVALID_CLIENT", "Client metadata response_types must be code");
