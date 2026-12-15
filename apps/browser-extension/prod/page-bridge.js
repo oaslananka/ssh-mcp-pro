@@ -202,34 +202,44 @@ export function inspectOrClickElement(
       message: `Element ${ref} is stale or no longer present`,
     };
   }
-  const text = (
-    target.getAttribute("aria-label") ||
-    target.innerText ||
-    target.getAttribute("value") ||
-    target.getAttribute("title") ||
-    ""
-  )
-    .replaceAll(/\s+/gu, " ")
-    .trim()
-    .slice(0, 120);
+  // Keep helpers inside the injected function: executeScript serializes its body.
+  function readLabel(element) {
+    return (
+      element.getAttribute("aria-label") ||
+      element.innerText ||
+      element.getAttribute("value") ||
+      element.getAttribute("title") ||
+      ""
+    )
+      .replaceAll(/\s+/gu, " ")
+      .trim()
+      .slice(0, 120);
+  }
+  function needsConfirmation(element, tag, type, label) {
+    const words = label.toLowerCase().split(/[^a-z0-9]+/u);
+    return (
+      type === "submit" ||
+      (tag === "button" && element.closest("form") !== null && type !== "button") ||
+      words.some((word) => CONSEQUENTIAL_WORDS.has(word))
+    );
+  }
+  function isVisibleAndEnabled(element) {
+    const style = globalThis.getComputedStyle(element);
+    const rect = element.getBoundingClientRect();
+    return !(
+      element.matches(":disabled") ||
+      style.display === "none" ||
+      style.visibility === "hidden" ||
+      style.opacity === "0" ||
+      rect.width <= 0 ||
+      rect.height <= 0
+    );
+  }
+  const text = readLabel(target);
   const tag = target.tagName.toLowerCase();
   const type = (target.getAttribute("type") || "").toLowerCase();
-  const words = text.toLowerCase().split(/[^a-z0-9]+/u);
-  const isConsequential =
-    type === "submit" ||
-    (tag === "button" && target.closest("form") !== null && type !== "button") ||
-    words.some((word) => CONSEQUENTIAL_WORDS.has(word));
-
-  const style = globalThis.getComputedStyle(target);
-  const rect = target.getBoundingClientRect();
-  if (
-    target.matches(":disabled") ||
-    style.display === "none" ||
-    style.visibility === "hidden" ||
-    style.opacity === "0" ||
-    rect.width <= 0 ||
-    rect.height <= 0
-  ) {
+  const isConsequential = needsConfirmation(target, tag, type, text);
+  if (!isVisibleAndEnabled(target)) {
     return { ok: false, code: "POLICY_DENIED", message: "Target is no longer visible and enabled" };
   }
   const form = target.closest("form");
@@ -318,7 +328,7 @@ export function typeIntoElement(ref, documentToken, text) {
   const style = globalThis.getComputedStyle(target);
   const rect = target.getBoundingClientRect();
   const editableType =
-    target instanceof HTMLTextAreaElement ||
+    target.tagName === "TEXTAREA" ||
     ["text", "search", "email", "url", "tel", "number"].includes(target.type);
   if (
     !editableType ||
