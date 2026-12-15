@@ -1,9 +1,12 @@
 /**
  * Explicit site authorization shared by the control plane, agent and extension.
  * The URL parser is available in both Node and browsers.
- * An empty allowlist denies access; wildcards are intentionally unsupported.
+ * An empty allowlist denies access; host wildcards are unsupported. The single
+ * shared-tabs scope only works with a locally shared and origin-bound tab.
  */
 
+/** Applies to ordinary HTTP(S) tabs explicitly shared in the local extension. */
+export const SHARED_BROWSER_TABS_SCOPE = "shared-tabs";
 export const MAX_BROWSER_ORIGINS = 50;
 const MAX_ENTRY_LENGTH = 260;
 const SCHEMES = ["https://", "http://"] as const;
@@ -71,6 +74,7 @@ function validParsedSite(parsed: URL, host: string): boolean {
 /** Return a canonical explicit site, or undefined when the entry is invalid. */
 export function normalizeBrowserOrigin(raw: string): string | undefined {
   let entry = raw.trim().toLowerCase();
+  if (entry === SHARED_BROWSER_TABS_SCOPE) return entry;
   if (entry.endsWith("/")) entry = entry.slice(0, -1);
   if (entry.length === 0 || entry.length > MAX_ENTRY_LENGTH) return undefined;
   const { scheme, rest } = splitScheme(entry);
@@ -106,6 +110,10 @@ export function normalizeBrowserOrigins(value: unknown): string[] {
     if (!site) throw new Error(`"${entry.trim().slice(0, 80)}" is not an explicit allowed site`);
     if (!normalized.includes(site)) normalized.push(site);
   }
+  // Broad locally-shared access and exact-site restrictions are mutually exclusive:
+  // mixing them would look restrictive while silently granting all shared sites.
+  if (normalized.includes(SHARED_BROWSER_TABS_SCOPE) && normalized.length !== 1)
+    throw new Error("Shared-tab access cannot be mixed with exact allowed sites");
   return normalized;
 }
 
@@ -133,5 +141,7 @@ export function browserUrlAllowed(rawUrl: string, patterns: readonly string[]): 
   if (url.username.length > 0 || url.password.length > 0 || isRestrictedHost(url.hostname)) {
     return false;
   }
+  if (patterns.includes(SHARED_BROWSER_TABS_SCOPE))
+    return patterns.length === 1 && patterns[0] === SHARED_BROWSER_TABS_SCOPE;
   return patterns.some((pattern) => matchesPattern(url, pattern));
 }

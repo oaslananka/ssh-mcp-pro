@@ -47,7 +47,7 @@ Store users can start at the public [browser setup guide](https://ssh-mcp-pro.oa
 
 4. In the dashboard, open **Manage device** for the computer:
    - Under **Browser access**, choose **Off**, **Read shared tabs**, or **Read and control shared tabs**.
-   - Under **Allowed browser sites**, enter exact allowed sites (one per line, no wildcards) and save. The signed policy update pushes to the agent immediately.
+   - For agents version 1.25.2 or newer, **Any site I explicitly share** is the default after enabling browser access. No website list to maintain. For extra restrictions, choose **Restrict to specific sites (advanced)** and list exact sites. Older agents must be updated before using the simpler shared-tab setting.
 
 5. Ensure the AI connection has been granted the device (see [AI device access](ai-device-access.md)) and explicit OAuth scopes (`browser:read` and, for input, `browser:control`). Default read-only OAuth consent never includes browser scopes automatically.
 
@@ -99,7 +99,7 @@ Element references are scoped to the latest approved top-level document and snap
 
 ### Local user authorization
 
-The production extension starts with sharing off. Only its trusted popup can start sharing an explicit tab. The owner starts sharing with read and control, or selects read-only access. Device policy, OAuth scopes, exact allowed sites and the active local session must all permit an operation. Sharing has no fixed time limit. Pause blocks access and invalidates element references; Resume restores the same session. Stop, tab closure, cross-origin navigation, disconnect or revocation ends the grant. Any change of document invalidates element references; read the page again to obtain fresh references. Consequential clicks and cross-origin navigation still require action-specific local approval, with a bounded approval deadline. A model-supplied boolean (including allow_submit) cannot authorize these actions. Sensitive fields, stale requests and denied or expired action approvals are rejected. No arbitrary JavaScript or browser shortcuts are permitted; screenshots remain disabled.
+The production extension starts with sharing off. Only its trusted popup can start sharing an explicit tab. The owner starts sharing with read and control, or selects read-only access. Device policy, OAuth scopes, the locally shared site setting (optionally an exact-site restriction), and the active local session must all permit an operation. Sharing has no fixed time limit. Pause blocks access and invalidates element references; Resume restores the same session. Stop, tab closure, cross-origin navigation, disconnect or revocation ends the grant. Any change of document invalidates element references; read the page again to obtain fresh references. Consequential clicks and cross-origin navigation still require action-specific local approval, with a bounded approval deadline. A model-supplied boolean (including allow_submit) cannot authorize these actions. Sensitive fields, stale requests and denied or expired action approvals are rejected. No arbitrary JavaScript or browser shortcuts are permitted; screenshots remain disabled.
 
 ### What the AI cannot do
 

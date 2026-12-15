@@ -170,6 +170,15 @@ describe("actual local agent and native-host transport", TIMEOUT, () => {
     expect(browserBridgePermitted(policy, "off")).toBe(false);
     expect(browserBridgePermitted(policy, undefined)).toBe(false);
     expect(browserBridgePermitted(policy, "on")).toBe(true);
+    expect(browserBridgePermitted({ ...policy, allowBrowserOrigins: ["shared-tabs"] }, "on")).toBe(
+      true,
+    );
+    expect(
+      browserBridgePermitted(
+        { ...policy, allowBrowserOrigins: ["shared-tabs", "https://example.test"] },
+        "on",
+      ),
+    ).toBe(false);
     expect(browserBridgePermitted({ ...policy, allowBrowserOrigins: ["*"] }, "on")).toBe(false);
     expect(
       browserBridgePermitted({ ...policy, allowBrowserOrigins: ["HTTPS://example.test"] }, "on"),

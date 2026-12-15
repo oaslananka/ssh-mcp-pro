@@ -31,13 +31,21 @@ export function canonicalOrigin(rawUrl) {
     return undefined;
   }
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return undefined;
-  if (!parsed.hostname || RESTRICTED_HOSTS.has(parsed.hostname.toLowerCase())) return undefined;
+  if (
+    !parsed.hostname ||
+    parsed.username ||
+    parsed.password ||
+    RESTRICTED_HOSTS.has(parsed.hostname.toLowerCase())
+  )
+    return undefined;
   return `${parsed.protocol}//${parsed.host.toLowerCase()}`;
 }
 
 export function originMatchesAllowlist(rawUrl, allowlist) {
   const origin = canonicalOrigin(rawUrl);
   if (!origin || !Array.isArray(allowlist) || allowlist.length === 0) return false;
+  if (allowlist.includes("shared-tabs"))
+    return allowlist.length === 1 && allowlist[0] === "shared-tabs";
   const parsed = new URL(origin);
   return allowlist.some((entry) => {
     if (typeof entry !== "string" || !entry.trim()) return false;

@@ -39,6 +39,7 @@ describe("device browser policy independence", () => {
       read: false,
       control: false,
       allowed_origins: [],
+      supports_shared_tabs: false,
     });
 
     const withBrowser = dashboardPolicyInput(agent, {
@@ -67,10 +68,52 @@ describe("device browser policy independence", () => {
     expect((afterDesktop.capabilities as Record<string, boolean>)["browser.control"]).toBe(true);
     expect(afterDesktop.allowBrowserOrigins).toEqual(["https://example.com"]);
 
+    // New native agents can use any site on the tab explicitly shared locally,
+    // without forcing the owner to maintain a second per-site list.
+    const newer = makeAgentRecord({
+      hostMetadata: { agentVersion: "1.25.2", platform: "win32" },
+    });
+    expect(describeBrowserAccess(newer).supports_shared_tabs).toBe(true);
+    const sharedPolicy = dashboardPolicyInput(newer, { browser: "control" });
+    expect(sharedPolicy.allowBrowserOrigins).toEqual(["shared-tabs"]);
+    expect(
+      dashboardPolicyInput(newer, { browser: "read", allowBrowserOrigins: ["https://docs.test"] })
+        .allowBrowserOrigins,
+    ).toEqual(["https://docs.test"]);
+
+    // Older native agents must not be handed a token they cannot recognize.
+    expect(() =>
+      dashboardPolicyInput(agent, { browser: "control", allowBrowserOrigins: ["shared-tabs"] }),
+    ).toThrow("Update the agent");
+
     // Wildcard sites are rejected.
     expect(() =>
       dashboardPolicyInput(agent, { allowBrowserOrigins: ["https://*.example.com"] }),
     ).toThrow("not an explicit allowed site");
+  });
+});
+
+describe("explicitly shared websites without a site list", () => {
+  test("only exposes an explicitly shared tab and keeps other origins/tabs inaccessible", () => {
+    const ctrl = new ExtensionSessionController();
+    const authority = {
+      connection_id: "conn_1",
+      grant_revision: 1,
+      can_read: true,
+      can_control: true,
+      allowed_origins: ["shared-tabs"],
+    };
+    expect(ctrl.authorize("page.read", authority, 7, "https://one.example/a").ok).toBe(false);
+    ctrl.startShare({ tabId: 7, url: "https://one.example/a", title: "One", mode: "control" });
+    expect(ctrl.authorize("page.read", authority, 7, "https://one.example/a").ok).toBe(true);
+    expect(ctrl.authorize("page.read", authority, 9, "https://one.example/a").ok).toBe(false);
+    expect(ctrl.authorize("page.read", authority, 7, "https://other.example/a").ok).toBe(false);
+    expect(ctrl.getState().active).toBe(false); // origin departure cancels the share
+    ctrl.startShare({ tabId: 9, url: "https://two.example/", title: "Two", mode: "read" });
+    expect(ctrl.authorize("page.read", authority, 9, "https://two.example/").ok).toBe(true);
+    expect(ctrl.authorize("page.click", authority, 9, "https://two.example/").ok).toBe(false);
+    ctrl.stop();
+    expect(ctrl.authorize("page.read", authority, 9, "https://two.example/").ok).toBe(false);
   });
 });
 

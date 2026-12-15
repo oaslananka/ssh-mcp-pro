@@ -13,6 +13,26 @@ describe("browser site authorization", () => {
     }
   });
 
+  test("restricts the shared-tabs scope to ordinary web pages while preserving explicit sharing", () => {
+    expect(normalizeBrowserOrigins(["SHARED-TABS"])).toEqual(["shared-tabs"]);
+    expect(browserUrlAllowed("https://new.example/page", ["shared-tabs"])).toBe(true);
+    expect(browserUrlAllowed("http://another.example:8080/", ["shared-tabs"])).toBe(true);
+    for (const forbidden of [
+      "file:///etc/passwd",
+      "chrome://settings",
+      "https://addons.mozilla.org/en-US/firefox/",
+      "https://chromewebstore.google.com/",
+      "https://user:password@new.example",
+    ]) {
+      expect(browserUrlAllowed(forbidden, ["shared-tabs"]), forbidden).toBe(false);
+    }
+    expect(browserUrlAllowed("https://new.example/", ["shared-tabs", "new.example"])).toBe(false);
+    expect(() => normalizeBrowserOrigins(["shared-tabs", "new.example"])).toThrow(
+      "cannot be mixed",
+    );
+    expect(() => normalizeBrowserOrigins(["*"])).toThrow();
+  });
+
   test("normalizes exact hosts and keeps explicit ports for scheme-less entries", () => {
     expect(normalizeBrowserOrigin(" HTTPS://Example.TEST/ ")).toBe("https://example.test");
     expect(normalizeBrowserOrigin("example.test:443")).toBe("example.test:443");
