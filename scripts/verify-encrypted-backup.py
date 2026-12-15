@@ -19,6 +19,9 @@ from backup_validation import (
     validate_signing_keys, capacity_mib,
 )
 
+from rollback_compatibility import check_image_pair, validate_rollback_compatibility
+
+
 def decrypt_to_private_file(encrypted, identity, target, max_backup_bytes):
     if not encrypted.is_file() or not identity.is_file():
         reject("INPUT_NOT_FOUND")
@@ -107,7 +110,11 @@ def extract_selected(archive, selected, restore):
             reject("UNSAFE_ARCHIVE")
 
 
-def verify(encrypted, identity, max_backup_mib=DEFAULT_MAX_BACKUP_MIB):
+def verify(encrypted, identity, max_backup_mib=DEFAULT_MAX_BACKUP_MIB, *,
+           rollback_source_digest=None, rollback_target_digest=None):
+    rollback_requested = rollback_source_digest is not None or rollback_target_digest is not None
+    if rollback_requested:
+        check_image_pair(rollback_source_digest, rollback_target_digest)
     if not DEFAULT_MAX_BACKUP_MIB <= max_backup_mib <= MAX_BACKUP_MIB:
         reject("INVALID_CAPACITY")
     max_backup_bytes = max_backup_mib * MIB
@@ -125,12 +132,20 @@ def verify(encrypted, identity, max_backup_mib=DEFAULT_MAX_BACKUP_MIB):
             reject("UNSAFE_ARCHIVE")
         validate_sqlite(restore)
         validate_signing_keys(restore)
-    return {
+        compatibility = (
+            validate_rollback_compatibility(
+                restore, rollback_source_digest, rollback_target_digest,
+            ) if rollback_requested else None
+        )
+    outcome = {
         "status": "pass",
         "database": "ok",
         "validatedKeyPairs": 2,
         "requiredTables": TABLES,
     }
+    if compatibility is not None:
+        outcome["rollbackCompatibility"] = compatibility
+    return outcome
 
 
 def main():
@@ -144,9 +159,15 @@ def main():
         help="Maximum archive and individual member size in MiB (128-1024); "
              "the total extracted-size limit is twice this value (default: 128).",
     )
+    parser.add_argument("--rollback-source-digest", help="Independently verified active release index digest")
+    parser.add_argument("--rollback-target-digest", help="Independently verified proposed recovery release index digest")
     args = parser.parse_args()
     try:
-        outcome = verify(args.archive, args.identity, args.max_backup_mib)
+        outcome = verify(
+            args.archive, args.identity, args.max_backup_mib,
+            rollback_source_digest=args.rollback_source_digest,
+            rollback_target_digest=args.rollback_target_digest,
+        )
     except VerificationFailure as error:
         print(json.dumps({"status": "fail", "code": error.code}))
         return 2

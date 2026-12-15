@@ -207,8 +207,15 @@ export class RemoteOAuthProfileStore {
           .prepare("SELECT 1 FROM oauth_client_profiles WHERE id = ? AND user_id = ?")
           .get(profileId, userId);
         if (!profile) throw new Error("AI profile not found");
+        // A shared profile replaces standalone authorization, not just its
+        // interpretation. Never leave an obsolete grant for an older reader.
         this.db
-          .prepare("UPDATE oauth_connections SET profile_id = ? WHERE id = ? AND user_id = ?")
+          .prepare("DELETE FROM oauth_connection_devices WHERE connection_id = ?")
+          .run(connectionId);
+        this.db
+          .prepare(
+            "UPDATE oauth_connections SET profile_id = ?, all_devices = 0 WHERE id = ? AND user_id = ?",
+          )
           .run(profileId, connectionId, userId);
       } else if (conn.profileId !== null) {
         const oldProfile = this.db

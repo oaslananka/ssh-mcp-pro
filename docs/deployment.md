@@ -128,5 +128,10 @@ readiness, the dashboard, both configured OAuth providers, MCP authorization,
 WebSocket reconnection and persisted data, then switch ingress. Keep the old
 image/data and route available for a verified rollback; never start two writers.
 If the new deployment has accepted writes, reconcile them before rolling back.
+The [mandatory authorization compatibility preflight](backup-restore-verification.md#mandatory-authorization-compatibility-preflight-for-rollback)
+must pass for the latest authoritative snapshot and independently verified
+source and target release digests before a recovery writer starts. No
+cross-release downgrade is currently certified; preserve the current writer
+when the gate fails, even if database integrity passes.
 Remove the obsolete deployment only after acceptance. Do not rotate signing keys
 or recreate provider OAuth applications as a side effect of this migration.
