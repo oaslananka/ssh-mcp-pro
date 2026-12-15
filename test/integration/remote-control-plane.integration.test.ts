@@ -1046,6 +1046,7 @@ describe("remote control plane and outbound agent flow", () => {
         const { baseUrl } = harness;
         const port = Number(new URL(baseUrl).port);
         const active = await issueTestCredentials(baseUrl, scope);
+        expect(active.refreshToken).toMatch(/^[a-zA-Z0-9_-]{32,128}$/u);
         const revoked = await issueTestCredentials(baseUrl, scope);
         const activeHeaders = { Authorization: "Bearer " + active.accessToken };
         const revokedHeaders = { Authorization: "Bearer " + revoked.accessToken };
@@ -1228,7 +1229,7 @@ describe("remote control plane and outbound agent flow", () => {
           body: JSON.stringify({
             grant_type: "refresh_token",
             client_id: active.clientId,
-            refresh_token: active.refreshToken,
+            refresh_token: String(active.refreshToken),
           }),
         });
         const resumedHeaders = { Authorization: "Bearer " + String(refreshed.access_token) };
@@ -1261,7 +1262,7 @@ describe("remote control plane and outbound agent flow", () => {
           body: JSON.stringify({
             grant_type: "refresh_token",
             client_id: active.clientId,
-            refresh_token: active.refreshToken,
+            refresh_token: String(active.refreshToken),
           }),
         });
         expect(
