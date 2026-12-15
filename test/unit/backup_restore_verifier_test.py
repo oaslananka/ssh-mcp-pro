@@ -1,5 +1,7 @@
 """Synthetic-only tests for offline backup recovery, with no production credentials."""
 import io
+import os
+from contextlib import closing
 import json
 import pathlib
 import sqlite3
@@ -9,10 +11,17 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 VERIFIER = ROOT / "scripts" / "verify-encrypted-backup.py"
 CREATOR = ROOT / "scripts" / "create-encrypted-backup.py"
+sys.path.insert(0, str(ROOT / "scripts"))
+from backup_validation import VerificationFailure
+from rollback_compatibility import KNOWN_SCHEMAS, schema_fingerprint, validate_rollback_compatibility
+
+OLD_IMAGE, CURRENT_IMAGE = KNOWN_SCHEMAS
+
 
 
 def run(*args):
@@ -92,6 +101,153 @@ def verify(encrypted, identity, *options):
 
 
 class OfflineRestoreVerifierTests(unittest.TestCase):
+    def test_rollback_refuses_unknown_missing_and_cross_version_image_pairs(self):
+        with tempfile.TemporaryDirectory(prefix="ssh-restore-fixture-") as tmp:
+            archive, identity = fixture(pathlib.Path(tmp))
+            cases = [
+                (["--rollback-source-digest", CURRENT_IMAGE,
+                  "--rollback-target-digest", OLD_IMAGE], "ROLLBACK_CROSS_VERSION_UNVERIFIED"),
+                (["--rollback-source-digest", CURRENT_IMAGE], "ROLLBACK_IMAGE_UNKNOWN"),
+                (["--rollback-target-digest", OLD_IMAGE], "ROLLBACK_IMAGE_UNKNOWN"),
+                (["--rollback-source-digest", "unknown", "--rollback-target-digest",
+                  "unknown"], "ROLLBACK_IMAGE_UNKNOWN"),
+                (["--rollback-source-digest", CURRENT_IMAGE, "--rollback-target-digest",
+                  CURRENT_IMAGE], "ROLLBACK_SCHEMA_UNRECOGNIZED"),
+            ]
+            for options, expected in cases:
+                with self.subTest(expected=expected):
+                    code, data, stderr = verify(archive, identity, *options)
+                    self.assertEqual(code, 2)
+                    self.assertEqual(data, {"status": "fail", "code": expected})
+                    self.assertEqual(stderr, b"")
+
+    def test_rollback_schema_check_is_read_only_and_fails_closed_on_change(self):
+        with tempfile.TemporaryDirectory(prefix="ssh-rollback-fixture-") as tmp:
+            root = pathlib.Path(tmp)
+            database = root / "sshautomator.db"
+            with closing(sqlite3.connect(database)) as db, db:
+                db.execute("CREATE TABLE fixture(id TEXT PRIMARY KEY)")
+                fingerprint = schema_fingerprint(db)
+            before = database.read_bytes()
+            # A minimal synthetic schema is not an approved release schema.
+            # Substitute only the test's fingerprint to exercise the success path.
+            with patch.dict(KNOWN_SCHEMAS, {CURRENT_IMAGE: fingerprint}):
+                self.assertEqual(
+                    validate_rollback_compatibility(root, CURRENT_IMAGE, CURRENT_IMAGE),
+                    "known-identical-image-and-schema",
+                )
+                self.assertEqual(database.read_bytes(), before)
+                with closing(sqlite3.connect(database)) as db, db:
+                    db.execute("CREATE TABLE unexpected(id TEXT)")
+                with self.assertRaises(VerificationFailure) as failure:
+                    validate_rollback_compatibility(root, CURRENT_IMAGE, CURRENT_IMAGE)
+                self.assertEqual(failure.exception.code, "ROLLBACK_SCHEMA_UNRECOGNIZED")
+
+    @unittest.skipUnless(
+        os.environ.get("SSH_MCP_REQUIRE_RELEASE_ROLLBACK_TESTS") == "true",
+        "opt-in test requires the verified immutable Linux release images locally",
+    )
+    def test_real_release_schema_gate_after_upgrade(self):
+        # Only generated fixture data, one isolated bounded container at a time.
+        # No image pulls, host network, production volume or configuration.
+        with tempfile.TemporaryDirectory(prefix="ssh-rollback-release-fixture-") as tmp:
+            root = pathlib.Path(tmp)
+            archive, identity = fixture(root)
+            data = root / "data"
+            data.chmod(0o700)
+            for key in data.glob("*.json"):
+                key.chmod(0o600)
+            (data / "sshautomator.db").unlink()
+            recipient = run("age-keygen", "-y", str(identity)).decode().strip()
+            revisions = {
+                OLD_IMAGE: "0802811b77e69eba6920e2c339209bfe56d28490",
+                CURRENT_IMAGE: "2f679f05f47acbefe8d2387b8338f7f6d1fb7590",
+            }
+
+            def open_release(digest):
+                image = "ghcr.io/oaslananka/ssh-mcp-pro@" + digest
+                revision = run(
+                    "docker", "image", "inspect", image, "--format",
+                    '{{index .Config.Labels "org.opencontainers.image.revision"}}',
+                ).decode().strip()
+                self.assertEqual(revision, revisions[digest])
+                run(
+                    "docker", "run", "--rm", "--pull", "never", "--network", "none",
+                    "--read-only", "--cap-drop", "ALL", "--security-opt",
+                    "no-new-privileges", "--memory", "256m", "--cpus", "1",
+                    "--pids-limit", "64", "--user", f"{os.getuid()}:{os.getgid()}",
+                    "--mount", f"type=bind,source={data},target=/fixture",
+                    "--entrypoint", "node", image, "--input-type=module", "-e",
+                    """
+import assert from "node:assert/strict";
+import {RemoteStore} from "/app/dist/remote/store.js";
+import {createAgentPolicy} from "/app/dist/remote/policy.js";
+const store = new RemoteStore("/fixture/sshautomator.db");
+const owner = "github:1";
+const now = new Date().toISOString();
+try {
+  if (process.argv[1] === "source") {
+    store.upsertUser({internalId:owner,id:"1",login:"fixture",now});
+    store.insertClient({
+      id:"fixture_row",clientId:"cli_fixture",clientName:"Fixture",
+      redirectUris:["https://example.test/cb"],
+      grantTypes:["authorization_code","refresh_token"],responseTypes:["code"],
+      tokenEndpointAuthMethod:"none",createdAt:now,
+    });
+    const policy = createAgentPolicy("read-only");
+    for (const id of ["agt_previous","agt_current"]) {
+      store.insertAgent({
+        id,userId:owner,alias:id,status:"offline",profile:policy.profile,
+        policy,policyVersion:policy.version,createdAt:now,updatedAt:now,
+      });
+    }
+    const connection = store.createOAuthConnection(owner,"cli_fixture",now);
+    store.setOAuthConnectionDevices(owner,connection,["agt_previous"],now);
+    assert.deepEqual(store.listGrantedDevices(owner,connection),["agt_previous"]);
+  } else {
+    const connection = store.listUserOAuthConnections(owner)[0].id;
+    assert.deepEqual(store.listGrantedDevices(owner,connection),["agt_previous"]);
+    const profile = store.oauthProfiles.createProfile(owner,"Fixture",["agt_current"],now);
+    store.oauthProfiles.assignConnectionProfile(owner,connection,profile.id,now);
+    assert.deepEqual(store.listGrantedDevices(owner,connection),["agt_current"]);
+    assert.equal(store.isDeviceGranted(owner,connection,"agt_previous"),false);
+  }
+} finally { store.close(); }
+""", "source" if digest == OLD_IMAGE else "upgrade",
+                )
+
+            def snapshot(name):
+                code, result, stderr = invoke(
+                    CREATOR, "--source-dir", str(data), "--recipient", recipient,
+                    "--output", name, cwd=root,
+                )
+                self.assertEqual(code, 0, result)
+                self.assertEqual(stderr, b"")
+                return root / name
+
+            def check(archive_path, source, target, expected=None):
+                code, result, stderr = verify(
+                    archive_path, identity, "--rollback-source-digest", source,
+                    "--rollback-target-digest", target,
+                )
+                self.assertEqual(stderr, b"")
+                if expected:
+                    self.assertEqual(code, 2)
+                    self.assertEqual(result, {"status": "fail", "code": expected})
+                else:
+                    self.assertEqual(code, 0, result)
+                    self.assertEqual(result["rollbackCompatibility"],
+                                     "known-identical-image-and-schema")
+
+            open_release(OLD_IMAGE)
+            initial = snapshot("old-schema.tar.gz.age")
+            check(initial, OLD_IMAGE, OLD_IMAGE)
+            open_release(CURRENT_IMAGE)
+            upgraded = snapshot("upgraded-schema.tar.gz.age")
+            check(upgraded, CURRENT_IMAGE, CURRENT_IMAGE)
+            check(upgraded, CURRENT_IMAGE, OLD_IMAGE, "ROLLBACK_CROSS_VERSION_UNVERIFIED")
+            check(upgraded, OLD_IMAGE, OLD_IMAGE, "ROLLBACK_SCHEMA_UNRECOGNIZED")
+
     def test_tar_roundtrip(self):
         self.assert_restores(False)
 

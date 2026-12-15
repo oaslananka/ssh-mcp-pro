@@ -104,6 +104,63 @@ Run synthetic creation and verification tests (no production credentials or data
 python3 test/unit/backup_restore_verifier_test.py
 ~~~
 
+## Mandatory authorization compatibility preflight for rollback
+
+An intact database can still be unsafe for an older application. The released
+1.22.2 and 1.25.0 images were exercised sequentially with a synthetic database:
+after an owner changed a connection to a shared AI profile in 1.25.0, opening
+that database in 1.22.2 did not preserve the new authorization decision.
+SQLite integrity and foreign-key checks passed throughout. The older version
+cannot interpret shared profiles, all-device grants, grant revisions or the
+new account shell opt-in. Do not use a successful integrity check as permission
+to downgrade. Removing obsolete standalone rows in newer code reduces one
+risk; it does not make older releases compatible.
+
+Before starting a recovery writer, independently establish the immutable
+release **index digests** of the authoritative source and proposed target,
+and bind the source identity to the final, fresh encrypted snapshot in the
+operator's recovery record. Stop the source writer before that final snapshot.
+Run the offline verifier with **both** additional arguments:
+
+~~~bash
+python3 scripts/verify-encrypted-backup.py \
+  --archive /secure/offsite/latest-authoritative.tar.gz.age \
+  --identity /secure/offsite/age-identity.txt \
+  --rollback-source-digest "$VERIFIED_SOURCE_DIGEST" \
+  --rollback-target-digest "$VERIFIED_TARGET_DIGEST"
+~~~
+
+Require exit zero and `rollbackCompatibility: known-identical-image-and-schema`.
+Omitting both digest arguments runs the original integrity-only verifier and
+does not satisfy the rollback gate. One missing argument, an unknown image,
+different release digests, or an unrecognized schema fails closed. The current
+reviewed allowlist contains only the observed 1.22.2 and 1.25.0 release index
+digests and their exact SQLite schema fingerprints. No cross-release pair is
+certified; even an additive schema change does not authorize a downgrade.
+Historical schema variants and new releases need independent review and
+explicit test evidence before updating this allowlist. Do not edit the
+allowlist or provide a different source identity simply to make a check pass.
+
+The check reads the extracted snapshot only, never production. It neither
+authenticates the operator-supplied digest provenance nor validates runtime
+configuration, effective grant behavior or release startup. A pass is a
+necessary precondition for a same-image recovery, not rollback authorization.
+Preserve the current writer and encrypted snapshots if compatibility is
+uncertain. Rehearse effective account/connection/profile grants, shell opt-in,
+revocations, refresh-token rotation and signed device actions with the actual
+target, preserving newer writes. Use a compatible forward recovery image
+rather than an unsupported downgrade.
+
+For the optional real-release schema and post-upgrade grant rehearsal, use
+a Linux development host with the two reviewed immutable images already
+present locally. The test does not pull images, contact a network, or mount
+production data.
+
+~~~bash
+SSH_MCP_REQUIRE_RELEASE_ROLLBACK_TESTS=true python3 test/unit/backup_restore_verifier_test.py \
+  OfflineRestoreVerifierTests.test_real_release_schema_gate_after_upgrade
+~~~
+
 ## Rehearse reverse migration after destination writes
 
 Do not start the previous writer with its stale pre-cutover database. Record
