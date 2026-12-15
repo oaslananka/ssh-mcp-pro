@@ -247,26 +247,34 @@ function loadAmoStoreMetadata() {
   } catch {
     throw new StoreOperationError("Firefox store metadata is unavailable or invalid");
   }
-  const locale = metadata?.default_locale;
+  return validateAmoStoreMetadata(metadata);
+}
+
+function hasEnglishMetadata(value) {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    Object.hasOwn(value, "en-US") &&
+    typeof value["en-US"] === "string" &&
+    value["en-US"].trim().length > 0
+  );
+}
+
+export function validateAmoStoreMetadata(metadata) {
   const localizedFields = [
-    "name",
-    "summary",
-    "description",
-    "homepage",
-    "developer_comments",
-    "release_notes",
+    metadata?.name,
+    metadata?.summary,
+    metadata?.description,
+    metadata?.homepage,
+    metadata?.developer_comments,
+    metadata?.release_notes,
   ];
   if (
     typeof metadata?.slug !== "string" ||
     !/^[a-z0-9][a-z0-9-]{2,49}$/u.test(metadata.slug) ||
-    typeof locale !== "string" ||
-    !localizedFields.every(
-      (field) =>
-        metadata[field] &&
-        typeof metadata[field] === "object" &&
-        typeof metadata[field][locale] === "string" &&
-        metadata[field][locale].trim().length > 0,
-    ) ||
+    metadata.default_locale !== "en-US" ||
+    !localizedFields.every(hasEnglishMetadata) ||
     !Array.isArray(metadata.categories?.firefox) ||
     metadata.categories.firefox.length === 0 ||
     metadata.categories.firefox.some((category) => typeof category !== "string" || !category) ||
@@ -306,33 +314,38 @@ async function getAmoAddon(addon, env, io) {
   return (await requireOk(response, "AMO add-on lookup")).json();
 }
 
-async function findAmoVersion(addon, version, env, io) {
+function findAmoVersion(addon, version, env, io, page = 1) {
   // Scan all channels, with bounded locally constructed page requests.
   // Never follow a provider-supplied URL.
-  for (let page = 1; page <= 20; page++) {
-    const url =
-      AMO_API +
-      "/addons/addon/" +
-      encodeURIComponent(addon) +
-      "/versions/?filter=all_with_unlisted&page_size=100&page=" +
-      page;
-    const response = await fetchWithRetry(
-      url,
-      { headers: amoAuth(env), redirect: "error", signal: AbortSignal.timeout(30_000) },
-      io,
+  if (page > 20)
+    return Promise.reject(
+      new StoreOperationError("AMO version lookup exceeded its safe page limit"),
     );
-    const body = await (await requireOk(response, "AMO version lookup")).json();
-    if (
-      !Array.isArray(body?.results) ||
-      !(body.next === null || (typeof body.next === "string" && body.next.length > 0))
-    ) {
-      throw new StoreOperationError("AMO returned an invalid version list");
-    }
-    const existing = body.results.find((item) => item?.version === version);
-    if (existing) return existing;
-    if (body.next === null) return null;
-  }
-  throw new StoreOperationError("AMO version lookup exceeded its safe page limit");
+  const url =
+    AMO_API +
+    "/addons/addon/" +
+    encodeURIComponent(addon) +
+    "/versions/?filter=all_with_unlisted&page_size=100&page=" +
+    page;
+  return fetchWithRetry(
+    url,
+    { headers: amoAuth(env), redirect: "error", signal: AbortSignal.timeout(30_000) },
+    io,
+  )
+    .then((response) => requireOk(response, "AMO version lookup"))
+    .then((response) => response.json())
+    .then((body) => {
+      if (
+        !Array.isArray(body?.results) ||
+        !(body.next === null || (typeof body.next === "string" && body.next.length > 0))
+      ) {
+        throw new StoreOperationError("AMO returned an invalid version list");
+      }
+      const existing = body.results.find((item) => item?.version === version);
+      if (existing) return existing;
+      if (body.next === null) return null;
+      return findAmoVersion(addon, version, env, io, page + 1);
+    });
 }
 
 function assertAmoListedVersion(version, expectedVersion) {
@@ -435,7 +448,7 @@ async function createAmoAddon(addon, uploadId, manifest, metadata, env, io) {
   if (created?.guid !== manifestGuid) {
     throw new StoreOperationError("AMO created a different add-on identity");
   }
-  assertAmoListedVersion(created.version, manifest.version);
+  assertAmoListedVersion(created.latest_listed_version, manifest.version);
 }
 
 export async function runFirefox(mode, archive, manifest, env, io) {

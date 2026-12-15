@@ -133,13 +133,12 @@ function buildSingleTarget(target, version, outputRoot) {
     for (const file of PROD_FILES) {
       cpSync(join(SOURCE_DIR, file), join(dir, file));
     }
-    const iconDir = join(dir, "icons");
-    mkdirSync(iconDir, { recursive: true });
+    process.chdir(dir);
+    mkdirSync("icons", { recursive: true });
     for (const file of ICON_FILES) {
-      cpSync(join(ICON_SOURCE_DIR, file), join(iconDir, file));
+      cpSync(join(ICON_SOURCE_DIR, file), join("icons", file));
     }
     const manifest = buildManifest(target, version);
-    process.chdir(dir);
     writeFileSync("manifest.json", JSON.stringify(manifest, null, 2) + "\n", "utf8");
     const files = readPackageDirectory(dir);
     assertNoForbiddenContent(files);

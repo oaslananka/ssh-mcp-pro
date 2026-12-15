@@ -14,7 +14,11 @@ import {
   readPackageDirectory,
   storePackage,
 } from "../../scripts/lib/browser-store.mjs";
-import { main, parseArguments } from "../../scripts/publish-browser-extension.mjs";
+import {
+  main,
+  parseArguments,
+  validateAmoStoreMetadata,
+} from "../../scripts/publish-browser-extension.mjs";
 
 const ITEM = "abcdefghijklmnopabcdefghijklmnop";
 const tempDirs: string[] = [];
@@ -476,6 +480,24 @@ describe("publish-browser-extension command", () => {
     );
   });
 
+  test("Firefox metadata accepts explicit English fields and rejects inherited or invalid translations", () => {
+    const metadata = JSON.parse(readFileSync("apps/browser-extension/store-metadata.json", "utf8"));
+    expect(validateAmoStoreMetadata(metadata)).toEqual(metadata);
+    for (const change of [
+      { default_locale: "__proto__" },
+      { default_locale: "fr" },
+      { name: Object.create({ "en-US": "inherited" }) },
+      { name: { "en-US": "   " } },
+      { name: [] },
+      { release_notes: null },
+    ]) {
+      expect(() => validateAmoStoreMetadata({ ...metadata, ...change })).toThrow(
+        "Firefox store metadata is incomplete",
+      );
+    }
+    expect(() => validateAmoStoreMetadata(null)).toThrow("Firefox store metadata is incomplete");
+  });
+
   test("Firefox submit creates the first listed add-on from metadata and attaches the privacy policy", async () => {
     const metadata = JSON.parse(
       readFileSync("apps/browser-extension/store-metadata.json", "utf8"),
@@ -494,7 +516,7 @@ describe("publish-browser-extension command", () => {
       {
         body: {
           guid: "browser-control@ssh-mcp-pro",
-          version: {
+          latest_listed_version: {
             version: "1.2.3",
             channel: "listed",
             is_disabled: false,
