@@ -266,6 +266,22 @@ describe("actual local agent and native-host transport", TIMEOUT, () => {
     }
   });
 
+  test.skipIf(process.platform !== "win32")(
+    "updates the shared Chrome registration through its Chrome for Testing alias",
+    () => {
+      const file = config();
+      const { env, registrations } = installerFixture(file, join(file, ".."));
+      installBrowserHost(env, { browser: "chrome", extensionIds: ["a".repeat(32)] });
+      installBrowserHost(env, { browser: "chrome-for-testing", extensionIds: ["b".repeat(32)] });
+      expect(registrations.size).toBe(1);
+      expect(inspectBrowserHostStatus(env, "chrome")[0]?.healthy).toBe(true);
+      expect(inspectBrowserHostStatus(env, "chrome-for-testing")[0]?.healthy).toBe(true);
+      expect(uninstallBrowserHost(env, "chrome-for-testing").removed).toEqual([
+        "chrome-for-testing",
+      ]);
+      expect(registrations.size).toBe(0);
+    },
+  );
   test("refuses redirected installer directories before removing registrations or files", () => {
     const file = config();
     const root = join(file, "..");

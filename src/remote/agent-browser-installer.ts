@@ -338,20 +338,27 @@ export function installBrowserHost(
   const installsChromium = targets.some((target) => target !== "firefox");
   if (!installsChromium && options.extensionIds?.some(isValidChromiumExtensionId))
     throw new Error("Select a Chromium browser to register its extension identity");
+  const statuses = targets.map((browser) =>
+    inspectSingleTarget(env, browser, identity?.version, selectedIds),
+  );
   if (installsChromium && JSON.stringify(previousIds) !== JSON.stringify(selectedIds)) {
-    const omitted = normalizeTargets("all")
-      .map((browser) => inspectSingleTarget(env, browser, identity?.version, previousIds))
-      .some(
-        (item) => item.browser !== "firefox" && item.installed && !targets.includes(item.browser),
-      );
+    // Windows Chrome and Chrome for Testing share a registry key; Linux does not.
+    const selectedRegistrations = new Set(
+      statuses.map((item) => item.registryKey ?? item.manifestFile),
+    );
+    const omitted = MANAGED_BROWSER_TARGETS.map((browser) =>
+      inspectSingleTarget(env, browser, identity?.version, previousIds),
+    ).some(
+      (item) =>
+        item.browser !== "firefox" &&
+        item.installed &&
+        !selectedRegistrations.has(item.registryKey ?? item.manifestFile),
+    );
     if (omitted)
       throw new Error(
         "Select every installed Chromium browser when changing the extension identity",
       );
   }
-  const statuses = targets.map((browser) =>
-    inspectSingleTarget(env, browser, identity?.version, selectedIds),
-  );
   const conflicted = statuses.find((item) => item.conflict);
   if (conflicted) {
     throw new Error(
@@ -473,8 +480,10 @@ export function uninstallBrowserHost(
     if (uninstallSingleTarget(env, browser) === "conflict") skippedConflicts.push(browser);
     else removed.push(browser);
   }
-  const remaining = inspectBrowserHostStatus(envInput, "all").filter(
-    (item) => item.installed && !item.conflict,
+  // Inspect every registration, including opt-in targets omitted from the default
+  // selection. A conflict is not proof that the shared host is unused.
+  const remaining = inspectBrowserHostStatus(envInput, MANAGED_BROWSER_TARGETS.join(",")).filter(
+    (item) => item.installed || item.conflict || managedFileExists(item.manifestFile),
   );
   if (remaining.length === 0) cleanupManagedBaseFiles(env.baseDir);
   else if (!remaining.some((item) => item.browser !== "firefox")) {

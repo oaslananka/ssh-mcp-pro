@@ -299,76 +299,109 @@ describe("control-plane browser authority fail-closed dispatch", () => {
 });
 
 describe("native host installer lifecycle and conflict safety", () => {
-  test("installs idempotently, upgrades, detects conflicts, and uninstalls cleanly", () => {
-    const dir = makeTempDir("ssh-mcp-browser-inst-");
-    const hostScript = join(dir, "browser-native-bin.js");
-    writeFileSync(hostScript, "// host\n", "utf8");
-    const regMap = new Map<string, string>();
-    const registry: BrowserRegistryAdapter = {
-      readDefault: (key) => regMap.get(key),
-      writeDefault: (key, value) => {
-        regMap.set(key, value);
-      },
-      deleteKey: (key) => {
-        regMap.delete(key);
-      },
-    };
-    const platform = process.platform === "win32" ? "win32" : "linux";
-    const env = {
-      platform: platform as "win32" | "linux",
-      homeDir: dir,
-      localAppData: dir,
-      nodeExecutable: process.execPath,
-      hostScript,
-      packageVersion: "1.25.0",
-      registry,
-    };
+  test.skipIf(process.platform === "win32")(
+    "preserves a separately registered Chrome for Testing host during other removals",
+    () => {
+      const dir = makeTempDir("ssh-mcp-cft-");
+      const env = {
+        platform: "linux" as const,
+        homeDir: dir,
+        nodeExecutable: process.execPath,
+        hostScript: join(dir, "browser-native-bin.js"),
+        packageVersion: "1.25.0",
+      };
+      const id = "abcdefghijklmnopabcdefghijklmnop";
+      installBrowserHost(env, { browser: "chrome-for-testing,firefox", extensionIds: [id] });
+      expect(uninstallBrowserHost(env, "firefox").skippedConflicts).toEqual([]);
+      expect(inspectBrowserHostStatus(env, "chrome-for-testing")[0]?.healthy).toBe(true);
+      expect(() =>
+        installBrowserHost(env, { browser: "chrome", extensionIds: ["a".repeat(32)] }),
+      ).toThrow("Select every installed Chromium browser");
+      const launcher = inspectBrowserHostStatus(env, "chrome-for-testing")[0]!.launcher;
+      expect(uninstallBrowserHost(env, "chrome-for-testing").removed).toEqual([
+        "chrome-for-testing",
+      ]);
+      expect(() => readFileSync(launcher, "utf8")).toThrow();
+    },
+  );
+  test(
+    "installs idempotently, upgrades, detects conflicts, and uninstalls cleanly",
+    () => {
+      const dir = makeTempDir("ssh-mcp-browser-inst-");
+      const hostScript = join(dir, "browser-native-bin.js");
+      writeFileSync(hostScript, "// host\n", "utf8");
+      const regMap = new Map<string, string>();
+      const registry: BrowserRegistryAdapter = {
+        readDefault: (key) => regMap.get(key),
+        writeDefault: (key, value) => {
+          regMap.set(key, value);
+        },
+        deleteKey: (key) => {
+          regMap.delete(key);
+        },
+      };
+      const platform = process.platform === "win32" ? "win32" : "linux";
+      const env = {
+        platform: platform as "win32" | "linux",
+        homeDir: dir,
+        localAppData: dir,
+        nodeExecutable: process.execPath,
+        hostScript,
+        packageVersion: "1.25.0",
+        registry,
+      };
 
-    const storeId = "abcdefghijklmnopabcdefghijklmnop";
-    const first = installBrowserHost(env, {
-      browser: "chrome,edge,firefox",
-      extensionIds: [storeId],
-    });
-    expect(first.targets.every((t) => t.action === "installed")).toBe(true);
+      const storeId = "abcdefghijklmnopabcdefghijklmnop";
+      const first = installBrowserHost(env, {
+        browser: "chrome,edge,firefox",
+        extensionIds: [storeId],
+      });
+      expect(first.targets.every((t) => t.action === "installed")).toBe(true);
 
-    const repeat = installBrowserHost(env, { browser: "chrome,edge,firefox" });
-    expect(repeat.targets.every((t) => t.action === "unchanged")).toBe(true);
+      const repeat = installBrowserHost(env, { browser: "chrome,edge,firefox" });
+      expect(repeat.targets.every((t) => t.action === "unchanged")).toBe(true);
 
-    const statusOk = inspectBrowserHostStatus(env, "chrome,edge,firefox");
-    const chromeFile = statusOk.find((s) => s.browser === "chrome")!.manifestFile;
-    expect(JSON.parse(readFileSync(chromeFile, "utf8")).allowed_origins).toEqual([
-      "chrome-extension://" + storeId + "/",
-    ]);
-    expect(statusOk.every((s) => s.healthy && s.installedVersion === "1.25.0")).toBe(true);
+      const statusOk = inspectBrowserHostStatus(env, "chrome,edge,firefox");
+      const chromeFile = statusOk.find((s) => s.browser === "chrome")!.manifestFile;
+      expect(JSON.parse(readFileSync(chromeFile, "utf8")).allowed_origins).toEqual([
+        "chrome-extension://" + storeId + "/",
+      ]);
+      expect(statusOk.every((s) => s.healthy && s.installedVersion === "1.25.0")).toBe(true);
 
-    // Upgrade to 1.26.0 detects mismatch in status and upgrades cleanly.
-    const envUpgrade = { ...env, packageVersion: "1.26.0" };
-    expect(inspectBrowserHostStatus(envUpgrade, "chrome")[0]?.issues).toContain(
-      "version_mismatch:1.25.0->1.26.0",
-    );
-    const upgraded = installBrowserHost(envUpgrade, { browser: "chrome,edge,firefox" });
-    expect(upgraded.targets.every((t) => t.action === "upgraded")).toBe(true);
+      // Upgrade to 1.26.0 detects mismatch in status and upgrades cleanly.
+      const envUpgrade = { ...env, packageVersion: "1.26.0" };
+      expect(inspectBrowserHostStatus(envUpgrade, "chrome")[0]?.issues).toContain(
+        "version_mismatch:1.25.0->1.26.0",
+      );
+      const upgraded = installBrowserHost(envUpgrade, { browser: "chrome,edge,firefox" });
+      expect(upgraded.targets.every((t) => t.action === "upgraded")).toBe(true);
 
-    expect(JSON.parse(readFileSync(chromeFile, "utf8")).allowed_origins).toEqual([
-      "chrome-extension://" + storeId + "/",
-    ]);
-    // Foreign conflict is refused rather than overwritten.
-    if (platform === "win32") {
-      const chromeKey = statusOk.find((s) => s.browser === "chrome")?.registryKey!;
-      regMap.set(chromeKey, join(dir, "other-vendor.json"));
-    } else {
-      const chromeManifest = statusOk.find((s) => s.browser === "chrome")?.manifestFile!;
-      writeFileSync(chromeManifest, JSON.stringify({ name: "foreign", path: "/other" }), "utf8");
-    }
-    expect(() => installBrowserHost(envUpgrade, { browser: "chrome" })).toThrow(
-      "Conflicting native host registration",
-    );
+      expect(JSON.parse(readFileSync(chromeFile, "utf8")).allowed_origins).toEqual([
+        "chrome-extension://" + storeId + "/",
+      ]);
+      // Foreign conflict is refused rather than overwritten.
+      if (platform === "win32") {
+        const chromeKey = statusOk.find((s) => s.browser === "chrome")?.registryKey!;
+        regMap.set(chromeKey, join(dir, "other-vendor.json"));
+      } else {
+        const chromeManifest = statusOk.find((s) => s.browser === "chrome")?.manifestFile!;
+        writeFileSync(chromeManifest, JSON.stringify({ name: "foreign", path: "/other" }), "utf8");
+      }
+      expect(() => installBrowserHost(envUpgrade, { browser: "chrome" })).toThrow(
+        "Conflicting native host registration",
+      );
 
-    // Uninstall removes owned Edge/Firefox entries and skips foreign Chrome entry.
-    const uninstalled = uninstallBrowserHost(envUpgrade, "chrome,edge,firefox");
-    expect(uninstalled.removed).toEqual(["edge", "firefox"]);
-    expect(uninstalled.skippedConflicts).toEqual(["chrome"]);
-  }, 15_000);
+      // Uninstall removes owned Edge/Firefox entries and skips foreign Chrome entry.
+      const launcher = statusOk[0]!.launcher;
+      const originalLauncher = readFileSync(launcher, "utf8");
+      const uninstalled = uninstallBrowserHost(envUpgrade, "chrome,edge,firefox");
+      expect(uninstalled.removed).toEqual(["edge", "firefox"]);
+      expect(uninstalled.skippedConflicts).toEqual(["chrome"]);
+      expect(readFileSync(launcher, "utf8")).toBe(originalLauncher);
+      expect(inspectBrowserHostStatus(envUpgrade, "chrome")[0]?.installedVersion).toBe("1.26.0");
+    },
+    process.platform === "win32" ? 60_000 : 15_000,
+  );
 });
 
 describe("production extension deterministic packaging", () => {

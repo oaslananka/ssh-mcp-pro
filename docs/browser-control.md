@@ -1,6 +1,6 @@
 # Browser control
 
-> **Distribution status:** Consent-based browser sharing, Windows and Linux user-scoped native host installation (`ssh-mcp-pro-agent browser install|status|uninstall`), deterministic Manifest V3 extension builds (`pnpm run build:browser-extension`), and release-coupled store automation are implemented and verified with automated isolated Chrome, Edge, and Firefox acceptance tests. Official Chrome Web Store and Firefox Add-ons (AMO) listings remain subject to one-time store dashboard creation, credential provisioning, and external store review.
+> **Distribution status:** Consent-based browser sharing, user-scoped Windows/Linux native host installation, deterministic Manifest V3 packages, and release-coupled store automation are implemented. Automated evidence covers isolated Chrome and Edge DOM operations, Firefox rendering, and private native host IPC. Full installed production-extension acceptance, including physical local consent and Firefox browser operations, remains to be verified. Official store listings still require initial listing creation, credential provisioning, and external review.
 
 Browser control lets an AI connection read and use explicitly shared web pages in a connected computer's own browser (Google Chrome, Chromium, Microsoft Edge, or Mozilla Firefox) through a minimal-permission Manifest V3 extension. Everything travels through the outbound device agent over private local OS IPC (Windows named pipe or Linux private Unix socket), so no inbound port or remote-debugging port is ever opened.
 
@@ -20,6 +20,8 @@ Browser access is **off by default** for every device and every permission profi
    ```sh
    ssh-mcp-pro-agent browser install --browser chrome,edge,firefox --extension-id <id>
    ```
+
+   `all` targets Chrome, Edge, Chromium, and Firefox. For Chrome for Testing, explicitly select `--browser chrome-for-testing` (a separate registration on Linux and the Chrome registry alias on Windows). Include it in a comma-separated selection when changing identities or removing all registrations that you installed. Removing another browser must preserve its shared host files.
 
    The explicitly installed Chromium store ID is preserved across reinstall and upgrade, and is read from the private local host registration by both the native host and agent. To change it, select all installed Chromium browsers and restart the agent after changing or removing registrations. Firefox uses its fixed add-on ID. Only use IDs verified in the official store.
 
@@ -91,7 +93,7 @@ The device owner keeps two local switches that win over the dashboard:
 
 Every tool takes `agent_id_or_alias`. Tab actions additionally require explicit `browser` and `tab_id` from a locally approved sharing session. They never fall back to an active tab.
 
-Element references must be scoped to the latest approved top-level document. A navigation or tab closure revokes sharing; outstanding work must be revalidated before a result is returned. The initial read-only authorization primitive permits only tab listing and bounded page reading, not screenshots or input.
+Element references are scoped to the latest approved top-level document and snapshot. Same-origin navigation invalidates references; cross-origin navigation and tab closure stop sharing. Outstanding work is revalidated before a result is returned. Read-only sharing permits tab listing and bounded page reading, not input; screenshot capture is disabled for every mode.
 
 ### Local user authorization
 
@@ -118,46 +120,24 @@ AI client ──MCP──▶ control plane ──signed WebSocket──▶ devic
                                                          │  this extension only
                                                          ▼
                                                  browser extension
-                                                         │  Chromium: narrow read-only adapter (planned)
-                                                         │  Firefox: tabs + scripting
+                                                         │  Chromium and Firefox: tabs + scripting
                                                          ▼
                                                     browser tabs
 ```
 
-1. **Agent bridge (status transport implemented, browser actions disabled).** Only
-   after a verified signed `agent.ready` proof, an explicitly enabled
-   `browser.read` policy with nonempty canonical origins, and the owner's
-   `SSH_MCP_AGENT_BROWSER=on` local opt-in, the agent creates an ephemeral
-   private named pipe (Windows) or Unix socket (Linux/macOS). A random per-run
-   token is stored in the protected agent directory as `browser-bridge.json`
-   and never logged. It authenticates allowlisted native-host callers and
-   accepts only bounded status/pause messages. Policy updates, disconnect and
-   shutdown revoke the local channel. Private storage failures fail closed.
-   The absent environment flag and `SSH_MCP_AGENT_BROWSER=off` disable it.
-2. **Native messaging host (status-only executable and Linux development registration).**
-   The dedicated `ssh-mcp-pro-browser-host` executable reads framed native
-   messages, validates Chrome's extension origin or Firefox's manifest path
-   and add-on ID, then connects using the private token. The separate
-   `browser:status-host` development command can register it *only* in the
-   invoking Linux user's browser configuration, with exact allowlists and
-   without replacing a conflicting registration. See
-   [local connection test](#local-connection-test-not-browser-control).
-   It never reads pages. Windows registration and the intended production
-   `ssh-mcp-pro-agent browser install` command are still not implemented.
-   The permissionless consent preview does not pair with it.
-3. **Extension.** A Manifest V3 extension opens a native port only for a locally approved sharing session. In
-   both engines, the first implementation is limited to explicit tab selection and read-only operations, with narrow user-granted access. No debugger permission, arbitrary script execution or input automation is enabled.
-4. **Policy enforcement.** The control plane checks the OAuth scope, the
-   device grant and the device policy. The agent checks the signed policy
-   again. The initial read request accepts only a version, request ID, operation and exact arguments. Connection identity and verified policy must come from a separately authenticated transport context, not request fields or MCP arguments. The draft signed action envelope requires a server-assigned OAuth connection identity for browser actions and rejects connection identity supplied through action arguments. The draft control-plane preflight now requires a verified OAuth connection with an active device grant, read scope and capability, an online device with the matching owner and current policy version, and a nonempty canonical site allowlist. It rejects screenshots and input, and all browser execution remains disabled even when preflight succeeds. The server records a persistent device-grant revision for each OAuth connection. Every successful replacement of the device selection (even an unchanged selection) advances that revision atomically, so restoring a removed grant cannot revive an earlier authority snapshot. A new browser sharing session must require fresh local consent. The local consent and read-session primitives now bind approval to the connection ID, grant revision, policy version and a trusted transport-lifetime identifier. A changed generation invalidates pending offers and read tickets; restoring the old snapshot does not restore consent. The future authenticated adapter must provide and enforce these values, including a new transport identifier on reconnect. The local native-host transport exists for status only. OAuth connection binding, live revocation of browser sessions, installed browser adapters and signed remote dispatch still need implementation; no browser operations are enabled. Restart, disconnect, rollback or loss of authority must end sharing rather than preserve grants across server versions. The extension revalidates the selected document and local grant immediately before returning a result.
+1. **Agent bridge.** After verified signed agent readiness, a site-scoped browser policy and local `SSH_MCP_AGENT_BROWSER=on` opt-in, the agent opens a private named pipe or Unix socket. The per-run authentication token is stored in the protected agent directory, never logged. Policy updates, disconnect and shutdown revoke the channel; unsafe storage fails closed.
+2. **Native messaging host.** The browser starts `ssh-mcp-pro-browser-host`, which validates the exact extension identity, exchanges bounded native messages and connects to the private agent channel. The production `browser install`, `status` and `uninstall` commands manage user-scoped registrations on Windows and Linux. Conflicting or unsafe files are not overwritten. The separate development status registration below is only a diagnostic.
+3. **Extension.** The MV3 popup requires local sharing of an explicit tab. The approved access mode and deadline determine which bounded operations can run. The extension uses the browser's `activeTab`, `tabs`, `scripting` and `nativeMessaging` permissions, not a debugger, arbitrary caller-supplied JavaScript or broad host permissions. Consequential clicks and approved cross-origin navigation require separate local approval; the latter ends sharing. Screenshots remain disabled.
+4. **Policy enforcement.** The control plane validates the OAuth connection, required scope, device grant and policy before dispatch, and rechecks live authority before returning results. The agent verifies the signed action and device policy; the extension revalidates the tab, origin, document and active local session. A changed device-grant revision cannot revive an earlier authority snapshot. Browser restart, disconnect, policy change or loss of local approval must not preserve stale access.
 
 ### Browser differences
 
-| | Chrome, Edge, Chromium, Brave | Firefox |
+| | Chrome, Edge, Chromium | Firefox |
 | --- | --- | --- |
-| Screenshot and input | Disabled pending separate privacy/approval acceptance | Disabled pending separate privacy/approval acceptance |
-| Visible indicator | Planned toolbar sharing indicator | Planned toolbar sharing indicator |
-| Compatibility | Must pass actual Chromium extension tests | Must pass actual Firefox extension tests |
+| Production package | Chromium MV3 ZIP | Firefox MV3 ZIP (Firefox 140+) |
+| Screenshot | Disabled | Disabled |
+| Automated evidence | Isolated Chrome/Edge DOM operations | Isolated rendering; full installed production control unverified |
+| Store distribution | Initial listing and review pending | Initial listing and review pending |
 
 ### Agent requirements
 
@@ -239,10 +219,7 @@ verified that the key did not exist, and after completion it verified
 that the key and temporary browser profile, local agent metadata and
 launcher were removed. No public debugging port, production browser
 profile, web page data or browser automation privileges were used.
-This validates the **transport** only; it does **not** constitute a
-shipped Windows native-host installer or enable any browser read/control
-operation. Formal repeatable installed-browser release acceptance is
-still required.
+This historical diagnostic validates the **transport** only. It does not validate the separate production installer or production browser read/control flow. Full installed-browser release acceptance is still required.
 
 The device agent creates the local bridge only after a verified signed ready
 proof **and** an enabled canonical site-scoped browser policy **and** local
@@ -312,7 +289,7 @@ node scripts/build-browser-extension.mjs
 
 The preview output is in `artifacts/browser-extension-preview/chromium` and `artifacts/browser-extension-preview/firefox`. See the [preview README](../apps/browser-extension/README.md) for the supported temporary installation procedure and verified test status. The preview cannot pair with the agent, read browser pages, or grant access.
 
-The production registration, browser install/status/uninstall CLI and signed store packages described in the design are planned only, not supported commands in this build. The draft OAuth browser scopes are not advertised or issued until the feature is ready.
+The preview above is not the production extension. For the production package, user-scoped installer and explicit OAuth browser scopes, follow [Setup](#setup). Store-signed public packages remain unavailable until the external listing and review process is complete.
 
 ## Privacy and audit
 
@@ -324,7 +301,7 @@ The production registration, browser install/status/uninstall CLI and signed sto
   destructive, so AI clients ask for confirmation according to their own
   approval settings.
 
-## Store publication acceptance (planned)
+## Store publication acceptance (remaining external gates)
 
 - Use a single-purpose Manifest V3 extension with bundled, reviewable logic, narrow permissions and optional site access; do not request broad browser data permissions or load remote executable code.
 - Show the user exactly what tab is shared, who can access it, the permission level and remaining session duration. Offer immediate stop and revoke controls. Provide a truthful privacy policy and data-use disclosures, including transfer to the authorized AI client, retention, revocation and deletion.
