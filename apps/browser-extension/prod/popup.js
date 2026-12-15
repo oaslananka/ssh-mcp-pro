@@ -81,24 +81,32 @@ function sendCommand(payload) {
   );
 }
 
-async function shareSelectedTab(mode, durationMs) {
-  try {
-    const tabs = await api.tabs.query({ active: true, currentWindow: true });
-    const tab = tabs?.length === 1 ? tabs[0] : undefined;
-    if (
-      !tab ||
-      !Number.isInteger(tab.id) ||
-      !tab.active ||
-      tab.incognito ||
-      typeof tab.url !== "string"
-    ) {
-      showFeedback("No eligible active tab to share");
-      return;
-    }
-    await sendCommand({ type: "session.share", tabId: tab.id, tabUrl: tab.url, mode, durationMs });
-  } catch {
-    showFeedback("Could not identify the selected tab");
-  }
+function shareSelectedTab(mode, durationMs) {
+  return Promise.resolve()
+    .then(() => api.tabs.query({ active: true, currentWindow: true }))
+    .then((tabs) => {
+      const tab = tabs?.length === 1 ? tabs[0] : undefined;
+      if (
+        !tab ||
+        !Number.isInteger(tab.id) ||
+        !tab.active ||
+        tab.incognito ||
+        typeof tab.url !== "string"
+      ) {
+        showFeedback("No eligible active tab to share");
+        return;
+      }
+      return sendCommand({
+        type: "session.share",
+        tabId: tab.id,
+        tabUrl: tab.url,
+        mode,
+        durationMs,
+      });
+    })
+    .catch(() => {
+      showFeedback("Could not identify the selected tab");
+    });
 }
 
 shareBtn.addEventListener("click", (event) => {

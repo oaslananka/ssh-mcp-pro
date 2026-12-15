@@ -1,6 +1,6 @@
 # Browser control
 
-> **Distribution status:** Consent-based browser sharing, user-scoped Windows/Linux native host installation, deterministic Manifest V3 packages, and release-coupled store automation are implemented. Automated evidence covers isolated Chrome and Edge DOM operations, Firefox rendering, and private native host IPC. Full installed production-extension acceptance, including physical local consent and Firefox browser operations, remains to be verified. Official store listings still require initial listing creation, credential provisioning, and external review.
+> **Distribution status:** Consent-based browser sharing, user-scoped Windows/Linux native host installation, deterministic Manifest V3 packages, and release-coupled store automation are implemented. Automated evidence covers isolated Chrome and Edge DOM operations, installed production Chromium read-only sharing on Windows, and installed production Firefox native messaging with sharing off on Windows. Physical local consent, real authorized-client acceptance, and Firefox browser operations remain to be verified. Official store listings still require initial listing creation, credential provisioning, and external review.
 
 Browser control lets an AI connection read and use explicitly shared web pages in a connected computer's own browser (Google Chrome, Chromium, Microsoft Edge, or Mozilla Firefox) through a minimal-permission Manifest V3 extension. Everything travels through the outbound device agent over private local OS IPC (Windows named pipe or Linux private Unix socket), so no inbound port or remote-debugging port is ever opened.
 
@@ -136,7 +136,7 @@ AI client ──MCP──▶ control plane ──signed WebSocket──▶ devic
 | --- | --- | --- |
 | Production package | Chromium MV3 ZIP | Firefox MV3 ZIP (Firefox 140+) |
 | Screenshot | Disabled | Disabled |
-| Automated evidence | Isolated Chrome/Edge DOM operations | Isolated rendering; full installed production control unverified |
+| Automated evidence | Isolated Chrome/Edge DOM operations; installed Chromium read-only sharing | Installed native messaging and default denial on Windows; sharing operations unverified |
 | Store distribution | Initial listing and review pending | Initial listing and review pending |
 
 ### Agent requirements
@@ -146,6 +146,26 @@ user: `ssh-mcp-pro-agent run`, or the standard installer, which starts the
 agent at sign-in in the user's session. An agent running as a system service
 under another account cannot be reached by the user's browser and reports
 that no browser is connected.
+
+### Installed production-extension test evidence (2026-12-15)
+
+In disposable Windows browser profiles, the production installer, extension and
+private native messaging bridge were exercised with synthetic test data:
+
+- Chromium for Testing 153: a browser-simulated toolbar interaction shared an
+  exact test tab in read-only mode. Reading, hidden-text exclusion,
+  wrong-tab rejection, disabled screenshots, denial of control in read-only
+  mode, pause, resume and stop passed. Initial test timing failures required
+  waiting for the test document and visible controls before interaction.
+- Firefox 162 with geckodriver 0.37.1: the production XPI installed temporarily
+  with its declared add-on ID. The actual extension connected through the
+  production native host to the private bridge, reported a paused session and
+  denied access before sharing. No page was shared or read.
+
+Temporary native host registrations and browser profiles were removed.
+The tests used no personal profile, store-signed extension, real remote
+AI connection or physical user approval. Firefox consent and page operations,
+remaining control scenarios and full real-client acceptance are still open.
 
 ## Local connection test (not browser control)
 
@@ -200,10 +220,10 @@ directory passed both Chrome and Firefox registration tests, including
 repeat installation, private file modes and conflict rejection. The status
 add-on was also installed successfully in a separate disposable Firefox
 Snap-approved profile with exact add-on ID and `nativeMessaging` permission.
-Firefox acceptance so far is **extension installation only**, not a
-proven native messaging handshake. Some sandboxed Firefox distributions
-may require their own supported native messaging portal. Do not bypass
-browser restrictions.
+That historical Firefox **status-preview** test verified installation only.
+The separate production Windows test below verifies native messaging.
+Some sandboxed Firefox distributions may require their own supported native
+messaging portal. Do not bypass browser restrictions.
 
 **Windows Chromium status-only acceptance (2026-12-14):** An isolated
 Chromium for Testing instance with a disposable profile loaded the
