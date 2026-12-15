@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.26.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.25.0...ssh-mcp-pro-v1.26.0) (2026-12-15)
+
+
+### Features
+
+* **browser:** share selected sites without per-site setup; clarify agent updates ([#509](https://github.com/oaslananka/ssh-mcp-pro/issues/509)) ([e40034a](https://github.com/oaslananka/ssh-mcp-pro/commit/e40034a340e7c12908836d564fa037af0ba1ceaa))
+
+
+### Bug Fixes
+
+* **browser:** harden store delivery and local consent boundaries ([#499](https://github.com/oaslananka/ssh-mcp-pro/issues/499)) ([de0b0c5](https://github.com/oaslananka/ssh-mcp-pro/commit/de0b0c5c49b1e1fe8efc952c4c90f1c9064418ec))
+* **deps:** align security floors with locked versions ([#507](https://github.com/oaslananka/ssh-mcp-pro/issues/507)) ([04485a7](https://github.com/oaslananka/ssh-mcp-pro/commit/04485a7d514c7a54957511c85230491fb9e48b14))
+* **recovery:** reject unsafe authorization downgrades ([#505](https://github.com/oaslananka/ssh-mcp-pro/issues/505)) ([70283e9](https://github.com/oaslananka/ssh-mcp-pro/commit/70283e90783447ad0a63f72b05aa7fefd48e0762))
+
 ## [1.25.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.24.0...ssh-mcp-pro-v1.25.0) (2026-12-15)
 
 
