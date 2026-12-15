@@ -81,12 +81,32 @@ function sendCommand(payload) {
   );
 }
 
+async function shareSelectedTab(mode, durationMs) {
+  try {
+    const tabs = await api.tabs.query({ active: true, currentWindow: true });
+    const tab = tabs?.length === 1 ? tabs[0] : undefined;
+    if (
+      !tab ||
+      !Number.isInteger(tab.id) ||
+      !tab.active ||
+      tab.incognito ||
+      typeof tab.url !== "string"
+    ) {
+      showFeedback("No eligible active tab to share");
+      return;
+    }
+    await sendCommand({ type: "session.share", tabId: tab.id, tabUrl: tab.url, mode, durationMs });
+  } catch {
+    showFeedback("Could not identify the selected tab");
+  }
+}
+
 shareBtn.addEventListener("click", (event) => {
   if (!event.isTrusted) return;
   const selected = document.querySelector('input[name="mode"]:checked');
   const mode = selected ? selected.value : "read";
   const durationMs = Number(durationSelect.value) || 900_000;
-  void sendCommand({ type: "session.share", mode, durationMs });
+  void shareSelectedTab(mode, durationMs);
 });
 
 pauseBtn.addEventListener("click", (event) => {
@@ -101,12 +121,20 @@ stopBtn.addEventListener("click", (event) => {
 
 approveBtn.addEventListener("click", (event) => {
   if (!event.isTrusted || !currentState?.pendingApproval) return;
-  void sendCommand({ type: "approval.decide", id: currentState.pendingApproval.id, approved: true });
+  void sendCommand({
+    type: "approval.decide",
+    id: currentState.pendingApproval.id,
+    approved: true,
+  });
 });
 
 denyBtn.addEventListener("click", (event) => {
   if (!event.isTrusted || !currentState?.pendingApproval) return;
-  void sendCommand({ type: "approval.decide", id: currentState.pendingApproval.id, approved: false });
+  void sendCommand({
+    type: "approval.decide",
+    id: currentState.pendingApproval.id,
+    approved: false,
+  });
 });
 
 function refresh() {

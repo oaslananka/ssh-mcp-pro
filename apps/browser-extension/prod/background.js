@@ -390,10 +390,23 @@ async function handlePopupCommand(message) {
       return { ok: true, agentConnected, ...controller.getState() };
     }
     if (message?.type === "session.share") {
-      const tabs = await api.tabs.query({ active: true, currentWindow: true });
-      const tab = tabs?.[0];
-      if (!tab || typeof tab.id !== "number" || tab.incognito)
+      if (
+        !Number.isInteger(message.tabId) ||
+        message.tabId < 0 ||
+        typeof message.tabUrl !== "string"
+      )
         return { ok: false, error: "No eligible active tab to share" };
+      // The popup has a current window; the background worker may not.
+      // Re-read only the exact selection, never fall back to another active tab.
+      const tab = await api.tabs.get(message.tabId).catch(() => null);
+      if (
+        !tab ||
+        tab.id !== message.tabId ||
+        !tab.active ||
+        tab.incognito ||
+        tab.url !== message.tabUrl
+      )
+        return { ok: false, error: "Selected tab changed or is unavailable; share it again" };
       const next = controller.startShare({
         tabId: tab.id,
         url: tab.url,
@@ -445,7 +458,7 @@ api.tabs.onRemoved.addListener((tabId) => {
 });
 
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (sender.id !== api.runtime.id) return false;
+  if (sender.id !== api.runtime.id || sender.url !== api.runtime.getURL("popup.html")) return false;
   void handlePopupCommand(message).then((result) => {
     sendResponse(result);
   });

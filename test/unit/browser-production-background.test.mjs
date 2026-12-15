@@ -25,6 +25,7 @@ beforeEach(async () => {
     action: { setBadgeText: vi.fn(), setBadgeBackgroundColor: vi.fn() },
     runtime: {
       id: "fixture-extension",
+      getURL: (path) => "chrome-extension://fixture-extension/" + path,
       connectNative: () => ({
         onMessage: {
           addListener(fn) {
@@ -44,7 +45,7 @@ beforeEach(async () => {
     },
     tabs: {
       get: async () => tab,
-      query: async () => [tab],
+      query: vi.fn(async () => [tab]),
       update: vi.fn(async () => tab),
       captureVisibleTab: capture,
       onUpdated: { addListener() {} },
@@ -61,7 +62,14 @@ afterEach(() => {
 });
 
 function popup(message) {
-  return new Promise((resolve) => listener(message, { id: "fixture-extension" }, resolve));
+  const selection = message.type === "session.share" ? { tabId: tab.id, tabUrl: tab.url } : {};
+  return new Promise((resolve) =>
+    listener(
+      { ...selection, ...message },
+      { id: "fixture-extension", url: "chrome-extension://fixture-extension/popup.html" },
+      resolve,
+    ),
+  );
 }
 
 async function request(op, id, args = {}, grant = authority) {
@@ -71,6 +79,39 @@ async function request(op, id, args = {}, grant = authority) {
 }
 
 describe("production browser background privacy boundary", () => {
+  test("shares the exact popup-selected tab even if the worker has no current window", async () => {
+    chrome.tabs.query.mockResolvedValue([]);
+    expect(await popup({ type: "session.share", mode: "read" })).toMatchObject({
+      ok: true,
+      active: true,
+      session: { tabId: 7, origin },
+    });
+    expect(chrome.tabs.query).not.toHaveBeenCalled();
+  });
+
+  test("rejects missing, changed, inactive, or mismatched popup tab selections", async () => {
+    expect(await popup({ type: "session.share", tabId: undefined })).toMatchObject({ ok: false });
+    expect(await popup({ type: "session.share", tabId: 99 })).toMatchObject({ ok: false });
+    expect(await popup({ type: "session.share", tabUrl: origin + "/old" })).toMatchObject({
+      ok: false,
+    });
+    tab.active = false;
+    expect(await popup({ type: "session.share" })).toMatchObject({ ok: false });
+    expect((await popup({ type: "session.status" })).active).toBe(false);
+  });
+
+  test("ignores a sharing command from an extension sender other than the popup", () => {
+    const reply = vi.fn();
+    expect(
+      listener(
+        { type: "session.share", tabId: tab.id, tabUrl: tab.url },
+        { id: "fixture-extension", url: "chrome-extension://fixture-extension/other.html" },
+        reply,
+      ),
+    ).toBe(false);
+    expect(reply).not.toHaveBeenCalled();
+  });
+
   test("a denied first request cannot bind a locally shared session to another connection", async () => {
     await popup({ type: "session.share", mode: "read" });
     const other = { ...authority, connection_id: "other-connection" };
