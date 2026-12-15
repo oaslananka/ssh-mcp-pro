@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.25.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.24.0...ssh-mcp-pro-v1.25.0) (2026-12-15)
+
+
+### Features
+
+* **browser:** prepare consent-based sharing foundations ([#491](https://github.com/oaslananka/ssh-mcp-pro/issues/491)) ([8659228](https://github.com/oaslananka/ssh-mcp-pro/commit/865922818c028a808e746814cc76c6bf5416470c))
+* **browser:** ship consent-based browser control, native installer, and MV3 store packaging ([#498](https://github.com/oaslananka/ssh-mcp-pro/issues/498)) ([3ee1e17](https://github.com/oaslananka/ssh-mcp-pro/commit/3ee1e1769da973256100e2666f7ffe1bc825b03e))
+* **remote:** add post-login device selection and shared AI profiles ([#497](https://github.com/oaslananka/ssh-mcp-pro/issues/497)) ([eb5463f](https://github.com/oaslananka/ssh-mcp-pro/commit/eb5463feeae4fa4927dfe1507ab90445ab308700))
+* **remote:** default new AI connections to all devices with read-only access ([#494](https://github.com/oaslananka/ssh-mcp-pro/issues/494)) ([23c5013](https://github.com/oaslananka/ssh-mcp-pro/commit/23c5013bf21b29c74cfc0f9376f3f6bd39254a5a))
+
 ## [1.24.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.23.1...ssh-mcp-pro-v1.24.0) (2026-12-14)
 
 
