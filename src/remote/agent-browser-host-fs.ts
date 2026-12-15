@@ -2,6 +2,8 @@ import {
   closeSync,
   constants,
   fstatSync,
+  ftruncateSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readSync,
@@ -62,23 +64,75 @@ function literalFileFor(filePath: string): LiteralManagedFile {
   }
 }
 
-/** Race-free FD-based reader that rejects symlinks and oversized files. */
+/** Keep metadata inspection on the same closed filename set as openLiteral. */
+function statLiteral(file: LiteralManagedFile) {
+  switch (file) {
+    case "host.cmd":
+      return lstatSync("host.cmd");
+    case "host.sh":
+      return lstatSync("host.sh");
+    case "host-metadata.json":
+      return lstatSync("host-metadata.json");
+    case "io.github.oaslananka.ssh_mcp_pro.json":
+      return lstatSync("io.github.oaslananka.ssh_mcp_pro.json");
+    case "io.github.oaslananka.ssh_mcp_pro.chromium.json":
+      return lstatSync("io.github.oaslananka.ssh_mcp_pro.chromium.json");
+    case "io.github.oaslananka.ssh_mcp_pro.gecko.json":
+      return lstatSync("io.github.oaslananka.ssh_mcp_pro.gecko.json");
+  }
+}
+
+/** A redirected entry is present, not absent; callers must still validate it. */
+export function managedFileExists(filePath: string): boolean {
+  const literal = literalFileFor(filePath);
+  try {
+    withDirectory(path.dirname(filePath), () => statLiteral(literal));
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+function verifyManagedDescriptor(fd: number, literal: LiteralManagedFile): number {
+  const opened = fstatSync(fd);
+  const current = statLiteral(literal);
+  if (
+    !opened.isFile() ||
+    !current.isFile() ||
+    opened.nlink !== 1 ||
+    current.nlink !== 1 ||
+    opened.dev !== current.dev ||
+    opened.ino !== current.ino ||
+    opened.size > MAX_MANAGED_FILE_BYTES ||
+    (process.platform !== "win32" &&
+      (opened.uid !== process.getuid?.() || (opened.mode & 0o077) !== 0))
+  ) {
+    throw new Error("Managed host file must be private, regular, and unlinked");
+  }
+  return opened.size;
+}
+
+/** Bounded descriptor reader: reject redirected, shared, or oversized files. */
 export function readManagedText(filePath: string): string | undefined {
   const dir = path.dirname(filePath);
   const literal = literalFileFor(filePath);
   try {
     return withDirectory(dir, () => {
-      const fd = openLiteral(literal, constants.O_RDONLY | constants.O_NOFOLLOW);
+      const fd = openLiteral(
+        literal,
+        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+      );
       try {
-        const stat = fstatSync(fd);
-        if (!stat.isFile() || stat.size > MAX_MANAGED_FILE_BYTES) return undefined;
-        const buf = Buffer.alloc(stat.size);
+        verifyManagedDescriptor(fd, literal);
+        const buf = Buffer.alloc(MAX_MANAGED_FILE_BYTES + 1);
         let offset = 0;
-        while (offset < stat.size) {
-          const n = readSync(fd, buf, offset, stat.size - offset, offset);
+        while (offset < buf.length) {
+          const n = readSync(fd, buf, offset, buf.length - offset, offset);
           if (n === 0) break;
           offset += n;
         }
+        if (offset > MAX_MANAGED_FILE_BYTES) return undefined;
         return buf.subarray(0, offset).toString("utf8");
       } finally {
         closeSync(fd);
@@ -89,20 +143,21 @@ export function readManagedText(filePath: string): string | undefined {
   }
 }
 
-/** Race-free FD-based writer refusing symlinks at open time. */
+/** Validate the opened object before truncating or writing any data. */
 export function writeManagedText(filePath: string, content: string, mode: number): void {
   const dir = path.dirname(filePath);
   const literal = literalFileFor(filePath);
   withDirectory(dir, () => {
     const fd = openLiteral(
       literal,
-      constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW,
+      constants.O_WRONLY | constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK,
       mode,
     );
     try {
-      const stat = fstatSync(fd);
-      if (!stat.isFile()) throw new Error("Target is not a regular file");
+      verifyManagedDescriptor(fd, literal);
       const bytes = Buffer.from(content, "utf8");
+      if (bytes.length > MAX_MANAGED_FILE_BYTES) throw new Error("Managed host file too large");
+      ftruncateSync(fd, 0);
       let written = 0;
       while (written < bytes.length) {
         written += writeSync(fd, bytes, written, bytes.length - written);

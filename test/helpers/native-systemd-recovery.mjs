@@ -61,6 +61,16 @@ async function stopUnit(unit) {
   });
 }
 
+// systemd can remove the cgroup between a separate existence check and read.
+function isCgroupEmpty(procs) {
+  try {
+    return !readFileSync(procs, "utf8").trim();
+  } catch (error) {
+    if (error?.code === "ENOENT") return true;
+    throw error;
+  }
+}
+
 async function waitFor(check, message, timeout = 25000) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
@@ -158,10 +168,7 @@ function nativeFixture(root) {
     assert(started);
     systemctl("kill", "--kill-whom=main", "--signal=SIGKILL", unit);
     await unloaded();
-    await waitFor(
-      () => !existsSync(procs) || !readFileSync(procs, "utf8").trim(),
-      "Fixture cgroup not empty",
-    );
+    await waitFor(() => isCgroupEmpty(procs), "Fixture cgroup not empty");
   }
   async function stop() {
     if (started && !show().includes("LoadState=not-found")) {
@@ -263,10 +270,7 @@ function ownerFixture(root, definition) {
       assert(members.includes(pid) && members.length >= 2);
       systemctl("kill", "--kill-whom=main", "--signal=SIGKILL", unit);
       await waitStopped();
-      await waitFor(
-        () => !existsSync(procs) || !readFileSync(procs, "utf8").trim(),
-        "Owner fixture cgroup not empty",
-      );
+      await waitFor(() => isCgroupEmpty(procs), "Owner fixture cgroup not empty");
     },
     stop,
     awaitStopped() {

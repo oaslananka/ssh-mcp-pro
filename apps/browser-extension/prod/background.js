@@ -4,7 +4,6 @@ import {
   originMatchesAllowlist,
 } from "./session-core.js";
 import {
-  detectSensitivePageState,
   extractPageSnapshot,
   inspectOrClickElement,
   pressAllowedKeys,
@@ -20,6 +19,7 @@ const controller = new ExtensionSessionController();
 let nativePort = null;
 let agentConnected = false;
 let reconnectTimer = null;
+let reportedPaused = null;
 
 function browserLabel() {
   const ua = globalThis.navigator?.userAgent || "";
@@ -28,8 +28,14 @@ function browserLabel() {
   return "chrome";
 }
 
-function updateBadge() {
+function syncSharingState() {
   const state = controller.getState();
+  sendStatusToAgent(state);
+  renderBadge(state);
+  return state;
+}
+
+function renderBadge(state) {
   if (!api.action?.setBadgeText) return;
   if (state.pendingApproval) {
     api.action.setBadgeText({ text: "WAIT" });
@@ -52,17 +58,22 @@ function updateBadge() {
 }
 
 function postNative(message) {
-  if (!nativePort) return;
+  if (!nativePort) return false;
   try {
     nativePort.postMessage(message);
+    return true;
   } catch {
     agentConnected = false;
+    return false;
   }
 }
 
-function sendStatusToAgent() {
-  const state = controller.getState();
-  postNative({ type: "status", protocol: PROTOCOL, paused: !state.active || state.paused });
+function sendStatusToAgent(state) {
+  const paused = !state.active || state.paused;
+  if (!agentConnected || paused === reportedPaused) return;
+  if (postNative({ type: "status", protocol: PROTOCOL, paused })) {
+    reportedPaused = paused;
+  }
 }
 
 function scheduleReconnect() {
@@ -88,8 +99,9 @@ function connectNative() {
   nativePort.onDisconnect.addListener(() => {
     nativePort = null;
     agentConnected = false;
+    reportedPaused = null;
     controller.stop("Native host disconnected");
-    updateBadge();
+    syncSharingState();
     scheduleReconnect();
   });
   const state = controller.getState();
@@ -102,7 +114,7 @@ function connectNative() {
 }
 
 function execInTab(tabId, func, args = []) {
-  return api.scripting.executeScript({ target: { tabId }, func, args }).then(
+  return api.scripting.executeScript({ target: { tabId }, world: "ISOLATED", func, args }).then(
     (results) => results?.[0]?.result,
     () => undefined,
   );
@@ -112,45 +124,48 @@ function fail(message, code = "POLICY_DENIED") {
   return Object.assign(new Error(message), { code });
 }
 
-async function handleScreenshot(session, tab) {
-  const check = await execInTab(session.tabId, detectSensitivePageState, []);
-  if (check?.sensitiveVisible) {
-    throw fail("Screenshot blocked because a password or sensitive field is visible");
-  }
-  await api.tabs.update(session.tabId, { active: true });
-  const dataUrl = await api.tabs.captureVisibleTab(tab.windowId, { format: "png" });
-  const base64 = dataUrl.replace(/^data:image\/png;base64,/u, "");
-  if (base64.length > 700_000) throw fail("Screenshot exceeds safe transfer size");
-  return {
-    tab_id: session.tabId,
-    origin: session.origin,
-    title: tab.title || session.title,
-    image: { data: base64, mime_type: "image/png" },
-  };
+function handleScreenshot() {
+  // captureVisibleTab targets the active window tab, not a stable document ID.
+  // Never return a potentially unrelated tab or an unverified image.
+  throw fail(
+    "Browser screenshots are disabled until safe exact-tab capture is available",
+    "CAPABILITY_DENIED",
+  );
 }
 
-async function handleNavigate(args, authority, session) {
+async function handleNavigate(args, authority, session, revalidate) {
   const targetUrl = typeof args?.url === "string" ? args.url : "";
   const targetOrigin = canonicalOrigin(targetUrl);
   if (!targetOrigin || !originMatchesAllowlist(targetUrl, authority.allowed_origins)) {
     throw fail("Navigation target origin is not allowed by device policy");
   }
-  if (targetOrigin !== session.origin) {
-    const decision = await controller.requestApproval({
+  const changesOrigin = targetOrigin !== session.origin;
+  if (changesOrigin) {
+    const pending = controller.requestApproval({
       op: "tab.navigate",
-      summary: `Navigate shared tab to ${targetOrigin}`,
+      summary:
+        "Navigate shared tab to " + targetOrigin + " (sharing ends; share the new site locally)",
       origin: targetOrigin,
     });
-    updateBadge();
+    syncSharingState();
+    const decision = await pending;
+    syncSharingState();
     if (!decision.approved) throw fail(decision.reason || "Navigation denied locally");
-    session.origin = targetOrigin;
   }
-  controller.rotateDocumentToken();
+  await revalidate();
+  if (changesOrigin) {
+    // Approval permits navigation, not ongoing access to a different origin.
+    // Stop before dispatch so a rejected update cannot corrupt the sharing grant.
+    controller.stop("Cross-origin navigation approved; share the new site locally");
+    syncSharingState();
+  } else {
+    controller.rotateDocumentToken();
+  }
   await api.tabs.update(session.tabId, { url: targetUrl });
   return { tab_id: session.tabId, url: targetUrl, origin: targetOrigin };
 }
 
-async function handleClick(args, session) {
+async function handleClick(args, session, revalidate) {
   const ref = typeof args?.ref === "string" ? args.ref : "";
   const probe = await execInTab(session.tabId, inspectOrClickElement, [
     ref,
@@ -158,19 +173,29 @@ async function handleClick(args, session) {
     false,
   ]);
   if (!probe?.ok) throw fail(probe?.message || "Click denied", probe?.code);
-  if (!probe.requiresConfirmation) return probe;
-  updateBadge();
-  const decision = await controller.requestApproval({
-    op: "page.click",
-    summary: probe.summary,
-    origin: session.origin,
-  });
-  updateBadge();
-  if (!decision.approved) throw fail(decision.reason || "Consequential click denied locally");
+  await revalidate();
+  if (typeof probe.fingerprint !== "string" || !probe.fingerprint)
+    throw fail("Missing click target proof");
+  let approved = false;
+  if (probe.requiresConfirmation) {
+    const pending = controller.requestApproval({
+      op: "page.click",
+      summary: probe.summary,
+      origin: session.origin,
+    });
+    syncSharingState();
+    const decision = await pending;
+    syncSharingState();
+    if (!decision.approved) throw fail(decision.reason || "Consequential click denied locally");
+    approved = true;
+    await revalidate();
+  }
   const clicked = await execInTab(session.tabId, inspectOrClickElement, [
     ref,
     session.documentToken,
     true,
+    probe.fingerprint,
+    approved,
   ]);
   if (!clicked?.ok) throw fail(clicked?.message || "Click failed after approval", clicked?.code);
   return clicked;
@@ -210,9 +235,16 @@ const OP_HANDLERS = new Map([
     (_args, _authority, session) =>
       execInTab(session.tabId, extractPageSnapshot, [session.documentToken, 16_000, 64]),
   ],
-  ["tab.screenshot", (_args, _authority, session, tab) => handleScreenshot(session, tab)],
-  ["tab.navigate", (args, authority, session) => handleNavigate(args, authority, session)],
-  ["page.click", (args, _authority, session) => handleClick(args, session)],
+  ["tab.screenshot", handleScreenshot],
+  [
+    "tab.navigate",
+    (args, authority, session, _tab, revalidate) =>
+      handleNavigate(args, authority, session, revalidate),
+  ],
+  [
+    "page.click",
+    (args, _authority, session, _tab, revalidate) => handleClick(args, session, revalidate),
+  ],
   [
     "page.type",
     (args, _authority, session) =>
@@ -229,7 +261,7 @@ const OP_HANDLERS = new Map([
       runScriptCheck(
         session.tabId,
         pressAllowedKeys,
-        [session.documentToken, args?.keys ?? []],
+        [session.documentToken, [args?.key]],
         "Key input denied",
       ),
   ],
@@ -246,12 +278,25 @@ const OP_HANDLERS = new Map([
 ]);
 
 async function handleBridgeRequest(message) {
+  const port = nativePort;
   try {
     const state = controller.getState();
     const tab = state.session ? await api.tabs.get(state.session.tabId).catch(() => null) : null;
-    const requestedTabId = typeof message.args?.tab_id === "number" ? message.args.tab_id : undefined;
+    const current = controller.getState();
+    if (
+      !state.session ||
+      !current.session ||
+      current.paused ||
+      nativePort !== port ||
+      current.session.documentToken !== state.session.documentToken
+    ) {
+      throw fail("Sharing changed before the browser request could start");
+    }
+    if (!tab || tab.incognito) throw fail("Shared tab is unavailable or private");
+    const requestedTabId =
+      typeof message.args?.tab_id === "number" ? message.args.tab_id : undefined;
     const auth = controller.authorize(message.op, message.authority, requestedTabId, tab?.url);
-    if (!auth.ok || !tab) {
+    if (!auth.ok) {
       postNative({
         type: "response",
         protocol: PROTOCOL,
@@ -263,9 +308,54 @@ async function handleBridgeRequest(message) {
     }
     const handler = OP_HANDLERS.get(message.op);
     if (!handler) throw fail("Unsupported browser operation");
-    const result = await handler(message.args || {}, message.authority, auth.session, tab);
-    postNative({ type: "response", protocol: PROTOCOL, id: message.id, ok: true, result });
+    const documentToken = auth.session.documentToken;
+    const sharedOrigin = auth.session.origin;
+    const sharedTab = auth.session.tabId;
+    const revalidate = async () => {
+      const liveTab = await api.tabs.get(sharedTab).catch(() => null);
+      const live = controller.getState();
+      if (
+        !liveTab ||
+        liveTab.incognito ||
+        !live.session ||
+        live.paused ||
+        live.session.tabId !== sharedTab ||
+        live.session.documentToken !== documentToken ||
+        canonicalOrigin(liveTab.url) !== sharedOrigin ||
+        nativePort !== port
+      ) {
+        throw fail("Sharing changed before the browser operation could continue");
+      }
+      const check = controller.authorize(message.op, message.authority, sharedTab, liveTab.url);
+      if (!check.ok) throw fail(check.message, check.code);
+    };
+    const result = await handler(
+      message.args || {},
+      message.authority,
+      auth.session,
+      tab,
+      revalidate,
+    );
+    if (message.op === "page.read" || message.op === "tabs.list") {
+      const liveTab = await api.tabs.get(auth.session.tabId).catch(() => null);
+      const liveState = controller.getState();
+      if (
+        !liveTab ||
+        liveTab.incognito ||
+        !liveState.session ||
+        liveState.paused ||
+        liveState.session.documentToken !== documentToken ||
+        nativePort !== port ||
+        canonicalOrigin(liveTab.url) !== sharedOrigin ||
+        (message.op === "page.read" && (!result || result.origin !== sharedOrigin))
+      ) {
+        throw fail("Sharing changed before the browser result could be returned");
+      }
+    }
+    if (nativePort === port)
+      postNative({ type: "response", protocol: PROTOCOL, id: message.id, ok: true, result });
   } catch (error) {
+    if (nativePort !== port) return;
     postNative({
       type: "response",
       protocol: PROTOCOL,
@@ -277,7 +367,7 @@ async function handleBridgeRequest(message) {
       },
     });
   } finally {
-    updateBadge();
+    syncSharingState();
   }
 }
 
@@ -285,13 +375,14 @@ async function handleNativeMessage(message) {
   if (!message || typeof message !== "object") return;
   if (message.type === "bridge.ready") {
     agentConnected = message.available === true;
-    sendStatusToAgent();
+    if (!agentConnected) controller.stop("Agent bridge unavailable");
+    reportedPaused = null;
+    syncSharingState();
     return;
   }
   if (message.type === "bridge.revoke") {
     controller.stop("Revoked by agent");
-    updateBadge();
-    sendStatusToAgent();
+    syncSharingState();
     return;
   }
   if (message.type === "request" && typeof message.id === "string") {
@@ -309,21 +400,34 @@ async function handlePopupCommand(message) {
   try {
     if (message?.type === "session.status") {
       if (!nativePort) connectNative();
-      return { ok: true, agentConnected, ...controller.getState() };
+      return { ok: true, agentConnected, ...syncSharingState() };
     }
     if (message?.type === "session.share") {
-      const tabs = await api.tabs.query({ active: true, currentWindow: true });
-      const tab = tabs?.[0];
-      if (!tab || typeof tab.id !== "number") return { ok: false, error: "No active tab to share" };
+      if (!agentConnected) return { ok: false, error: "Connect SSH MCP Pro first" };
+      if (
+        !Number.isInteger(message.tabId) ||
+        message.tabId < 0 ||
+        typeof message.tabUrl !== "string"
+      )
+        return { ok: false, error: "No eligible active tab to share" };
+      // The popup has a current window; the background worker may not.
+      // Re-read only the exact selection, never fall back to another active tab.
+      const tab = await api.tabs.get(message.tabId).catch(() => null);
+      if (
+        !tab ||
+        tab.id !== message.tabId ||
+        !tab.active ||
+        tab.incognito ||
+        tab.url !== message.tabUrl
+      )
+        return { ok: false, error: "Selected tab changed or is unavailable; share it again" };
       const next = controller.startShare({
         tabId: tab.id,
         url: tab.url,
         title: tab.title,
         mode: message.mode,
-        durationMs: message.durationMs,
       });
-      updateBadge();
-      sendStatusToAgent();
+      syncSharingState();
       return { ok: true, agentConnected, ...next };
     }
     if (
@@ -332,13 +436,12 @@ async function handlePopupCommand(message) {
       message?.type === "session.stop"
     ) {
       const next = applySessionToggle(message.type);
-      updateBadge();
-      sendStatusToAgent();
+      syncSharingState();
       return { ok: true, agentConnected, ...next };
     }
     if (message?.type === "approval.decide") {
       const handled = controller.decideApproval(message.id, Boolean(message.approved));
-      updateBadge();
+      syncSharingState();
       return { ok: handled, agentConnected, ...controller.getState() };
     }
     return { ok: false, error: "Unknown popup command" };
@@ -349,22 +452,22 @@ async function handlePopupCommand(message) {
 
 api.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.url || changeInfo.status === "loading") {
-    if (controller.handleTabUpdated(tabId, changeInfo.url ?? tab?.url, changeInfo.title ?? tab?.title)) {
-      updateBadge();
-      sendStatusToAgent();
+    if (
+      controller.handleTabUpdated(tabId, changeInfo.url ?? tab?.url, changeInfo.title ?? tab?.title)
+    ) {
+      syncSharingState();
     }
   }
 });
 
 api.tabs.onRemoved.addListener((tabId) => {
   if (controller.handleTabRemoved(tabId)) {
-    updateBadge();
-    sendStatusToAgent();
+    syncSharingState();
   }
 });
 
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (sender.id !== api.runtime.id) return false;
+  if (sender.id !== api.runtime.id || sender.url !== api.runtime.getURL("popup.html")) return false;
   void handlePopupCommand(message).then((result) => {
     sendResponse(result);
   });
@@ -372,4 +475,4 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 connectNative();
-updateBadge();
+syncSharingState();

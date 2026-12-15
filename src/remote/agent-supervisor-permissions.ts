@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { lstatSync, realpathSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 
 type PrivatePath = { path: string; kind: "file" | "directory" };
 
@@ -77,7 +77,7 @@ function assertWindowsAcl(paths: string[], ancestorOf?: string): void {
   }
 }
 
-function validateLocalPath({ path, kind }: PrivatePath): string {
+function validateLocalPath({ path, kind }: PrivatePath, ancestorMessage?: string): string {
   const absolute = resolve(path);
   const entry = lstatSync(absolute);
   if (kind === "file" ? !entry.isFile() || entry.nlink !== 1 : !entry.isDirectory())
@@ -88,11 +88,19 @@ function validateLocalPath({ path, kind }: PrivatePath): string {
       ? actual.toLowerCase() === absolute.toLowerCase()
       : actual === absolute;
   if (!canonical) throw new Error("Redirected supervisor path");
-  if (
-    process.platform !== "win32" &&
-    (entry.uid !== process.getuid?.() || (entry.mode & 0o077) !== 0)
-  )
-    throw new Error("Supervisor path must be private to the device user");
+  if (process.platform !== "win32") {
+    if (ancestorMessage) {
+      const uid = process.getuid?.();
+      if (
+        uid === undefined ||
+        (entry.uid !== 0 && entry.uid !== uid) ||
+        ((entry.mode & 0o022) !== 0 && (entry.mode & 0o1000) === 0)
+      )
+        throw new Error(ancestorMessage);
+    } else if (entry.uid !== process.getuid?.() || (entry.mode & 0o077) !== 0) {
+      throw new Error("Supervisor path must be private to the device user");
+    }
+  }
   return absolute;
 }
 
@@ -103,7 +111,41 @@ export function assertPrivateSupervisorPaths(
   paths: PrivatePath[],
   windowsAncestorOf?: string,
 ): void {
-  const validated = paths.map(validateLocalPath);
+  const validated = paths.map((entry) => validateLocalPath(entry));
   if (process.platform === "win32" && validated.length > 0)
     assertWindowsAcl(validated, windowsAncestorOf);
+}
+
+/** A missing leaf is optional; a redirected, inaccessible or unsafe existing entry is not. */
+export function assertExistingPrivateSupervisorDirectory(directory: string): boolean {
+  let validated: string;
+  try {
+    validated = validateLocalPath({ path: directory, kind: "directory" });
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "code" in error &&
+      "syscall" in error &&
+      error.code === "ENOENT" &&
+      error.syscall === "lstat"
+    )
+      return false;
+    throw error;
+  }
+  if (process.platform === "win32") assertWindowsAcl([validated], validated);
+  return true;
+}
+
+/** Root/current-user owned sticky ancestors are permitted (for example /tmp). */
+export function assertTrustedPosixAncestry(directory: string, message: string): void {
+  if (process.platform === "win32") return;
+  const uid = process.getuid?.();
+  if (uid === undefined) throw new Error(message);
+  let parent = dirname(resolve(directory));
+  for (;;) {
+    validateLocalPath({ path: parent, kind: "directory" }, message);
+    const next = dirname(parent);
+    if (next === parent) break;
+    parent = next;
+  }
 }

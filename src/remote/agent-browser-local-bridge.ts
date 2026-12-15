@@ -1,3 +1,4 @@
+import { installedChromiumExtensionIds } from "./agent-browser-host-identity.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import {
   chmodSync,
@@ -13,7 +14,10 @@ import {
 } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { dirname, join, resolve } from "node:path";
-import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
+import {
+  assertPrivateSupervisorPaths,
+  assertTrustedPosixAncestry,
+} from "./agent-supervisor-permissions.js";
 import {
   BROWSER_CHROMIUM_DEV_EXTENSION_ID,
   BROWSER_FIREFOX_EXTENSION_ID,
@@ -38,29 +42,6 @@ interface BridgeMetadata {
   token: string;
 }
 
-// The private directory itself is not sufficient if another account can
-// rename one of its ancestors. Root/current-user owned sticky directories
-// (e.g. /tmp) protect the trusted child entry and remain supported.
-function assertTrustedPosixAncestry(directory: string): void {
-  if (process.platform === "win32") return;
-  const uid = process.getuid?.();
-  if (uid === undefined) throw new Error("Untrusted browser bridge directory ancestry");
-  let parent = dirname(directory);
-  for (;;) {
-    const stat = lstatSync(parent);
-    if (
-      !stat.isDirectory() ||
-      (stat.uid !== 0 && stat.uid !== uid) ||
-      ((stat.mode & 0o022) !== 0 && (stat.mode & 0o1000) === 0)
-    ) {
-      throw new Error("Untrusted browser bridge directory ancestry");
-    }
-    const next = dirname(parent);
-    if (next === parent) break;
-    parent = next;
-  }
-}
-
 function privateConfigDirectory(configFile: string): string {
   const absolute = resolve(configFile);
   const directory = dirname(absolute);
@@ -72,7 +53,7 @@ function privateConfigDirectory(configFile: string): string {
     directory,
   );
   const canonical = realpathSync.native(directory);
-  assertTrustedPosixAncestry(canonical);
+  assertTrustedPosixAncestry(canonical, "Untrusted browser bridge directory ancestry");
   return canonical;
 }
 
@@ -273,6 +254,10 @@ export async function startBrowserLocalBridge(
   requireAvailableBridgeSlot(manifestPath);
   let active = true;
   const dispatcher = options.enableDispatch ? new BrowserBridgeDispatcher() : undefined;
+  const allowedExtensionIds = [
+    ...installedChromiumExtensionIds(),
+    ...(options.allowedExtensionIds ?? []),
+  ];
   const sockets = new Set<Socket>();
   const server: Server = createServer((socket) => {
     if (sockets.size >= 4 || !active) {
@@ -281,7 +266,7 @@ export async function startBrowserLocalBridge(
     }
     sockets.add(socket);
     socket.once("close", () => sockets.delete(socket));
-    handleBrowserSocket(socket, token, () => active, dispatcher, options.allowedExtensionIds);
+    handleBrowserSocket(socket, token, () => active, dispatcher, allowedExtensionIds);
   });
   // A server error after listen must revoke the bridge instead of crashing
   // the general-purpose device agent.

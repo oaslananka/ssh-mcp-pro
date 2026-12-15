@@ -1,4 +1,4 @@
-﻿import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -75,7 +75,7 @@ describe("device browser policy independence", () => {
 });
 
 describe("extension session controller security invariants", () => {
-  test("enforces local share, exact origin, document navigation invalidation, expiry, pause, and consequential approvals", async () => {
+  test("enforces local share, exact origin, document navigation invalidation, pause, and consequential approvals", async () => {
     let now = 1_000_000;
     const ctrl = new ExtensionSessionController(() => now);
     const authority = {
@@ -95,7 +95,6 @@ describe("extension session controller security invariants", () => {
       url: "https://docs.example.com/a",
       title: "Docs",
       mode: "read",
-      durationMs: 300_000,
     });
     expect(shared.active).toBe(true);
     const initialToken = shared.session?.documentToken;
@@ -140,7 +139,6 @@ describe("extension session controller security invariants", () => {
       url: "https://docs.example.com/form",
       title: "Form",
       mode: "control",
-      durationMs: 120_000,
     });
     const pendingPromise = ctrl.requestApproval({
       op: "page.click",
@@ -157,18 +155,35 @@ describe("extension session controller security invariants", () => {
     ctrl.handleTabUpdated(7, "https://evil.example.net/phish", "Other");
     expect(ctrl.getState().active).toBe(false);
 
-    // TTL expiry automatically terminates sharing.
+    // Idle sharing persists until explicitly stopped or revoked.
     ctrl.startShare({
       tabId: 7,
       url: "https://docs.example.com/a",
       title: "Docs",
       mode: "read",
-      durationMs: 60_000,
     });
-    now += 61_000;
+    now += 24 * 60 * 60 * 1000;
+    expect(ctrl.authorize("page.read", authority, 7, "https://docs.example.com/a").ok).toBe(true);
+    ctrl.stop();
     expect(ctrl.authorize("page.read", authority, 7, "https://docs.example.com/a").ok).toBe(false);
   });
 
+  test("rejects a late approval even when the browser timer has not fired", async () => {
+    let now = 1_000;
+    const controller = new ExtensionSessionController(() => now);
+    controller.startShare({ tabId: 7, url: "https://docs.example.com", mode: "control" });
+    const pending = controller.requestApproval({
+      op: "page.click",
+      summary: "Click fixture",
+      origin: "https://docs.example.com",
+      timeoutMs: 1000,
+    });
+    const id = controller.getState().pendingApproval?.id;
+    now += 1001;
+    expect(controller.decideApproval(id!, true)).toBe(false);
+    expect(await pending).toMatchObject({ approved: false });
+    expect(controller.getState().pendingApproval).toBeNull();
+  });
   test("BrowserControlSession rejects stale document element refs", () => {
     const session = new BrowserControlSession(() => 1000);
     const doc = {
@@ -283,65 +298,109 @@ describe("control-plane browser authority fail-closed dispatch", () => {
 });
 
 describe("native host installer lifecycle and conflict safety", () => {
-  test("installs idempotently, upgrades, detects conflicts, and uninstalls cleanly", () => {
-    const dir = makeTempDir("ssh-mcp-browser-inst-");
-    const hostScript = join(dir, "browser-native-bin.js");
-    writeFileSync(hostScript, "// host\n", "utf8");
-    const regMap = new Map<string, string>();
-    const registry: BrowserRegistryAdapter = {
-      readDefault: (key) => regMap.get(key),
-      writeDefault: (key, value) => {
-        regMap.set(key, value);
-      },
-      deleteKey: (key) => {
-        regMap.delete(key);
-      },
-    };
-    const platform = process.platform === "win32" ? "win32" : "linux";
-    const env = {
-      platform: platform as "win32" | "linux",
-      homeDir: dir,
-      localAppData: dir,
-      nodeExecutable: process.execPath,
-      hostScript,
-      packageVersion: "1.25.0",
-      registry,
-    };
+  test.skipIf(process.platform === "win32")(
+    "preserves a separately registered Chrome for Testing host during other removals",
+    () => {
+      const dir = makeTempDir("ssh-mcp-cft-");
+      const env = {
+        platform: "linux" as const,
+        homeDir: dir,
+        nodeExecutable: process.execPath,
+        hostScript: join(dir, "browser-native-bin.js"),
+        packageVersion: "1.25.0",
+      };
+      const id = "abcdefghijklmnopabcdefghijklmnop";
+      installBrowserHost(env, { browser: "chrome-for-testing,firefox", extensionIds: [id] });
+      expect(uninstallBrowserHost(env, "firefox").skippedConflicts).toEqual([]);
+      expect(inspectBrowserHostStatus(env, "chrome-for-testing")[0]?.healthy).toBe(true);
+      expect(() =>
+        installBrowserHost(env, { browser: "chrome", extensionIds: ["a".repeat(32)] }),
+      ).toThrow("Select every installed Chromium browser");
+      const launcher = inspectBrowserHostStatus(env, "chrome-for-testing")[0]!.launcher;
+      expect(uninstallBrowserHost(env, "chrome-for-testing").removed).toEqual([
+        "chrome-for-testing",
+      ]);
+      expect(() => readFileSync(launcher, "utf8")).toThrow();
+    },
+  );
+  test(
+    "installs idempotently, upgrades, detects conflicts, and uninstalls cleanly",
+    () => {
+      const dir = makeTempDir("ssh-mcp-browser-inst-");
+      const hostScript = join(dir, "browser-native-bin.js");
+      writeFileSync(hostScript, "// host\n", "utf8");
+      const regMap = new Map<string, string>();
+      const registry: BrowserRegistryAdapter = {
+        readDefault: (key) => regMap.get(key),
+        writeDefault: (key, value) => {
+          regMap.set(key, value);
+        },
+        deleteKey: (key) => {
+          regMap.delete(key);
+        },
+      };
+      const platform = process.platform === "win32" ? "win32" : "linux";
+      const env = {
+        platform: platform as "win32" | "linux",
+        homeDir: dir,
+        localAppData: dir,
+        nodeExecutable: process.execPath,
+        hostScript,
+        packageVersion: "1.25.0",
+        registry,
+      };
 
-    const first = installBrowserHost(env, { browser: "chrome,edge,firefox" });
-    expect(first.targets.every((t) => t.action === "installed")).toBe(true);
+      const storeId = "abcdefghijklmnopabcdefghijklmnop";
+      const first = installBrowserHost(env, {
+        browser: "chrome,edge,firefox",
+        extensionIds: [storeId],
+      });
+      expect(first.targets.every((t) => t.action === "installed")).toBe(true);
 
-    const repeat = installBrowserHost(env, { browser: "chrome,edge,firefox" });
-    expect(repeat.targets.every((t) => t.action === "unchanged")).toBe(true);
+      const repeat = installBrowserHost(env, { browser: "chrome,edge,firefox" });
+      expect(repeat.targets.every((t) => t.action === "unchanged")).toBe(true);
 
-    const statusOk = inspectBrowserHostStatus(env, "chrome,edge,firefox");
-    expect(statusOk.every((s) => s.healthy && s.installedVersion === "1.25.0")).toBe(true);
+      const statusOk = inspectBrowserHostStatus(env, "chrome,edge,firefox");
+      const chromeFile = statusOk.find((s) => s.browser === "chrome")!.manifestFile;
+      expect(JSON.parse(readFileSync(chromeFile, "utf8")).allowed_origins).toEqual([
+        "chrome-extension://" + storeId + "/",
+      ]);
+      expect(statusOk.every((s) => s.healthy && s.installedVersion === "1.25.0")).toBe(true);
 
-    // Upgrade to 1.26.0 detects mismatch in status and upgrades cleanly.
-    const envUpgrade = { ...env, packageVersion: "1.26.0" };
-    expect(inspectBrowserHostStatus(envUpgrade, "chrome")[0]?.issues).toContain(
-      "version_mismatch:1.25.0->1.26.0",
-    );
-    const upgraded = installBrowserHost(envUpgrade, { browser: "chrome,edge,firefox" });
-    expect(upgraded.targets.every((t) => t.action === "upgraded")).toBe(true);
+      // Upgrade to 1.26.0 detects mismatch in status and upgrades cleanly.
+      const envUpgrade = { ...env, packageVersion: "1.26.0" };
+      expect(inspectBrowserHostStatus(envUpgrade, "chrome")[0]?.issues).toContain(
+        "version_mismatch:1.25.0->1.26.0",
+      );
+      const upgraded = installBrowserHost(envUpgrade, { browser: "chrome,edge,firefox" });
+      expect(upgraded.targets.every((t) => t.action === "upgraded")).toBe(true);
 
-    // Foreign conflict is refused rather than overwritten.
-    if (platform === "win32") {
-      const chromeKey = statusOk.find((s) => s.browser === "chrome")?.registryKey!;
-      regMap.set(chromeKey, join(dir, "other-vendor.json"));
-    } else {
-      const chromeManifest = statusOk.find((s) => s.browser === "chrome")?.manifestFile!;
-      writeFileSync(chromeManifest, JSON.stringify({ name: "foreign", path: "/other" }), "utf8");
-    }
-    expect(() => installBrowserHost(envUpgrade, { browser: "chrome" })).toThrow(
-      "Conflicting native host registration",
-    );
+      expect(JSON.parse(readFileSync(chromeFile, "utf8")).allowed_origins).toEqual([
+        "chrome-extension://" + storeId + "/",
+      ]);
+      // Foreign conflict is refused rather than overwritten.
+      if (platform === "win32") {
+        const chromeKey = statusOk.find((s) => s.browser === "chrome")?.registryKey!;
+        regMap.set(chromeKey, join(dir, "other-vendor.json"));
+      } else {
+        const chromeManifest = statusOk.find((s) => s.browser === "chrome")?.manifestFile!;
+        writeFileSync(chromeManifest, JSON.stringify({ name: "foreign", path: "/other" }), "utf8");
+      }
+      expect(() => installBrowserHost(envUpgrade, { browser: "chrome" })).toThrow(
+        "Conflicting native host registration",
+      );
 
-    // Uninstall removes owned Edge/Firefox entries and skips foreign Chrome entry.
-    const uninstalled = uninstallBrowserHost(envUpgrade, "chrome,edge,firefox");
-    expect(uninstalled.removed).toEqual(["edge", "firefox"]);
-    expect(uninstalled.skippedConflicts).toEqual(["chrome"]);
-  }, 15_000);
+      // Uninstall removes owned Edge/Firefox entries and skips foreign Chrome entry.
+      const launcher = statusOk[0]!.launcher;
+      const originalLauncher = readFileSync(launcher, "utf8");
+      const uninstalled = uninstallBrowserHost(envUpgrade, "chrome,edge,firefox");
+      expect(uninstalled.removed).toEqual(["edge", "firefox"]);
+      expect(uninstalled.skippedConflicts).toEqual(["chrome"]);
+      expect(readFileSync(launcher, "utf8")).toBe(originalLauncher);
+      expect(inspectBrowserHostStatus(envUpgrade, "chrome")[0]?.installedVersion).toBe("1.26.0");
+    },
+    process.platform === "win32" ? 60_000 : 15_000,
+  );
 });
 
 describe("production extension deterministic packaging", () => {
@@ -359,9 +418,35 @@ describe("production extension deterministic packaging", () => {
       "tabs",
       "nativeMessaging",
     ]);
+    for (const target of ["chromium", "firefox"]) {
+      const targetDir = join(out1, target);
+      const manifest = JSON.parse(readFileSync(join(targetDir, "manifest.json"), "utf8"));
+      expect(manifest.icons).toEqual({
+        16: "icons/icon-16.png",
+        32: "icons/icon-32.png",
+        48: "icons/icon-48.png",
+        96: "icons/icon-96.png",
+        128: "icons/icon-128.png",
+      });
+      expect(manifest.action.default_icon).toEqual({
+        16: "icons/icon-16.png",
+        32: "icons/icon-32.png",
+      });
+      for (const size of [16, 32, 48, 96, 128]) {
+        const icon = readFileSync(join(targetDir, "icons", `icon-${size}.png`));
+        expect(icon.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+        expect(icon.readUInt32BE(16)).toBe(size);
+        expect(icon.readUInt32BE(20)).toBe(size);
+      }
+    }
     const ffManifest = JSON.parse(readFileSync(join(out1, "firefox", "manifest.json"), "utf8"));
+    expect(ffManifest.browser_specific_settings.gecko.strict_min_version).toBe("140.0");
     expect(ffManifest.browser_specific_settings.gecko.data_collection_permissions.required).toEqual(
-      ["none"],
+      ["browsingActivity", "websiteContent", "websiteActivity"],
     );
+    expect(ffManifest.incognito).toBe("not_allowed");
+    expect(
+      JSON.parse(readFileSync(join(out1, "chromium", "manifest.json"), "utf8")).incognito,
+    ).toBe("not_allowed");
   });
 });

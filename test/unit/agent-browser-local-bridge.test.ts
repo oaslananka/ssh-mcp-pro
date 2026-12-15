@@ -17,7 +17,16 @@ import { prepareAgentEnrollmentKey } from "../../src/remote/agent-enrollment-sto
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readable } from "node:stream";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import {
+  installBrowserHost,
+  uninstallBrowserHost,
+  inspectBrowserHostStatus,
+} from "../../src/remote/agent-browser-installer.js";
+import {
+  installedChromiumExtensionIds,
+  managedHostDirectory,
+} from "../../src/remote/agent-browser-host-identity.js";
 import {
   BROWSER_CHROMIUM_DEV_EXTENSION_ID,
   BROWSER_FIREFOX_EXTENSION_ID,
@@ -62,6 +71,56 @@ function config(): string {
   return file;
 }
 
+function installerFixture(file: string, home: string) {
+  const platform = process.platform === "win32" ? "win32" : "linux";
+  const registrations = new Map<string, string>();
+  return {
+    platform,
+    registrations,
+    env: {
+      platform: platform as "win32" | "linux",
+      homeDir: home,
+      localAppData: home,
+      nodeExecutable: process.execPath,
+      hostScript: file,
+      packageVersion: "1.25.0",
+      registry: {
+        readDefault: (key: string) => registrations.get(key),
+        writeDefault: (key: string, value: string) => {
+          registrations.set(key, value);
+        },
+        deleteKey: (key: string) => {
+          registrations.delete(key);
+        },
+      },
+    },
+  };
+}
+
+function grantUnsafeAncestorAccess(parent: string): void {
+  if (process.platform !== "win32") {
+    chmodSync(parent, 0o777);
+    return;
+  }
+  const script = [
+    "$ErrorActionPreference='Stop'",
+    "$p=$env:SSH_MCP_TEST_PARENT",
+    "$acl=[IO.Directory]::GetAccessControl($p)",
+    "$sid=[Security.Principal.SecurityIdentifier]::new('S-1-1-0')",
+    "$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'DeleteSubdirectoriesAndFiles','None','None','Allow'))",
+    "[IO.Directory]::SetAccessControl($p,$acl)",
+  ].join("\n");
+  execFileSync(
+    join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+    ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
+    {
+      env: { ...process.env, SSH_MCP_TEST_PARENT: parent },
+      timeout: 20_000,
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+}
+
 afterEach(async () => {
   await Promise.all(bridges.splice(0).map((bridge) => bridge.close()));
   for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -80,6 +139,14 @@ describe("actual local agent and native-host transport", TIMEOUT, () => {
     expect(validatedNativeCaller([firefoxManifest, BROWSER_FIREFOX_EXTENSION_ID])).toBe(
       BROWSER_FIREFOX_EXTENSION_ID,
     );
+    if (process.platform === "win32") {
+      expect(
+        validatedNativeCaller([
+          join(tmpdir(), BROWSER_NATIVE_HOST_NAME + ".gecko.json"),
+          BROWSER_FIREFOX_EXTENSION_ID,
+        ]),
+      ).toBe(BROWSER_FIREFOX_EXTENSION_ID);
+    }
     for (const args of [
       [],
       [caller + "extra"],
@@ -144,6 +211,125 @@ describe("actual local agent and native-host transport", TIMEOUT, () => {
     await expect(runBrowserNativeHost([caller], file, Readable.from([]))).rejects.toThrow();
   });
 
+  test("uses the same installed store identity for real host IPC and agent authorization", async () => {
+    const file = config();
+    const dir = join(file, "..");
+    const platform = process.platform === "win32" ? "win32" : "linux";
+    const storeId = "abcdefghijklmnopabcdefghijklmnop";
+    const unknownId = "ponmlkjihgfedcbaponmlkjihgfedcba";
+    const origin = "chrome-extension://" + storeId + "/";
+    const { env } = installerFixture(file, dir);
+    vi.stubEnv(platform === "win32" ? "LOCALAPPDATA" : "HOME", dir);
+    vi.stubEnv("SSH_MCP_BROWSER_EXTENSION_ID", undefined);
+    try {
+      installBrowserHost(env, { browser: "chrome,edge,firefox", extensionIds: [storeId] });
+      expect(installedChromiumExtensionIds()).toEqual([storeId]);
+      expect(validatedNativeCaller([origin])).toBe(origin);
+      expect(validatedNativeCaller(["chrome-extension://" + unknownId + "/"])).toBeUndefined();
+      const bridge = await startBrowserLocalBridge(file);
+      bridges.push(bridge);
+      const frames: Buffer[] = [];
+      await runBrowserNativeHost(
+        [origin],
+        file,
+        Readable.from([encodeNativeMessage({ type: "status", paused: true })]),
+        (frame) => frames.push(frame),
+      );
+      const messages = [];
+      for await (const message of decodeNativeMessages(Readable.from(frames)))
+        messages.push(message);
+      expect(messages).toEqual([
+        { type: "bridge.ready", protocol: 1, available: false },
+        { type: "bridge.status", protocol: 1, available: false, paused: true },
+      ]);
+      await bridge.close();
+      expect(() =>
+        installBrowserHost(env, { browser: "chrome", extensionIds: [unknownId] }),
+      ).toThrow("Select every installed Chromium browser");
+      uninstallBrowserHost(env, "chrome");
+      expect(inspectBrowserHostStatus(env, "edge")[0]?.healthy).toBe(true);
+      expect(installedChromiumExtensionIds()).toEqual([storeId]);
+      uninstallBrowserHost(env, "edge");
+      expect(inspectBrowserHostStatus(env, "firefox")[0]?.healthy).toBe(true);
+      expect(installedChromiumExtensionIds()).toEqual([]);
+      expect(validatedNativeCaller([origin])).toBeUndefined();
+      // Malformed identity must not expand the allowlist.
+      writeFileSync(
+        join(managedHostDirectory(platform, dir, dir), "host-metadata.json"),
+        JSON.stringify({ version: "1.25.0", chromiumExtensionIds: [storeId, "*"] }),
+        { mode: 0o600 },
+      );
+      expect(installedChromiumExtensionIds()).toEqual([]);
+      expect(validatedNativeCaller([origin])).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  test.skipIf(process.platform !== "win32")(
+    "updates the shared Chrome registration through its Chrome for Testing alias",
+    () => {
+      const file = config();
+      const { env, registrations } = installerFixture(file, join(file, ".."));
+      installBrowserHost(env, { browser: "chrome", extensionIds: ["a".repeat(32)] });
+      installBrowserHost(env, { browser: "chrome-for-testing", extensionIds: ["b".repeat(32)] });
+      expect(registrations.size).toBe(1);
+      expect(inspectBrowserHostStatus(env, "chrome")[0]?.healthy).toBe(true);
+      expect(inspectBrowserHostStatus(env, "chrome-for-testing")[0]?.healthy).toBe(true);
+      expect(uninstallBrowserHost(env, "chrome-for-testing").removed).toEqual([
+        "chrome-for-testing",
+      ]);
+      expect(registrations.size).toBe(0);
+    },
+  );
+  test("refuses redirected installer directories before removing registrations or files", () => {
+    const file = config();
+    const root = join(file, "..");
+    const realHome = join(root, "real-home");
+    const redirectedHome = join(root, "redirected-home");
+    mkdirSync(realHome, { mode: 0o700 });
+    const { env, registrations, platform } = installerFixture(file, realHome);
+    const installed = installBrowserHost(env, {
+      browser: "chrome",
+      extensionIds: ["abcdefghijklmnopabcdefghijklmnop"],
+    });
+    const manifest = installed.targets[0]!.manifestFile;
+    const marker = join(managedHostDirectory(platform, realHome, realHome), "host-metadata.json");
+    const before = [...registrations];
+    symlinkSync(realHome, redirectedHome, platform === "win32" ? "junction" : "dir");
+    try {
+      expect(() =>
+        uninstallBrowserHost(
+          { ...env, homeDir: redirectedHome, localAppData: redirectedHome },
+          "chrome",
+        ),
+      ).toThrow();
+      expect(existsSync(manifest)).toBe(true);
+      expect(existsSync(marker)).toBe(true);
+      expect([...registrations]).toEqual(before);
+    } finally {
+      rmSync(redirectedHome);
+    }
+  });
+  test("preserves registrations and metadata if an installed host ancestor becomes unsafe", () => {
+    const file = config();
+    const root = join(file, "..");
+    const parent = join(root, "parent");
+    mkdirSync(parent, { mode: 0o700 });
+    const { env, registrations, platform } = installerFixture(file, parent);
+    const installed = installBrowserHost(env, {
+      browser: "chrome",
+      extensionIds: ["abcdefghijklmnopabcdefghijklmnop"],
+    });
+    const manifest = installed.targets[0]!.manifestFile;
+    const marker = join(managedHostDirectory(platform, parent, parent), "host-metadata.json");
+    const before = [...registrations];
+    grantUnsafeAncestorAccess(parent);
+    expect(() => uninstallBrowserHost(env, "chrome")).toThrow();
+    expect(existsSync(manifest)).toBe(true);
+    expect(existsSync(marker)).toBe(true);
+    expect([...registrations]).toEqual(before);
+  });
   test("wrong token, repeated host, and page operation are refused", async () => {
     const file = config();
     const bridge = await startBrowserLocalBridge(file);
@@ -227,23 +413,7 @@ describe("actual local agent and native-host transport", TIMEOUT, () => {
       prepareAgentEnrollmentKey(file, join(dir, "agent-ed25519.json"));
       writeFileSync(file, "{}", { mode: 0o600 });
       // This ACE applies only to the synthetic parent, not the private child.
-      const script = [
-        "$ErrorActionPreference='Stop'",
-        "$p=$env:SSH_MCP_TEST_PARENT",
-        "$acl=[IO.Directory]::GetAccessControl($p)",
-        "$sid=[Security.Principal.SecurityIdentifier]::new('S-1-1-0')",
-        "$acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($sid,'DeleteSubdirectoriesAndFiles','None','None','Allow'))",
-        "[IO.Directory]::SetAccessControl($p,$acl)",
-      ].join("\n");
-      execFileSync(
-        join(process.env.SystemRoot!, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
-        ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script],
-        {
-          env: { ...process.env, SSH_MCP_TEST_PARENT: parent },
-          timeout: 20_000,
-          stdio: ["ignore", "pipe", "pipe"],
-        },
-      );
+      grantUnsafeAncestorAccess(parent);
       let bridge: BrowserLocalBridge | undefined;
       try {
         await expect(

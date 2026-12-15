@@ -14,7 +14,11 @@ import {
   readPackageDirectory,
   storePackage,
 } from "../../scripts/lib/browser-store.mjs";
-import { main, parseArguments } from "../../scripts/publish-browser-extension.mjs";
+import {
+  main,
+  parseArguments,
+  validateAmoStoreMetadata,
+} from "../../scripts/publish-browser-extension.mjs";
 
 const ITEM = "abcdefghijklmnopabcdefghijklmnop";
 const tempDirs: string[] = [];
@@ -219,13 +223,27 @@ describe("release-coupled store workflow", () => {
     const workflow = readFileSync(".github/workflows/browser-extension-publish.yml", "utf8");
     expect(workflow).toContain("workflow_dispatch:\n");
     expect(workflow).not.toContain("inputs:");
-    expect(workflow).toContain("release:\n    types: [published]");
+    expect(workflow).toContain("github.ref_type == 'tag'");
+    expect(workflow).not.toContain("release:\n    types: [published]");
     expect(workflow).toContain("environment: browser-stores");
-    expect(workflow).toContain("github.ref == 'refs/heads/main' || github.event_name == 'release'");
+    expect(workflow).toContain("github.ref == 'refs/heads/main'");
+    expect(workflow).toContain("needs.package.outputs.is_release == 'true'");
     expect(workflow).toContain("store: [chrome, firefox]");
     expect(workflow).toContain("pnpm run build:browser-extension");
     expect(workflow).toContain("EXPECTED_EXTENSION_VERSION:");
     expect(workflow).toContain('SUBMIT_FLAG="disabled"');
+    expect(workflow).toContain("dopplerhq/cli-action@014df23b1329b615816a38eb5f473bb9000700b1");
+    expect(workflow).toContain(
+      "doppler run --no-fallback --project ssh-mcp-pro --config ci -- node scripts/publish-browser-extension.mjs chrome",
+    );
+    expect(workflow).toContain(
+      "doppler run --no-fallback --project ssh-mcp-pro --config ci -- node scripts/publish-browser-extension.mjs firefox",
+    );
+    expect(workflow).toContain("secrets.DOPPLER_TOKEN");
+    expect(workflow).not.toContain("secrets.CWS_PUBLISHER_ID");
+    expect(workflow).not.toContain("secrets.AMO_JWT_SECRET");
+    expect(workflow).toContain("Verify public setup guide before store submission");
+    expect(workflow).toContain("ssh-mcp-pro.oaslananka.dev/browser-setup");
   });
 });
 
@@ -394,6 +412,7 @@ describe("publish-browser-extension command", () => {
   test("rejects a poll response belonging to another upload", async () => {
     const { fetch, calls } = fakeFetch([
       { body: {} },
+      { status: 404, body: {} },
       { body: { uuid: "first-upload", processed: false } },
       { body: { uuid: "other-upload", processed: true, valid: true } },
     ]);
@@ -404,12 +423,13 @@ describe("publish-browser-extension command", () => {
         io(fetch).io,
       ),
     ).rejects.toThrow("AMO returned a different upload identifier");
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(4);
   });
 
   test("refuses an upload already submitted as a version", async () => {
     const { fetch, calls } = fakeFetch([
       { body: {} },
+      { status: 404, body: {} },
       { body: { uuid: "u-1", processed: true, valid: true, submitted: true } },
     ]);
     await expect(
@@ -419,7 +439,7 @@ describe("publish-browser-extension command", () => {
         io(fetch).io,
       ),
     ).rejects.toThrow("AMO upload was already submitted");
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(3);
   });
 
   test("rejects a nonboolean processed flag rather than accepting validation", async () => {
@@ -458,23 +478,316 @@ describe("publish-browser-extension command", () => {
     expect(run.lines.join("\n")).toContain("passed with warnings");
   });
 
-  test("Firefox submit creates a listed version after validation", async () => {
+  test("Firefox store metadata matches the package license and declares valid listing categories", () => {
+    const packageMetadata = JSON.parse(readFileSync("package.json", "utf8")) as { license: string };
+    const storeMetadata = JSON.parse(
+      readFileSync("apps/browser-extension/store-metadata.json", "utf8"),
+    ) as {
+      license: string;
+      categories: { firefox: string[] };
+    };
+    expect(storeMetadata.license).toBe(packageMetadata.license);
+    expect(storeMetadata.categories.firefox).toEqual(
+      expect.arrayContaining(["web-development", "privacy-security"]),
+    );
+  });
+
+  test("Firefox metadata accepts explicit English fields and rejects inherited or invalid translations", () => {
+    const metadata = JSON.parse(readFileSync("apps/browser-extension/store-metadata.json", "utf8"));
+    expect(validateAmoStoreMetadata(metadata)).toEqual(metadata);
+    for (const change of [
+      { default_locale: "__proto__" },
+      { default_locale: "fr" },
+      { name: Object.create({ "en-US": "inherited" }) },
+      { name: { "en-US": "   " } },
+      { name: [] },
+      { release_notes: null },
+    ]) {
+      expect(() => validateAmoStoreMetadata({ ...metadata, ...change })).toThrow(
+        "Firefox store metadata is incomplete",
+      );
+    }
+    expect(() => validateAmoStoreMetadata(null)).toThrow("Firefox store metadata is incomplete");
+  });
+
+  test("Firefox submit creates the first listed add-on from metadata and attaches the privacy policy", async () => {
+    const metadata = JSON.parse(
+      readFileSync("apps/browser-extension/store-metadata.json", "utf8"),
+    ) as {
+      slug: string;
+      name: Record<string, string>;
+      summary: Record<string, string>;
+      categories: Record<string, string[]>;
+      license: string;
+    };
+    const privacyPolicy = readFileSync("docs/security/privacy-policy.md", "utf8").trim();
     const { fetch, calls } = fakeFetch([
+      { body: { username: "dev" } },
+      { status: 404, body: { detail: "not found" } },
+      { body: { uuid: "u-first", processed: true, valid: true, validation: {} } },
+      {
+        body: {
+          guid: "browser-control@ssh-mcp-pro",
+          latest_listed_version: {
+            version: "1.2.3",
+            channel: "listed",
+            is_disabled: false,
+            file: { status: "unreviewed" },
+          },
+        },
+      },
+      { body: { privacy_policy: null } },
       { body: {} },
-      { body: { uuid: "u-2", processed: true, valid: true, validation: {} } },
-      { body: { version: "1.2.3" } },
     ]);
     const run = io(fetch);
     await main(
       ["firefox", "submit", packageDir(firefoxManifest)],
-      { ...amoEnv, BROWSER_STORE_SUBMIT: "enabled", AMO_LICENSE: "MIT" },
+      { ...amoEnv, BROWSER_STORE_SUBMIT: "enabled" },
       run.io,
     );
-    expect(calls[2].url).toBe(
-      "https://addons.mozilla.org/api/v5/addons/addon/browser-control%40ssh-mcp-pro/versions/",
+    expect(calls.map((call) => call.url)).toEqual([
+      "https://addons.mozilla.org/api/v5/accounts/profile/",
+      "https://addons.mozilla.org/api/v5/addons/addon/browser-control%40ssh-mcp-pro/",
+      "https://addons.mozilla.org/api/v5/addons/upload/",
+      "https://addons.mozilla.org/api/v5/addons/addon/",
+      "https://addons.mozilla.org/api/v5/addons/addon/browser-control%40ssh-mcp-pro/eula_policy/?show_source=true",
+      "https://addons.mozilla.org/api/v5/addons/addon/browser-control%40ssh-mcp-pro/eula_policy/",
+    ]);
+    expect(JSON.parse(String(calls[3].init?.body))).toMatchObject({
+      slug: metadata.slug,
+      name: metadata.name,
+      summary: metadata.summary,
+      categories: metadata.categories,
+      version: {
+        upload: "u-first",
+        license: metadata.license,
+        release_notes: {
+          "en-US":
+            "SSH MCP Pro Browser Sharing release. See the corresponding version's release notes in the project repository.",
+        },
+        approval_notes: expect.stringContaining("disposable browser profile"),
+      },
+    });
+    expect(JSON.parse(String(calls[5].init?.body))).toEqual({
+      privacy_policy: { "en-US": privacyPolicy },
+    });
+    expect(run.lines.at(-1)).toBe("AMO first listing created and submitted for review");
+  });
+
+  test("Firefox first listing refuses an AMO ID that differs from the manifest GUID", async () => {
+    const { fetch, calls } = fakeFetch([
+      { body: { username: "dev" } },
+      { status: 404, body: { detail: "not found" } },
+    ]);
+    await expect(
+      main(
+        ["firefox", "submit", packageDir(firefoxManifest)],
+        {
+          ...amoEnv,
+          AMO_ADDON_ID: "another-addon",
+          BROWSER_STORE_SUBMIT: "enabled",
+        },
+        io(fetch).io,
+      ),
+    ).rejects.toThrow("AMO first listing must use the Firefox manifest add-on ID");
+    expect(calls).toHaveLength(2);
+  });
+
+  test("Firefox submit refuses an existing AMO listing with a different manifest GUID", async () => {
+    const { fetch, calls } = fakeFetch([
+      { body: { username: "dev" } },
+      { body: { guid: "another-addon" } },
+    ]);
+    await expect(
+      main(
+        ["firefox", "submit", packageDir(firefoxManifest)],
+        { ...amoEnv, BROWSER_STORE_SUBMIT: "enabled" },
+        io(fetch).io,
+      ),
+    ).rejects.toThrow("AMO add-on ID does not match the Firefox manifest");
+    expect(calls).toHaveLength(2);
+  });
+
+  test("Firefox submit creates a listed version for an existing add-on", async () => {
+    const privacyPolicy = readFileSync("docs/security/privacy-policy.md", "utf8").trim();
+    const { fetch, calls } = fakeFetch([
+      { body: { username: "dev" } },
+      { body: { guid: "browser-control@ssh-mcp-pro" } },
+      { body: { results: [{ version: "1.2.2" }], next: null } },
+      { body: { privacy_policy: { "en-US": privacyPolicy } } },
+      { body: { uuid: "u-2", processed: true, valid: true, validation: {} } },
+      {
+        body: {
+          version: "1.2.3",
+          channel: "listed",
+          is_disabled: false,
+          file: { status: "unreviewed" },
+        },
+      },
+    ]);
+    await main(
+      ["firefox", "submit", packageDir(firefoxManifest)],
+      { ...amoEnv, BROWSER_STORE_SUBMIT: "enabled" },
+      io(fetch).io,
     );
-    expect(JSON.parse(String(calls[2].init?.body))).toEqual({ upload: "u-2", license: "MIT" });
-    expect(run.lines.at(-1)).toBe("AMO version submitted for review");
+    expect(calls.map((call) => call.url)).toEqual([
+      "https://addons.mozilla.org/api/v5/accounts/profile/",
+      "https://addons.mozilla.org/api/v5/addons/addon/browser-control%40ssh-mcp-pro/",
+      "https://addons.mozilla.org/api/v5/addons/addon/browser-control%40ssh-mcp-pro/versions/?filter=all_with_unlisted&page_size=100&page=1",
+      "https://addons.mozilla.org/api/v5/addons/addon/browser-control%40ssh-mcp-pro/eula_policy/?show_source=true",
+      "https://addons.mozilla.org/api/v5/addons/upload/",
+      "https://addons.mozilla.org/api/v5/addons/addon/browser-control%40ssh-mcp-pro/versions/",
+    ]);
+    expect(JSON.parse(String(calls[5].init?.body))).toEqual({
+      upload: "u-2",
+      license: "AGPL-3.0-only",
+      release_notes: {
+        "en-US":
+          "SSH MCP Pro Browser Sharing release. See the corresponding version's release notes in the project repository.",
+      },
+      approval_notes: expect.stringContaining("disposable browser profile"),
+    });
+  });
+
+  test("Firefox submit skips a version already submitted to AMO", async () => {
+    const privacyPolicy = readFileSync("docs/security/privacy-policy.md", "utf8").trim();
+    const { fetch, calls } = fakeFetch([
+      { body: { username: "dev" } },
+      { body: { guid: "browser-control@ssh-mcp-pro" } },
+      {
+        body: {
+          results: [
+            { version: "1.2.3", channel: "listed", is_disabled: false, file: { status: "public" } },
+          ],
+          next: null,
+        },
+      },
+      { body: { privacy_policy: { "en-US": privacyPolicy } } },
+    ]);
+    const run = io(fetch);
+    await main(
+      ["firefox", "submit", packageDir(firefoxManifest)],
+      { ...amoEnv, BROWSER_STORE_SUBMIT: "enabled" },
+      run.io,
+    );
+    expect(calls).toHaveLength(4);
+    expect(run.lines.at(-1)).toBe("AMO already has version 1.2.3; skipping duplicate submit");
+  });
+
+  test.each([
+    { channel: "listed", is_disabled: true, file: { status: "public" } },
+    { channel: "listed", is_disabled: false, file: { status: "disabled" } },
+    { channel: "unlisted", is_disabled: false, file: { status: "public" } },
+    { channel: "listed", is_disabled: false, file: {} },
+  ])(
+    "Firefox refuses to treat unusable existing versions as successful duplicates (%j)",
+    async (version) => {
+      const { fetch, calls } = fakeFetch([
+        { body: { username: "dev" } },
+        { body: { guid: "browser-control@ssh-mcp-pro" } },
+        { body: { results: [{ version: "1.2.3", ...version }], next: null } },
+      ]);
+      await expect(
+        main(
+          ["firefox", "submit", packageDir(firefoxManifest)],
+          { ...amoEnv, BROWSER_STORE_SUBMIT: "enabled" },
+          io(fetch).io,
+        ),
+      ).rejects.toThrow("AMO version exists but is not an active listed submission");
+      expect(calls).toHaveLength(3);
+      expect(calls.every((call) => call.init?.method === undefined)).toBe(true);
+    },
+  );
+
+  test("Firefox scans later pages without following provider-supplied next URLs", async () => {
+    const privacyPolicy = readFileSync("docs/security/privacy-policy.md", "utf8").trim();
+    const { fetch, calls } = fakeFetch([
+      { body: {} },
+      { body: { guid: "browser-control@ssh-mcp-pro" } },
+      { body: { results: [{ version: "1.2.2" }], next: "https://untrusted.example/redirect" } },
+      {
+        body: {
+          results: [{ version: "1.2.3", channel: "listed", file: { status: "unreviewed" } }],
+          next: null,
+        },
+      },
+      { body: { privacy_policy: { "en-US": privacyPolicy } } },
+    ]);
+    const run = io(fetch);
+    await main(
+      ["firefox", "submit", packageDir(firefoxManifest)],
+      { ...amoEnv, BROWSER_STORE_SUBMIT: "enabled" },
+      run.io,
+    );
+    expect(calls).toHaveLength(5);
+    expect(calls[3].url).toBe(
+      "https://addons.mozilla.org/api/v5/addons/addon/browser-control%40ssh-mcp-pro/versions/?filter=all_with_unlisted&page_size=100&page=2",
+    );
+    expect(calls.every((call) => new URL(call.url).hostname === "addons.mozilla.org")).toBe(true);
+    expect(run.lines.at(-1)).toContain("skipping duplicate submit");
+  });
+
+  test("Firefox fails closed if the version listing is incomplete after the page limit", async () => {
+    const { fetch, calls } = fakeFetch([
+      { body: {} },
+      { body: { guid: "browser-control@ssh-mcp-pro" } },
+      ...Array.from({ length: 20 }, () => ({ body: { results: [], next: "more" } })),
+    ]);
+    await expect(
+      main(
+        ["firefox", "submit", packageDir(firefoxManifest)],
+        { ...amoEnv, BROWSER_STORE_SUBMIT: "enabled" },
+        io(fetch).io,
+      ),
+    ).rejects.toThrow("AMO version lookup exceeded its safe page limit");
+    expect(calls).toHaveLength(22);
+    expect(calls.every((call) => call.init?.method === undefined)).toBe(true);
+  });
+
+  test("Firefox refuses a disabled listing before any upload or privacy update", async () => {
+    const { fetch, calls } = fakeFetch([
+      { body: {} },
+      { body: { guid: "browser-control@ssh-mcp-pro", is_disabled: true } },
+    ]);
+    await expect(
+      main(
+        ["firefox", "submit", packageDir(firefoxManifest)],
+        { ...amoEnv, BROWSER_STORE_SUBMIT: "enabled" },
+        io(fetch).io,
+      ),
+    ).rejects.toThrow("AMO add-on is disabled");
+    expect(calls).toHaveLength(2);
+  });
+
+  test("Firefox submit updates the AMO privacy policy before submitting a new version", async () => {
+    const privacyPolicy = readFileSync("docs/security/privacy-policy.md", "utf8").trim();
+    const { fetch, calls } = fakeFetch([
+      { body: { username: "dev" } },
+      { body: { guid: "browser-control@ssh-mcp-pro" } },
+      { body: { results: [{ version: "1.2.2" }], next: null } },
+      { body: { privacy_policy: { "en-US": "Older policy" } } },
+      { body: {} },
+      { body: { uuid: "u-3", processed: true, valid: true, validation: {} } },
+      {
+        body: {
+          version: "1.2.3",
+          channel: "listed",
+          is_disabled: false,
+          file: { status: "unreviewed" },
+        },
+      },
+    ]);
+    await main(
+      ["firefox", "submit", packageDir(firefoxManifest)],
+      { ...amoEnv, BROWSER_STORE_SUBMIT: "enabled" },
+      io(fetch).io,
+    );
+    expect(calls[4].url).toContain("/eula_policy/");
+    expect(calls[4].init?.method).toBe("PATCH");
+    expect(JSON.parse(String(calls[4].init?.body))).toEqual({
+      privacy_policy: { "en-US": privacyPolicy },
+    });
+    expect(calls[6].url).toContain("/versions/");
   });
 
   test("Firefox stops on invalid packages and rejected credentials", async () => {

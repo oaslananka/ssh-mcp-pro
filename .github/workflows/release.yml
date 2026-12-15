@@ -337,3 +337,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ steps.artifact.outputs.tag }}
         run: gh workflow run publish-mcp-registry.yml --repo "$GITHUB_REPOSITORY" --ref main -f dry_run=false -f "ref=${RELEASE_TAG}"
+
+      - name: Trigger immutable-tag browser extension packaging
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.artifact.outputs.tag }}
+        run: gh workflow run browser-extension-publish.yml --repo "$GITHUB_REPOSITORY" --ref "$RELEASE_TAG"

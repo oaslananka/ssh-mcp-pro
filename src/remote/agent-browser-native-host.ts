@@ -8,15 +8,19 @@ import {
 } from "./browser-protocol.js";
 import { decodeNativeMessages, encodeNativeMessage } from "./browser-native-framing.js";
 import { readBrowserBridgeMetadata } from "./agent-browser-local-bridge.js";
+import { installedChromiumExtensionIds } from "./agent-browser-host-identity.js";
 
 const DEFAULT_CONFIG = join(homedir(), ".sshautomator", "agent.json");
 const MAX_NATIVE_STATUS_MESSAGES = 128;
 
 function allowedChromiumOrigins(): string[] {
   const origins = ["chrome-extension://" + BROWSER_CHROMIUM_DEV_EXTENSION_ID];
-  const storeId = process.env.SSH_MCP_BROWSER_EXTENSION_ID ?? "";
-  if (/^[a-p]{32}$/u.test(storeId) && storeId !== BROWSER_CHROMIUM_DEV_EXTENSION_ID) {
-    origins.push("chrome-extension://" + storeId);
+  for (const storeId of [
+    ...installedChromiumExtensionIds(),
+    process.env.SSH_MCP_BROWSER_EXTENSION_ID ?? "",
+  ]) {
+    if (/^[a-p]{32}$/u.test(storeId) && storeId !== BROWSER_CHROMIUM_DEV_EXTENSION_ID)
+      origins.push("chrome-extension://" + storeId);
   }
   return origins;
 }
@@ -37,7 +41,9 @@ export function validatedNativeCaller(args: readonly string[]): string | undefin
     args.length === 2 &&
     args[1] === BROWSER_FIREFOX_EXTENSION_ID &&
     isAbsolute(args[0] ?? "") &&
-    basename(args[0] ?? "") === BROWSER_NATIVE_HOST_NAME + ".json"
+    (basename(args[0] ?? "") === BROWSER_NATIVE_HOST_NAME + ".json" ||
+      (process.platform === "win32" &&
+        basename(args[0] ?? "") === BROWSER_NATIVE_HOST_NAME + ".gecko.json"))
   ) {
     return BROWSER_FIREFOX_EXTENSION_ID;
   }

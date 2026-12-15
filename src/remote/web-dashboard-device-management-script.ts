@@ -174,8 +174,12 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
         });
         const detail = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(detail.error || 'Request failed (HTTP ' + res.status + ').');
-        if (detail.device?.id !== id) throw new Error('The server did not confirm the allowed sites.');
-        deviceNotice = origins.length ? 'Allowed browser sites updated (' + origins.length + ').' : 'Allowed browser sites cleared (all sites denied).';
+        const browser = detail.device?.browser;
+        const saved = browser?.allowed_origins;
+        if (detail.device?.id !== id || !Array.isArray(saved) || saved.some(site => typeof site !== 'string') || (origins.length ? !browser.read || saved.length === 0 : saved.length !== 0)) {
+          throw new Error('The server did not confirm the allowed sites. Enable browser access before saving non-empty sites.');
+        }
+        deviceNotice = saved.length ? 'Allowed browser sites updated (' + saved.length + ').' : 'Allowed browser sites cleared (all sites denied).';
       } catch (e) {
         deviceNotice = 'Could not save allowed browser sites. ' + e.message;
       }

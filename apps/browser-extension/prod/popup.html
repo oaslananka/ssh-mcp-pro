@@ -13,10 +13,14 @@
         <span id="agentPill" class="pill pill-muted">Checking agent…</span>
       </header>
 
+      <p class="intro">
+        Let ChatGPT, Claude, Gemini or another connected AI assistant use this browser tab through
+        SSH MCP Pro.
+      </p>
+
       <section class="card" aria-live="polite">
         <div class="row">
           <strong id="shareState">Not sharing</strong>
-          <span id="countdown" class="mono"></span>
         </div>
         <p id="tabDetail" class="muted">No tab is shared with your AI client.</p>
       </section>
@@ -31,35 +35,28 @@
       </section>
 
       <section id="shareControls" class="card">
-        <fieldset class="fieldset">
-          <legend>Sharing mode</legend>
-          <label class="radio">
-            <input type="radio" name="mode" value="read" checked />
-            <span>Read pages only (safer default)</span>
-          </label>
-          <label class="radio">
-            <input type="radio" name="mode" value="control" />
-            <span>Read and control (click, type, scroll)</span>
-          </label>
-        </fieldset>
-
-        <label class="field" for="durationSelect">
-          <span>Session limit</span>
-          <select id="durationSelect">
-            <option value="300000">5 minutes</option>
-            <option value="900000" selected>15 minutes</option>
-            <option value="1800000">30 minutes</option>
-          </select>
+        <p id="shareHint" class="muted" hidden>Connect SSH MCP Pro to enable sharing.</p>
+        <label id="modeChoice" class="mode-choice">
+          <input id="readOnly" type="checkbox" />
+          <span>Read only</span>
         </label>
 
         <div class="actions">
-          <button id="shareBtn" type="button" class="btn btn-primary">Share this tab</button>
+          <button id="shareBtn" type="button" class="btn btn-primary">Start sharing</button>
           <button id="pauseBtn" type="button" class="btn btn-secondary" hidden>Pause</button>
           <button id="stopBtn" type="button" class="btn btn-danger" hidden>Stop sharing</button>
         </div>
       </section>
 
       <output id="feedback" class="feedback" hidden></output>
+      <footer class="popup-footer">
+        <a
+          href="https://ssh-mcp-pro.oaslananka.dev/browser-setup"
+          target="_blank"
+          rel="noopener noreferrer"
+          >New here? Setup guide</a
+        >
+      </footer>
     </main>
     <script type="module" src="popup.js"></script>
   </body>

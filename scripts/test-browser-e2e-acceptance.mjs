@@ -11,12 +11,13 @@
  * human clicks; physical UI verification remains tracked separately.
  */
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { execFile, spawn } from "node:child_process";
 import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -70,8 +71,28 @@ async function startFixtureServer() {
   const popupCss = readFileSync(join(PROD_DIR, "popup.css"), "utf8");
   const popupHtml = readFileSync(join(PROD_DIR, "popup.html"), "utf8");
 
+  const reports = new Map();
   const server = createServer((req, res) => {
-    const url = req.url || "/";
+    const requestUrl = new URL(req.url || "/", "http://127.0.0.1");
+    const url = requestUrl.pathname;
+    const reportId = requestUrl.searchParams.get("report");
+    if (req.method === "POST" && url === "/result" && reports.get(reportId) === null) {
+      let body = "";
+      req.setEncoding("utf8");
+      req.on("data", (chunk) => {
+        body += chunk;
+        if (body.length > 8192) req.destroy();
+      });
+      req.on("end", () => {
+        if (reports.get(reportId) !== null) {
+          res.writeHead(409).end();
+          return;
+        }
+        reports.set(reportId, body);
+        res.writeHead(204).end();
+      });
+      return;
+    }
     if (url === "/page-bridge.js") {
       res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8" });
       res.end(pageBridgeSource);
@@ -137,17 +158,55 @@ async function startFixtureServer() {
       // 3. Safe typing works; sensitive field typing unconditionally refuses.
       const typed = typeIntoElement(noteRef, "doc_v1", "hello synthetic");
       out.typedOk = typed.ok === true && document.getElementById("note").value === "hello synthetic";
+      const note = document.getElementById("note");
+      let blockedEvents = 0;
+      note.addEventListener("input", () => { blockedEvents++; });
+      note.addEventListener("change", () => { blockedEvents++; });
+      note.readOnly = true;
+      const readonlyDenied = typeIntoElement(noteRef, "doc_v1", "bad readonly").ok === false;
+      note.readOnly = false;
+      note.disabled = true;
+      const disabledDenied = typeIntoElement(noteRef, "doc_v1", "bad disabled").ok === false;
+      note.disabled = false;
+      note.style.display = "none";
+      const hiddenDenied = typeIntoElement(noteRef, "doc_v1", "bad hidden").ok === false;
+      note.style.display = "";
+      out.nonEditableDenied = readonlyDenied && disabledDenied && hiddenDenied &&
+        blockedEvents === 0 && note.value === "hello synthetic";
       document.getElementById("secretPw").dataset.sshMcpRef = "e99";
       document.getElementById("secretPw").dataset.sshMcpDocToken = "doc_v1";
       const pwAttempt = typeIntoElement("e99", "doc_v1", "override");
-      out.pwRefused = pwAttempt.ok === false && pwAttempt.code === "POLICY_DENIED";
+      out.pwRefused = pwAttempt.ok === false && pwAttempt.code === "STALE_REF";
 
       // 4. Safe click executes immediately; consequential submit button requires confirmation.
-      const safeClick = inspectOrClickElement(safeRef, "doc_v1", false);
-      out.safeClickOk = safeClick.ok === true && safeClick.requiresConfirmation === false &&
-        document.getElementById("status").textContent === "Safe clicked";
+      const safeProbe = inspectOrClickElement(safeRef, "doc_v1", false);
+      out.probeIsReadOnly = safeProbe.ok === true && safeProbe.requiresConfirmation === false &&
+        document.getElementById("status").textContent === "Initial state";
+      const safeClick = inspectOrClickElement(safeRef, "doc_v1", true, safeProbe.fingerprint, false);
+      out.safeClickOk = safeClick.ok === true && document.getElementById("status").textContent === "Safe clicked";
       const dangerProbe = inspectOrClickElement(dangerRef, "doc_v1", false);
-      out.dangerRequiresConfirm = dangerProbe.ok === true && dangerProbe.requiresConfirmation === true;
+      out.dangerRequiresConfirm = dangerProbe.ok === true && dangerProbe.requiresConfirmation === true &&
+        inspectOrClickElement(dangerRef, "doc_v1", true, dangerProbe.fingerprint, false).ok === false;
+      const changedProbe = inspectOrClickElement(safeRef, "doc_v1", false);
+      document.getElementById("safeBtn").textContent = "Delete Project";
+      out.changedTargetDenied = inspectOrClickElement(safeRef, "doc_v1", true, changedProbe.fingerprint, true).ok === false;
+      document.getElementById("safeBtn").textContent = "Refresh View";
+      const noteProbe = inspectOrClickElement(noteRef, "doc_v1", false);
+      let deniedClicks = 0;
+      note.addEventListener("click", () => { deniedClicks++; });
+      note.setAttribute("autocomplete", "one-time-code");
+      out.changedSensitiveDenied = noteProbe.ok === true &&
+        inspectOrClickElement(noteRef, "doc_v1", false).ok === false &&
+        inspectOrClickElement(noteRef, "doc_v1", true, noteProbe.fingerprint, true).ok === false;
+      note.removeAttribute("autocomplete");
+      note.setAttribute("inert", "");
+      out.inertClickDenied = inspectOrClickElement(noteRef, "doc_v1", false).ok === false &&
+        inspectOrClickElement(noteRef, "doc_v1", true, noteProbe.fingerprint, true).ok === false;
+      note.removeAttribute("inert");
+      out.deniedClickEvents = deniedClicks === 0;
+      const next = extractPageSnapshot("doc_v1", 8000, 64);
+      out.oldSnapshotRefDenied = next.elements.every((entry) => entry.ref !== safeRef) &&
+        inspectOrClickElement(safeRef, "doc_v1", false).ok === false;
 
       // 5. Stale document token rejected.
       const staleClick = inspectOrClickElement(safeRef, "doc_old", false);
@@ -157,7 +216,10 @@ async function startFixtureServer() {
       const keyRes = pressAllowedKeys("doc_v1", ["Tab", "ArrowDown"]);
       out.keysOk = keyRes.ok === true;
       const badKey = pressAllowedKeys("doc_v1", ["Meta+v"]);
-      out.badKeyRefused = badKey.ok === false;
+      let keyEvents = 0;
+      document.addEventListener("keydown", () => { keyEvents++; });
+      const mixed = pressAllowedKeys("doc_v1", ["Tab", "Enter"]);
+      out.badKeyRefused = badKey.ok === false && mixed.ok === false && keyEvents === 0;
       const scrollRes = scrollPageBounded("doc_v1", 0, 250);
       out.scrollOk = scrollRes.ok === true;
 
@@ -168,7 +230,7 @@ async function startFixtureServer() {
 
       // 8. Session controller cross-origin / pause / revocation invariants in real browser engine.
       const ctrl = new ExtensionSessionController();
-      ctrl.startShare({ tabId: 1, url: location.href, title: document.title, mode: "control", durationMs: 300000 });
+      ctrl.startShare({ tabId: 1, url: location.href, title: document.title, mode: "control" });
       const auth = { connection_id: "c1", grant_revision: 1, can_read: true, can_control: true, allowed_origins: [location.origin] };
       out.sessionAllowed = ctrl.authorize("page.read", auth, 1, location.href).ok === true;
       ctrl.pause();
@@ -186,6 +248,14 @@ async function startFixtureServer() {
     el.type = "application/json";
     el.textContent = JSON.stringify(out);
     document.body.appendChild(el);
+    const reportId = new URL(location.href).searchParams.get("report");
+    if (reportId) {
+      // The disposable Firefox screenshot command has no dump-dom output.
+      // Submit only the synthetic assertion report before module completion.
+      const report = new XMLHttpRequest();
+      report.open("POST", "/result?report=" + encodeURIComponent(reportId), false);
+      report.send(JSON.stringify(out));
+    }
   </script>
 </body></html>`);
       return;
@@ -196,7 +266,7 @@ async function startFixtureServer() {
 
   await new Promise((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
   const address = server.address();
-  return { server, baseUrl: `http://127.0.0.1:${address.port}` };
+  return { server, reports, baseUrl: `http://127.0.0.1:${address.port}` };
 }
 
 async function runChromiumEngineAcceptance(label, binary, url) {
@@ -220,36 +290,57 @@ async function runChromiumEngineAcceptance(label, binary, url) {
       /<script id="acceptance-result" type="application\/json">([\s\S]*?)<\/script>/u.exec(html);
     assert.ok(match, `${label}: missing acceptance-result JSON in DOM output`);
     const result = JSON.parse(match[1]);
-    assert.equal(
-      result.ok,
-      true,
-      `${label}: browser DOM acceptance failed: ${JSON.stringify(result)}`,
-    );
-    assert.equal(result.sensitiveDetected, true);
-    assert.equal(result.sensitiveHiddenCount, 2);
-    assert.equal(result.textNeverContainsSecret, true);
-    assert.equal(result.refsFound, true);
-    assert.equal(result.typedOk, true);
-    assert.equal(result.pwRefused, true);
-    assert.equal(result.safeClickOk, true);
-    assert.equal(result.dangerRequiresConfirm, true);
-    assert.equal(result.staleRejected, true);
-    assert.equal(result.keysOk, true);
-    assert.equal(result.badKeyRefused, true);
-    assert.equal(result.scrollOk, true);
-    assert.equal(result.cleanAfterRemoval, true);
-    assert.equal(result.sessionAllowed, true);
-    assert.equal(result.sessionPausedBlocks, true);
-    assert.equal(result.crossOriginStops, true);
+    assertDomAcceptance(label, result);
     return { browser: label, mode: "isolated_headless_dom", passed: true, result };
   } finally {
     rmSync(profileDir, { recursive: true, force: true });
   }
 }
 
-async function runFirefoxAcceptance(binary, url) {
-  const profileDir = mkdtempSync(join(tmpdir(), "ssh-mcp-firefox-"));
+function assertDomAcceptance(label, result) {
+  assert.equal(
+    result.ok,
+    true,
+    `${label}: browser DOM acceptance failed: ${JSON.stringify(result)}`,
+  );
+  assert.equal(result.sensitiveDetected, true);
+  assert.equal(result.sensitiveHiddenCount, 2);
+  assert.equal(result.textNeverContainsSecret, true);
+  assert.equal(result.refsFound, true);
+  assert.equal(result.typedOk, true);
+  assert.equal(result.pwRefused, true);
+  assert.equal(result.safeClickOk, true);
+  assert.equal(result.probeIsReadOnly, true);
+  assert.equal(result.changedTargetDenied, true);
+  assert.equal(result.changedSensitiveDenied, true);
+  assert.equal(result.inertClickDenied, true);
+  assert.equal(result.deniedClickEvents, true);
+  assert.equal(result.oldSnapshotRefDenied, true);
+  assert.equal(result.dangerRequiresConfirm, true);
+  assert.equal(result.staleRejected, true);
+  assert.equal(result.keysOk, true);
+  assert.equal(result.badKeyRefused, true);
+  assert.equal(result.scrollOk, true);
+  assert.equal(result.cleanAfterRemoval, true);
+  assert.equal(result.sessionAllowed, true);
+  assert.equal(result.sessionPausedBlocks, true);
+  assert.equal(result.crossOriginStops, true);
+}
+
+async function runFirefoxAcceptance(binary, url, reports) {
+  // Snap Firefox cannot access the caller's /tmp directory because it uses
+  // a private mount. Its own common user directory is available to both.
+  const snapCommon = join(homedir(), "snap", "firefox", "common");
+  const profileRoot =
+    process.platform === "linux" && existsSync("/snap/bin/firefox") && existsSync(snapCommon)
+      ? snapCommon
+      : tmpdir();
+  const profileDir = mkdtempSync(join(profileRoot, "ssh-mcp-firefox-"));
   const shotPath = join(profileDir, "firefox-fixture.png");
+  const reportId = randomUUID();
+  reports.set(reportId, null);
+  const fixtureUrl = new URL(url);
+  fixtureUrl.searchParams.set("report", reportId);
   try {
     const { stdout: versionOut } = await execFileAsync(binary, ["--version"], {
       encoding: "utf8",
@@ -259,7 +350,15 @@ async function runFirefoxAcceptance(binary, url) {
     // Verify real isolated Firefox headless rendering against the loopback fixture without touching user profiles.
     await execFileAsync(
       binary,
-      ["--headless", "--no-remote", "-profile", profileDir, "--screenshot", shotPath, url],
+      [
+        "--headless",
+        "--no-remote",
+        "-profile",
+        profileDir,
+        "--screenshot",
+        shotPath,
+        fixtureUrl.href,
+      ],
       { timeout: 30_000 },
     );
     assert.equal(existsSync(shotPath), true, "Firefox did not render synthetic fixture screenshot");
@@ -269,14 +368,20 @@ async function runFirefoxAcceptance(binary, url) {
       "89504e470d0a1a0a",
       "Invalid PNG from Firefox",
     );
+    const body = reports.get(reportId);
+    assert.ok(typeof body === "string", "Firefox did not report DOM assertions");
+    const result = JSON.parse(body);
+    assertDomAcceptance("firefox", result);
     return {
       browser: "firefox",
       version,
-      mode: "isolated_headless_render",
+      mode: "isolated_headless_dom",
+      result,
       passed: true,
       bytes: png.length,
     };
   } finally {
+    reports.delete(reportId);
     rmSync(profileDir, { recursive: true, force: true });
   }
 }
@@ -307,7 +412,6 @@ async function runNativeHostRoundtripAcceptance() {
       url: "https://docs.example.com/start",
       title: "Docs Start",
       mode: "control",
-      durationMs: 300_000,
     });
 
     let readyResolved;
@@ -477,7 +581,7 @@ async function runNativeHostRoundtripAcceptance() {
 async function main() {
   const pkgBuild = buildProductionBrowserExtensions();
   const binaries = findBrowserBinaries();
-  const { server, baseUrl } = await startFixtureServer();
+  const { server, baseUrl, reports } = await startFixtureServer();
   const report = {
     version: pkgBuild.version,
     evidenceType: "automated_isolated_synthetic_browsers",
@@ -497,7 +601,9 @@ async function main() {
       );
     }
     if (binaries.firefox) {
-      report.browsers.push(await runFirefoxAcceptance(binaries.firefox, `${baseUrl}/harness`));
+      report.browsers.push(
+        await runFirefoxAcceptance(binaries.firefox, `${baseUrl}/harness`, reports),
+      );
     }
     assert.ok(report.browsers.length > 0, "No supported browser binaries found on this machine");
     report.nativeHostRoundtrip = await runNativeHostRoundtripAcceptance();

@@ -38,7 +38,8 @@ export const BROWSER_TOOL_DESCRIPTORS: Record<BrowserToolName, BrowserDescriptor
   },
   browser_screenshot: {
     title: "View Approved Browser Tab",
-    description: "Capture a locally approved tab if its content can be shared safely.",
+    description:
+      "Temporarily unavailable pending safe exact-tab capture. Use browser_read_page for approved page text.",
     inputSchema: schema(tabProps, tabRequired),
   },
   browser_read_page: {
@@ -107,4 +108,60 @@ export const BROWSER_TOOL_DESCRIPTORS: Record<BrowserToolName, BrowserDescriptor
       [...tabRequired, "delta_y"],
     ),
   },
+};
+
+/** Successful production browser results are not generic agent action wrappers. */
+const string = { type: "string" };
+const integer = { type: "integer" };
+const boolean = { type: "boolean" };
+const success = { const: true };
+function browserResult(properties: Record<string, unknown>): Record<string, unknown> {
+  return schema({ device: string, ...properties }, ["device", ...Object.keys(properties)]);
+}
+
+export const BROWSER_OUTPUT_SCHEMAS: Partial<Record<BrowserToolName, Record<string, unknown>>> = {
+  browser_list_tabs: browserResult({
+    tabs: {
+      type: "array",
+      items: schema(
+        {
+          tab_id: tab,
+          title: string,
+          url: string,
+          origin: string,
+          mode: { enum: ["read", "control"] },
+          active: boolean,
+        },
+        ["tab_id", "title", "url", "origin", "mode", "active"],
+      ),
+    },
+  }),
+  browser_read_page: browserResult({
+    title: string,
+    url: string,
+    origin: string,
+    documentToken: string,
+    text: string,
+    truncated: boolean,
+    sensitiveFieldsHidden: integer,
+    elements: {
+      type: "array",
+      items: schema(
+        { ref: string, tag: string, role: string, type: string, label: string, disabled: boolean },
+        ["ref", "tag", "label", "disabled"],
+      ),
+    },
+  }),
+  browser_activate_tab: browserResult({ tab_id: tab, activated: success, origin: string }),
+  browser_navigate: browserResult({ tab_id: tab, url: string, origin: string }),
+  browser_click: browserResult({
+    ok: success,
+    requiresConfirmation: { const: false },
+    clicked: string,
+    label: string,
+  }),
+  browser_type: browserResult({ ok: success, typedLength: integer, ref: string }),
+  browser_press_keys: browserResult({ ok: success, keys: { type: "array", items: string } }),
+  browser_scroll: browserResult({ ok: success, scrollX: integer, scrollY: integer }),
+  // Screenshots remain disabled and never return a successful result.
 };

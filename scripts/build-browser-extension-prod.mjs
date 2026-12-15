@@ -18,6 +18,7 @@ import { readPackageDirectory, storePackage } from "./lib/browser-store.mjs";
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SOURCE_DIR = join(PROJECT_ROOT, "apps", "browser-extension", "prod");
+const ICON_SOURCE_DIR = join(PROJECT_ROOT, "apps", "browser-extension", "icons");
 const OUTPUT_ROOT = join(PROJECT_ROOT, "artifacts", "browser-extension");
 const FIREFOX_ADDON_ID = "browser-control@ssh-mcp-pro";
 const PROD_FILES = [
@@ -28,6 +29,7 @@ const PROD_FILES = [
   "popup.js",
   "session-core.js",
 ];
+const ICON_FILES = [16, 32, 48, 96, 128].map((size) => `icon-${size}.png`);
 
 function packageVersion() {
   const pkg = JSON.parse(readFileSync(join(PROJECT_ROOT, "package.json"), "utf8"));
@@ -53,9 +55,21 @@ function buildManifest(target, version) {
     description:
       "Share an explicitly chosen browser tab with your authorized SSH MCP Pro AI client with local consent and instant stop.",
     permissions: ["activeTab", "scripting", "tabs", "nativeMessaging"],
+    incognito: "not_allowed",
+    icons: {
+      16: "icons/icon-16.png",
+      32: "icons/icon-32.png",
+      48: "icons/icon-48.png",
+      96: "icons/icon-96.png",
+      128: "icons/icon-128.png",
+    },
     action: {
       default_title: "SSH MCP Pro Browser Sharing",
       default_popup: "popup.html",
+      default_icon: {
+        16: "icons/icon-16.png",
+        32: "icons/icon-32.png",
+      },
     },
     content_security_policy: {
       extension_pages: "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none';",
@@ -83,9 +97,9 @@ function buildManifest(target, version) {
     browser_specific_settings: {
       gecko: {
         id: FIREFOX_ADDON_ID,
-        strict_min_version: "128.0",
+        strict_min_version: "140.0",
         data_collection_permissions: {
-          required: ["none"],
+          required: ["browsingActivity", "websiteContent", "websiteActivity"],
         },
       },
     },
@@ -100,6 +114,7 @@ function assertNoForbiddenContent(files) {
   const forbidden =
     /\b(eval\(|new Function|chrome\.cookies|browser\.cookies|<all_urls>|AIza[0-9A-Za-z_-]{35}|ghp_[0-9A-Za-z]{36}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----)/u;
   for (const { name, data } of files) {
+    if (name.toLowerCase().endsWith(".png")) continue;
     const text = data.toString("utf8");
     if (forbidden.test(text)) {
       throw new Error(`Forbidden pattern or secret detected in extension file: ${name}`);
@@ -118,8 +133,12 @@ function buildSingleTarget(target, version, outputRoot) {
     for (const file of PROD_FILES) {
       cpSync(join(SOURCE_DIR, file), join(dir, file));
     }
-    const manifest = buildManifest(target, version);
     process.chdir(dir);
+    mkdirSync("icons", { recursive: true });
+    for (const file of ICON_FILES) {
+      cpSync(join(ICON_SOURCE_DIR, file), join("icons", file));
+    }
+    const manifest = buildManifest(target, version);
     writeFileSync("manifest.json", JSON.stringify(manifest, null, 2) + "\n", "utf8");
     const files = readPackageDirectory(dir);
     assertNoForbiddenContent(files);

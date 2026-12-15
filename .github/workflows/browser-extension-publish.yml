@@ -2,8 +2,6 @@ name: Browser Extension Stores
 
 on:
   workflow_dispatch:
-  release:
-    types: [published]
 
 permissions:
   contents: read
@@ -23,19 +21,44 @@ env:
 jobs:
   package:
     name: Build deterministic browser extension packages
-    if: ${{ github.repository == 'oaslananka/ssh-mcp-pro' && (github.ref == 'refs/heads/main' || github.event_name == 'release') }}
+    if: ${{ github.repository == 'oaslananka/ssh-mcp-pro' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/ssh-mcp-pro-v')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     outputs:
       version: ${{ steps.meta.outputs.version }}
+      source_sha: ${{ steps.source.outputs.sha }}
+      is_release: ${{ steps.source.outputs.is_release }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         with:
           node-version: 26.3.0
           package-manager-cache: false
+      - name: Resolve verified release source
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          IS_RELEASE=false
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            RELEASE_TAG="$GITHUB_REF_NAME"
+            [[ "$RELEASE_TAG" =~ ^ssh-mcp-pro-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease | jq -e '(.isDraft == false) and (.isPrerelease == false)' >/dev/null
+            TAG_SHA="$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)"
+            test "$TAG_SHA" = "$GITHUB_SHA"
+            git merge-base --is-ancestor "$TAG_SHA" refs/remotes/origin/main
+            VERSION="$(node -p "require('./package.json').version")"
+            test "$RELEASE_TAG" = "ssh-mcp-pro-v$VERSION"
+            test "$(npm view "ssh-mcp-pro@$VERSION" version --silent --prefer-online)" = "$VERSION"
+            IS_RELEASE=true
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "is_release=$IS_RELEASE" >> "$GITHUB_OUTPUT"
       - name: Install pinned package manager and dependencies
         run: |
           set -euo pipefail
@@ -64,15 +87,15 @@ jobs:
   stores:
     name: Browser extension store lifecycle (${{ matrix.store }})
     needs: package
-    if: ${{ github.repository == 'oaslananka/ssh-mcp-pro' && (github.ref == 'refs/heads/main' || github.event_name == 'release') }}
+    if: ${{ github.repository == 'oaslananka/ssh-mcp-pro' && github.ref_type == 'tag' && needs.package.outputs.is_release == 'true' && vars.BROWSER_STORE_AUTOMATION_ENABLED == 'enabled' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         store: [chrome, firefox]
-    # Store credentials live only in this environment (synced from Doppler).
-    # Protect this environment with required reviewers and main/release rules.
+    # Only the read-only ssh-mcp-pro/ci Doppler bootstrap token lives in this
+    # protected environment. Store secrets never enter the hosted prd config.
     environment: browser-stores
     permissions:
       contents: read
@@ -81,6 +104,7 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
           persist-credentials: false
+          ref: ${{ needs.package.outputs.source_sha }}
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         with:
           node-version: 26.3.0
@@ -95,21 +119,30 @@ jobs:
         run: |
           set -euo pipefail
           pnpm run build:browser-extension
+      - name: Install pinned Doppler CLI
+        uses: dopplerhq/cli-action@014df23b1329b615816a38eb5f473bb9000700b1 # v3
       - name: Resolve store mode
         id: mode
         env:
-          EVENT_NAME: ${{ github.event_name }}
           AUTO_SUBMIT: ${{ vars.BROWSER_STORE_AUTO_SUBMIT }}
         run: |
           set -euo pipefail
           MODE="check"
           SUBMIT_FLAG="disabled"
-          if [[ "${EVENT_NAME}" == "release" && "${AUTO_SUBMIT}" == "enabled" ]]; then
+          if [[ "${AUTO_SUBMIT}" == "enabled" ]]; then
             MODE="submit"
             SUBMIT_FLAG="enabled"
           fi
           echo "store_mode=${MODE}" >> "${GITHUB_OUTPUT}"
           echo "submit_flag=${SUBMIT_FLAG}" >> "${GITHUB_OUTPUT}"
+      - name: Verify public setup guide before store submission
+        if: ${{ steps.mode.outputs.store_mode == 'submit' }}
+        run: |
+          set -euo pipefail
+          PAGE="$(curl --fail --silent --show-error --max-time 20 --max-redirs 0 https://ssh-mcp-pro.oaslananka.dev/browser-setup)"
+          grep -Fq 'Start sharing' <<< "${PAGE}"
+          grep -Fq 'https://ssh-mcp-pro.oaslananka.dev/mcp' <<< "${PAGE}"
+          echo "Verified public browser setup guide and MCP endpoint."
       - name: Keyless Google access token
         id: google
         if: ${{ matrix.store == 'chrome' && vars.CWS_WIF_PROVIDER != '' }}
@@ -127,17 +160,19 @@ jobs:
           BROWSER_STORE_SUBMIT: ${{ steps.mode.outputs.submit_flag }}
           EXPECTED_EXTENSION_VERSION: ${{ needs.package.outputs.version }}
           CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
-          CWS_SERVICE_ACCOUNT_KEY: ${{ secrets.CWS_SERVICE_ACCOUNT_KEY }}
-          CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
-          CWS_ITEM_ID: ${{ secrets.CWS_ITEM_ID }}
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
           CWS_PUBLISH_TYPE: ${{ vars.CWS_PUBLISH_TYPE }}
-        run: node scripts/publish-browser-extension.mjs chrome "${{ steps.mode.outputs.store_mode }}"
+        run: |
+          set -euo pipefail
+          test -n "${DOPPLER_TOKEN}" || { echo "Missing browser-stores Doppler read token"; exit 1; }
+          doppler run --no-fallback --project ssh-mcp-pro --config ci -- node scripts/publish-browser-extension.mjs chrome "${{ steps.mode.outputs.store_mode }}"
       - name: Firefox Add-ons
         if: ${{ matrix.store == 'firefox' }}
         env:
           BROWSER_STORE_SUBMIT: ${{ steps.mode.outputs.submit_flag }}
           EXPECTED_EXTENSION_VERSION: ${{ needs.package.outputs.version }}
-          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
-          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
-          AMO_ADDON_ID: ${{ secrets.AMO_ADDON_ID }}
-        run: node scripts/publish-browser-extension.mjs firefox "${{ steps.mode.outputs.store_mode }}"
+          DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -n "${DOPPLER_TOKEN}" || { echo "Missing browser-stores Doppler read token"; exit 1; }
+          doppler run --no-fallback --project ssh-mcp-pro --config ci -- node scripts/publish-browser-extension.mjs firefox "${{ steps.mode.outputs.store_mode }}"

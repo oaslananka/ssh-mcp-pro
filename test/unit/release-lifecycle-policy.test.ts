@@ -5,6 +5,7 @@ const release = fs.readFileSync(".github/workflows/release.yml", "utf8");
 const docker = fs.readFileSync(".github/workflows/docker.yml", "utf8");
 const registry = fs.readFileSync(".github/workflows/publish-mcp-registry.yml", "utf8");
 const ci = fs.readFileSync(".github/workflows/ci.yml", "utf8");
+const stores = fs.readFileSync(".github/workflows/browser-extension-publish.yml", "utf8");
 
 function section(text: string, start: string, end: string) {
   const begin = text.indexOf(start);
@@ -141,5 +142,22 @@ describe("gated release lifecycle", () => {
     expect(registry).toContain("steps.registry.outputs.exists == 'false'");
     expect(registry).not.toContain("github.event_name == 'schedule'");
     expect(registry).not.toContain("  reconcile:");
+  });
+
+  test("dispatches the immutable browser extension release after npm verification", () => {
+    const publishing = release.slice(release.indexOf("  publish-npm:"));
+    expect(publishing).toContain("gh workflow run browser-extension-publish.yml");
+    expect(publishing).toContain('--ref "$RELEASE_TAG"');
+    expect(publishing.indexOf("Verify public npm version")).toBeLessThan(
+      publishing.indexOf("gh workflow run browser-extension-publish.yml"),
+    );
+    expect(stores).toContain('gh release view "$RELEASE_TAG"');
+    expect(stores).toContain("git merge-base --is-ancestor");
+    expect(stores).toContain("ref: ${{ needs.package.outputs.source_sha }}");
+    expect(stores).toContain("vars.BROWSER_STORE_AUTOMATION_ENABLED == 'enabled'");
+    expect(stores).not.toContain("inputs:");
+    expect(stores).toContain("refs/remotes/origin/main");
+    expect(stores).toContain("GITHUB_SHA");
+    expect(stores).toContain("environment: browser-stores");
   });
 });
