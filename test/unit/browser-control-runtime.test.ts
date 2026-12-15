@@ -1,46 +1,14 @@
-﻿import { EventEmitter } from "node:events";
-import type { Socket } from "node:net";
-import { describe, expect, test } from "vitest";
+﻿import { describe, expect, test } from "vitest";
 import {
   BrowserBridgeDispatcher,
   executeBrowserAction,
 } from "../../src/remote/agent-browser-bridge-dispatch.js";
 import { BrowserControlSession } from "../../src/remote/browser-control-session.js";
 import { createAgentPolicy } from "../../src/remote/policy.js";
-import type { ActionRequestEnvelope } from "../../src/remote/types.js";
-
-function makeFakeSocket(failWrite = false): { socket: Socket; written: Buffer[] } {
-  const emitter = new EventEmitter();
-  const written: Buffer[] = [];
-  const socket = Object.assign(emitter, {
-    write(chunk: Buffer) {
-      if (failWrite) throw new Error("write failed");
-      written.push(Buffer.from(chunk));
-      return true;
-    },
-  }) as unknown as Socket;
-  return { socket, written };
-}
-
-function makeAction(overrides: Partial<ActionRequestEnvelope> = {}): ActionRequestEnvelope {
-  return {
-    type: "action.request",
-    action_id: "act_1",
-    agent_id: "agt_1",
-    user_id: "usr_1",
-    connection_id: "conn_1",
-    grant_revision: 1,
-    tool: "browser_read_page",
-    capability: "browser.read",
-    args: { tab_id: 1, allow_submit: true, approved: true, auto_approve: true },
-    policy_version: 1,
-    issued_at: new Date().toISOString(),
-    deadline: new Date(Date.now() + 30_000).toISOString(),
-    nonce: "nonce_1",
-    signature: "sig",
-    ...overrides,
-  };
-}
+import {
+  makeBrowserTestAction as makeAction,
+  makeFakeBrowserSocket as makeFakeSocket,
+} from "../helpers/browser-control-fixtures.js";
 
 describe("BrowserControlSession full branch coverage", () => {
   test("covers share validation, pause/resume, permits, consequential approvals, and snapshot", async () => {

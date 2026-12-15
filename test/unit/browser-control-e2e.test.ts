@@ -14,7 +14,8 @@ import { dashboardPolicyInput } from "../../src/remote/desktop-support.js";
 import { createAgentPolicy } from "../../src/remote/policy.js";
 import { RemoteStore } from "../../src/remote/store.js";
 import { callAuthorizedBrowserTool } from "../../src/remote/control-plane-browser.js";
-import type { RemoteAgentRecord, RemotePrincipal } from "../../src/remote/types.js";
+import { makeBrowserTestAgent as makeAgentRecord } from "../helpers/browser-control-fixtures.js";
+import type { RemotePrincipal } from "../../src/remote/types.js";
 import { ExtensionSessionController } from "../../apps/browser-extension/prod/session-core.js";
 import { buildProductionBrowserExtensions } from "../../scripts/build-browser-extension-prod.mjs";
 
@@ -28,24 +29,6 @@ function makeTempDir(prefix: string): string {
   const dir = mkdtempSync(join(tmpdir(), prefix));
   tempDirs.push(dir);
   return dir;
-}
-
-function makeAgentRecord(overrides: Partial<RemoteAgentRecord> = {}): RemoteAgentRecord {
-  const policy = createAgentPolicy("full-admin");
-  return {
-    id: "agt_1",
-    userId: "usr_1",
-    alias: "workstation",
-    publicKey: "pk",
-    status: "online",
-    profile: "full-admin",
-    policy,
-    policyVersion: 2,
-    hostMetadata: { agentVersion: "1.25.0", platform: "win32" },
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    ...overrides,
-  };
 }
 
 describe("device browser policy independence", () => {

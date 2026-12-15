@@ -328,34 +328,34 @@ export class RemoteAgentOperations {
     return updated;
   }
 
-  private createSignedActionEnvelope(
-    actionId: string,
-    principal: RemotePrincipal,
-    agent: RemoteAgentRecord,
-    tool: RemoteToolName,
-    capability: ActionRecord["capability"],
-    args: Record<string, unknown>,
-    issuedAt: string,
-    deadline: string,
-    browserAuthority?: { connectionId: string; grantRevision: number },
-  ): ActionRequestEnvelope {
+  private createSignedActionEnvelope(input: {
+    actionId: string;
+    principal: RemotePrincipal;
+    agent: RemoteAgentRecord;
+    tool: RemoteToolName;
+    capability: ActionRecord["capability"];
+    args: Record<string, unknown>;
+    issuedAt: string;
+    deadline: string;
+    browserAuthority?: { connectionId: string; grantRevision: number } | undefined;
+  }): ActionRequestEnvelope {
     const envelope: ActionRequestEnvelope = {
       type: "action.request",
-      action_id: actionId,
-      agent_id: agent.id,
-      user_id: principal.userId,
-      ...(browserAuthority
+      action_id: input.actionId,
+      agent_id: input.agent.id,
+      user_id: input.principal.userId,
+      ...(input.browserAuthority
         ? {
-            connection_id: browserAuthority.connectionId,
-            grant_revision: browserAuthority.grantRevision,
+            connection_id: input.browserAuthority.connectionId,
+            grant_revision: input.browserAuthority.grantRevision,
           }
         : {}),
-      tool,
-      capability,
-      args,
-      policy_version: agent.policyVersion,
-      issued_at: issuedAt,
-      deadline,
+      tool: input.tool,
+      capability: input.capability,
+      args: input.args,
+      policy_version: input.agent.policyVersion,
+      issued_at: input.issuedAt,
+      deadline: input.deadline,
       nonce: randomToken(16),
       signature: "",
     };
@@ -389,7 +389,7 @@ export class RemoteAgentOperations {
     );
     const issuedAt = nowIso();
     const deadline = new Date(Date.now() + timeoutSeconds * 1000).toISOString();
-    const envelope = this.createSignedActionEnvelope(
+    const envelope = this.createSignedActionEnvelope({
       actionId,
       principal,
       agent,
@@ -399,7 +399,7 @@ export class RemoteAgentOperations {
       issuedAt,
       deadline,
       browserAuthority,
-    );
+    });
     const action: ActionRecord = {
       id: actionId,
       userId: principal.userId,
