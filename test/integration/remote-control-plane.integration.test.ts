@@ -1019,11 +1019,13 @@ describe("remote control plane and outbound agent flow", () => {
         body: JSON.stringify({ alias: "browser-sdk-fixture", requested_profile: "read-only" }),
         expectedStatus: 201,
       });
+      expect(typeof enrollment.enrollment_token).toBe("string");
+      expect(String(enrollment.enrollment_token).length).toBeGreaterThan(0);
       const keys = generateEd25519PemKeyPair();
       const enrolled = await jsonFetch(baseUrl + "/api/agents/enroll", {
         method: "POST",
         body: JSON.stringify({
-          token: enrollment.enrollment_token,
+          token: String(enrollment.enrollment_token),
           public_key: keys.publicKeyPem,
           host: defaultHostMetadata(),
         }),
