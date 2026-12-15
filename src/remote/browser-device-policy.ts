@@ -1,9 +1,16 @@
-import { normalizeBrowserOrigins } from "./browser-origins.js";
+import { normalizeBrowserOrigins, SHARED_BROWSER_TABS_SCOPE } from "./browser-origins.js";
 import { compareAgentVersion, installedPackageVersion } from "./package-version.js";
 import type { RemoteAgentRecord } from "./types.js";
 
 /** First release whose agent supports consent-based browser bridge dispatch. */
 export const BROWSER_MIN_AGENT_VERSION = "1.25.0";
+/** Older agent runtimes do not understand the locally-shared-sites policy token. */
+export const SHARED_TABS_MIN_AGENT_VERSION = "1.25.2";
+
+export function agentSupportsSharedTabs(agentVersion: string | undefined): boolean {
+  const status = compareAgentVersion(agentVersion, SHARED_TABS_MIN_AGENT_VERSION);
+  return status === "same_as_server" || status === "newer_than_server";
+}
 
 export type BrowserAccessLevel = "off" | "read" | "control";
 
@@ -24,8 +31,10 @@ export function describeBrowserAccess(agent: RemoteAgentRecord): {
   read: boolean;
   control: boolean;
   allowed_origins: string[];
+  supports_shared_tabs: boolean;
 } {
   return {
+    supports_shared_tabs: agentSupportsSharedTabs(agent.hostMetadata?.agentVersion),
     supported: agentSupportsBrowser(agent.hostMetadata?.agentVersion),
     read: agent.policy.capabilities["browser.read"] === true,
     control: agent.policy.capabilities["browser.control"] === true,
@@ -110,10 +119,26 @@ export function applyBrowserPolicyInput(
     (Array.isArray(baseInput.allowBrowserOrigins)
       ? baseInput.allowBrowserOrigins
       : (agent.policy.allowBrowserOrigins ?? []));
+  const activeOrigins =
+    effectiveLevel !== "off" &&
+    level !== undefined &&
+    !effectiveOrigins.length &&
+    agentSupportsSharedTabs(agent.hostMetadata?.agentVersion)
+      ? [SHARED_BROWSER_TABS_SCOPE]
+      : effectiveOrigins;
+  if (
+    activeOrigins.includes(SHARED_BROWSER_TABS_SCOPE) &&
+    !agentSupportsSharedTabs(agent.hostMetadata?.agentVersion)
+  ) {
+    throw Object.assign(
+      new Error("Update the agent to use automatic access to locally shared browser sites"),
+      { code: "UNSUPPORTED_PLATFORM", status: 409 },
+    );
+  }
 
   return {
     ...baseInput,
     capabilities: mergedCaps,
-    allowBrowserOrigins: effectiveOrigins,
+    allowBrowserOrigins: activeOrigins,
   };
 }

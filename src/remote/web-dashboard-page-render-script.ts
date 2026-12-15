@@ -136,6 +136,16 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                       <h3>Advanced device controls</h3>
                       <p><a href="https://github.com/oaslananka/ssh-mcp-pro/releases/latest" target="_blank" rel="noopener noreferrer">Check agent releases</a></p>
                       <p>Permission changes affect what this device can do. You can revoke or remove it at any time.</p>
+                      \${dev.agent_update_status === 'older_than_server' ? \`
+                        <p class="device-desktop-help">A newer agent is available. Verified automatic updates work with an enrolled native supervisor.</p>
+                        <button type="button" class="btn btn-outline btn-sm" onclick="showAgentUpdateHelp(this.dataset.deviceId)" data-device-id="\${escapeHtml(dev.id)}">Update options</button>
+                        <div id="agent-update-help-\${escapeHtml(dev.id)}" class="device-desktop-help" hidden>
+                          <p>On a device already using the native Linux user service or Windows task, run once:</p>
+                          <code>ssh-mcp-pro-agent update auto-enable</code>
+                          <button type="button" class="btn btn-outline btn-sm" onclick="copyAgentUpdateCommand(this.dataset.deviceId)" data-device-id="\${escapeHtml(dev.id)}">Copy automatic update command</button>
+                          <p>The verified supervisor checks and installs eligible stable updates. Legacy, unsupervised installations must follow the <a href="https://github.com/oaslananka/ssh-mcp-pro/blob/main/docs/agent-runtime-config.md#automatic-stable-updates-native-supervised-agent" target="_blank" rel="noopener noreferrer">native upgrade instructions</a> first. This action does not silently run software on a remote device.</p>
+                        </div>
+                      \` : ''}
                       <p class="device-technical-meta">Agent \${escapeHtml(dev.agent_version && dev.agent_version !== 'unknown' ? dev.agent_version : 'version not reported')} · Server \${escapeHtml(dev.server_version || 'not reported')} · Configured policy v\${escapeHtml(dev.policy_version ?? '—')} · \${dev.policy_application_state === 'applied' ? 'Verified applied v' + escapeHtml(dev.applied_policy_version) : dev.policy_application_state === 'pending' ? 'Not yet verified (last reported v' + escapeHtml(dev.applied_policy_version ?? '—') + ') — check agent logs' : dev.status === 'revoked' ? 'Application unknown (access revoked)' : dev.isLiveConnected ? 'Application unknown — update agent or check logs' : 'Application unknown — reconnect device'}</p>
                       <p class="device-technical-meta">Host: \${escapeHtml(dev.host_metadata?.hostname || 'Not reported')} · OS: \${escapeHtml(dev.host_metadata?.os || 'Not reported')} · Architecture: \${escapeHtml(dev.host_metadata?.arch || 'Not reported')} · Platform: \${escapeHtml(dev.host_metadata?.platform || 'Not reported')}</p>
                       <label for="profile-\${escapeHtml(dev.id)}">Permission profile</label>
@@ -157,10 +167,19 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                         <option value="read" \${dev.browser?.read && !dev.browser?.control ? 'selected' : ''}>Read shared tabs</option>
                         <option value="control" \${dev.browser?.control ? 'selected' : ''}>Read and control shared tabs</option>
                       </select>
-                      <p class="device-desktop-help" id="browser-help-\${escapeHtml(dev.id)}">\${dev.browser?.supported ? 'Independent from desktop access. Off by default even for Full admin. Enable browser access before saving allowed sites. Local tab sharing in the browser extension is also required.' : 'Update the agent on this device to enable browser access.'}</p>
-                      <label for="browser-origins-\${escapeHtml(dev.id)}">Allowed browser sites (one exact site per line, no wildcards)</label>
-                      <textarea id="browser-origins-\${escapeHtml(dev.id)}" rows="2" class="btn btn-outline btn-sm" style="width:100%;text-align:left;font-family:monospace" placeholder="https://example.com" \${dev.status === 'revoked' || !dev.browser?.supported || !dev.browser?.read ? 'disabled' : ''}>\${escapeHtml((dev.browser?.allowed_origins || []).join('\\n'))}</textarea>
-                      <div><button class="btn btn-outline btn-sm" type="button" onclick="saveBrowserOrigins(this.dataset.deviceId)" data-device-id="\${escapeHtml(dev.id)}" \${dev.status === 'revoked' || !dev.browser?.supported || !dev.browser?.read ? 'disabled' : ''}>Save allowed sites</button></div>
+                      <p class="device-desktop-help" id="browser-help-\${escapeHtml(dev.id)}">\${dev.browser?.supported ? 'Only the tab you explicitly share can be accessed by an authorized AI connection. Stop sharing in the extension at any time. Browser access stays off by default.' : 'Update this agent to enable browser access.'}</p>
+                      \${dev.browser?.supports_shared_tabs ? \`
+                        <label for="browser-site-mode-\${escapeHtml(dev.id)}">Sites for browser sharing</label>
+                        <select id="browser-site-mode-\${escapeHtml(dev.id)}" class="btn btn-outline btn-sm" onchange="changeBrowserSiteMode(this.dataset.deviceId, this.value)" data-device-id="\${escapeHtml(dev.id)}" \${dev.status === 'revoked' || !dev.browser?.read ? 'disabled' : ''}>
+                          <option value="shared" \${dev.browser.allowed_origins.length === 1 && dev.browser.allowed_origins[0] === 'shared-tabs' ? 'selected' : ''}>Any site I explicitly share (recommended)</option>
+                          <option value="restricted" \${dev.browser.allowed_origins[0] !== 'shared-tabs' ? 'selected' : ''}>Restrict to specific sites (advanced)</option>
+                        </select>
+                      \` : \`<p class="device-desktop-help">This older agent needs an update before it can use the simpler shared-tab site setting.</p>\`}
+                      <div id="browser-advanced-\${escapeHtml(dev.id)}" \${dev.browser?.supports_shared_tabs && dev.browser?.allowed_origins?.length === 1 && dev.browser.allowed_origins[0] === 'shared-tabs' ? 'hidden' : ''}>
+                        <label for="browser-origins-\${escapeHtml(dev.id)}">Specific sites (advanced; one exact site per line)</label>
+                        <textarea id="browser-origins-\${escapeHtml(dev.id)}" rows="2" class="btn btn-outline btn-sm" style="width:100%;text-align:left;font-family:monospace" placeholder="https://example.com" \${dev.status === 'revoked' || !dev.browser?.supported || !dev.browser?.read ? 'disabled' : ''}>\${escapeHtml((dev.browser?.allowed_origins || []).filter(site => site !== 'shared-tabs').join('\\n'))}</textarea>
+                        <div><button class="btn btn-outline btn-sm" type="button" onclick="saveBrowserOrigins(this.dataset.deviceId)" data-device-id="\${escapeHtml(dev.id)}" \${dev.status === 'revoked' || !dev.browser?.supported || !dev.browser?.read ? 'disabled' : ''}>Save restricted sites</button></div>
+                      </div>
                       <div class="device-control-actions"><button class="btn btn-outline btn-sm" type="button" onclick="revokeDevice(this.dataset.deviceId)" data-device-id="\${escapeHtml(dev.id)}" \${dev.status === 'revoked' ? 'disabled' : ''}>\${dev.status === 'revoked' ? 'Revoked' : 'Revoke access'}</button>
                       <button class="btn btn-danger btn-sm" type="button" onclick="removeDevice(this.dataset.deviceId)" data-device-id="\${escapeHtml(dev.id)}">Remove device</button></div>
                     </div>
@@ -208,7 +227,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
             <div data-os-section="windows" \${selectedInstallOs === 'windows' ? '' : 'hidden'}>
               <div class="wizard-method-card">
                 <div class="wizard-method-header">
-                  <div class="wizard-method-title">Automatic stable updates</div>
+                  <div class="wizard-method-title">Automatic stable updates <span class="badge-recommended">Recommended</span></div>
                 </div>
                 <p class="wizard-method-desc">Install a verified self-updating Windows agent. Requires trusted GitHub CLI on PATH.</p>
                 <div class="code-box">
@@ -219,7 +238,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
 
               <div class="wizard-method-card">
                 <div class="wizard-method-header">
-                  <div class="wizard-method-title">PowerShell setup script <span class="badge-recommended">Recommended</span></div>
+                  <div class="wizard-method-title">PowerShell setup script (manual updates)</div>
                 </div>
                 <p class="wizard-method-desc">Open PowerShell on the new device and paste this command. Installs Node.js if needed; Windows may ask for approval.</p>
                 <div class="code-box">
@@ -246,7 +265,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
             <div data-os-section="macos" \${selectedInstallOs === 'macos' ? '' : 'hidden'}>
               <div class="wizard-method-card" style="cursor:default;">
                 <div class="wizard-method-header">
-                  <div class="wizard-method-title">Quick setup <span class="badge-recommended">Recommended</span></div>
+                  <div class="wizard-method-title">Quick setup (manual updates)</div>
                 </div>
                 <p class="wizard-method-desc">Open Terminal on the new device and paste this command. Installs the agent and its background service.</p>
                 <div class="code-box">
@@ -272,7 +291,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
             <div data-os-section="linux" \${selectedInstallOs === 'linux' ? '' : 'hidden'}>
               <div class="wizard-method-card">
                 <div class="wizard-method-header">
-                  <div class="wizard-method-title">Automatic stable updates</div>
+                  <div class="wizard-method-title">Automatic stable updates <span class="badge-recommended">Recommended</span></div>
                 </div>
                 <p class="wizard-method-desc">Install a verified self-updating Linux agent. Requires a user systemd session and GitHub CLI at /usr/bin/gh.</p>
                 <div class="code-box">
@@ -283,7 +302,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
 
               <div class="wizard-method-card" style="cursor:default;">
                 <div class="wizard-method-header">
-                  <div class="wizard-method-title">Quick setup <span class="badge-recommended">Recommended</span></div>
+                  <div class="wizard-method-title">Quick setup (manual updates)</div>
                 </div>
                 <p class="wizard-method-desc">Open Terminal on the new device and paste this command. Installs the agent and its background service.</p>
                 <div class="code-box">

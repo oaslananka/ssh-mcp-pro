@@ -110,11 +110,79 @@ describe("client metadata documents", () => {
       [document({ redirect_uris: [] }), "redirect_uris"],
       [document({ redirect_uris: ["http://evil.example.com/cb"] }), "redirect_uris"],
       [document({ token_endpoint_auth_method: "private_key_jwt" }), "public clients"],
-      [document({ grant_types: ["client_credentials"] }), "grant_types"],
+      [document({ grant_types: ["client_credentials"] }), "authorization_code"],
       [document({ response_types: ["token"] }), "response_types"],
     ];
     for (const [body, message] of cases) {
       expect(() => parseClientMetadataDocument(CLIENT_ID, body), message).toThrow(message);
+    }
+  });
+
+  test("accepts ChatGPT CIMD public-client intersection while rejecting unsupported methods", () => {
+    const chatgptDocument = document({
+      client_name: "ChatGPT",
+      redirect_uris: ["https://chatgpt.com/connector_platform_oauth_redirect"],
+      token_endpoint_auth_method: "private_key_jwt",
+      token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+      grant_types: [
+        "authorization_code",
+        "refresh_token",
+        "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      ],
+      jwks_uri: "https://chatgpt.com/oauth/jwks.json",
+    });
+    expect(parseClientMetadataDocument(CLIENT_ID, chatgptDocument)).toEqual({
+      clientName: "ChatGPT",
+      redirectUris: ["https://chatgpt.com/connector_platform_oauth_redirect"],
+    });
+    expect(() =>
+      parseClientMetadataDocument(
+        CLIENT_ID,
+        document({
+          token_endpoint_auth_method: "private_key_jwt",
+          token_endpoint_auth_methods_supported: ["private_key_jwt"],
+        }),
+      ),
+    ).toThrow("Only public clients");
+    expect(() =>
+      parseClientMetadataDocument(
+        CLIENT_ID,
+        document({ token_endpoint_auth_methods_supported: "none" }),
+      ),
+    ).toThrow("Only public clients");
+    expect(() =>
+      parseClientMetadataDocument(
+        CLIENT_ID,
+        document({
+          token_endpoint_auth_methods_supported: ["client_secret_post", "none"],
+          token_endpoint_auth_method: "client_secret_post",
+        }),
+      ),
+    ).toThrow("Only public clients");
+  });
+
+  test("accepts Claude CIMD additional grant declarations without granting them", () => {
+    const metadata = document({
+      client_name: "Claude",
+      redirect_uris: ["https://claude.ai/api/mcp/auth_callback"],
+      token_endpoint_auth_method: "none",
+      grant_types: [
+        "authorization_code",
+        "refresh_token",
+        "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      ],
+    });
+    expect(parseClientMetadataDocument(CLIENT_ID, metadata)).toEqual({
+      clientName: "Claude",
+      redirectUris: ["https://claude.ai/api/mcp/auth_callback"],
+    });
+    for (const invalid of [
+      { grant_types: ["urn:ietf:params:oauth:grant-type:jwt-bearer"] },
+      { grant_types: [42, "authorization_code"] },
+      { grant_types: "authorization_code" },
+      { response_types: ["token", "code"] },
+    ]) {
+      expect(() => parseClientMetadataDocument(CLIENT_ID, document(invalid))).toThrow();
     }
   });
 
@@ -185,6 +253,50 @@ describe("client metadata resolver", () => {
       expect(t.calls()).toBe(1);
     } finally {
       t.store.close();
+    }
+  });
+
+  test("registers ChatGPT/Claude metadata as PKCE-only clients, ignoring extra declared grants", async () => {
+    const metadata = [
+      {
+        client_name: "ChatGPT",
+        token_endpoint_auth_method: "private_key_jwt",
+        token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+        redirect_uris: ["https://chatgpt.com/connector_platform_oauth_redirect"],
+      },
+      {
+        client_name: "Claude",
+        token_endpoint_auth_method: "none",
+        redirect_uris: ["https://claude.ai/api/mcp/auth_callback"],
+      },
+    ];
+    for (const provider of metadata) {
+      const t = setup([
+        ok(
+          document({
+            ...provider,
+            grant_types: [
+              "authorization_code",
+              "refresh_token",
+              "urn:ietf:params:oauth:grant-type:jwt-bearer",
+            ],
+          }),
+        ),
+      ]);
+      try {
+        await t.resolver.ensureClient(CLIENT_ID);
+        const registered = t.store.getClient(CLIENT_ID);
+        expect(registered).toMatchObject({
+          clientName: provider.client_name,
+          tokenEndpointAuthMethod: "none",
+          grantTypes: ["authorization_code", "refresh_token"],
+          responseTypes: ["code"],
+          redirectUris: provider.redirect_uris,
+        });
+        expect(registered?.grantTypes).not.toContain("urn:ietf:params:oauth:grant-type:jwt-bearer");
+      } finally {
+        t.store.close();
+      }
     }
   });
 

@@ -78,7 +78,7 @@ export function serveBrowserSetupPage(res: ServerResponse, publicBaseUrl: string
         <p>In the dashboard, open <strong>AI connections</strong> for platform-specific setup instructions. Available connection options depend on your AI app and account.</p>
       </li>
       <li class="step"><span class="num">03 · USE THIS EXTENSION</span><h2>Share a tab when you want AI browser control</h2>
-        <p>Make sure the device's browser access and allowed sites are configured in SSH MCP Pro. Open the tab you want to use, click the extension icon, then select <strong>Start sharing</strong>. Use <strong>Pause</strong>, <strong>Resume</strong> or <strong>Stop sharing</strong> at any time. <strong>Read only</strong> is optional.</p>
+        <p>Enable browser access for your device in SSH MCP Pro. No individual website entries are needed on updated agents; advanced restrictions remain optional. Open the tab you want to use, click the extension icon, then select <strong>Start sharing</strong>. Use <strong>Pause</strong>, <strong>Resume</strong> or <strong>Stop sharing</strong> at any time. <strong>Read only</strong> is optional.</p>
       </li>
     </ol>
     <p class="note">The extension does not grant access to all your tabs or sites. It can operate only on the tab you share, within your device policy and AI connection permissions. Closing the tab, leaving its site or disconnecting ends sharing.</p>

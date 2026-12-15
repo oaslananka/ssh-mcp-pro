@@ -161,6 +161,51 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
       await loadDevices();
     }
 
+    function showAgentUpdateHelp(id) {
+      const help = document.getElementById('agent-update-help-' + id);
+      if (help) help.hidden = !help.hidden;
+    }
+
+    async function copyAgentUpdateCommand(id) {
+      const help = document.getElementById('agent-update-help-' + id);
+      if (!help || help.hidden) return;
+      try {
+        await navigator.clipboard.writeText('ssh-mcp-pro-agent update auto-enable');
+        deviceNotice = 'Automatic update command copied. Run it on this device.';
+      } catch {
+        deviceNotice = 'Copy unavailable. Run ssh-mcp-pro-agent update auto-enable on this device.';
+      }
+      renderApp();
+    }
+
+    async function changeBrowserSiteMode(id, mode) {
+      deviceNotice = '';
+      if (mode === 'restricted') {
+        const advanced = document.getElementById('browser-advanced-' + id);
+        if (advanced) advanced.hidden = false;
+        return;
+      }
+      const device = devicesList.find(dev => dev.id === id);
+      if (mode !== 'shared' || !device?.browser?.supports_shared_tabs || !device?.browser?.read) return;
+      try {
+        const res = await fetch('/api/dashboard/devices/' + encodeURIComponent(id), {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', 'X-SSH-MCP-Dashboard': '1' },
+          body: JSON.stringify({ allowBrowserOrigins: ['shared-tabs'] })
+        });
+        const detail = await res.json().catch(() => ({}));
+        const saved = detail.device?.browser?.allowed_origins;
+        if (!res.ok || detail.device?.id !== id || !Array.isArray(saved) ||
+            saved.length !== 1 || saved[0] !== 'shared-tabs') {
+          throw new Error(detail.error || 'The server did not confirm shared-tab access.');
+        }
+        deviceNotice = 'Any explicitly shared tab is now allowed. Other tabs are not accessible.';
+      } catch (e) {
+        deviceNotice = 'Could not update browser site access. ' + e.message;
+      }
+      await loadDevices();
+    }
+
     async function saveBrowserOrigins(id) {
       deviceNotice = '';
       const input = document.getElementById('browser-origins-' + id);

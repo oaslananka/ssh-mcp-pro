@@ -48,6 +48,21 @@ describe("browser control draft security boundary", () => {
     ).toThrow(expect.objectContaining({ code: "POLICY_DENIED" }));
   });
 
+  test("supports a single local shared-tab scope without allowing wildcard sites", () => {
+    const policy = mergeCustomPolicy({
+      capabilities: { "browser.read": true, "browser.control": true },
+      allowBrowserOrigins: ["shared-tabs"],
+    });
+    expect(policy.allowBrowserOrigins).toEqual(["shared-tabs"]);
+    expect(parseAgentPolicy(policy).allowBrowserOrigins).toEqual(["shared-tabs"]);
+    expect(() =>
+      mergeCustomPolicy({
+        capabilities: { "browser.read": true },
+        allowBrowserOrigins: ["shared-tabs", "example.test"],
+      }),
+    ).toThrow(expect.objectContaining({ code: "POLICY_DENIED" }));
+  });
+
   test("browser tools require explicit browser capabilities and stay hidden from demo reviewers", () => {
     expect(
       listRemoteToolDescriptors(["hosts.read", "system.read", "files.read"]).filter((tool) =>

@@ -16,6 +16,8 @@ function fixture() {
     deviceActionCancel: button(),
     deviceNotice: button(),
     "browser-origins-agt_sample": { value: "https://example.com" },
+    "browser-advanced-agt_sample": { hidden: true },
+    "agent-update-help-agt_sample": { hidden: true },
   };
   const fetch = vi.fn<typeof globalThis.fetch>();
   const context = createContext({
@@ -29,6 +31,7 @@ function fixture() {
     activeTab: "devices",
     renderApp: vi.fn(),
     fetch,
+    navigator: { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } },
   });
   new Script(DASHBOARD_DEVICE_MANAGEMENT_SCRIPT).runInContext(context);
   return {
@@ -125,6 +128,59 @@ describe("device management browser workflow", () => {
     f.fetch.mockResolvedValueOnce(response({ devices: [verified] }));
     await f.run<Promise<void>>("changePolicy('agt_sample', 'operations')");
     expect(f.context.deviceNotice).toBe("Permission profile updated and verified on the device.");
+  });
+
+  test("switches to the shared-tab setting only after the server confirms it", async () => {
+    const f = fixture();
+    const before = { ...sample, browser: { supports_shared_tabs: true, read: true } };
+    const after = {
+      ...sample,
+      browser: { supports_shared_tabs: true, read: true, allowed_origins: ["shared-tabs"] },
+    };
+    f.run("devicesList = [" + JSON.stringify(before) + "]");
+    f.fetch.mockResolvedValueOnce(response({ device: after }));
+    f.fetch.mockResolvedValueOnce(response({ devices: [after] }));
+    await f.run<Promise<void>>("changeBrowserSiteMode('agt_sample', 'shared')");
+    expect(f.fetch).toHaveBeenNthCalledWith(
+      1,
+      "/api/dashboard/devices/agt_sample",
+      expect.objectContaining({
+        method: "PATCH",
+        body: JSON.stringify({ allowBrowserOrigins: ["shared-tabs"] }),
+      }),
+    );
+    expect(f.context.deviceNotice).toContain("Any explicitly shared tab");
+    f.run("changeBrowserSiteMode('agt_sample', 'restricted')");
+    expect(f.elements["browser-advanced-agt_sample"].hidden).toBe(false);
+  });
+
+  test("rejects unconfirmed broad-site policy and does not lie about the result", async () => {
+    const f = fixture();
+    f.run(
+      "devicesList = [" +
+        JSON.stringify({
+          ...sample,
+          browser: { supports_shared_tabs: true, read: true },
+        }) +
+        "]",
+    );
+    f.fetch.mockResolvedValueOnce(
+      response({
+        device: { ...sample, browser: { read: true, allowed_origins: [] } },
+      }),
+    );
+    f.fetch.mockResolvedValueOnce(response({ devices: [] }));
+    await f.run<Promise<void>>("changeBrowserSiteMode('agt_sample', 'shared')");
+    expect(f.context.deviceNotice).toContain("Could not update browser site access");
+  });
+
+  test("shows native update guidance without executing software remotely", async () => {
+    const f = fixture();
+    f.run("showAgentUpdateHelp('agt_sample')");
+    expect(f.elements["agent-update-help-agt_sample"].hidden).toBe(false);
+    await f.run<Promise<void>>("copyAgentUpdateCommand('agt_sample')");
+    expect(f.context.deviceNotice).toContain("Run it on this device");
+    expect(f.fetch).not.toHaveBeenCalled();
   });
 
   test("does not claim allowed sites were saved when the browser is off", async () => {
