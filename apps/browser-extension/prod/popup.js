@@ -2,7 +2,6 @@ const api = globalThis.browser ?? globalThis.chrome;
 
 const agentPill = document.getElementById("agentPill");
 const shareState = document.getElementById("shareState");
-const countdown = document.getElementById("countdown");
 const tabDetail = document.getElementById("tabDetail");
 const approvalCard = document.getElementById("approvalCard");
 const approvalSummary = document.getElementById("approvalSummary");
@@ -11,7 +10,9 @@ const denyBtn = document.getElementById("denyBtn");
 const shareBtn = document.getElementById("shareBtn");
 const pauseBtn = document.getElementById("pauseBtn");
 const stopBtn = document.getElementById("stopBtn");
-const durationSelect = document.getElementById("durationSelect");
+const readOnly = document.getElementById("readOnly");
+const modeChoice = document.getElementById("modeChoice");
+const shareHint = document.getElementById("shareHint");
 const feedback = document.getElementById("feedback");
 
 let currentState = null;
@@ -19,13 +20,6 @@ let currentState = null;
 function showFeedback(text) {
   feedback.textContent = text;
   feedback.hidden = !text;
-}
-
-function formatRemaining(ms) {
-  const totalSec = Math.max(0, Math.ceil(ms / 1000));
-  const mins = Math.floor(totalSec / 60);
-  const secs = totalSec % 60;
-  return `${mins}:${String(secs).padStart(2, "0")}`;
 }
 
 function shareStateLabel(state) {
@@ -41,17 +35,20 @@ function render(state) {
 
   if (state.active && state.session) {
     shareState.textContent = shareStateLabel(state);
-    countdown.textContent = formatRemaining(state.session.remainingMs);
     tabDetail.textContent = `${state.session.title} — ${state.session.origin}`;
-    shareBtn.textContent = "Switch to this tab";
+    shareBtn.hidden = true;
+    modeChoice.hidden = true;
+    shareHint.hidden = true;
     pauseBtn.hidden = false;
     pauseBtn.textContent = state.paused ? "Resume" : "Pause";
     stopBtn.hidden = false;
   } else {
     shareState.textContent = "Not sharing";
-    countdown.textContent = "";
     tabDetail.textContent = "No tab is shared with your AI client.";
-    shareBtn.textContent = "Share this tab";
+    shareBtn.hidden = false;
+    modeChoice.hidden = false;
+    shareHint.hidden = false;
+    shareBtn.textContent = "Start sharing";
     pauseBtn.hidden = true;
     stopBtn.hidden = true;
   }
@@ -81,7 +78,7 @@ function sendCommand(payload) {
   );
 }
 
-function shareSelectedTab(mode, durationMs) {
+function shareSelectedTab(mode) {
   return Promise.resolve()
     .then(() => api.tabs.query({ active: true, currentWindow: true }))
     .then((tabs) => {
@@ -101,7 +98,6 @@ function shareSelectedTab(mode, durationMs) {
         tabId: tab.id,
         tabUrl: tab.url,
         mode,
-        durationMs,
       });
     })
     .catch(() => {
@@ -111,10 +107,7 @@ function shareSelectedTab(mode, durationMs) {
 
 shareBtn.addEventListener("click", (event) => {
   if (!event.isTrusted) return;
-  const selected = document.querySelector('input[name="mode"]:checked');
-  const mode = selected ? selected.value : "read";
-  const durationMs = Number(durationSelect.value) || 900_000;
-  void shareSelectedTab(mode, durationMs);
+  void shareSelectedTab(readOnly.checked ? "read" : "control");
 });
 
 pauseBtn.addEventListener("click", (event) => {

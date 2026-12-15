@@ -1,10 +1,9 @@
 /**
  * Pure browser-side sharing session controller shared by the MV3 background
  * worker and unit tests. Enforces explicit tab/origin/document scoping,
- * pause/resume, TTL expiry, instant stop, and local consequential approval.
+ * pause/resume, instant stop, and bounded local consequential approval.
  */
 
-export const MAX_DURATION_MS = 30 * 60 * 1000;
 export const APPROVAL_TIMEOUT_MS = 30 * 1000;
 
 const CONTROL_OPS = new Set([
@@ -78,8 +77,6 @@ export class ExtensionSessionController {
             origin: this.session.origin,
             mode: this.session.mode,
             paused: this.session.paused,
-            expiresAt: this.session.expiresAt,
-            remainingMs: Math.max(0, this.session.expiresAt - this.now()),
             documentToken: this.session.documentToken,
           }
         : null,
@@ -95,15 +92,11 @@ export class ExtensionSessionController {
     };
   }
 
-  startShare({ tabId, url, title, mode = "read", durationMs = 15 * 60 * 1000 }) {
+  startShare({ tabId, url, title, mode = "read" }) {
     const origin = canonicalOrigin(url);
     if (typeof tabId !== "number" || !Number.isInteger(tabId) || tabId < 0 || !origin) {
       throw new Error("Only normal http/https tabs can be shared");
     }
-    const boundedDuration = Math.max(
-      60_000,
-      Math.min(Number(durationMs) || 900_000, MAX_DURATION_MS),
-    );
     const safeMode = mode === "control" ? "control" : "read";
     this.clearPendingApproval("Session replaced");
     this.session = {
@@ -112,7 +105,6 @@ export class ExtensionSessionController {
       title: typeof title === "string" ? title.slice(0, 160) : origin,
       mode: safeMode,
       paused: false,
-      expiresAt: this.now() + boundedDuration,
       documentToken: makeToken("doc"),
       boundConnectionId: null,
       boundGrantRevision: null,
@@ -175,10 +167,6 @@ export class ExtensionSessionController {
   }
 
   expireIfNeeded() {
-    if (this.session && this.now() >= this.session.expiresAt) {
-      this.session = null;
-      this.clearPendingApproval("Sharing session expired");
-    }
     if (this.pendingApproval && this.now() >= this.pendingApproval.expiresAt) {
       this.clearPendingApproval("Local approval timed out");
     }

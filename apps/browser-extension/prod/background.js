@@ -19,8 +19,6 @@ const controller = new ExtensionSessionController();
 let nativePort = null;
 let agentConnected = false;
 let reconnectTimer = null;
-let expiryTimer = null;
-let expiryDeadline = null;
 let reportedPaused = null;
 
 function browserLabel() {
@@ -30,24 +28,8 @@ function browserLabel() {
   return "chrome";
 }
 
-function scheduleSessionExpiry(state) {
-  const deadline = state.session?.expiresAt ?? null;
-  if (deadline === expiryDeadline) return;
-  if (expiryTimer !== null) clearTimeout(expiryTimer);
-  expiryTimer = null;
-  expiryDeadline = deadline;
-  if (deadline !== null) {
-    expiryTimer = setTimeout(() => {
-      expiryTimer = null;
-      expiryDeadline = null;
-      syncSharingState();
-    }, state.session.remainingMs);
-  }
-}
-
 function syncSharingState() {
   const state = controller.getState();
-  scheduleSessionExpiry(state);
   sendStatusToAgent(state);
   renderBadge(state);
   return state;
@@ -393,6 +375,7 @@ async function handleNativeMessage(message) {
   if (!message || typeof message !== "object") return;
   if (message.type === "bridge.ready") {
     agentConnected = message.available === true;
+    if (!agentConnected) controller.stop("Agent bridge unavailable");
     reportedPaused = null;
     syncSharingState();
     return;
@@ -442,7 +425,6 @@ async function handlePopupCommand(message) {
         url: tab.url,
         title: tab.title,
         mode: message.mode,
-        durationMs: message.durationMs,
       });
       syncSharingState();
       return { ok: true, agentConnected, ...next };

@@ -81,40 +81,31 @@ async function request(op, id, args = {}, grant = authority) {
 }
 
 describe("production browser background privacy boundary", () => {
-  test("expires idle sharing and clears the badge and agent grant without a new request", async () => {
+  test("keeps sharing active without a session timer, including after pause and resume", async () => {
     vi.useFakeTimers();
-    await popup({ type: "session.share", mode: "read", durationMs: 300_000 });
-    expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: "READ" });
-    expect(sent.filter((item) => item.type === "status").at(-1)).toMatchObject({ paused: false });
-    await vi.advanceTimersByTimeAsync(299_999);
-    expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: "READ" });
-    await vi.advanceTimersByTimeAsync(1);
-    expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: "" });
-    expect(sent.filter((item) => item.type === "status").at(-1)).toMatchObject({ paused: true });
-    expect(await popup({ type: "session.status" })).toMatchObject({ active: false });
-  });
-
-  test("replacing a grant cancels the old expiry deadline", async () => {
-    vi.useFakeTimers();
-    await popup({ type: "session.share", mode: "read", durationMs: 300_000 });
-    await vi.advanceTimersByTimeAsync(240_000);
-    await popup({ type: "session.share", mode: "control", durationMs: 300_000 });
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: "CTRL" });
-    expect((await popup({ type: "session.status" })).active).toBe(true);
-    await vi.advanceTimersByTimeAsync(240_000);
-    expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: "" });
-    expect(sent.filter((item) => item.type === "status").at(-1)).toMatchObject({ paused: true });
-  });
-
-  test("stopping a share cancels its idle expiry timer", async () => {
-    vi.useFakeTimers();
-    await popup({ type: "session.share", mode: "read", durationMs: 300_000 });
-    expect(vi.getTimerCount()).toBe(1);
-    await popup({ type: "session.stop" });
+    await popup({ type: "session.share", mode: "control" });
     expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
+    expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: "CTRL" });
+    await popup({ type: "session.pause" });
+    expect(sent.filter((item) => item.type === "status").at(-1)).toMatchObject({ paused: true });
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
+    await popup({ type: "session.resume" });
+    expect((await popup({ type: "session.status" })).active).toBe(true);
+    expect(sent.filter((item) => item.type === "status").at(-1)).toMatchObject({ paused: false });
+    await popup({ type: "session.stop" });
+    expect((await popup({ type: "session.status" })).active).toBe(false);
     expect(chrome.action.setBadgeText).toHaveBeenLastCalledWith({ text: "" });
     expect(sent.filter((item) => item.type === "status").at(-1)).toMatchObject({ paused: true });
+  });
+
+  test("revocation or an unavailable bridge ends sharing without waiting for a timer", async () => {
+    await popup({ type: "session.share", mode: "control" });
+    receive({ type: "bridge.revoke" });
+    expect((await popup({ type: "session.status" })).active).toBe(false);
+    await popup({ type: "session.share", mode: "read" });
+    receive({ type: "bridge.ready", protocol: 1, available: false });
+    expect((await popup({ type: "session.status" })).active).toBe(false);
   });
 
   test("shares the exact popup-selected tab even if the worker has no current window", async () => {

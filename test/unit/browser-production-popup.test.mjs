@@ -18,7 +18,7 @@ beforeEach(async () => {
       const element = {
         textContent: "",
         hidden: false,
-        value: id === "durationSelect" ? "300000" : "",
+        checked: false,
         addEventListener(type, callback) {
           if (type === "click") listeners.set(id, callback);
         },
@@ -26,7 +26,6 @@ beforeEach(async () => {
       elements.set(id, element);
       return element;
     },
-    querySelector: () => ({ value: "read" }),
   });
   vi.stubGlobal("browser", { tabs: { query }, runtime: { sendMessage } });
   await import("../../apps/browser-extension/prod/popup.js");
@@ -53,11 +52,23 @@ describe("production popup selection", () => {
         type: "session.share",
         tabId: 7,
         tabUrl: selectedTab.url,
-        mode: "read",
-        durationMs: 300000,
+        mode: "control",
       }),
     );
     expect(query).toHaveBeenCalledWith({ active: true, currentWindow: true });
+  });
+
+  test("keeps read-only as an optional choice", async () => {
+    elements.get("readOnly").checked = true;
+    pressShare();
+    await vi.waitFor(() =>
+      expect(sendMessage).toHaveBeenCalledWith({
+        type: "session.share",
+        tabId: 7,
+        tabUrl: selectedTab.url,
+        mode: "read",
+      }),
+    );
   });
 
   test.each(

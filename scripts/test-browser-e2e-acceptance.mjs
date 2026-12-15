@@ -230,7 +230,7 @@ async function startFixtureServer() {
 
       // 8. Session controller cross-origin / pause / revocation invariants in real browser engine.
       const ctrl = new ExtensionSessionController();
-      ctrl.startShare({ tabId: 1, url: location.href, title: document.title, mode: "control", durationMs: 300000 });
+      ctrl.startShare({ tabId: 1, url: location.href, title: document.title, mode: "control" });
       const auth = { connection_id: "c1", grant_revision: 1, can_read: true, can_control: true, allowed_origins: [location.origin] };
       out.sessionAllowed = ctrl.authorize("page.read", auth, 1, location.href).ok === true;
       ctrl.pause();
@@ -412,7 +412,6 @@ async function runNativeHostRoundtripAcceptance() {
       url: "https://docs.example.com/start",
       title: "Docs Start",
       mode: "control",
-      durationMs: 300_000,
     });
 
     let readyResolved;

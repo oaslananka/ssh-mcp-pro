@@ -75,7 +75,7 @@ describe("device browser policy independence", () => {
 });
 
 describe("extension session controller security invariants", () => {
-  test("enforces local share, exact origin, document navigation invalidation, expiry, pause, and consequential approvals", async () => {
+  test("enforces local share, exact origin, document navigation invalidation, pause, and consequential approvals", async () => {
     let now = 1_000_000;
     const ctrl = new ExtensionSessionController(() => now);
     const authority = {
@@ -95,7 +95,6 @@ describe("extension session controller security invariants", () => {
       url: "https://docs.example.com/a",
       title: "Docs",
       mode: "read",
-      durationMs: 300_000,
     });
     expect(shared.active).toBe(true);
     const initialToken = shared.session?.documentToken;
@@ -140,7 +139,6 @@ describe("extension session controller security invariants", () => {
       url: "https://docs.example.com/form",
       title: "Form",
       mode: "control",
-      durationMs: 120_000,
     });
     const pendingPromise = ctrl.requestApproval({
       op: "page.click",
@@ -157,15 +155,16 @@ describe("extension session controller security invariants", () => {
     ctrl.handleTabUpdated(7, "https://evil.example.net/phish", "Other");
     expect(ctrl.getState().active).toBe(false);
 
-    // TTL expiry automatically terminates sharing.
+    // Idle sharing persists until explicitly stopped or revoked.
     ctrl.startShare({
       tabId: 7,
       url: "https://docs.example.com/a",
       title: "Docs",
       mode: "read",
-      durationMs: 60_000,
     });
-    now += 61_000;
+    now += 24 * 60 * 60 * 1000;
+    expect(ctrl.authorize("page.read", authority, 7, "https://docs.example.com/a").ok).toBe(true);
+    ctrl.stop();
     expect(ctrl.authorize("page.read", authority, 7, "https://docs.example.com/a").ok).toBe(false);
   });
 

@@ -49,7 +49,7 @@ Browser access is **off by default** for every device and every permission profi
 
 5. Ensure the AI connection has been granted the device (see [AI device access](ai-device-access.md)) and explicit OAuth scopes (`browser:read` and, for input, `browser:control`). Default read-only OAuth consent never includes browser scopes automatically.
 
-6. Open the **SSH MCP Pro Browser Sharing** extension popup on the exact tab you want to share, choose **Read pages only** (default) or **Read and control**, select a time limit (5, 15, or 30 minutes), and click **Share this tab**.
+6. Open the **SSH MCP Pro Browser Sharing** extension popup on the exact tab you want to share, click **Start sharing**. Select **Read only** first if you do not want control. Sharing continues until paused, stopped, or invalidated; no session duration needs to be selected.
 
 Browser control requires agent version 1.25.0 or newer. Older agents keep working; the dashboard disables browser controls for them.
 
@@ -97,7 +97,7 @@ Element references are scoped to the latest approved top-level document and snap
 
 ### Local user authorization
 
-The extension starts paused. The initial read-only session primitive binds one connection to one explicit tab, exact document and URL, excludes incognito pages, and caps a grant at 30 minutes. It is not itself proof of user consent: only the trusted extension UI may start a session. The device owner explicitly shares a selected tab, with a clear read/control choice and a time-limited session. Browser policy, OAuth scopes, site permissions and the active local session must all allow the operation. Any change of document or origin invalidates element references and requires revalidation. Read the page again to obtain fresh opaque references; references from a previous snapshot are not reusable. Click inspection is read-only, and execution rechecks the target and approval deadline. Navigation and clicks that may cause external changes require a separate, local, action-specific approval bound to the exact pending operation. A model-supplied boolean (including `allow_submit`) is not authorization. The extension must reject sensitive fields, stale requests and denied/expired approvals; no arbitrary code execution or browser shortcuts. Screenshots must be suppressed whenever sensitive content cannot be excluded. Pausing blocks access without extending the deadline. Expiry, tab closure or disconnect ends the grant; expiry also clears the toolbar badge and notifies the native agent without waiting for another request.
+The production extension starts with sharing off. Only its trusted popup can start sharing an explicit tab. The owner starts sharing with read and control, or selects read-only access. Device policy, OAuth scopes, exact allowed sites and the active local session must all permit an operation. Sharing has no fixed time limit. Pause blocks access and invalidates element references; Resume restores the same session. Stop, tab closure, cross-origin navigation, disconnect or revocation ends the grant. Any change of document invalidates element references; read the page again to obtain fresh references. Consequential clicks and cross-origin navigation still require action-specific local approval, with a bounded approval deadline. A model-supplied boolean (including allow_submit) cannot authorize these actions. Sensitive fields, stale requests and denied or expired action approvals are rejected. No arbitrary JavaScript or browser shortcuts are permitted; screenshots remain disabled.
 
 ### What the AI cannot do
 
@@ -127,7 +127,7 @@ AI client ──MCP──▶ control plane ──signed WebSocket──▶ devic
 
 1. **Agent bridge.** After verified signed agent readiness, a site-scoped browser policy and local `SSH_MCP_AGENT_BROWSER=on` opt-in, the agent opens a private named pipe or Unix socket. The per-run authentication token is stored in the protected agent directory, never logged. Policy updates, disconnect and shutdown revoke the channel; unsafe storage fails closed.
 2. **Native messaging host.** The browser starts `ssh-mcp-pro-browser-host`, which validates the exact extension identity, exchanges bounded native messages and connects to the private agent channel. The production `browser install`, `status` and `uninstall` commands manage user-scoped registrations on Windows and Linux. Conflicting or unsafe files are not overwritten. The separate development status registration below is only a diagnostic.
-3. **Extension.** The MV3 popup requires local sharing of an explicit tab. The approved access mode and deadline determine which bounded operations can run. The extension uses the browser's `activeTab`, `tabs`, `scripting` and `nativeMessaging` permissions, not a debugger, arbitrary caller-supplied JavaScript or broad host permissions. Consequential clicks and approved cross-origin navigation require separate local approval; the latter ends sharing. Screenshots remain disabled.
+3. **Extension.** The MV3 popup requires local sharing of an explicit tab. The approved access mode and live sharing state determine which bounded operations can run. The extension uses the browser's `activeTab`, `tabs`, `scripting` and `nativeMessaging` permissions, not a debugger, arbitrary caller-supplied JavaScript or broad host permissions. Consequential clicks and approved cross-origin navigation require separate local approval; the latter ends sharing. Screenshots remain disabled.
 4. **Policy enforcement.** The control plane validates the OAuth connection, required scope, device grant and policy before dispatch, and rechecks live authority before returning results. The agent verifies the signed action and device policy; the extension revalidates the tab, origin, document and active local session. A changed device-grant revision cannot revive an earlier authority snapshot. Browser restart, disconnect, policy change or loss of local approval must not preserve stale access.
 
 ### Browser differences
@@ -160,7 +160,7 @@ private native messaging bridge were exercised with synthetic test data:
   local denial of a consequential action, and revocation also passed. A denied
   first request did not bind the session; cross-origin navigation and native
   disconnect terminated sharing, and reconnect required a fresh local grant.
-  With the popup closed and no new browser requests, the real five-minute
+  In the historical timed-session build, with the popup closed and no new browser requests, the real five-minute
   grant expired after 300 seconds, notified the agent, cleared the badge
   and denied subsequent read/list requests.
   A subsequent installed-extension check delivered an allowed ArrowDown DOM
