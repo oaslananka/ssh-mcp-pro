@@ -308,13 +308,21 @@ describe("native host installer lifecycle and conflict safety", () => {
       registry,
     };
 
-    const first = installBrowserHost(env, { browser: "chrome,edge,firefox" });
+    const storeId = "abcdefghijklmnopabcdefghijklmnop";
+    const first = installBrowserHost(env, {
+      browser: "chrome,edge,firefox",
+      extensionIds: [storeId],
+    });
     expect(first.targets.every((t) => t.action === "installed")).toBe(true);
 
     const repeat = installBrowserHost(env, { browser: "chrome,edge,firefox" });
     expect(repeat.targets.every((t) => t.action === "unchanged")).toBe(true);
 
     const statusOk = inspectBrowserHostStatus(env, "chrome,edge,firefox");
+    const chromeFile = statusOk.find((s) => s.browser === "chrome")!.manifestFile;
+    expect(JSON.parse(readFileSync(chromeFile, "utf8")).allowed_origins).toEqual([
+      "chrome-extension://" + storeId + "/",
+    ]);
     expect(statusOk.every((s) => s.healthy && s.installedVersion === "1.25.0")).toBe(true);
 
     // Upgrade to 1.26.0 detects mismatch in status and upgrades cleanly.
@@ -325,6 +333,9 @@ describe("native host installer lifecycle and conflict safety", () => {
     const upgraded = installBrowserHost(envUpgrade, { browser: "chrome,edge,firefox" });
     expect(upgraded.targets.every((t) => t.action === "upgraded")).toBe(true);
 
+    expect(JSON.parse(readFileSync(chromeFile, "utf8")).allowed_origins).toEqual([
+      "chrome-extension://" + storeId + "/",
+    ]);
     // Foreign conflict is refused rather than overwritten.
     if (platform === "win32") {
       const chromeKey = statusOk.find((s) => s.browser === "chrome")?.registryKey!;

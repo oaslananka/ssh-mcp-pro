@@ -21,6 +21,8 @@ Browser access is **off by default** for every device and every permission profi
    ssh-mcp-pro-agent browser install --browser chrome,edge,firefox --extension-id <id>
    ```
 
+   The explicitly installed Chromium store ID is preserved across reinstall and upgrade, and is read from the private local host registration by both the native host and agent. To change it, select all installed Chromium browsers and restart the agent after changing or removing registrations. Firefox uses its fixed add-on ID. Only use IDs verified in the official store.
+
    To remove managed registrations cleanly without touching foreign hosts:
 
    ```sh

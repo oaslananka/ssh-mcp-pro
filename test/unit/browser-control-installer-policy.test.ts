@@ -90,7 +90,7 @@ describe("browser host fs, policy, control-plane, manifest, and runtime edge cov
       {
         browser: "all",
         checkOnly: true,
-        extensionIds: ["abcdefghijklmnopabcdefghijklmnop", "a@b.c"],
+        extensionIds: ["abcdefghijklmnopabcdefghijklmnop", "browser-control@ssh-mcp-pro"],
       },
     );
     expect(checkRes.mode).toBe("check");

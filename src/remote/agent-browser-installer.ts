@@ -12,9 +12,14 @@ import {
 } from "./agent-browser-host-fs.js";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
 import {
+  assertTrustedHostDirectory,
+  managedHostDirectory,
+  normalizeChromiumIds,
+  readHostIdentity,
+} from "./agent-browser-host-identity.js";
+import {
   MANAGED_BROWSER_TARGETS,
   isValidChromiumExtensionId,
-  isValidFirefoxExtensionId,
   planManagedBrowserHostRegistration,
   type ManagedBrowserTarget,
 } from "./browser-native-manifest.js";
@@ -107,19 +112,6 @@ function defaultHostScript(): string {
   return path.resolve(here, "..", "browser-native-bin.js");
 }
 
-function resolveBaseDir(
-  platform: "win32" | "linux",
-  homeDir: string,
-  localAppData?: string,
-): string {
-  if (platform === "win32") {
-    const root =
-      localAppData ?? process.env.LOCALAPPDATA ?? path.win32.join(homeDir, "AppData", "Local");
-    return path.win32.join(root, "ssh-mcp-pro", "browser-host");
-  }
-  return path.posix.join(homeDir, ".local", "share", "ssh-mcp-pro", "browser-host");
-}
-
 function resolveEnv(input: BrowserInstallerEnv) {
   const platform = input.platform ?? (process.platform === "win32" ? "win32" : "linux");
   if (platform === "linux" && typeof process.getuid === "function" && process.getuid() === 0) {
@@ -128,7 +120,7 @@ function resolveEnv(input: BrowserInstallerEnv) {
   const homeDir = input.homeDir ?? os.homedir();
   const nodeExecutable = input.nodeExecutable ?? process.execPath;
   const hostScript = input.hostScript ?? defaultHostScript();
-  const baseDir = resolveBaseDir(platform, homeDir, input.localAppData);
+  const baseDir = managedHostDirectory(platform, homeDir, input.localAppData);
   const registry = platform === "win32" ? (input.registry ?? defaultWindowsRegistry()) : undefined;
   return {
     platform,
@@ -162,17 +154,6 @@ function normalizeTargets(browserArg?: string): ManagedBrowserTarget[] {
   return targets;
 }
 
-function readMetadataVersion(baseDir: string): string | undefined {
-  const raw = readManagedText(path.join(baseDir, "host-metadata.json"));
-  if (!raw) return undefined;
-  try {
-    const parsed = JSON.parse(raw) as { version?: unknown };
-    return typeof parsed.version === "string" ? parsed.version : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 function isManagedManifestContent(raw: string | undefined, expectedLauncher: string): boolean {
   if (!raw) return false;
   try {
@@ -188,13 +169,27 @@ function extensionIdsForBrowser(
   explicitIds?: readonly string[],
 ): string[] {
   if (browser === "firefox") {
-    const ids = explicitIds?.filter(isValidFirefoxExtensionId) ?? [];
-    return ids.length > 0 ? ids : [BROWSER_FIREFOX_EXTENSION_ID];
+    return [BROWSER_FIREFOX_EXTENSION_ID];
   }
   const ids = explicitIds?.filter(isValidChromiumExtensionId) ?? [];
   return ids.length > 0 ? ids : [BROWSER_CHROMIUM_DEV_EXTENSION_ID];
 }
 
+function selectedChromiumIds(
+  previousIds: readonly string[],
+  explicitIds?: readonly string[],
+): string[] {
+  if (
+    explicitIds?.some(
+      (id) => !isValidChromiumExtensionId(id) && id !== BROWSER_FIREFOX_EXTENSION_ID,
+    )
+  ) {
+    throw new Error("Invalid extension ID; Firefox uses its fixed add-on identity");
+  }
+  const explicitChromium = explicitIds?.filter(isValidChromiumExtensionId) ?? [];
+  if (explicitChromium.length > 0) return normalizeChromiumIds(explicitChromium);
+  return [...previousIds];
+}
 function inspectSingleTarget(
   env: ReturnType<typeof resolveEnv>,
   browser: ManagedBrowserTarget,
@@ -215,11 +210,14 @@ function inspectSingleTarget(
   const launcherContent = readManagedText(plan.launcher);
   const manifestContent = readManagedText(plan.manifestFile);
   if (launcherContent === undefined) issues.push("launcher_missing");
+  else if (launcherContent !== plan.wrapper) issues.push("launcher_mismatch");
   if (manifestContent === undefined) {
     issues.push("manifest_missing");
   } else if (!isManagedManifestContent(manifestContent, plan.launcher)) {
     conflict = true;
     issues.push("foreign_manifest_conflict");
+  } else if (manifestContent !== plan.manifest) {
+    issues.push("manifest_identity_mismatch");
   }
   if (env.platform === "win32" && plan.registryKey && env.registry) {
     const regVal = env.registry.readDefault(plan.registryKey);
@@ -256,10 +254,10 @@ export function inspectBrowserHostStatus(
 ): BrowserInstallTargetStatus[] {
   const env = resolveEnv(envInput);
   const targets = normalizeTargets(browserArg);
-  const installedVersion = readMetadataVersion(env.baseDir);
-  return targets.map((browser) =>
-    inspectSingleTarget(env, browser, installedVersion, extensionIds),
-  );
+  const identity = readHostIdentity(env.baseDir);
+  const installedVersion = identity?.version;
+  const selectedIds = selectedChromiumIds(identity?.chromiumExtensionIds ?? [], extensionIds);
+  return targets.map((browser) => inspectSingleTarget(env, browser, installedVersion, selectedIds));
 }
 
 function targetAction(
@@ -292,6 +290,7 @@ function installSingleTarget(
     readManagedText(plan.launcher) === plan.wrapper;
   if (!unchanged) {
     if (env.platform === "linux") ensureLinuxManifestDir(env.homeDir, browser);
+    assertTrustedHostDirectory(path.dirname(plan.manifestFile));
     writeManagedText(plan.launcher, plan.wrapper, env.platform === "win32" ? 0o600 : 0o700);
     writeManagedText(plan.manifestFile, plan.manifest, 0o600);
     pathsToVerify.set(path.dirname(plan.manifestFile), "directory");
@@ -331,7 +330,26 @@ export function installBrowserHost(
 } {
   const env = resolveEnv(envInput);
   const targets = normalizeTargets(options.browser);
-  const statuses = inspectBrowserHostStatus(envInput, options.browser, options.extensionIds);
+  const identity = readHostIdentity(env.baseDir);
+  const previousIds = identity?.chromiumExtensionIds ?? [];
+  const selectedIds = selectedChromiumIds(previousIds, options.extensionIds);
+  const installsChromium = targets.some((target) => target !== "firefox");
+  if (!installsChromium && options.extensionIds?.some(isValidChromiumExtensionId))
+    throw new Error("Select a Chromium browser to register its extension identity");
+  if (installsChromium && JSON.stringify(previousIds) !== JSON.stringify(selectedIds)) {
+    const omitted = normalizeTargets("all")
+      .map((browser) => inspectSingleTarget(env, browser, identity?.version, previousIds))
+      .some(
+        (item) => item.browser !== "firefox" && item.installed && !targets.includes(item.browser),
+      );
+    if (omitted)
+      throw new Error(
+        "Select every installed Chromium browser when changing the extension identity",
+      );
+  }
+  const statuses = targets.map((browser) =>
+    inspectSingleTarget(env, browser, identity?.version, selectedIds),
+  );
   const conflicted = statuses.find((item) => item.conflict);
   if (conflicted) {
     throw new Error(
@@ -353,6 +371,7 @@ export function installBrowserHost(
     };
   }
   ensureManagedBaseDirs(env.platform, env.homeDir, env.localAppData);
+  assertTrustedHostDirectory(env.baseDir);
   const pathsToVerify = new Map<string, "directory" | "file">();
   pathsToVerify.set(path.dirname(env.baseDir), "directory");
   pathsToVerify.set(env.baseDir, "directory");
@@ -361,15 +380,22 @@ export function installBrowserHost(
       env,
       browser,
       statuses.find((item) => item.browser === browser),
-      options.extensionIds,
+      selectedIds,
       pathsToVerify,
     ),
   );
   const markerPath = path.join(env.baseDir, "host-metadata.json");
   writeManagedText(
     markerPath,
-    JSON.stringify({ version: env.packageVersion, updatedAt: new Date().toISOString() }, null, 2) +
-      "\n",
+    JSON.stringify(
+      {
+        version: env.packageVersion,
+        updatedAt: new Date().toISOString(),
+        chromiumExtensionIds: installsChromium ? selectedIds : previousIds,
+      },
+      null,
+      2,
+    ) + "\n",
     0o600,
   );
   pathsToVerify.set(markerPath, "file");
@@ -403,7 +429,25 @@ function uninstallSingleTarget(
     if (!isManagedManifestContent(manifestContent, plan.launcher)) {
       return "conflict";
     }
-    rmSync(plan.manifestFile, { force: true });
+    const shared =
+      env.platform === "win32" &&
+      browser !== "firefox" &&
+      MANAGED_BROWSER_TARGETS.some((target) => {
+        if (target === browser || target === "firefox") return false;
+        const other = planManagedBrowserHostRegistration({
+          platform: env.platform,
+          browser: target,
+          baseDir: env.baseDir,
+          homeDir: env.homeDir,
+          nodeExecutable: env.nodeExecutable,
+          hostScript: env.hostScript,
+        });
+        const current = other.registryKey
+          ? env.registry?.readDefault(other.registryKey)
+          : undefined;
+        return current?.toLowerCase() === plan.manifestFile.toLowerCase();
+      });
+    if (!shared) rmSync(plan.manifestFile, { force: true });
   }
   return "removed";
 }
@@ -420,10 +464,20 @@ export function uninstallBrowserHost(
     if (uninstallSingleTarget(env, browser) === "conflict") skippedConflicts.push(browser);
     else removed.push(browser);
   }
-  const remaining = inspectBrowserHostStatus(envInput, "all").some(
+  const remaining = inspectBrowserHostStatus(envInput, "all").filter(
     (item) => item.installed && !item.conflict,
   );
-  if (!remaining) cleanupManagedBaseFiles(env.baseDir);
+  if (remaining.length === 0) cleanupManagedBaseFiles(env.baseDir);
+  else if (!remaining.some((item) => item.browser !== "firefox")) {
+    const identity = readHostIdentity(env.baseDir);
+    if (identity && identity.chromiumExtensionIds.length > 0) {
+      writeManagedText(
+        path.join(env.baseDir, "host-metadata.json"),
+        JSON.stringify({ ...identity, chromiumExtensionIds: [] }) + "\n",
+        0o600,
+      );
+    }
+  }
   return { removed, skippedConflicts };
 }
 

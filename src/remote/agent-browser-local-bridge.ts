@@ -1,3 +1,4 @@
+import { installedChromiumExtensionIds } from "./agent-browser-host-identity.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import {
   chmodSync,
@@ -273,6 +274,10 @@ export async function startBrowserLocalBridge(
   requireAvailableBridgeSlot(manifestPath);
   let active = true;
   const dispatcher = options.enableDispatch ? new BrowserBridgeDispatcher() : undefined;
+  const allowedExtensionIds = [
+    ...installedChromiumExtensionIds(),
+    ...(options.allowedExtensionIds ?? []),
+  ];
   const sockets = new Set<Socket>();
   const server: Server = createServer((socket) => {
     if (sockets.size >= 4 || !active) {
@@ -281,7 +286,7 @@ export async function startBrowserLocalBridge(
     }
     sockets.add(socket);
     socket.once("close", () => sockets.delete(socket));
-    handleBrowserSocket(socket, token, () => active, dispatcher, options.allowedExtensionIds);
+    handleBrowserSocket(socket, token, () => active, dispatcher, allowedExtensionIds);
   });
   // A server error after listen must revoke the bridge instead of crashing
   // the general-purpose device agent.
