@@ -126,18 +126,29 @@ async function handleNavigate(args, authority, session, revalidate) {
   if (!targetOrigin || !originMatchesAllowlist(targetUrl, authority.allowed_origins)) {
     throw fail("Navigation target origin is not allowed by device policy");
   }
-  if (targetOrigin !== session.origin) {
-    const decision = await controller.requestApproval({
+  const changesOrigin = targetOrigin !== session.origin;
+  if (changesOrigin) {
+    const pending = controller.requestApproval({
       op: "tab.navigate",
-      summary: `Navigate shared tab to ${targetOrigin}`,
+      summary:
+        "Navigate shared tab to " + targetOrigin + " (sharing ends; share the new site locally)",
       origin: targetOrigin,
     });
     updateBadge();
+    const decision = await pending;
+    updateBadge();
     if (!decision.approved) throw fail(decision.reason || "Navigation denied locally");
-    await revalidate();
-    session.origin = targetOrigin;
   }
-  controller.rotateDocumentToken();
+  await revalidate();
+  if (changesOrigin) {
+    // Approval permits navigation, not ongoing access to a different origin.
+    // Stop before dispatch so a rejected update cannot corrupt the sharing grant.
+    controller.stop("Cross-origin navigation approved; share the new site locally");
+    updateBadge();
+    sendStatusToAgent();
+  } else {
+    controller.rotateDocumentToken();
+  }
   await api.tabs.update(session.tabId, { url: targetUrl });
   return { tab_id: session.tabId, url: targetUrl, origin: targetOrigin };
 }
@@ -269,10 +280,11 @@ async function handleBridgeRequest(message) {
     ) {
       throw fail("Sharing changed before the browser request could start");
     }
+    if (!tab || tab.incognito) throw fail("Shared tab is unavailable or private");
     const requestedTabId =
       typeof message.args?.tab_id === "number" ? message.args.tab_id : undefined;
     const auth = controller.authorize(message.op, message.authority, requestedTabId, tab?.url);
-    if (!auth.ok || !tab) {
+    if (!auth.ok) {
       postNative({
         type: "response",
         protocol: PROTOCOL,
@@ -317,6 +329,7 @@ async function handleBridgeRequest(message) {
       const liveState = controller.getState();
       if (
         !liveTab ||
+        liveTab.incognito ||
         !liveState.session ||
         liveState.paused ||
         liveState.session.documentToken !== documentToken ||

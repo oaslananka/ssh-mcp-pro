@@ -64,8 +64,8 @@ function popup(message) {
   return new Promise((resolve) => listener(message, { id: "fixture-extension" }, resolve));
 }
 
-async function request(op, id) {
-  receive({ type: "request", id, op, authority, args: { tab_id: 7 } });
+async function request(op, id, args = {}, grant = authority) {
+  receive({ type: "request", id, op, authority: grant, args: { tab_id: 7, ...args } });
   await vi.waitFor(() => expect(sent.some((item) => item.id === id)).toBe(true));
   return sent.find((item) => item.id === id);
 }
@@ -166,6 +166,68 @@ describe("production browser background privacy boundary", () => {
       });
       expect(await pending).toMatchObject({ ok: false });
       expect(executeScript).toHaveBeenCalledTimes(1);
+    } finally {
+      await popup({ type: "session.stop" });
+      await pending.catch(() => {});
+    }
+  });
+  test("rejects private tab operations before dispatch and suppresses in-flight reads", async () => {
+    await popup({ type: "session.share", mode: "control" });
+    tab.incognito = true;
+    expect(await request("page.type", "private-write")).toMatchObject({ ok: false });
+    expect(executeScript).not.toHaveBeenCalled();
+    tab.incognito = false;
+    let finish;
+    executeScript.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const pending = request("page.read", "private-read");
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    tab.incognito = true;
+    finish([{ result: { origin, text: "private fixture" } }]);
+    expect(await pending).toMatchObject({ ok: false });
+  });
+
+  test("ends sharing before approved cross-origin navigation even if the browser rejects it", async () => {
+    await popup({ type: "session.share", mode: "control" });
+    const target = "https://other.example";
+    const grant = { ...authority, allowed_origins: [origin, target] };
+    chrome.tabs.update.mockRejectedValueOnce(new Error("fixture navigation failure"));
+    const pending = request("tab.navigate", "failed-nav", { url: target + "/docs" }, grant);
+    try {
+      let approval;
+      await vi.waitFor(async () => {
+        approval = (await popup({ type: "session.status" })).pendingApproval;
+        expect(approval).toBeTruthy();
+      });
+      await popup({ type: "approval.decide", id: approval.id, approved: true });
+      expect(await pending).toMatchObject({ ok: false });
+      expect((await popup({ type: "session.status" })).active).toBe(false);
+    } finally {
+      await popup({ type: "session.stop" });
+      await pending.catch(() => {});
+    }
+  });
+  test("approved navigation to a new origin requires local re-sharing", async () => {
+    await popup({ type: "session.share", mode: "control" });
+    const target = "https://other.example";
+    const grant = { ...authority, allowed_origins: [origin, target] };
+    const pending = request("tab.navigate", "approved-nav", { url: target + "/docs" }, grant);
+    try {
+      let approval;
+      await vi.waitFor(async () => {
+        approval = (await popup({ type: "session.status" })).pendingApproval;
+        expect(approval).toBeTruthy();
+      });
+      await popup({ type: "approval.decide", id: approval.id, approved: true });
+      expect(await pending).toMatchObject({ ok: true, result: { origin: target } });
+      expect(chrome.tabs.update).toHaveBeenCalledWith(7, { url: target + "/docs" });
+      expect((await popup({ type: "session.status" })).active).toBe(false);
+      expect(await request("page.read", "new-origin-read", {}, grant)).toMatchObject({ ok: false });
+      expect(executeScript).not.toHaveBeenCalled();
     } finally {
       await popup({ type: "session.stop" });
       await pending.catch(() => {});
