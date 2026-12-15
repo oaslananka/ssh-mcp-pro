@@ -1,4 +1,4 @@
-﻿import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -43,6 +43,17 @@ function makeTempDir(prefix: string): string {
 }
 
 describe("browser host fs, policy, control-plane, manifest, and runtime edge coverage", () => {
+  test("does not read or truncate a managed file hardlinked to another file", () => {
+    const dir = makeTempDir("ssh-mcp-host-link-");
+    const original = join(dir, "unrelated.txt");
+    const managed = join(dir, "host.cmd");
+    writeFileSync(original, "preserve this fixture", { mode: 0o600 });
+    linkSync(original, managed);
+    expect(() => writeManagedText(managed, "replacement", 0o600)).toThrow();
+    expect(readFileSync(original, "utf8")).toBe("preserve this fixture");
+    expect(readManagedText(managed)).toBeUndefined();
+  });
+
   test("covers host-fs literal helpers, checkOnly installer, and manifest validation", () => {
     const dir = makeTempDir("ssh-mcp-host-fs-");
     ensureManagedBaseDirs("linux", dir);
