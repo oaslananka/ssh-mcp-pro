@@ -37,6 +37,8 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "build:browser-extension": "node scripts/build-browser-extension-prod.mjs",
+    "test:browser:acceptance": "node scripts/test-browser-e2e-acceptance.mjs",
     "build:browser-status": "node scripts/build-browser-status.mjs",
     "build:browser-local-read": "node scripts/build-browser-local-read.mjs",
     "test:browser-local-read:acceptance": "node scripts/test-browser-local-read-action.mjs",

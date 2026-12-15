@@ -1,6 +1,6 @@
 # Privacy Policy for ssh-mcp-pro
 
-Last updated: November 17, 2026
+Last updated: December 15, 2026
 
 This notice describes the hosted ssh-mcp-pro service at https://ssh-mcp-pro.oaslananka.dev and its locally installed open-source server. This notice does not replace the policies of AI host platforms.
 
@@ -15,6 +15,15 @@ This notice describes the hosted ssh-mcp-pro service at https://ssh-mcp-pro.oasl
 ## Data handling and sharing
 
 SSH private keys, passwords, passphrases and API tokens should not be entered into AI chats. SSH authentication happens on the agent's own device. Tool output, including command and file content you explicitly request, may be returned to the AI platform you connected. Such platforms apply their own data policies. The service uses tenant-based access rules, capability checks and sanitization. The service owner can access limited account and usage information for administration.
+
+## Browser extension data handling
+
+The **SSH MCP Pro Browser Sharing** extension operates locally on your computer and communicates only with your own local `ssh-mcp-pro-agent` over same-user OS native messaging.
+
+- **No background collection:** The extension collects no telemetry, analytics, browsing history, cookies, saved passwords, or autofill data (`data_collection_permissions.required: ["none"]`).
+- **Explicit per-tab consent:** Page text, interactive element labels, or visible tab screenshots are accessed only for the single tab you explicitly share from the extension popup, only for allowed exact origins configured on your device, and only until the session timer expires or you click **Pause** or **Stop sharing**.
+- **Sensitive field protection:** Password, one-time-code, and payment-card fields are excluded from page reads, blocked from typing, and suppress tab screenshots when visible.
+- **No durable page storage:** Browser page text, element snapshots, and screenshots are relayed in-flight to the AI client you authorized and are redacted from hosted action records rather than stored durably on the server.
 
 ## Retention and removal
 

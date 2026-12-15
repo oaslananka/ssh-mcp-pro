@@ -1,46 +1,53 @@
-# Browser control (design draft)
+# Browser control
 
-> **Not released:** a real same-user agent/native host transport, separate Chrome/Firefox **status-only** extension builds, and an isolated one-shot **local-read research preview** now exist. The only native messages report connectivity or pause state, always with `available: false`. A private Linux user-scoped registration command has been tested in an isolated home directory, the status add-on was installed temporarily in a disposable Firefox profile, and a **real Chromium status-only roundtrip** was accepted on Windows through the installed extension, a temporary native host executable and the local agent socket. Permanent Windows host registration and browser read/control adapters are not implemented; Firefox's native roundtrip is still unverified. **No page access, authenticated OAuth connection binding, remote signed dispatch or browser sharing is enabled.** The consent preview is separate, browser MCP operations and public browser scopes remain disabled, and official store publication is deferred.
+> **Distribution status:** Consent-based browser sharing, Windows and Linux user-scoped native host installation (`ssh-mcp-pro-agent browser install|status|uninstall`), deterministic Manifest V3 extension builds (`pnpm run build:browser-extension`), and release-coupled store automation are implemented and verified with automated isolated Chrome, Edge, and Firefox acceptance tests. Official Chrome Web Store and Firefox Add-ons (AMO) listings remain subject to one-time store dashboard creation, credential provisioning, and external store review.
 
-Browser control lets an AI connection read and use web pages in a connected
-computer's own browser (Chrome, Edge, Chromium, Brave or Firefox) through a
-small browser extension. The AI works with the browser the person already
-uses: their tabs, their signed-in sessions and their screen size. Everything
-goes through the outbound device agent, so the computer opens no inbound
-port, and no remote-debugging port is ever exposed.
+Browser control lets an AI connection read and use explicitly shared web pages in a connected computer's own browser (Google Chrome, Chromium, Microsoft Edge, or Mozilla Firefox) through a minimal-permission Manifest V3 extension. Everything travels through the outbound device agent over private local OS IPC (Windows named pipe or Linux private Unix socket), so no inbound port or remote-debugging port is ever opened.
 
-Browser access is **off by default** for every device and every permission
-profile, including `full-admin`. You turn it on per device and list the sites
-the AI may use.
+Browser access is **off by default** for every device and every permission profile, including `full-admin`, and is managed independently from desktop screen access.
 
-## Planned production setup (not available)
+## Setup
 
-The following describes the intended workflow after authenticated transport, consent, and store acceptance. It cannot be used in the current preview.
-
-1. On the device, install the extension and register it with the agent:
+1. Install and register the native messaging host for your browser(s):
 
    ```sh
-   ssh-mcp-pro-agent browser install
+   ssh-mcp-pro-agent browser install --browser all
+   ssh-mcp-pro-agent browser status
    ```
 
-   Then load the future production extension. The current [local preview](#install-the-local-preview) does not pair.
-   The extension popup shows **Connected** once the agent is running.
+   To target specific browsers or pin a store extension ID:
 
-2. In the dashboard, choose **Manage device** on the device.
-3. Under **Browser access**, pick a level:
-   - **Off**: no browser access.
-   - **Read pages**: list tabs, take screenshots and read page content.
-   - **Read and control**: the above plus opening pages, clicking, typing,
-     key presses and scrolling.
-4. Under **Allowed sites**, list the sites the AI may use, one per line, then
-   save. The new policy is signed and pushed to the agent right away.
+   ```sh
+   ssh-mcp-pro-agent browser install --browser chrome,edge,firefox --extension-id <id>
+   ```
 
-The AI connection must also be granted the device (see
-[AI device access](ai-device-access.md)) and the OAuth scopes `browser:read`
-and, for input, `browser:control`.
+   To remove managed registrations cleanly without touching foreign hosts:
 
-Browser control needs agent version 1.25.0 or newer. Older agents keep
-working; the dashboard disables the setting for them.
+   ```sh
+   ssh-mcp-pro-agent browser uninstall --browser all
+   ```
+
+2. Build the deterministic Manifest V3 extension packages (`chromium` for Chrome/Chromium/Edge and `firefox` for Mozilla Firefox):
+
+   ```sh
+   pnpm run build:browser-extension
+   ```
+
+3. Start the device agent with browser bridge opt-in enabled:
+
+   ```sh
+   SSH_MCP_AGENT_BROWSER=on ssh-mcp-pro-agent run
+   ```
+
+4. In the dashboard, open **Manage device** for the computer:
+   - Under **Browser access**, choose **Off**, **Read shared tabs**, or **Read and control shared tabs**.
+   - Under **Allowed browser sites**, enter exact allowed sites (one per line, no wildcards) and save. The signed policy update pushes to the agent immediately.
+
+5. Ensure the AI connection has been granted the device (see [AI device access](ai-device-access.md)) and explicit OAuth scopes (`browser:read` and, for input, `browser:control`). Default read-only OAuth consent never includes browser scopes automatically.
+
+6. Open the **SSH MCP Pro Browser Sharing** extension popup on the exact tab you want to share, choose **Read pages only** (default) or **Read and control**, select a time limit (5, 15, or 30 minutes), and click **Share this tab**.
+
+Browser control requires agent version 1.25.0 or newer. Older agents keep working; the dashboard disables browser controls for them.
 
 ### Allowed sites
 

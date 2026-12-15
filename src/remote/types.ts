@@ -75,11 +75,9 @@ export const REVIEWER_DEMO_SCOPES = [
   "status:read",
 ] as const satisfies readonly RemoteScope[];
 
-// Draft browser scopes remain internal until the complete feature is released.
 // Legacy docker grants remain accepted, but are not advertised.
-export const ISSUABLE_REMOTE_SCOPES: readonly RemoteScope[] = REMOTE_SCOPES.filter(
-  (scope) => scope !== "browser:read" && scope !== "browser:control",
-);
+// Browser scopes are opt-in and never included in default read-only consent.
+export const ISSUABLE_REMOTE_SCOPES: readonly RemoteScope[] = [...REMOTE_SCOPES];
 export const PUBLIC_REMOTE_SCOPES: readonly RemoteScope[] = ISSUABLE_REMOTE_SCOPES.filter(
   (scope) => scope !== "docker:manage",
 );
@@ -414,6 +412,8 @@ export interface ActionRequestEnvelope {
   user_id: string;
   /** Server-assigned OAuth connection identity; required for browser actions only. */
   connection_id?: string | undefined;
+  /** Server-assigned device grant revision; required for browser actions only. */
+  grant_revision?: number | undefined;
   tool: RemoteToolName;
   capability: RemoteCapability;
   args: Record<string, unknown>;

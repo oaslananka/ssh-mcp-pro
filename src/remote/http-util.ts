@@ -1,4 +1,5 @@
 import { createPublicKey } from "node:crypto";
+import { describeBrowserAccess } from "./browser-device-policy.js";
 import { describeDesktopAccess } from "./desktop-support.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { URL } from "node:url";
@@ -207,6 +208,7 @@ export function sanitizeAgent(
       ? { hostname: host.hostname, os: host.os, arch: host.arch, platform: host.platform }
       : undefined,
     desktop: describeDesktopAccess(agent),
+    browser: describeBrowserAccess(agent),
     last_seen_at: agent.lastSeenAt,
     created_at: agent.createdAt,
     updated_at: agent.updatedAt,

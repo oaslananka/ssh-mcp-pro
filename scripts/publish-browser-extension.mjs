@@ -28,6 +28,37 @@ import {
 
 const PUBLISH_TYPES = new Set(["DEFAULT_PUBLISH", "STAGED_PUBLISH"]);
 const POLL_ATTEMPTS = 60;
+const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
+const MAX_FETCH_ATTEMPTS = 3;
+
+async function fetchWithRetry(url, init, io) {
+  let response;
+  for (let attempt = 0; attempt < MAX_FETCH_ATTEMPTS; attempt++) {
+    response = await io.fetch(url, init);
+    if (!RETRYABLE_STATUS.has(response.status) || attempt === MAX_FETCH_ATTEMPTS - 1) {
+      return response;
+    }
+    await io.wait(1_000 * (attempt + 1));
+  }
+  return response;
+}
+
+function assertVersionMatches(manifest, env) {
+  const expected = env.EXPECTED_EXTENSION_VERSION;
+  if (expected && manifest.version !== expected) {
+    throw new StoreOperationError(
+      `Extension manifest version ${manifest.version} does not match expected version ${expected}`,
+    );
+  }
+}
+
+function chromeHasVersion(status, version) {
+  const buckets = [status?.publishedItemRevisionStatus, status?.submittedItemRevisionStatus];
+  return buckets.some((bucket) => {
+    const channels = bucket?.distributionChannels;
+    return Array.isArray(channels) && channels.some((ch) => ch?.crxVersion === version);
+  });
+}
 
 export function parseArguments(argv) {
   const [store, mode, directory, ...rest] = argv;
@@ -42,8 +73,8 @@ export function parseArguments(argv) {
   }
   const defaultPackage =
     store === "chrome"
-      ? "artifacts/browser-extension-status/chromium"
-      : "artifacts/browser-extension-status/firefox";
+      ? "artifacts/browser-extension/chromium"
+      : "artifacts/browser-extension/firefox";
   return { store, mode, directory: resolve(directory ?? defaultPackage) };
 }
 
@@ -55,37 +86,49 @@ function requireSubmitEnabled(env) {
   }
 }
 
-export async function runChrome(mode, archive, env, io) {
+export async function runChrome(mode, archive, env, io, manifest) {
   const item = chromeItemPath(env);
   const token = await chromeAccessToken(env, io.fetch);
   const headers = { authorization: `Bearer ${token}` };
   const fetchStatus = async () =>
     (
       await requireOk(
-        await io.fetch(`${CHROME_API}/v2/${item}:fetchStatus`, {
-          headers,
-          redirect: "error",
-          signal: AbortSignal.timeout(30_000),
-        }),
+        await fetchWithRetry(
+          `${CHROME_API}/v2/${item}:fetchStatus`,
+          {
+            headers,
+            redirect: "error",
+            signal: AbortSignal.timeout(30_000),
+          },
+          io,
+        ),
         "Chrome Web Store status",
       )
     ).json();
-  await fetchStatus();
+  const initialStatus = await fetchStatus();
   io.log("Chrome Web Store item reachable");
   if (mode === "check") return;
 
   requireSubmitEnabled(env);
+  if (manifest?.version && chromeHasVersion(initialStatus, manifest.version)) {
+    io.log(`Chrome Web Store already has version ${manifest.version}; skipping duplicate submit`);
+    return;
+  }
   const publishType = env.CWS_PUBLISH_TYPE || "STAGED_PUBLISH";
   if (!PUBLISH_TYPES.has(publishType)) throw new StoreOperationError("CWS_PUBLISH_TYPE is invalid");
   const upload = await (
     await requireOk(
-      await io.fetch(`${CHROME_API}/upload/v2/${item}:upload`, {
-        method: "POST",
-        headers: { ...headers, "content-type": "application/zip" },
-        body: archive,
-        redirect: "error",
-        signal: AbortSignal.timeout(120_000),
-      }),
+      await fetchWithRetry(
+        `${CHROME_API}/upload/v2/${item}:upload`,
+        {
+          method: "POST",
+          headers: { ...headers, "content-type": "application/zip" },
+          body: archive,
+          redirect: "error",
+          signal: AbortSignal.timeout(120_000),
+        },
+        io,
+      ),
       "Chrome Web Store upload",
     )
   ).json();
@@ -100,13 +143,17 @@ export async function runChrome(mode, archive, env, io) {
     throw new StoreOperationError("Chrome Web Store upload did not succeed");
   await (
     await requireOk(
-      await io.fetch(`${CHROME_API}/v2/${item}:publish`, {
-        method: "POST",
-        headers: { ...headers, "content-type": "application/json" },
-        body: JSON.stringify({ publishType }),
-        redirect: "error",
-        signal: AbortSignal.timeout(60_000),
-      }),
+      await fetchWithRetry(
+        `${CHROME_API}/v2/${item}:publish`,
+        {
+          method: "POST",
+          headers: { ...headers, "content-type": "application/json" },
+          body: JSON.stringify({ publishType }),
+          redirect: "error",
+          signal: AbortSignal.timeout(60_000),
+        },
+        io,
+      ),
       "Chrome Web Store publish",
     )
   ).json();
@@ -233,8 +280,9 @@ const DEFAULT_IO = { fetch, log: console.log, wait: delay };
 export async function main(argv = process.argv.slice(2), env = process.env, io = DEFAULT_IO) {
   const { store, mode, directory } = parseArguments(argv);
   const { manifest, archive } = storePackage(readPackageDirectory(directory), store);
-  io.log(`Prepared browser extension archive: ${archive.length} bytes`);
-  if (store === "chrome") await runChrome(mode, archive, env, io);
+  assertVersionMatches(manifest, env);
+  io.log(`Prepared browser extension archive (${manifest.version}): ${archive.length} bytes`);
+  if (store === "chrome") await runChrome(mode, archive, env, io, manifest);
   else await runFirefox(mode, archive, manifest, env, io);
 }
 

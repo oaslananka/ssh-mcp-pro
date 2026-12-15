@@ -77,6 +77,7 @@ export const actionRequestEnvelopeSchema = z
       .string()
       .regex(/^con_[0-9a-f]{32}$/u)
       .optional(),
+    grant_revision: z.number().int().nonnegative().optional(),
     tool: toolSchema,
     capability: capabilitySchema,
     args: z.record(z.string(), z.unknown()),
@@ -90,8 +91,10 @@ export const actionRequestEnvelopeSchema = z
   .refine(
     (action) =>
       isBrowserTool(action.tool)
-        ? action.connection_id !== undefined && !Object.hasOwn(action.args, "connection_id")
-        : action.connection_id === undefined,
+        ? action.connection_id !== undefined &&
+          !Object.hasOwn(action.args, "connection_id") &&
+          !Object.hasOwn(action.args, "grant_revision")
+        : action.connection_id === undefined && action.grant_revision === undefined,
     {
       message: "Browser actions require a separate signed connection identity",
       path: ["connection_id"],

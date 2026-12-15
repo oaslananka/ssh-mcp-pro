@@ -21,7 +21,11 @@ import {
 } from "./browser-protocol.js";
 import { decodeNativeMessages, encodeNativeMessage } from "./browser-native-framing.js";
 import { normalizeBrowserOrigins } from "./browser-origins.js";
-import type { AgentPolicy } from "./types.js";
+import {
+  BrowserBridgeDispatcher,
+  type BrowserDispatchOutcome,
+} from "./agent-browser-bridge-dispatch.js";
+import type { ActionRequestEnvelope, AgentPolicy } from "./types.js";
 
 export const BROWSER_BRIDGE_METADATA = "browser-bridge.json";
 const MAX_STATUS_UPDATES = 128;
@@ -72,10 +76,20 @@ function privateConfigDirectory(configFile: string): string {
   return canonical;
 }
 
-function validCaller(caller: unknown): caller is string {
-  return (
+function configuredStoreExtensionIds(extra?: readonly string[]): string[] {
+  const candidates = [process.env.SSH_MCP_BROWSER_EXTENSION_ID ?? "", ...(extra ?? [])];
+  return candidates.filter((id) => /^[a-p]{32}$/u.test(id));
+}
+
+function validCaller(caller: unknown, extraExtensionIds?: readonly string[]): caller is string {
+  if (
     caller === BROWSER_FIREFOX_EXTENSION_ID ||
     caller === `chrome-extension://${BROWSER_CHROMIUM_DEV_EXTENSION_ID}/`
+  ) {
+    return true;
+  }
+  return configuredStoreExtensionIds(extraExtensionIds).some(
+    (id) => caller === `chrome-extension://${id}/`,
   );
 }
 
@@ -94,11 +108,44 @@ function validToken(value: unknown, expected: string): boolean {
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-function status(paused: boolean) {
-  return { type: "bridge.status", protocol: BROWSER_PROTOCOL_VERSION, available: false, paused };
+function status(paused: boolean, available = false) {
+  return { type: "bridge.status", protocol: BROWSER_PROTOCOL_VERSION, available, paused };
 }
 
-function handleBrowserSocket(socket: Socket, token: string, active: () => boolean): void {
+function handleAuthenticatedMessage(
+  socket: Socket,
+  message: Record<string, unknown>,
+  dispatcher: BrowserBridgeDispatcher | undefined,
+  updates: number,
+): boolean {
+  if (dispatcher) {
+    if (message.type === "status" && typeof message.paused === "boolean") {
+      dispatcher.handleClientMessage(socket, message);
+      socket.write(encodeNativeMessage(status(message.paused, true)));
+      return true;
+    }
+    return dispatcher.handleClientMessage(socket, message);
+  }
+  if (
+    updates > MAX_STATUS_UPDATES ||
+    Object.keys(message).length !== 2 ||
+    message.type !== "status" ||
+    typeof message.paused !== "boolean"
+  ) {
+    return false;
+  }
+  // Never interpret page requests or authorization booleans as local consent.
+  socket.write(encodeNativeMessage(status(message.paused, false)));
+  return true;
+}
+
+function handleBrowserSocket(
+  socket: Socket,
+  token: string,
+  active: () => boolean,
+  dispatcher?: BrowserBridgeDispatcher,
+  extraExtensionIds?: readonly string[],
+): void {
   socket.on("error", () => {});
   socket.setTimeout(5_000, () => socket.destroy());
   void (async () => {
@@ -110,39 +157,44 @@ function handleBrowserSocket(socket: Socket, token: string, active: () => boolea
         if (
           Object.keys(message).length !== 3 ||
           message.type !== "host.hello" ||
-          !validCaller(message.caller) ||
+          !validCaller(message.caller, extraExtensionIds) ||
           !validToken(message.token, token)
-        )
+        ) {
           break;
+        }
         authenticated = true;
         socket.setTimeout(SESSION_IDLE_MS);
+        dispatcher?.registerSocket(socket, message.caller);
         socket.write(
           encodeNativeMessage({
             type: "bridge.ready",
             protocol: BROWSER_PROTOCOL_VERSION,
-            available: false,
+            available: dispatcher !== undefined,
           }),
         );
         continue;
       }
-      if (
-        ++updates > MAX_STATUS_UPDATES ||
-        Object.keys(message).length !== 2 ||
-        message.type !== "status" ||
-        typeof message.paused !== "boolean"
-      )
-        break;
-      // Never interpret page requests or authorization booleans as local consent.
-      socket.write(encodeNativeMessage(status(message.paused)));
+      if (!handleAuthenticatedMessage(socket, message, dispatcher, ++updates)) break;
     }
     socket.destroy();
   })().catch(() => socket.destroy());
 }
 
-/** A real per-agent, authenticated local transport. It does not enable browser operations. */
+/** A real per-agent, authenticated local transport for browser extensions. */
 export interface BrowserLocalBridge {
   readonly endpoint: string;
+  dispatch?(
+    action: ActionRequestEnvelope,
+    policy: AgentPolicy,
+    timeoutMs: number,
+  ): Promise<BrowserDispatchOutcome>;
+  revoke?(reason: string): void;
   close(): Promise<void>;
+}
+
+export interface BrowserLocalBridgeOptions {
+  enableDispatch?: boolean;
+  allowedExtensionIds?: readonly string[];
 }
 
 /** An explicit local opt-in AND an applied, signed, site-scoped policy are required. */
@@ -174,8 +226,41 @@ function requireAvailableBridgeSlot(manifestPath: string): void {
   }
 }
 
+function cleanupFailedBridge(
+  server: Server,
+  sockets: Set<Socket>,
+  endpoint: string,
+  manifestPath: string,
+  registered: boolean,
+): Promise<void> {
+  for (const socket of sockets) socket.destroy();
+  return new Promise<void>((done) => {
+    server.close(() => {
+      done();
+    });
+  }).then(() => {
+    if (registered) {
+      try {
+        unlinkSync(manifestPath);
+      } catch {
+        /* fail closed */
+      }
+    }
+    if (process.platform !== "win32") {
+      try {
+        unlinkSync(endpoint);
+      } catch {
+        /* already removed */
+      }
+    }
+  });
+}
+
 /** Only start after verifying the remote agent.ready proof. */
-export async function startBrowserLocalBridge(configFile: string): Promise<BrowserLocalBridge> {
+export async function startBrowserLocalBridge(
+  configFile: string,
+  options: BrowserLocalBridgeOptions = {},
+): Promise<BrowserLocalBridge> {
   const directory = privateConfigDirectory(configFile);
   const token = randomBytes(32).toString("hex");
   const id = randomBytes(12).toString("hex");
@@ -187,6 +272,7 @@ export async function startBrowserLocalBridge(configFile: string): Promise<Brows
   // Never replace another running agent's bridge manifest.
   requireAvailableBridgeSlot(manifestPath);
   let active = true;
+  const dispatcher = options.enableDispatch ? new BrowserBridgeDispatcher() : undefined;
   const sockets = new Set<Socket>();
   const server: Server = createServer((socket) => {
     if (sockets.size >= 4 || !active) {
@@ -195,7 +281,7 @@ export async function startBrowserLocalBridge(configFile: string): Promise<Brows
     }
     sockets.add(socket);
     socket.once("close", () => sockets.delete(socket));
-    handleBrowserSocket(socket, token, () => active);
+    handleBrowserSocket(socket, token, () => active, dispatcher, options.allowedExtensionIds);
   });
   // A server error after listen must revoke the bridge instead of crashing
   // the general-purpose device agent.
@@ -228,34 +314,25 @@ export async function startBrowserLocalBridge(configFile: string): Promise<Brows
     assertPrivateSupervisorPaths([{ path: manifestPath, kind: "file" }]);
   } catch {
     active = false;
-    for (const socket of sockets) socket.destroy();
-    await new Promise<void>((done) =>
-      server.close(() => {
-        done();
-      }),
-    );
-    if (registered) {
-      try {
-        unlinkSync(manifestPath);
-      } catch {
-        /* fail closed */
-      }
-    }
-    if (process.platform !== "win32") {
-      try {
-        unlinkSync(endpoint);
-      } catch {
-        /* already removed */
-      }
-    }
+    await cleanupFailedBridge(server, sockets, endpoint, manifestPath, registered);
     throw new Error("Could not create private browser bridge");
   }
   let closing: Promise<void> | undefined;
   return {
     endpoint,
+    ...(dispatcher
+      ? {
+          dispatch: (action: ActionRequestEnvelope, policy: AgentPolicy, timeoutMs: number) =>
+            dispatcher.dispatch(action, policy, timeoutMs),
+          revoke: (reason: string) => {
+            dispatcher.revokeAll(reason);
+          },
+        }
+      : {}),
     close() {
       closing ??= (async () => {
         active = false;
+        dispatcher?.revokeAll("Agent browser bridge closed");
         for (const socket of sockets) socket.destroy();
         await new Promise<void>((done) =>
           server.close(() => {

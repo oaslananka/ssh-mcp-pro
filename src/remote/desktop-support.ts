@@ -1,3 +1,4 @@
+import { applyBrowserPolicyInput } from "./browser-device-policy.js";
 import { compareAgentVersion, installedPackageVersion } from "./package-version.js";
 import type { RemoteAgentRecord } from "./types.js";
 
@@ -85,18 +86,22 @@ export function dashboardPolicyInput(
     body.policy !== null && typeof body.policy === "object" && !Array.isArray(body.policy)
       ? (body.policy as Record<string, unknown>)
       : undefined;
-  if (!policy) {
-    return {
-      ...agent.policy,
-      capabilities: { ...agent.policy.capabilities, ...desktopCapabilities(requested ?? "off") },
-    };
-  }
-  const capabilities =
-    policy.capabilities !== null && typeof policy.capabilities === "object"
-      ? { ...(policy.capabilities as Record<string, unknown>) }
-      : {};
-  return {
-    ...policy,
-    capabilities: { ...desktopCapabilities(requested ?? currentLevel(agent)), ...capabilities },
-  };
+  const baseInput = !policy
+    ? {
+        ...agent.policy,
+        capabilities: {
+          ...agent.policy.capabilities,
+          ...desktopCapabilities(requested ?? currentLevel(agent)),
+        },
+      }
+    : {
+        ...policy,
+        capabilities: {
+          ...desktopCapabilities(requested ?? currentLevel(agent)),
+          ...(policy.capabilities !== null && typeof policy.capabilities === "object"
+            ? (policy.capabilities as Record<string, unknown>)
+            : {}),
+        },
+      };
+  return applyBrowserPolicyInput(agent, body, baseInput);
 }

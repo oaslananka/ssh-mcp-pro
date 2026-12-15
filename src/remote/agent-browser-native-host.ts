@@ -1,4 +1,4 @@
-import { createConnection } from "node:net";
+import { createConnection, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
 import {
@@ -12,14 +12,25 @@ import { readBrowserBridgeMetadata } from "./agent-browser-local-bridge.js";
 const DEFAULT_CONFIG = join(homedir(), ".sshautomator", "agent.json");
 const MAX_NATIVE_STATUS_MESSAGES = 128;
 
+function allowedChromiumOrigins(): string[] {
+  const origins = ["chrome-extension://" + BROWSER_CHROMIUM_DEV_EXTENSION_ID];
+  const storeId = process.env.SSH_MCP_BROWSER_EXTENSION_ID ?? "";
+  if (/^[a-p]{32}$/u.test(storeId) && storeId !== BROWSER_CHROMIUM_DEV_EXTENSION_ID) {
+    origins.push("chrome-extension://" + storeId);
+  }
+  return origins;
+}
+
 export function validatedNativeCaller(args: readonly string[]): string | undefined {
   if (args.length < 1 || args.length > 2) return undefined;
-  const origin = "chrome-extension://" + BROWSER_CHROMIUM_DEV_EXTENSION_ID;
-  if (
-    (args[0] === origin || args[0] === origin + "/") &&
-    (args.length === 1 || /^--parent-window=\d{1,20}$/u.test(args[1] ?? ""))
-  )
-    return origin + "/";
+  for (const origin of allowedChromiumOrigins()) {
+    if (
+      (args[0] === origin || args[0] === origin + "/") &&
+      (args.length === 1 || /^--parent-window=\d{1,20}$/u.test(args[1] ?? ""))
+    ) {
+      return origin + "/";
+    }
+  }
   // Firefox: native host manifest path first, add-on ID second.
   // Only the browser's manifest filename is accepted, not arbitrary paths.
   if (
@@ -27,8 +38,9 @@ export function validatedNativeCaller(args: readonly string[]): string | undefin
     args[1] === BROWSER_FIREFOX_EXTENSION_ID &&
     isAbsolute(args[0] ?? "") &&
     basename(args[0] ?? "") === BROWSER_NATIVE_HOST_NAME + ".json"
-  )
+  ) {
     return BROWSER_FIREFOX_EXTENSION_ID;
+  }
   return undefined;
 }
 
@@ -37,7 +49,7 @@ function validBridgeReady(value: Record<string, unknown>): boolean {
     Object.keys(value).length === 3 &&
     value.type === "bridge.ready" &&
     value.protocol === 1 &&
-    value.available === false
+    typeof value.available === "boolean"
   );
 }
 
@@ -60,10 +72,71 @@ function validLocalStatusMessage(value: Record<string, unknown>): value is {
   );
 }
 
+function validBidirectionalClientMessage(value: Record<string, unknown>): boolean {
+  return value.type === "hello" || value.type === "status" || value.type === "response";
+}
+
+function validBidirectionalBridgeMessage(value: Record<string, unknown>): boolean {
+  return (
+    value.type === "request" || value.type === "bridge.status" || value.type === "bridge.revoke"
+  );
+}
+
+async function runStatusOnlyLoop(
+  socket: Socket,
+  stream: AsyncGenerator<Record<string, unknown>>,
+  input: AsyncIterable<Uint8Array>,
+  output: (frame: Buffer) => void,
+): Promise<void> {
+  let updates = 0;
+  for await (const message of decodeNativeMessages(input)) {
+    if (++updates > MAX_NATIVE_STATUS_MESSAGES || !validLocalStatusMessage(message)) {
+      throw new Error("Unsupported native browser message");
+    }
+    socket.write(encodeNativeMessage({ type: "status", paused: message.paused }));
+    const response = await stream.next();
+    if (response.done || !validBridgeStatus(response.value, message.paused)) {
+      throw new Error("Browser bridge connection lost");
+    }
+    output(encodeNativeMessage(response.value));
+  }
+}
+
+async function runBidirectionalRelay(
+  socket: Socket,
+  stream: AsyncGenerator<Record<string, unknown>>,
+  input: AsyncIterable<Uint8Array>,
+  output: (frame: Buffer) => void,
+): Promise<void> {
+  const fromBridge = (async () => {
+    for (;;) {
+      const next = await stream.next();
+      if (next.done) break;
+      if (!validBidirectionalBridgeMessage(next.value)) {
+        throw new Error("Unsupported bridge message");
+      }
+      output(encodeNativeMessage(next.value));
+    }
+  })();
+
+  const fromExtension = (async () => {
+    for await (const message of decodeNativeMessages(input)) {
+      if (!validBidirectionalClientMessage(message)) {
+        throw new Error("Unsupported native browser message");
+      }
+      socket.write(encodeNativeMessage(message));
+    }
+    socket.end();
+  })();
+
+  await Promise.all([fromBridge, fromExtension]);
+}
+
 /**
  * Invoked by the browser's registered native host executable, never by a
- * page script. It only proves the same-user agent bridge is available; page
- * content and remote browser operations remain unavailable.
+ * page script. Connects to the authenticated same-user agent bridge and relays
+ * bounded framed messages (status-only when available=false, full consent-gated
+ * dispatch when available=true).
  */
 export async function runBrowserNativeHost(
   callerArgs: string[],
@@ -98,17 +171,10 @@ export async function runBrowserNativeHost(
     output(encodeNativeMessage(hello.value));
     socket.setTimeout(5 * 60_000, () => socket.destroy());
 
-    let updates = 0;
-    for await (const message of decodeNativeMessages(input)) {
-      if (++updates > MAX_NATIVE_STATUS_MESSAGES || !validLocalStatusMessage(message)) {
-        throw new Error("Unsupported native browser message");
-      }
-      socket.write(encodeNativeMessage({ type: "status", paused: message.paused }));
-      const response = await stream.next();
-      if (response.done || !validBridgeStatus(response.value, message.paused)) {
-        throw new Error("Browser bridge connection lost");
-      }
-      output(encodeNativeMessage(response.value));
+    if (hello.value.available === true) {
+      await runBidirectionalRelay(socket, stream, input, output);
+    } else {
+      await runStatusOnlyLoop(socket, stream, input, output);
     }
   } finally {
     socket.destroy();

@@ -1,0 +1,177 @@
+#!/usr/bin/env node
+/**
+ * Deterministic production MV3 browser extension packager for Chromium
+ * (Chrome, Chromium, Microsoft Edge) and Mozilla Firefox.
+ *
+ * Outputs inside artifacts/browser-extension/:
+ *   chromium/
+ *   firefox/
+ *   ssh-mcp-pro-browser-chromium.zip
+ *   ssh-mcp-pro-browser-firefox.zip
+ *   SHA256SUMS.txt
+ */
+import { createHash } from "node:crypto";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { readPackageDirectory, storePackage } from "./lib/browser-store.mjs";
+
+const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const SOURCE_DIR = join(PROJECT_ROOT, "apps", "browser-extension", "prod");
+const OUTPUT_ROOT = join(PROJECT_ROOT, "artifacts", "browser-extension");
+const FIREFOX_ADDON_ID = "browser-control@ssh-mcp-pro";
+const PROD_FILES = [
+  "background.js",
+  "page-bridge.js",
+  "popup.css",
+  "popup.html",
+  "popup.js",
+  "session-core.js",
+];
+
+function packageVersion() {
+  const pkg = JSON.parse(readFileSync(join(PROJECT_ROOT, "package.json"), "utf8"));
+  if (typeof pkg.version !== "string" || !/^\d+\.\d+\.\d+/u.test(pkg.version)) {
+    throw new Error("Invalid package.json version");
+  }
+  return pkg.version;
+}
+
+function devPublicKey() {
+  return readFileSync(
+    join(PROJECT_ROOT, "apps", "browser-extension", "status-public-key.txt"),
+    "utf8",
+  ).trim();
+}
+
+function buildManifest(target, version) {
+  const base = {
+    manifest_version: 3,
+    name: "SSH MCP Pro Browser Sharing",
+    short_name: "SSH MCP Pro",
+    version,
+    description:
+      "Share an explicitly chosen browser tab with your authorized SSH MCP Pro AI client with local consent and instant stop.",
+    permissions: ["activeTab", "scripting", "tabs", "nativeMessaging"],
+    action: {
+      default_title: "SSH MCP Pro Browser Sharing",
+      default_popup: "popup.html",
+    },
+    content_security_policy: {
+      extension_pages: "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none';",
+    },
+  };
+
+  if (target === "chromium") {
+    return {
+      ...base,
+      key: devPublicKey(),
+      background: {
+        service_worker: "background.js",
+        type: "module",
+      },
+      minimum_chrome_version: "116",
+    };
+  }
+
+  return {
+    ...base,
+    background: {
+      scripts: ["background.js"],
+      type: "module",
+    },
+    browser_specific_settings: {
+      gecko: {
+        id: FIREFOX_ADDON_ID,
+        strict_min_version: "128.0",
+        data_collection_permissions: {
+          required: ["none"],
+        },
+      },
+    },
+  };
+}
+
+function sha256Hex(buffer) {
+  return createHash("sha256").update(buffer).digest("hex");
+}
+
+function assertNoForbiddenContent(files) {
+  const forbidden =
+    /\b(eval\(|new Function|chrome\.cookies|browser\.cookies|<all_urls>|AIza[0-9A-Za-z_-]{35}|ghp_[0-9A-Za-z]{36}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----)/u;
+  for (const { name, data } of files) {
+    const text = data.toString("utf8");
+    if (forbidden.test(text)) {
+      throw new Error(`Forbidden pattern or secret detected in extension file: ${name}`);
+    }
+  }
+}
+
+function buildSingleTarget(target, version, outputRoot) {
+  const isChromium = target === "chromium";
+  const previous = process.cwd();
+  process.chdir(outputRoot);
+  try {
+    if (isChromium) mkdirSync("chromium", { recursive: true });
+    else mkdirSync("firefox", { recursive: true });
+    const dir = join(outputRoot, target);
+    for (const file of PROD_FILES) {
+      cpSync(join(SOURCE_DIR, file), join(dir, file));
+    }
+    const manifest = buildManifest(target, version);
+    process.chdir(dir);
+    writeFileSync("manifest.json", JSON.stringify(manifest, null, 2) + "\n", "utf8");
+    const files = readPackageDirectory(dir);
+    assertNoForbiddenContent(files);
+    const { archive } = storePackage(files, isChromium ? "chrome" : "firefox");
+    process.chdir(outputRoot);
+    const zipName = isChromium
+      ? "ssh-mcp-pro-browser-chromium.zip"
+      : "ssh-mcp-pro-browser-firefox.zip";
+    if (isChromium) writeFileSync("ssh-mcp-pro-browser-chromium.zip", archive);
+    else writeFileSync("ssh-mcp-pro-browser-firefox.zip", archive);
+    const digest = sha256Hex(archive);
+    return {
+      checksumLine: `${digest}  ${zipName}`,
+      entry: {
+        dir,
+        zip: join(outputRoot, zipName),
+        bytes: archive.length,
+        sha256: digest,
+        permissions: manifest.permissions,
+      },
+    };
+  } finally {
+    process.chdir(previous);
+  }
+}
+
+export function buildProductionBrowserExtensions(outputRoot = OUTPUT_ROOT) {
+  const version = packageVersion();
+  const previous = process.cwd();
+  try {
+    if (outputRoot === OUTPUT_ROOT) {
+      process.chdir(PROJECT_ROOT);
+      rmSync("artifacts/browser-extension", { recursive: true, force: true });
+      mkdirSync("artifacts/browser-extension", { recursive: true });
+    } else {
+      rmSync(join(outputRoot, "chromium"), { recursive: true, force: true });
+      rmSync(join(outputRoot, "firefox"), { recursive: true, force: true });
+    }
+    const chromium = buildSingleTarget("chromium", version, outputRoot);
+    const firefox = buildSingleTarget("firefox", version, outputRoot);
+    process.chdir(outputRoot);
+    writeFileSync("SHA256SUMS.txt", `${chromium.checksumLine}\n${firefox.checksumLine}\n`, "utf8");
+    return {
+      version,
+      packages: { chromium: chromium.entry, firefox: firefox.entry },
+    };
+  } finally {
+    process.chdir(previous);
+  }
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const result = buildProductionBrowserExtensions();
+  console.log(JSON.stringify(result, null, 2));
+}

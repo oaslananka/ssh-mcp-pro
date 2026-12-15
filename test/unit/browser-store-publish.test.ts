@@ -214,18 +214,18 @@ describe("browser store credentials", () => {
   });
 });
 
-describe("preview store workflow", () => {
-  test("allows only fixed main-branch checks, not dispatch-selected builds or submissions", () => {
+describe("release-coupled store workflow", () => {
+  test("guards check and submit behind protected main/release and browser-stores environment", () => {
     const workflow = readFileSync(".github/workflows/browser-extension-publish.yml", "utf8");
     expect(workflow).toContain("workflow_dispatch:\n");
     expect(workflow).not.toContain("inputs:");
-    expect(workflow).not.toContain("inputs.");
-    expect(workflow).toContain("github.ref == 'refs/heads/main'");
+    expect(workflow).toContain("release:\n    types: [published]");
+    expect(workflow).toContain("environment: browser-stores");
+    expect(workflow).toContain("github.ref == 'refs/heads/main' || github.event_name == 'release'");
     expect(workflow).toContain("store: [chrome, firefox]");
-    expect(workflow.match(/BROWSER_STORE_SUBMIT: disabled/gu)).toHaveLength(2);
-    expect(workflow).toContain("node scripts/publish-browser-extension.mjs chrome check");
-    expect(workflow).toContain("node scripts/publish-browser-extension.mjs firefox check");
-    expect(workflow).not.toMatch(/publish-browser-extension\.mjs[^\n]*\bsubmit\b/u);
+    expect(workflow).toContain("pnpm run build:browser-extension");
+    expect(workflow).toContain("EXPECTED_EXTENSION_VERSION:");
+    expect(workflow).toContain('SUBMIT_FLAG="disabled"');
   });
 });
 
@@ -234,10 +234,50 @@ describe("publish-browser-extension command", () => {
   const amoEnv = { AMO_JWT_ISSUER: "user:1:2", AMO_JWT_SECRET: "s" };
 
   test("parses only the supported arguments", () => {
-    expect(parseArguments(["chrome", "check"]).directory).toMatch(/browser-extension-status/u);
+    expect(parseArguments(["chrome", "check"]).directory).toMatch(/browser-extension/u);
     expect(() => parseArguments(["edge", "check"])).toThrow("Usage");
     expect(() => parseArguments(["chrome", "publish"])).toThrow("Usage");
     expect(() => parseArguments(["chrome", "check", "dir", "extra"])).toThrow("Usage");
+  });
+
+  test("rejects mismatched EXPECTED_EXTENSION_VERSION before calling store APIs", async () => {
+    const { fetch, calls } = fakeFetch([]);
+    await expect(
+      main(
+        ["chrome", "check", packageDir(chromeManifest)],
+        { ...chromeEnv, EXPECTED_EXTENSION_VERSION: "9.9.9" },
+        io(fetch).io,
+      ),
+    ).rejects.toThrow("does not match expected version");
+    expect(calls).toHaveLength(0);
+  });
+
+  test("skips duplicate Chrome submission when version is already published", async () => {
+    const { fetch, calls } = fakeFetch([
+      {
+        body: {
+          publishedItemRevisionStatus: {
+            distributionChannels: [{ crxVersion: "1.2.3" }],
+          },
+        },
+      },
+    ]);
+    const run = io(fetch);
+    await main(
+      ["chrome", "submit", packageDir(chromeManifest)],
+      { ...chromeEnv, BROWSER_STORE_SUBMIT: "enabled" },
+      run.io,
+    );
+    expect(calls).toHaveLength(1);
+    expect(run.lines.join("\n")).toContain("skipping duplicate submit");
+  });
+
+  test("retries transient HTTP 503 responses with bounded retry", async () => {
+    const { fetch, calls } = fakeFetch([{ status: 503, body: {} }, { body: {} }]);
+    const run = io(fetch);
+    await main(["chrome", "check", packageDir(chromeManifest)], chromeEnv, run.io);
+    expect(calls).toHaveLength(2);
+    expect(run.lines.join("\n")).toContain("reachable");
   });
 
   test("Chrome check only reads the item status", async () => {
