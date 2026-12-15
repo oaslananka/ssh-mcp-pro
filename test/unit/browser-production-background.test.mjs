@@ -121,6 +121,33 @@ describe("production browser background privacy boundary", () => {
     expect(await pending).toMatchObject({ ok: false });
   });
 
+  test("rejects an old click probe before it can request approval in a replacement session", async () => {
+    await popup({ type: "session.share", mode: "control" });
+    let finish;
+    executeScript.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const pending = request("page.click", "old-click").catch((error) => ({ error }));
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
+    await popup({ type: "session.stop" });
+    await popup({ type: "session.share", mode: "control" });
+    finish([{ result: { ok: true, requiresConfirmation: true, summary: "Click fixture" } }]);
+    try {
+      await vi.waitFor(async () => {
+        const state = await popup({ type: "session.status" });
+        expect(state.pendingApproval).toBeNull();
+        expect(sent.some((item) => item.id === "old-click")).toBe(true);
+      });
+      expect(await pending).toMatchObject({ ok: false });
+      expect(executeScript).toHaveBeenCalledTimes(1);
+    } finally {
+      await popup({ type: "session.stop" });
+      await pending.catch(() => {});
+    }
+  });
   test("rejects results from an unexpected origin and private tab sharing", async () => {
     await popup({ type: "session.share", mode: "read" });
     executeScript.mockResolvedValue([

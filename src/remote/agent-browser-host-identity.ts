@@ -43,7 +43,7 @@ export function normalizeChromiumIds(ids: readonly string[]): string[] {
   if (ids.length > 8 || ids.some((id) => !isValidChromiumExtensionId(id))) {
     throw new Error("Invalid managed Chromium extension identity");
   }
-  return [...new Set(ids)].sort();
+  return [...new Set(ids)].sort((left, right) => left.localeCompare(right, "en"));
 }
 
 export function readHostIdentity(
@@ -60,9 +60,12 @@ export function readHostIdentity(
   assertPrivateSupervisorPaths([{ path: file, kind: "file" }]);
   const raw = readManagedText(file);
   if (!raw) throw new Error("Invalid managed host metadata");
-  const parsed = JSON.parse(raw) as { version?: unknown; chromiumExtensionIds?: unknown };
-  if (!parsed || typeof parsed.version !== "string")
-    throw new Error("Invalid managed host version");
+  const value: unknown = JSON.parse(raw);
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new Error("Invalid managed host metadata");
+  }
+  const parsed = value as Record<string, unknown>;
+  if (typeof parsed.version !== "string") throw new Error("Invalid managed host version");
   const ids = parsed.chromiumExtensionIds ?? [];
   if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) {
     throw new Error("Invalid managed host identity");

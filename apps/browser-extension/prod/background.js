@@ -120,7 +120,7 @@ function handleScreenshot() {
   );
 }
 
-async function handleNavigate(args, authority, session) {
+async function handleNavigate(args, authority, session, revalidate) {
   const targetUrl = typeof args?.url === "string" ? args.url : "";
   const targetOrigin = canonicalOrigin(targetUrl);
   if (!targetOrigin || !originMatchesAllowlist(targetUrl, authority.allowed_origins)) {
@@ -134,6 +134,7 @@ async function handleNavigate(args, authority, session) {
     });
     updateBadge();
     if (!decision.approved) throw fail(decision.reason || "Navigation denied locally");
+    await revalidate();
     session.origin = targetOrigin;
   }
   controller.rotateDocumentToken();
@@ -141,7 +142,7 @@ async function handleNavigate(args, authority, session) {
   return { tab_id: session.tabId, url: targetUrl, origin: targetOrigin };
 }
 
-async function handleClick(args, session) {
+async function handleClick(args, session, revalidate) {
   const ref = typeof args?.ref === "string" ? args.ref : "";
   const probe = await execInTab(session.tabId, inspectOrClickElement, [
     ref,
@@ -149,6 +150,7 @@ async function handleClick(args, session) {
     false,
   ]);
   if (!probe?.ok) throw fail(probe?.message || "Click denied", probe?.code);
+  await revalidate();
   if (!probe.requiresConfirmation) return probe;
   updateBadge();
   const decision = await controller.requestApproval({
@@ -158,6 +160,7 @@ async function handleClick(args, session) {
   });
   updateBadge();
   if (!decision.approved) throw fail(decision.reason || "Consequential click denied locally");
+  await revalidate();
   const clicked = await execInTab(session.tabId, inspectOrClickElement, [
     ref,
     session.documentToken,
@@ -202,8 +205,15 @@ const OP_HANDLERS = new Map([
       execInTab(session.tabId, extractPageSnapshot, [session.documentToken, 16_000, 64]),
   ],
   ["tab.screenshot", handleScreenshot],
-  ["tab.navigate", (args, authority, session) => handleNavigate(args, authority, session)],
-  ["page.click", (args, _authority, session) => handleClick(args, session)],
+  [
+    "tab.navigate",
+    (args, authority, session, _tab, revalidate) =>
+      handleNavigate(args, authority, session, revalidate),
+  ],
+  [
+    "page.click",
+    (args, _authority, session, _tab, revalidate) => handleClick(args, session, revalidate),
+  ],
   [
     "page.type",
     (args, _authority, session) =>
@@ -237,6 +247,7 @@ const OP_HANDLERS = new Map([
 ]);
 
 async function handleBridgeRequest(message) {
+  const port = nativePort;
   try {
     const state = controller.getState();
     const tab = state.session ? await api.tabs.get(state.session.tabId).catch(() => null) : null;
@@ -245,6 +256,7 @@ async function handleBridgeRequest(message) {
       !state.session ||
       !current.session ||
       current.paused ||
+      nativePort !== port ||
       current.session.documentToken !== state.session.documentToken
     ) {
       throw fail("Sharing changed before the browser request could start");
@@ -265,8 +277,33 @@ async function handleBridgeRequest(message) {
     const handler = OP_HANDLERS.get(message.op);
     if (!handler) throw fail("Unsupported browser operation");
     const documentToken = auth.session.documentToken;
-    const port = nativePort;
-    const result = await handler(message.args || {}, message.authority, auth.session, tab);
+    const sharedOrigin = auth.session.origin;
+    const sharedTab = auth.session.tabId;
+    const revalidate = async () => {
+      const liveTab = await api.tabs.get(sharedTab).catch(() => null);
+      const live = controller.getState();
+      if (
+        !liveTab ||
+        liveTab.incognito ||
+        !live.session ||
+        live.paused ||
+        live.session.tabId !== sharedTab ||
+        live.session.documentToken !== documentToken ||
+        canonicalOrigin(liveTab.url) !== sharedOrigin ||
+        nativePort !== port
+      ) {
+        throw fail("Sharing changed before the browser operation could continue");
+      }
+      const check = controller.authorize(message.op, message.authority, sharedTab, liveTab.url);
+      if (!check.ok) throw fail(check.message, check.code);
+    };
+    const result = await handler(
+      message.args || {},
+      message.authority,
+      auth.session,
+      tab,
+      revalidate,
+    );
     if (message.op === "page.read" || message.op === "tabs.list") {
       const liveTab = await api.tabs.get(auth.session.tabId).catch(() => null);
       const liveState = controller.getState();
@@ -276,14 +313,16 @@ async function handleBridgeRequest(message) {
         liveState.paused ||
         liveState.session.documentToken !== documentToken ||
         nativePort !== port ||
-        canonicalOrigin(liveTab.url) !== auth.session.origin ||
-        (message.op === "page.read" && (!result || result.origin !== auth.session.origin))
+        canonicalOrigin(liveTab.url) !== sharedOrigin ||
+        (message.op === "page.read" && (!result || result.origin !== sharedOrigin))
       ) {
         throw fail("Sharing changed before the browser result could be returned");
       }
     }
-    postNative({ type: "response", protocol: PROTOCOL, id: message.id, ok: true, result });
+    if (nativePort === port)
+      postNative({ type: "response", protocol: PROTOCOL, id: message.id, ok: true, result });
   } catch (error) {
+    if (nativePort !== port) return;
     postNative({
       type: "response",
       protocol: PROTOCOL,
