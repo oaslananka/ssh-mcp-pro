@@ -71,6 +71,21 @@ async function request(op, id, args = {}, grant = authority) {
 }
 
 describe("production browser background privacy boundary", () => {
+  test("a denied first request cannot bind a locally shared session to another connection", async () => {
+    await popup({ type: "session.share", mode: "read" });
+    const other = { ...authority, connection_id: "other-connection" };
+    expect(await request("page.read", "wrong-tab", { tab_id: 99 }, other)).toMatchObject({
+      ok: false,
+    });
+    expect(executeScript).not.toHaveBeenCalled();
+    executeScript.mockResolvedValue([{ result: { origin, text: "public fixture" } }]);
+    expect(await request("page.read", "valid-read")).toMatchObject({
+      ok: true,
+      result: { text: "public fixture" },
+    });
+    expect((await popup({ type: "session.status" })).active).toBe(true);
+  });
+
   test("never captures an active window when the exact tab cannot be guaranteed", async () => {
     expect((await popup({ type: "session.share", mode: "read" })).ok).toBe(true);
     expect((await request("tab.screenshot", "capture")).ok).toBe(false);

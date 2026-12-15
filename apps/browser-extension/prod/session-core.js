@@ -190,8 +190,6 @@ export class ExtensionSessionController {
     }
     const revision = authority.grant_revision ?? 0;
     if (this.session.boundConnectionId === null) {
-      this.session.boundConnectionId = authority.connection_id;
-      this.session.boundGrantRevision = revision;
       return { ok: true };
     }
     if (
@@ -272,7 +270,13 @@ export class ExtensionSessionController {
       };
     }
     const originCheck = this.verifyTargetAndOrigin(op, authority, requestedTabId, currentTabUrl);
-    return originCheck.ok ? { ok: true, session: this.session } : originCheck;
+    if (!originCheck.ok) return originCheck;
+    // An unauthorized request must not reserve a previously unbound session.
+    if (this.session.boundConnectionId === null) {
+      this.session.boundConnectionId = authority.connection_id;
+      this.session.boundGrantRevision = authority.grant_revision ?? 0;
+    }
+    return { ok: true, session: this.session };
   }
 
   requestApproval({ op, summary, origin, timeoutMs = APPROVAL_TIMEOUT_MS }) {
