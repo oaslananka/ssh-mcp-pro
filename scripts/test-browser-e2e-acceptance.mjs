@@ -170,6 +170,19 @@ async function startFixtureServer() {
       document.getElementById("safeBtn").textContent = "Delete Project";
       out.changedTargetDenied = inspectOrClickElement(safeRef, "doc_v1", true, changedProbe.fingerprint, true).ok === false;
       document.getElementById("safeBtn").textContent = "Refresh View";
+      const noteProbe = inspectOrClickElement(noteRef, "doc_v1", false);
+      let deniedClicks = 0;
+      note.addEventListener("click", () => { deniedClicks++; });
+      note.setAttribute("autocomplete", "one-time-code");
+      out.changedSensitiveDenied = noteProbe.ok === true &&
+        inspectOrClickElement(noteRef, "doc_v1", false).ok === false &&
+        inspectOrClickElement(noteRef, "doc_v1", true, noteProbe.fingerprint, true).ok === false;
+      note.removeAttribute("autocomplete");
+      note.setAttribute("inert", "");
+      out.inertClickDenied = inspectOrClickElement(noteRef, "doc_v1", false).ok === false &&
+        inspectOrClickElement(noteRef, "doc_v1", true, noteProbe.fingerprint, true).ok === false;
+      note.removeAttribute("inert");
+      out.deniedClickEvents = deniedClicks === 0;
       const next = extractPageSnapshot("doc_v1", 8000, 64);
       out.oldSnapshotRefDenied = next.elements.every((entry) => entry.ref !== safeRef) &&
         inspectOrClickElement(safeRef, "doc_v1", false).ok === false;
@@ -262,6 +275,9 @@ async function runChromiumEngineAcceptance(label, binary, url) {
     assert.equal(result.safeClickOk, true);
     assert.equal(result.probeIsReadOnly, true);
     assert.equal(result.changedTargetDenied, true);
+    assert.equal(result.changedSensitiveDenied, true);
+    assert.equal(result.inertClickDenied, true);
+    assert.equal(result.deniedClickEvents, true);
     assert.equal(result.oldSnapshotRefDenied, true);
     assert.equal(result.dangerRequiresConfirm, true);
     assert.equal(result.staleRejected, true);

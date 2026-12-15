@@ -28,7 +28,7 @@ export function extractPageSnapshot(documentToken, maxChars = 16_000, maxRefs = 
 
   const hasSensitiveHint = (node) => {
     const type = (node.getAttribute("type") ?? "text").toLowerCase();
-    if (node.tagName === "INPUT" && ["password", "hidden"].includes(type)) return true;
+    if (node.tagName === "INPUT" && ["password", "hidden", "file"].includes(type)) return true;
     const meta = ["autocomplete", "name", "id", "aria-label"]
       .map((attr) => node.getAttribute(attr) ?? "")
       .join(" ")
@@ -157,6 +157,23 @@ export function inspectOrClickElement(
   expectedFingerprint,
   approved = false,
 ) {
+  const SENSITIVE_TERMS = [
+    "password",
+    "passw",
+    "pwd",
+    "one-time-code",
+    "cc-number",
+    "cc-csc",
+    "cc-exp",
+    "webauthn",
+    "secret",
+    "token",
+    "otp",
+    "totp",
+    "cvv",
+    "cvc",
+    "ssn",
+  ];
   const CONSEQUENTIAL_WORDS = new Set([
     "submit",
     "pay",
@@ -228,12 +245,27 @@ export function inspectOrClickElement(
     const rect = element.getBoundingClientRect();
     return !(
       element.matches(":disabled") ||
+      element.closest("[inert], [aria-disabled='true']") ||
       style.display === "none" ||
-      style.visibility === "hidden" ||
+      style.visibility !== "visible" ||
       style.opacity === "0" ||
       rect.width <= 0 ||
       rect.height <= 0
     );
+  }
+  // A reference is not authority over a field whose attributes changed since
+  // the snapshot or since the confirmation probe. Revalidate before reading
+  // its label and again before the click (each invocation runs this guard).
+  const currentType = (target.getAttribute("type") || "text").toLowerCase();
+  const metadata = ["autocomplete", "name", "id", "aria-label"]
+    .map((attribute) => target.getAttribute(attribute) ?? "")
+    .join(" ")
+    .toLowerCase();
+  if (
+    (target.tagName === "INPUT" && ["password", "hidden", "file"].includes(currentType)) ||
+    SENSITIVE_TERMS.some((term) => metadata.includes(term))
+  ) {
+    return { ok: false, code: "POLICY_DENIED", message: "Refusing to click a sensitive field" };
   }
   const text = readLabel(target);
   const tag = target.tagName.toLowerCase();
