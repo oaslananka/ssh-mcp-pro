@@ -419,6 +419,27 @@ describe("production extension deterministic packaging", () => {
       "tabs",
       "nativeMessaging",
     ]);
+    for (const target of ["chromium", "firefox"]) {
+      const targetDir = join(out1, target);
+      const manifest = JSON.parse(readFileSync(join(targetDir, "manifest.json"), "utf8"));
+      expect(manifest.icons).toEqual({
+        16: "icons/icon-16.png",
+        32: "icons/icon-32.png",
+        48: "icons/icon-48.png",
+        96: "icons/icon-96.png",
+        128: "icons/icon-128.png",
+      });
+      expect(manifest.action.default_icon).toEqual({
+        16: "icons/icon-16.png",
+        32: "icons/icon-32.png",
+      });
+      for (const size of [16, 32, 48, 96, 128]) {
+        const icon = readFileSync(join(targetDir, "icons", `icon-${size}.png`));
+        expect(icon.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+        expect(icon.readUInt32BE(16)).toBe(size);
+        expect(icon.readUInt32BE(20)).toBe(size);
+      }
+    }
     const ffManifest = JSON.parse(readFileSync(join(out1, "firefox", "manifest.json"), "utf8"));
     expect(ffManifest.browser_specific_settings.gecko.strict_min_version).toBe("140.0");
     expect(ffManifest.browser_specific_settings.gecko.data_collection_permissions.required).toEqual(

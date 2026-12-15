@@ -10,7 +10,7 @@ The **Browser Extension Stores** workflow (`.github/workflows/browser-extension-
 ## Security and release controls
 
 - **Version consistency:** `EXPECTED_EXTENSION_VERSION` enforces that `manifest.json` matches `package.json` before any store API call.
-- **Duplicate-version guard:** Chrome submission inspects `fetchStatus()` revision versions and skips re-uploading an already published or submitted version.
+- **Duplicate-version guard:** Firefox scans all AMO version channels with a bounded pagination limit. Only an active listed version with approved or awaiting-review status may be skipped; disabled, rejected, unlisted, incomplete and conflicting versions fail closed. Chrome submission inspects `fetchStatus()` revision versions and skips re-uploading an already published or submitted version.
 - **Bounded retries:** transient `429`/`502`/`503`/`504` store responses retry up to 3 times with backoff.
 - **Secret-free logs:** API response bodies are never printed; only fixed status messages and HTTP codes are logged.
 - **Rollback strategy:** browser stores do not roll back version numbers in place; publish a patched higher semver release (or unpublish/halt staged rollout in the store dashboard).
@@ -34,14 +34,20 @@ Reviewer verification steps:
 
 ## One-time manual steps
 
-Neither store API creates the first listing in this workflow:
+Chrome requires a manual first listing. AMO supports first-listing creation through its API, guarded by the same protected submission switch:
 
 1. **Chrome Web Store:** upload the first package in the Developer Dashboard,
    complete the Store listing and Privacy tabs, and note the 32-character item
    ID. The publisher ID is under Publisher > Settings. Publishing requires
    2-step verification on the Google account.
-2. **Firefox Add-ons:** submit the first listed version on AMO with its name,
-   summary, categories and license. The add-on ID is the manifest's
+2. **Firefox Add-ons:** review the checked-in public listing metadata in
+   apps/browser-extension/store-metadata.json, including the reviewer notes,
+   license and categories. An authorized submit run can create the first listed
+   add-on using AMO API v5 and attach the canonical privacy policy. For later
+   versions, the existing listing GUID must match the manifest. The raw privacy
+   policy is synchronized before submission; a failed update on the first
+   listing must be resolved before the run is considered successful. A retry
+   checks the existing version and never blindly recreates it. The add-on ID is the manifest's
    `browser_specific_settings.gecko.id` (`browser-control@ssh-mcp-pro`). New
    add-ons must declare `data_collection_permissions`; the build declares
    browsing activity, website content and website activity. Firefox 140+ is required for built-in consent.
@@ -70,7 +76,7 @@ reviewers to the `browser-stores` environment so each run needs approval. Restri
 | `CWS_PUBLISH_TYPE` | CLI variable, future submission only | `STAGED_PUBLISH` (default) or `DEFAULT_PUBLISH` |
 | `AMO_JWT_ISSUER` | secret | AMO API key (JWT issuer) |
 | `AMO_JWT_SECRET` | secret | AMO API secret |
-| `AMO_ADDON_ID` | secret, optional | Overrides the manifest add-on ID |
+| `AMO_ADDON_ID` | secret, optional | Optional existing listing slug or ID; must resolve to the manifest GUID |
 
 Chrome service account setup: enable the Chrome Web Store API in a Google
 Cloud project, create a service account without extra roles, and add its email
@@ -106,7 +112,7 @@ node scripts/publish-browser-extension.mjs firefox check
 `submit` additionally requires `BROWSER_STORE_SUBMIT=enabled`. The script
 prints fixed operation messages, warning status and HTTP status codes only, not provider response bodies. Detailed validation results stay in the provider dashboard. Authenticated requests use the official fixed endpoints, reject redirects and bind polling and submission to the original upload identifier.
 
-Official references (checked 2026-12-14):
+Official references (AMO version and privacy endpoints rechecked 2026-12-15):
 [Chrome Web Store API](https://developer.chrome.com/docs/webstore/using-api),
 [service accounts](https://developer.chrome.com/docs/webstore/service-accounts),
 [AMO API authentication](https://mozilla.github.io/addons-server/topics/api/auth.html),

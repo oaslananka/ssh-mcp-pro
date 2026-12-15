@@ -8,8 +8,10 @@
  * validator on the package without creating a version. `submit` uploads and
  * submits a new version for review; it also requires
  * BROWSER_STORE_SUBMIT=enabled, so a misconfigured run cannot publish.
- * The first version of each item is created by hand in the store dashboards.
+ * Chrome requires its first item to be created in the dashboard; Firefox can create
+ * its first listing through AMO's API using the checked-in store metadata.
  */
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
@@ -234,14 +236,215 @@ async function amoUpload(archive, channel, env, io) {
   return uploadId;
 }
 
+function amoAuth(env) {
+  return { authorization: `JWT ${amoJwt(env.AMO_JWT_ISSUER, env.AMO_JWT_SECRET)}` };
+}
+
+function loadAmoStoreMetadata() {
+  let metadata;
+  try {
+    metadata = JSON.parse(readFileSync("apps/browser-extension/store-metadata.json", "utf8"));
+  } catch {
+    throw new StoreOperationError("Firefox store metadata is unavailable or invalid");
+  }
+  const locale = metadata?.default_locale;
+  const localizedFields = [
+    "name",
+    "summary",
+    "description",
+    "homepage",
+    "developer_comments",
+    "release_notes",
+  ];
+  if (
+    typeof metadata?.slug !== "string" ||
+    !/^[a-z0-9][a-z0-9-]{2,49}$/u.test(metadata.slug) ||
+    typeof locale !== "string" ||
+    !localizedFields.every(
+      (field) =>
+        metadata[field] &&
+        typeof metadata[field] === "object" &&
+        typeof metadata[field][locale] === "string" &&
+        metadata[field][locale].trim().length > 0,
+    ) ||
+    !Array.isArray(metadata.categories?.firefox) ||
+    metadata.categories.firefox.length === 0 ||
+    metadata.categories.firefox.some((category) => typeof category !== "string" || !category) ||
+    typeof metadata.license !== "string" ||
+    !metadata.license ||
+    typeof metadata.approval_notes !== "string" ||
+    !metadata.approval_notes.trim() ||
+    typeof metadata.requires_payment !== "boolean" ||
+    typeof metadata.is_experimental !== "boolean"
+  ) {
+    throw new StoreOperationError("Firefox store metadata is incomplete");
+  }
+  return metadata;
+}
+
+function loadAmoPrivacyPolicy() {
+  try {
+    const policy = readFileSync("docs/security/privacy-policy.md", "utf8").trim();
+    if (policy.length < 100) throw new Error("Privacy policy is too short");
+    return policy;
+  } catch {
+    throw new StoreOperationError("Firefox store privacy policy is unavailable");
+  }
+}
+
+async function getAmoAddon(addon, env, io) {
+  const response = await fetchWithRetry(
+    `${AMO_API}/addons/addon/${encodeURIComponent(addon)}/`,
+    {
+      headers: amoAuth(env),
+      redirect: "error",
+      signal: AbortSignal.timeout(30_000),
+    },
+    io,
+  );
+  if (response.status === 404) return null;
+  return (await requireOk(response, "AMO add-on lookup")).json();
+}
+
+async function findAmoVersion(addon, version, env, io) {
+  // Scan all channels, with bounded locally constructed page requests.
+  // Never follow a provider-supplied URL.
+  for (let page = 1; page <= 20; page++) {
+    const url =
+      AMO_API +
+      "/addons/addon/" +
+      encodeURIComponent(addon) +
+      "/versions/?filter=all_with_unlisted&page_size=100&page=" +
+      page;
+    const response = await fetchWithRetry(
+      url,
+      { headers: amoAuth(env), redirect: "error", signal: AbortSignal.timeout(30_000) },
+      io,
+    );
+    const body = await (await requireOk(response, "AMO version lookup")).json();
+    if (
+      !Array.isArray(body?.results) ||
+      !(body.next === null || (typeof body.next === "string" && body.next.length > 0))
+    ) {
+      throw new StoreOperationError("AMO returned an invalid version list");
+    }
+    const existing = body.results.find((item) => item?.version === version);
+    if (existing) return existing;
+    if (body.next === null) return null;
+  }
+  throw new StoreOperationError("AMO version lookup exceeded its safe page limit");
+}
+
+function assertAmoListedVersion(version, expectedVersion) {
+  if (version?.version !== expectedVersion)
+    throw new StoreOperationError("AMO returned a different extension version");
+  if (
+    version.channel !== "listed" ||
+    version.is_disabled === true ||
+    !["public", "unreviewed"].includes(version.file?.status)
+  ) {
+    throw new StoreOperationError("AMO version exists but is not an active listed submission");
+  }
+}
+
+async function ensureAmoPrivacyPolicy(addon, privacyPolicy, env, io) {
+  const url = `${AMO_API}/addons/addon/${encodeURIComponent(addon)}/eula_policy/`;
+  const current = await (
+    await requireOk(
+      await fetchWithRetry(
+        url + "?show_source=true",
+        {
+          headers: amoAuth(env),
+          redirect: "error",
+          signal: AbortSignal.timeout(30_000),
+        },
+        io,
+      ),
+      "AMO privacy policy lookup",
+    )
+  ).json();
+  if (current?.privacy_policy?.["en-US"] === privacyPolicy) return;
+  await requireOk(
+    await io.fetch(url, {
+      method: "PATCH",
+      headers: { ...amoAuth(env), "content-type": "application/json" },
+      body: JSON.stringify({ privacy_policy: { "en-US": privacyPolicy } }),
+      redirect: "error",
+      signal: AbortSignal.timeout(60_000),
+    }),
+    "AMO privacy policy update",
+  );
+  io.log("AMO privacy policy synchronized");
+}
+
+async function submitAmoVersion(addon, uploadId, expectedVersion, metadata, env, io) {
+  const body = {
+    upload: uploadId,
+    license: metadata.license,
+    release_notes: metadata.release_notes,
+    approval_notes: metadata.approval_notes,
+  };
+  const response = await requireOk(
+    await io.fetch(AMO_API + "/addons/addon/" + encodeURIComponent(addon) + "/versions/", {
+      method: "POST",
+      headers: { ...amoAuth(env), "content-type": "application/json" },
+      body: JSON.stringify(body),
+      redirect: "error",
+      signal: AbortSignal.timeout(60_000),
+    }),
+    "AMO version submission",
+  );
+  assertAmoListedVersion(await response.json(), expectedVersion);
+}
+
+async function createAmoAddon(addon, uploadId, manifest, metadata, env, io) {
+  const manifestGuid = manifest?.browser_specific_settings?.gecko?.id;
+  if (addon !== manifestGuid) {
+    throw new StoreOperationError("AMO first listing must use the Firefox manifest add-on ID");
+  }
+  const body = {
+    slug: metadata.slug,
+    default_locale: metadata.default_locale,
+    name: metadata.name,
+    summary: metadata.summary,
+    description: metadata.description,
+    homepage: metadata.homepage,
+    categories: metadata.categories,
+    requires_payment: metadata.requires_payment,
+    is_experimental: metadata.is_experimental,
+    developer_comments: metadata.developer_comments,
+    version: {
+      upload: uploadId,
+      license: metadata.license,
+      release_notes: metadata.release_notes,
+      approval_notes: metadata.approval_notes,
+    },
+  };
+  const created = await (
+    await requireOk(
+      await io.fetch(`${AMO_API}/addons/addon/`, {
+        method: "POST",
+        headers: { ...amoAuth(env), "content-type": "application/json" },
+        body: JSON.stringify(body),
+        redirect: "error",
+        signal: AbortSignal.timeout(60_000),
+      }),
+      "AMO first listing submission",
+    )
+  ).json();
+  if (created?.guid !== manifestGuid) {
+    throw new StoreOperationError("AMO created a different add-on identity");
+  }
+  assertAmoListedVersion(created.version, manifest.version);
+}
+
 export async function runFirefox(mode, archive, manifest, env, io) {
   if (env.AMO_BASE_URL !== undefined)
     throw new StoreOperationError("AMO_BASE_URL is not supported");
   const addon = amoAddonId(env, manifest);
-  const auth = { authorization: `JWT ${amoJwt(env.AMO_JWT_ISSUER, env.AMO_JWT_SECRET)}` };
   await requireOk(
     await io.fetch(`${AMO_API}/accounts/profile/`, {
-      headers: auth,
+      headers: amoAuth(env),
       redirect: "error",
       signal: AbortSignal.timeout(30_000),
     }),
@@ -251,28 +454,45 @@ export async function runFirefox(mode, archive, manifest, env, io) {
   if (mode === "check") {
     // Validation only: an upload that is never attached to a version expires.
     await amoUpload(archive, "listed", env, io);
+    io.log("AMO package validation passed; no listing or version was created");
     return;
   }
+
   requireSubmitEnabled(env);
+  const metadata = loadAmoStoreMetadata();
+  const privacyPolicy = loadAmoPrivacyPolicy();
+  const manifestGuid = manifest?.browser_specific_settings?.gecko?.id;
+  if (typeof manifestGuid !== "string" || !manifestGuid) {
+    throw new StoreOperationError("Firefox manifest is missing its add-on ID");
+  }
+
+  const existing = await getAmoAddon(addon, env, io);
+  if (existing) {
+    if (existing.guid !== manifestGuid) {
+      throw new StoreOperationError("AMO add-on ID does not match the Firefox manifest");
+    }
+    if (existing.is_disabled === true)
+      throw new StoreOperationError("AMO add-on is disabled; review its status in the dashboard");
+    const version = await findAmoVersion(addon, manifest.version, env, io);
+    if (version) assertAmoListedVersion(version, manifest.version);
+    await ensureAmoPrivacyPolicy(addon, privacyPolicy, env, io);
+    if (version) {
+      io.log(`AMO already has version ${manifest.version}; skipping duplicate submit`);
+      return;
+    }
+    const uploadId = await amoUpload(archive, "listed", env, io);
+    await submitAmoVersion(addon, uploadId, manifest.version, metadata, env, io);
+    io.log("AMO version submitted for review");
+    return;
+  }
+
+  if (addon !== manifestGuid) {
+    throw new StoreOperationError("AMO first listing must use the Firefox manifest add-on ID");
+  }
   const uploadId = await amoUpload(archive, "listed", env, io);
-  const body = { upload: uploadId };
-  if (env.AMO_LICENSE) body.license = env.AMO_LICENSE;
-  await (
-    await requireOk(
-      await io.fetch(`${AMO_API}/addons/addon/${encodeURIComponent(addon)}/versions/`, {
-        method: "POST",
-        headers: {
-          authorization: `JWT ${amoJwt(env.AMO_JWT_ISSUER, env.AMO_JWT_SECRET)}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify(body),
-        redirect: "error",
-        signal: AbortSignal.timeout(60_000),
-      }),
-      "AMO version submission",
-    )
-  ).json();
-  io.log("AMO version submitted for review");
+  await createAmoAddon(addon, uploadId, manifest, metadata, env, io);
+  await ensureAmoPrivacyPolicy(addon, privacyPolicy, env, io);
+  io.log("AMO first listing created and submitted for review");
 }
 
 const DEFAULT_IO = { fetch, log: console.log, wait: delay };
