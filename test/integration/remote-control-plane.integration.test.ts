@@ -1057,6 +1057,8 @@ describe("remote control plane and outbound agent flow", () => {
       const hello = signedHello(agentId, keys.privateKeyPem, appliedPolicy);
       const ready = new AgentReadyTracker(serverKey);
       ready.recordHello(hello);
+      expect(policy.version).toBeGreaterThan(1);
+      let awaitingPolicyUpdate = true;
       await new Promise<void>((resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error("Fixture handshake timed out")), 5000);
         live.onopen = () => live.send(JSON.stringify(hello));
@@ -1067,18 +1069,24 @@ describe("remote control plane and outbound agent flow", () => {
         live.onmessage = (event) => {
           try {
             const payload = JSON.parse(String(event.data)) as Record<string, unknown>;
-            if (payload.type === "policy.update") {
-              expect(verifyEnvelope(payload, serverKey)).toBe(true);
+            // The server always sends a signed policy update before readiness
+            // for this fixture (policy version > 1). Local handshake state,
+            // not an untrusted message discriminator, selects verification.
+            if (awaitingPolicyUpdate) {
+              if (!verifyEnvelope(payload, serverKey))
+                throw new Error("Invalid signed policy update");
               const update = parseControlPlaneEnvelope(payload);
               if (update.type !== "policy.update" || update.agent_id !== agentId)
                 throw new Error("Unexpected policy update");
               appliedPolicy = update.policy;
               agent.updatePolicy(appliedPolicy);
+              awaitingPolicyUpdate = false;
               return;
             }
+            if (ready.accept(payload.ready_proof) !== "verified")
+              throw new Error("Invalid signed readiness proof");
             expect(payload.type).toBe("agent.ready");
             expect(appliedPolicy).toEqual(policy);
-            expect(ready.accept(payload.ready_proof)).toBe("verified");
             const ack = createAppliedPolicyAck(
               payload.policy_challenge,
               agentId,
@@ -1091,7 +1099,8 @@ describe("remote control plane and outbound agent flow", () => {
             live.onmessage = (actionEvent) => {
               void (async () => {
                 const message = JSON.parse(String(actionEvent.data)) as Record<string, unknown>;
-                expect(verifyEnvelope(message, serverKey)).toBe(true);
+                if (!verifyEnvelope(message, serverKey))
+                  throw new Error("Invalid action signature");
                 const action = parseControlPlaneEnvelope(message);
                 if (action.type !== "action.request" || action.agent_id !== agentId)
                   throw new Error("Unexpected fixture action");
