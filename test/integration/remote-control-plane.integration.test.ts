@@ -4,11 +4,13 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { AgentReadyTracker } from "../../src/remote/agent-ready-proof.js";
 import { createAppliedPolicyAck } from "../../src/remote/agent-policy-evidence.js";
 import { AgentExecutor, defaultHostMetadata } from "../../src/remote/agent-executor.js";
+import { BrowserBridgeDispatcher } from "../../src/remote/agent-browser-bridge-dispatch.js";
+import { makeFakeBrowserSocket } from "../helpers/browser-control-fixtures.js";
 import {
   generateEd25519PemKeyPair,
   nowIso,
@@ -977,6 +979,281 @@ describe("remote control plane and outbound agent flow", () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   }, 15_000);
+
+  test("binds SDK browser calls to signed grants and suppresses revoked results and durable content", async () => {
+    // The MCP client, OAuth, control plane, WebSocket signatures, executor and
+    // dispatcher are production components. Only the browser socket is synthetic.
+    const root = mkdtempSync(path.join(os.tmpdir(), "ssh-browser-sdk-fixture-"));
+    const { baseUrl, controlPlane, server } = await startHarness({}, root);
+    const clients: Client[] = [];
+    const dispatcher = new BrowserBridgeDispatcher();
+    const { socket: browserSocket, written } = makeFakeBrowserSocket();
+    dispatcher.registerSocket(browserSocket, "synthetic-browser");
+    dispatcher.handleClientMessage(browserSocket, {
+      type: "hello",
+      browser: { name: "fixture" },
+      paused: true,
+    });
+    let ws: RuntimeWebSocket | undefined;
+    let executor: AgentExecutor | undefined;
+    let transportError: unknown;
+    const owner = "github:169144131";
+    const insertAction = vi.spyOn(controlPlane.store, "insertAction");
+    const updateAction = vi.spyOn(controlPlane.store, "updateAction");
+    const privateContent = "SYNTHETIC_BROWSER_PAGE_CONTENT";
+    const typedContent = "SYNTHETIC_BROWSER_TYPED_CONTENT";
+    try {
+      const fullToken = await issueTestAccessToken(
+        baseUrl,
+        "agents:read agents:admin browser:read browser:control",
+      );
+      const full = controlPlane.store.listUserOAuthConnections(owner)[0]!;
+      const narrowToken = await issueTestAccessToken(baseUrl, "agents:read browser:read");
+      const narrow = controlPlane.store
+        .listUserOAuthConnections(owner)
+        .find((c) => c.id !== full.id)!;
+      const headers = { Authorization: "Bearer " + fullToken };
+      const enrollment = await jsonFetch(baseUrl + "/api/agents/enrollment-tokens", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ alias: "browser-sdk-fixture", requested_profile: "read-only" }),
+        expectedStatus: 201,
+      });
+      const keys = generateEd25519PemKeyPair();
+      const enrolled = await jsonFetch(baseUrl + "/api/agents/enroll", {
+        method: "POST",
+        body: JSON.stringify({
+          token: enrollment.enrollment_token,
+          public_key: keys.publicKeyPem,
+          host: defaultHostMetadata(),
+        }),
+        expectedStatus: 200,
+      });
+      const agentId = String(enrolled.agent_id);
+      const serverKey = String(enrolled.control_plane_public_key);
+      expect((enrolled.policy as AgentPolicy).capabilities["browser.read"]).not.toBe(true);
+      for (const connection of [full, narrow])
+        controlPlane.store.setOAuthConnectionDevices(owner, connection.id, [agentId], nowIso());
+      await jsonFetch(baseUrl + "/api/agents/" + agentId + "/policy", {
+        method: "PATCH",
+        headers,
+        body: JSON.stringify({
+          policy: {
+            profile: "read-only",
+            capabilities: { "browser.read": true, "browser.control": true },
+            allowBrowserOrigins: ["https://fixture.example"],
+          },
+        }),
+        expectedStatus: 200,
+      });
+      const policy = controlPlane.store.getAgent(agentId)!.policy;
+      let appliedPolicy = enrolled.policy as AgentPolicy;
+      executor = new AgentExecutor(appliedPolicy, keys.privateKeyPem, (action, timeout) =>
+        dispatcher.dispatch(action, appliedPolicy, timeout),
+      );
+      const agent = executor;
+      const live = new (wsCtor())(String(enrolled.websocket_url));
+      ws = live;
+      const hello = signedHello(agentId, keys.privateKeyPem, appliedPolicy);
+      const ready = new AgentReadyTracker(serverKey);
+      ready.recordHello(hello);
+      await new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error("Fixture handshake timed out")), 5000);
+        live.onopen = () => live.send(JSON.stringify(hello));
+        live.onerror = (error) => {
+          clearTimeout(timeout);
+          reject(error);
+        };
+        live.onmessage = (event) => {
+          try {
+            const payload = JSON.parse(String(event.data)) as Record<string, unknown>;
+            if (payload.type === "policy.update") {
+              expect(verifyEnvelope(payload, serverKey)).toBe(true);
+              const update = parseControlPlaneEnvelope(payload);
+              if (update.type !== "policy.update" || update.agent_id !== agentId)
+                throw new Error("Unexpected policy update");
+              appliedPolicy = update.policy;
+              agent.updatePolicy(appliedPolicy);
+              return;
+            }
+            expect(payload.type).toBe("agent.ready");
+            expect(appliedPolicy).toEqual(policy);
+            expect(ready.accept(payload.ready_proof)).toBe("verified");
+            const ack = createAppliedPolicyAck(
+              payload.policy_challenge,
+              agentId,
+              hello.nonce,
+              appliedPolicy,
+              serverKey,
+              keys.privateKeyPem,
+            );
+            if (!ack) throw new Error("Missing signed policy acknowledgement");
+            live.onmessage = (actionEvent) => {
+              void (async () => {
+                const message = JSON.parse(String(actionEvent.data)) as Record<string, unknown>;
+                expect(verifyEnvelope(message, serverKey)).toBe(true);
+                const action = parseControlPlaneEnvelope(message);
+                if (action.type !== "action.request" || action.agent_id !== agentId)
+                  throw new Error("Unexpected fixture action");
+                const result = await agent.execute(action);
+                expect(
+                  verifyEnvelope(result as unknown as Record<string, unknown>, keys.publicKeyPem),
+                ).toBe(true);
+                live.send(JSON.stringify(result));
+              })().catch((error) => {
+                transportError = error;
+                live.close();
+              });
+            };
+            live.send(JSON.stringify(ack));
+            clearTimeout(timeout);
+            resolve();
+          } catch (error) {
+            clearTimeout(timeout);
+            reject(error);
+          }
+        };
+      });
+      await expect
+        .poll(
+          async () =>
+            (await jsonFetch(baseUrl + "/api/agents/" + agentId, { headers, expectedStatus: 200 }))
+              .agent,
+        )
+        .toMatchObject({ policy_application_state: "applied" });
+      async function connect(token: string) {
+        const client = new Client(
+          { name: "browser-sdk-fixture", version: "1.0.0" },
+          { versionNegotiation: { mode: { pin: "2026-07-28" } } },
+        );
+        clients.push(client);
+        await client.connect(
+          new StreamableHTTPClientTransport(new URL(baseUrl + "/mcp"), {
+            requestInit: { headers: { Authorization: "Bearer " + token } },
+          }),
+        );
+        return client;
+      }
+      const [controller, reader] = await Promise.all([connect(fullToken), connect(narrowToken)]);
+      const args = { agent_id_or_alias: agentId, browser: "fixture", tab_id: 7 };
+      expect((await controller.listTools()).tools.map((t) => t.name)).toContain("browser_type");
+      expect((await reader.listTools()).tools.map((t) => t.name)).not.toContain("browser_type");
+      const denied = await controller.callTool({ name: "browser_read_page", arguments: args });
+      expect(denied.isError).toBe(true);
+      expect(written).toHaveLength(0);
+      const narrowDenied = await reader.callTool({
+        name: "browser_type",
+        arguments: { ...args, ref: "fixture-ref", text: typedContent },
+      });
+      expect(narrowDenied.isError).toBe(true);
+      expect(written).toHaveLength(0);
+      // Synthetic socket status is a test fixture, never a real local consent.
+      dispatcher.handleClientMessage(browserSocket, { type: "status", paused: false });
+      async function nextFrame(count: number) {
+        await expect.poll(() => written.length).toBe(count);
+        return JSON.parse(written.at(-1)!.subarray(4).toString("utf8")) as {
+          id: string;
+          op: string;
+          authority: Record<string, unknown>;
+          args: Record<string, unknown>;
+        };
+      }
+      const pendingRead = controller.callTool({ name: "browser_read_page", arguments: args });
+      const frame = await nextFrame(1);
+      expect(frame.op).toBe("page.read");
+      expect(frame.authority).toMatchObject({
+        connection_id: full.id,
+        grant_revision: controlPlane.store.getDeviceGrantRevision(owner, full.id, agentId),
+        policy_version: policy.version,
+        allowed_origins: ["https://fixture.example"],
+      });
+      expect(frame.args).toEqual({ browser: "fixture", tab_id: 7 });
+      dispatcher.handleClientMessage(browserSocket, {
+        type: "response",
+        id: frame.id,
+        ok: true,
+        result: {
+          title: privateContent,
+          url: "https://fixture.example/page",
+          origin: "https://fixture.example",
+          documentToken: "fixture-document",
+          text: privateContent,
+          truncated: false,
+          sensitiveFieldsHidden: 0,
+          elements: [],
+        },
+      });
+      expect((await pendingRead).structuredContent).toMatchObject({ title: privateContent });
+      const pendingType = controller.callTool({
+        name: "browser_type",
+        arguments: { ...args, ref: "fixture-ref", text: typedContent },
+      });
+      const typeFrame = await nextFrame(2);
+      expect(typeFrame.op).toBe("page.type");
+      expect(typeFrame.args).toEqual({
+        browser: "fixture",
+        tab_id: 7,
+        ref: "fixture-ref",
+        text: typedContent,
+      });
+      dispatcher.handleClientMessage(browserSocket, {
+        type: "response",
+        id: typeFrame.id,
+        ok: true,
+        result: { ok: true, typedLength: typedContent.length, ref: "fixture-ref" },
+      });
+      expect((await pendingType).isError).not.toBe(true);
+      const lateRead = controller.callTool({ name: "browser_read_page", arguments: args });
+      const lateFrame = await nextFrame(3);
+      controlPlane.store.setOAuthConnectionDevices(owner, full.id, [], nowIso());
+      dispatcher.handleClientMessage(browserSocket, {
+        type: "response",
+        id: lateFrame.id,
+        ok: true,
+        result: {
+          title: privateContent,
+          url: "https://fixture.example/page",
+          origin: "https://fixture.example",
+          documentToken: "fixture-document",
+          text: privateContent,
+          truncated: false,
+          sensitiveFieldsHidden: 0,
+          elements: [],
+        },
+      });
+      const revoked = await lateRead;
+      expect(revoked.isError).toBe(true);
+      expect(JSON.stringify(revoked)).not.toContain(privateContent);
+      expect(JSON.stringify(revoked)).toContain("POLICY_DENIED");
+      expect(JSON.stringify(controlPlane.store.listAudit(owner, agentId, 100))).not.toContain(
+        privateContent,
+      );
+      expect(JSON.stringify(controlPlane.store.listAudit(owner, agentId, 100))).not.toContain(
+        typedContent,
+      );
+      expect(insertAction.mock.calls.length).toBeGreaterThanOrEqual(3);
+      expect(updateAction.mock.calls.length).toBeGreaterThanOrEqual(3);
+      for (const [record] of insertAction.mock.calls) {
+        expect(record.args).toEqual({ redacted: true });
+      }
+      for (const [record] of updateAction.mock.calls) {
+        expect(JSON.stringify(record)).not.toContain(privateContent);
+        expect(JSON.stringify(record)).not.toContain(typedContent);
+        if (record.result) expect(record.result.stdout).toBe("[browser result omitted]");
+      }
+      expect(transportError).toBeUndefined();
+    } finally {
+      insertAction.mockRestore();
+      updateAction.mockRestore();
+      dispatcher.unregisterSocket(browserSocket);
+      for (const client of clients) await client.close();
+      ws?.close();
+      executor?.dispose();
+      controlPlane.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+    }
+  }, 30_000);
 
   test("modern tool discovery is private and scope-specific; malformed requests never invoke tools", async () => {
     const { baseUrl, controlPlane, server } = await startHarness();

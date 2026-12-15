@@ -163,6 +163,9 @@ private native messaging bridge were exercised with synthetic test data:
   With the popup closed and no new browser requests, the real five-minute
   grant expired after 300 seconds, notified the agent, cleared the badge
   and denied subsequent read/list requests.
+  A subsequent installed-extension check delivered an allowed ArrowDown DOM
+  keyboard event to a synthetic page and denied Enter and post-revocation
+  key requests. These are page events, not OS-level keyboard shortcuts.
   Initial test timing failures required
   waiting for the test document and visible controls before interaction.
 - Firefox 162 with geckodriver 0.37.1: the production XPI installed temporarily
@@ -174,6 +177,13 @@ Temporary native host registrations and browser profiles were removed.
 The tests used no personal profile, store-signed extension, real remote
 AI connection or physical user approval. Firefox consent and page operations,
 remaining browser-specific scenarios and full real-client acceptance are still open.
+
+A separate loopback integration test uses the real MCP SDK, OAuth code
+exchange, signed agent readiness/policy/action envelopes, agent executor
+and browser dispatcher with a synthetic browser socket. It verifies the
+actual read and control output schemas, scope denial, in-flight device-grant
+revocation and redacted action/audit records. This is not acceptance of a
+live third-party AI client or physical local consent.
 
 ## Local connection test (not browser control)
 

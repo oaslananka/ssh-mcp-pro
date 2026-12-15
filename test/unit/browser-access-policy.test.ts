@@ -96,6 +96,50 @@ describe("browser control draft security boundary", () => {
     }
   });
 
+  test("advertises the actual production success schemas instead of generic action wrappers", () => {
+    const ajv = new Ajv();
+    const results = {
+      browser_list_tabs: {
+        tabs: [
+          {
+            tab_id: 7,
+            title: "Fixture",
+            url: "https://fixture.example/",
+            origin: "https://fixture.example",
+            mode: "read",
+            active: true,
+          },
+        ],
+      },
+      browser_read_page: {
+        title: "Fixture",
+        url: "https://fixture.example/",
+        origin: "https://fixture.example",
+        documentToken: "doc",
+        text: "page",
+        truncated: false,
+        sensitiveFieldsHidden: 0,
+        elements: [{ ref: "ref", tag: "input", label: "Field", disabled: false }],
+      },
+      browser_activate_tab: { tab_id: 7, activated: true, origin: "https://fixture.example" },
+      browser_navigate: {
+        tab_id: 7,
+        url: "https://fixture.example/",
+        origin: "https://fixture.example",
+      },
+      browser_click: { ok: true, requiresConfirmation: false, clicked: "ref", label: "Button" },
+      browser_type: { ok: true, typedLength: 3, ref: "ref" },
+      browser_press_keys: { ok: true, keys: ["ArrowDown"] },
+      browser_scroll: { ok: true, scrollX: 0, scrollY: 100 },
+    };
+    const descriptors = listRemoteToolDescriptors(["browser.read", "browser.control"]);
+    for (const [name, result] of Object.entries(results)) {
+      const output = descriptors.find((tool) => tool.name === name)!.outputSchema;
+      expect(ajv.validate(output, { device: "fixture", ...result }), name).toBe(true);
+      expect(ajv.validate(output, { action: {} }), name).toBe(false);
+    }
+  });
+
   test("agent refuses browser calls even if capabilities are explicitly enabled", async () => {
     const keys = generateEd25519PemKeyPair();
     const executor = new AgentExecutor(

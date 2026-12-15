@@ -1,6 +1,6 @@
 import type { RemoteCapability, RemotePrincipal, RemoteToolName } from "./types.js";
 import { REMOTE_TOOLS, TOOL_CAPABILITY_MAP } from "./types.js";
-import { BROWSER_TOOL_DESCRIPTORS } from "./mcp-tools-browser.js";
+import { BROWSER_OUTPUT_SCHEMAS, BROWSER_TOOL_DESCRIPTORS } from "./mcp-tools-browser.js";
 import { buildRemoteToolAnnotations, type ToolAnnotations } from "./mcp-tool-annotations.js";
 import { DEVICE_OVERVIEW_RESOURCE_URI } from "./device-overview-app.js";
 import { DESKTOP_VIEWER_RESOURCE_URI } from "./desktop-viewer-app.js";
@@ -47,6 +47,7 @@ const SYNTHETIC_OUTPUT_PROPERTIES = {
 
 const REMOTE_OUTPUT_SCHEMAS: Partial<Record<RemoteToolName, Record<string, unknown>>> = {
   ...DESKTOP_OUTPUT_SCHEMAS,
+  ...BROWSER_OUTPUT_SCHEMAS,
   list_hosts: {
     type: "object",
     properties: {

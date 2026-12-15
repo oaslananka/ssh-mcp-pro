@@ -215,6 +215,17 @@ describe("production browser background privacy boundary", () => {
     expect(await pending).toMatchObject({ ok: false });
   });
 
+  test("forwards the declared singular navigation key to the isolated-world helper", async () => {
+    await popup({ type: "session.share", mode: "control" });
+    executeScript.mockResolvedValue([{ result: { ok: true, keys: ["ArrowDown"] } }]);
+    expect(await request("page.keys", "key-down", { key: "ArrowDown" })).toMatchObject({
+      ok: true,
+      result: { keys: ["ArrowDown"] },
+    });
+    expect(executeScript.mock.calls[0][0].world).toBe("ISOLATED");
+    expect(executeScript.mock.calls[0][0].args[1]).toEqual(["ArrowDown"]);
+  });
+
   test("inspects an ordinary click without mutation, then sends a separate bound execution", async () => {
     await popup({ type: "session.share", mode: "control" });
     executeScript

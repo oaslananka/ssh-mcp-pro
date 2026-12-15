@@ -279,7 +279,7 @@ const OP_HANDLERS = new Map([
       runScriptCheck(
         session.tabId,
         pressAllowedKeys,
-        [session.documentToken, args?.keys ?? []],
+        [session.documentToken, [args?.key]],
         "Key input denied",
       ),
   ],
