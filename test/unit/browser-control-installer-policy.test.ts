@@ -1,4 +1,12 @@
-import { linkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -14,6 +22,12 @@ import {
   runAgentBrowserCommand,
   uninstallBrowserHost,
 } from "../../src/remote/agent-browser-installer.js";
+import {
+  assertExistingTrustedHostDirectory,
+  managedHostDirectory,
+  normalizeChromiumIds,
+  readHostIdentity,
+} from "../../src/remote/agent-browser-host-identity.js";
 import { AgentBrowserRuntime } from "../../src/remote/agent-browser-runtime.js";
 import { agentSupportsBrowser } from "../../src/remote/browser-device-policy.js";
 import {
@@ -52,6 +66,55 @@ describe("browser host fs, policy, control-plane, manifest, and runtime edge cov
     expect(() => writeManagedText(managed, "replacement", 0o600)).toThrow();
     expect(readFileSync(original, "utf8")).toBe("preserve this fixture");
     expect(readManagedText(managed)).toBeUndefined();
+  });
+
+  test.skipIf(process.platform === "win32")(
+    "rejects malformed or excessive local identity metadata without granting access",
+    () => {
+      const dir = makeTempDir("ssh-mcp-host-identity-");
+      const base = join(dir, "private");
+      mkdirSync(base, { mode: 0o700 });
+      const marker = join(base, "host-metadata.json");
+      expect(readHostIdentity(base)).toBeUndefined();
+      expect(assertExistingTrustedHostDirectory(join(base, "absent"))).toBe(false);
+      const a = "a".repeat(32);
+      const b = "b".repeat(32);
+      for (const value of [
+        "",
+        "null",
+        "[]",
+        "42",
+        "{}",
+        '{"version":2}',
+        '{"version":"1.25.0","chromiumExtensionIds":1}',
+        '{"version":"1.25.0","chromiumExtensionIds":[1]}',
+        JSON.stringify({ version: "1.25.0", chromiumExtensionIds: Array(9).fill(a) }),
+      ]) {
+        writeFileSync(marker, value, { mode: 0o600 });
+        expect(() => readHostIdentity(base)).toThrow();
+      }
+      writeFileSync(marker, '{"version":"1.25.0"}', { mode: 0o600 });
+      expect(readHostIdentity(base)).toEqual({ version: "1.25.0", chromiumExtensionIds: [] });
+      expect(normalizeChromiumIds([b, a, b])).toEqual([a, b]);
+      expect(() => normalizeChromiumIds(["*"])).toThrow();
+      expect(managedHostDirectory("win32", "C:/Users/test", "C:/isolated")).toContain("isolated");
+      if (process.platform !== "win32") {
+        chmodSync(marker, 0o644);
+        expect(() => readHostIdentity(base)).toThrow();
+      }
+    },
+  );
+
+  test("refuses oversized managed files and preserves the old content on rejected writes", () => {
+    const dir = makeTempDir("ssh-mcp-host-bounds-");
+    const file = join(dir, "host.sh");
+    writeFileSync(file, "preserve", { mode: 0o600 });
+    expect(() => writeManagedText(file, "x".repeat(65537), 0o600)).toThrow("too large");
+    expect(readFileSync(file, "utf8")).toBe("preserve");
+    writeFileSync(file, "x".repeat(65537), { mode: 0o600 });
+    expect(readManagedText(file)).toBeUndefined();
+    expect(() => writeManagedText(file, "replacement", 0o600)).toThrow();
+    expect(readFileSync(file, "utf8").length).toBe(65537);
   });
 
   test("covers host-fs literal helpers, checkOnly installer, and manifest validation", () => {
