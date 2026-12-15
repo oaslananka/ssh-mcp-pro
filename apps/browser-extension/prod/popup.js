@@ -46,8 +46,9 @@ function render(state) {
     shareState.textContent = "Not sharing";
     tabDetail.textContent = "No tab is shared with your AI client.";
     shareBtn.hidden = false;
-    modeChoice.hidden = false;
-    shareHint.hidden = false;
+    modeChoice.hidden = !state.agentConnected;
+    shareHint.hidden = state.agentConnected;
+    shareBtn.disabled = !state.agentConnected;
     shareBtn.textContent = "Start sharing";
     pauseBtn.hidden = true;
     stopBtn.hidden = true;

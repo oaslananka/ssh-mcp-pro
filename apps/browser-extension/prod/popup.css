@@ -141,6 +141,11 @@ h2 {
   cursor: pointer;
 }
 
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .btn:focus-visible,
 input:focus-visible {
   outline: 2px solid var(--accent);
@@ -178,4 +183,28 @@ input:focus-visible {
     transition: none !important;
     animation: none !important;
   }
+}
+
+.intro {
+  margin: -2px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.popup-footer {
+  text-align: center;
+  font-size: 13px;
+  padding: 0 2px 2px;
+}
+
+.popup-footer a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.popup-footer a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
 }

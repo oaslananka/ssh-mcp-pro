@@ -119,6 +119,39 @@ describe("Web Dashboard and Multi-provider OAuth", () => {
     }
   });
 
+  test("serves anonymous browser-extension onboarding with the actual MCP URL", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "browser-setup-test-"));
+    const cp = new RemoteControlPlane(testConfig(dir));
+    await cp.initialize();
+    try {
+      const res = captureResponse();
+      expect(
+        await cp.handleHttp(
+          request("GET", "/browser-setup"),
+          res as unknown as ServerResponse,
+          "/browser-setup",
+        ),
+      ).toBe(true);
+      expect(res.statusCode).toBe(200);
+      expect(res.getHeader("content-type")).toContain("text/html");
+      expect(res.getHeader("content-security-policy")).toContain("frame-ancestors 'none'");
+      expect(res.getHeader("content-security-policy")).toContain("default-src 'none'");
+      expect(res.getHeader("x-content-type-options")).toBe("nosniff");
+      expect(res.body).toContain("Installing the extension is only the first step.");
+      expect(res.body).toContain('href="/dashboard"');
+      expect(res.body).toContain("http://127.0.0.1:3000/mcp");
+      expect(res.body).toContain("ChatGPT");
+      expect(res.body).toContain("Claude");
+      expect(res.body).toContain("Start sharing");
+      expect(res.body).toContain("Read only");
+      expect(res.body).toContain("github.com/oaslananka/ssh-mcp-pro");
+      expect(res.body).not.toContain("ssh_mcp_web_session=");
+    } finally {
+      cp.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("does not treat a reviewer sample session as a normal dashboard identity", async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "reviewer-dashboard-isolation-"));
     const cp = new RemoteControlPlane(testConfig(dir));

@@ -403,6 +403,7 @@ async function handlePopupCommand(message) {
       return { ok: true, agentConnected, ...syncSharingState() };
     }
     if (message?.type === "session.share") {
+      if (!agentConnected) return { ok: false, error: "Connect SSH MCP Pro first" };
       if (
         !Number.isInteger(message.tabId) ||
         message.tabId < 0 ||

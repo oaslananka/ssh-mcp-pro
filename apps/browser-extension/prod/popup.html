@@ -13,6 +13,11 @@
         <span id="agentPill" class="pill pill-muted">Checking agent…</span>
       </header>
 
+      <p class="intro">
+        Let ChatGPT, Claude, Gemini or another connected AI assistant use this browser tab through
+        SSH MCP Pro.
+      </p>
+
       <section class="card" aria-live="polite">
         <div class="row">
           <strong id="shareState">Not sharing</strong>
@@ -30,7 +35,7 @@
       </section>
 
       <section id="shareControls" class="card">
-        <p id="shareHint" class="muted">Share this tab with your authorized AI client.</p>
+        <p id="shareHint" class="muted" hidden>Connect SSH MCP Pro to enable sharing.</p>
         <label id="modeChoice" class="mode-choice">
           <input id="readOnly" type="checkbox" />
           <span>Read only</span>
@@ -44,6 +49,14 @@
       </section>
 
       <output id="feedback" class="feedback" hidden></output>
+      <footer class="popup-footer">
+        <a
+          href="https://ssh-mcp-pro.oaslananka.dev/browser-setup"
+          target="_blank"
+          rel="noopener noreferrer"
+          >New here? Setup guide</a
+        >
+      </footer>
     </main>
     <script type="module" src="popup.js"></script>
   </body>

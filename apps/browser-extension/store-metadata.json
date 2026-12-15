@@ -8,10 +8,10 @@
     "en-US": "Share one browser tab with your authorized SSH MCP Pro AI client."
   },
   "description": {
-    "en-US": "SSH MCP Pro Browser Sharing connects your browser to the locally installed SSH MCP Pro native messaging host. It does not request background access to every website. Sharing starts off. Open the toolbar popup and start sharing the current tab. Optionally choose read-only access. Browser actions remain subject to device and AI connection permissions and are limited to the shared tab. Pause, resume or stop sharing at any time; sharing ends on tab closure, origin changes, disconnection or revocation.\n\nWhen you share a tab, the extension can send its URL, title, page text and visible element labels to the SSH MCP Pro agent and the AI client you authorized. Password, one-time-code and payment-card fields are excluded from reading and typing. The extension does not access browsing history, cookies, saved passwords or autofill, and it does not include analytics or advertising.\n\nA locally installed SSH MCP Pro native host is required. Browser sharing remains unavailable until the host is installed and you explicitly start a session."
+    "en-US": "SSH MCP Pro Browser Sharing connects your browser to the locally installed SSH MCP Pro native messaging host. It does not request background access to every website. Sharing starts off. Open the toolbar popup and start sharing the current tab. Optionally choose read-only access. Browser actions remain subject to device and AI connection permissions and are limited to the shared tab. Pause, resume or stop sharing at any time; sharing ends on tab closure, origin changes, disconnection or revocation.\n\nWhen you share a tab, the extension can send its URL, title, page text and visible element labels to the SSH MCP Pro agent and the AI client you authorized. Password, one-time-code and payment-card fields are excluded from reading and typing. The extension does not access browsing history, cookies, saved passwords or autofill, and it does not include analytics or advertising.\n\nThe extension is a companion, not a standalone AI tool. To set up the SSH MCP Pro agent, connect ChatGPT, Claude or another compatible MCP client, and learn how browser sharing works, visit https://ssh-mcp-pro.oaslananka.dev/browser-setup . A locally installed SSH MCP Pro native host is required; browser sharing stays off until you start it."
   },
   "homepage": {
-    "en-US": "https://github.com/oaslananka/ssh-mcp-pro"
+    "en-US": "https://ssh-mcp-pro.oaslananka.dev/browser-setup"
   },
   "categories": {
     "firefox": [
@@ -22,11 +22,11 @@
   "requires_payment": false,
   "is_experimental": false,
   "developer_comments": {
-    "en-US": "This extension is a local companion for SSH MCP Pro. The device agent and extension enforce independent authorization and local sharing controls. There is no all-sites host permission. See the project documentation for the required native host and the limited-scope browser sharing setup."
+    "en-US": "This is the optional browser companion for SSH MCP Pro. First-time users can follow https://ssh-mcp-pro.oaslananka.dev/browser-setup to connect a device agent and their AI app. The extension enforces active-tab sharing in addition to device and AI client permissions. Technical source: https://github.com/oaslananka/ssh-mcp-pro ."
   },
   "license": "AGPL-3.0-only",
   "release_notes": {
     "en-US": "SSH MCP Pro Browser Sharing release. See the corresponding version's release notes in the project repository."
   },
-  "approval_notes": "Review with a disposable browser profile and synthetic page only. Install the SSH MCP Pro native host using the documented browser install command, then follow the signed device enrollment and browser capability setup in docs/browser-control.md. The popup starts with sharing off. Verify sharing off by default, optional read-only mode, explicit tab selection, pause, resume and stop, rejection of a different origin, and local confirmation or denial of consequential actions. No reviewer should need to disclose personal browser content or production credentials. The project repository contains the native host source and isolated acceptance fixtures: https://github.com/oaslananka/ssh-mcp-pro"
+  "approval_notes": "Review with a disposable browser profile and synthetic page only. Install the SSH MCP Pro native host using the documented browser install command, then follow the signed device enrollment and browser capability setup in docs/browser-control.md. The popup starts with sharing off. Verify sharing off by default, optional read-only mode, explicit tab selection, pause, resume and stop, rejection of a different origin, and local confirmation or denial of consequential actions. No reviewer should need to disclose personal browser content or production credentials. The project repository contains the native host source and isolated acceptance fixtures: https://github.com/oaslananka/ssh-mcp-pro Public setup guide for first-time extension users: https://ssh-mcp-pro.oaslananka.dev/browser-setup ."
 }

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const selectedTab = { id: 7, active: true, incognito: false, url: "https://fixture.example/page" };
@@ -43,6 +44,28 @@ function pressShare(isTrusted = true) {
 }
 
 describe("production popup selection", () => {
+  test("explains the companion and links to public setup without extra permissions", () => {
+    const html = readFileSync("apps/browser-extension/prod/popup.html", "utf8");
+    expect(html).toContain("Let ChatGPT, Claude, Gemini or another connected AI assistant");
+    expect(html).toContain('href="https://ssh-mcp-pro.oaslananka.dev/browser-setup"');
+    expect(html).toMatch(/target="_blank"\s+rel="noopener noreferrer"/u);
+    expect(html).toContain("New here? Setup guide");
+    expect(html).not.toContain("Session limit");
+  });
+  test("shows setup guidance and disables sharing while the agent is offline", async () => {
+    sendMessage.mockResolvedValueOnce({ ok: true, active: false, agentConnected: false });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(elements.get("shareBtn").disabled).toBe(true);
+    expect(elements.get("modeChoice").hidden).toBe(true);
+    expect(elements.get("shareHint").hidden).toBe(false);
+
+    sendMessage.mockResolvedValueOnce({ ok: true, active: false, agentConnected: true });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(elements.get("shareBtn").disabled).toBe(false);
+    expect(elements.get("modeChoice").hidden).toBe(false);
+    expect(elements.get("shareHint").hidden).toBe(true);
+  });
+
   test("requires a trusted gesture and sends the exact tab selection", async () => {
     pressShare(false);
     expect(query).not.toHaveBeenCalled();

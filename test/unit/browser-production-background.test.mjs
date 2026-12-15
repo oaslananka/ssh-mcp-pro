@@ -99,6 +99,17 @@ describe("production browser background privacy boundary", () => {
     expect(sent.filter((item) => item.type === "status").at(-1)).toMatchObject({ paused: true });
   });
 
+  test("refuses an offline local share instead of showing a fake active session", async () => {
+    receive({ type: "bridge.ready", protocol: 1, available: false });
+    expect(await popup({ type: "session.share", mode: "control" })).toMatchObject({
+      ok: false,
+      error: "Connect SSH MCP Pro first",
+    });
+    expect((await popup({ type: "session.status" })).active).toBe(false);
+    receive({ type: "bridge.ready", protocol: 1, available: true });
+    expect((await popup({ type: "session.share", mode: "control" })).active).toBe(true);
+  });
+
   test("revocation or an unavailable bridge ends sharing without waiting for a timer", async () => {
     await popup({ type: "session.share", mode: "control" });
     receive({ type: "bridge.revoke" });

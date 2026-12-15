@@ -23,6 +23,8 @@ Production sources:
 
 The extension starts with no shared tab. The user must explicitly share the active tab from the toolbar popup. Start sharing enables read and control within the existing device and AI connection permissions; the optional Read only checkbox restricts the grant. Pause, Resume and Stop sharing manage the session without a fixed timer. The extension does not request all-sites access, cookies, browsing history, or the debugger permission.
 
+First-time users: the public setup guide at https://ssh-mcp-pro.oaslananka.dev/browser-setup explains the hosted dashboard, native agent and ChatGPT/Claude/other MCP connections. The extension popup links to this page directly; GitHub remains the technical source.
+
 A locally installed `ssh-mcp-pro-agent` native messaging host is required. The host must allow the installed store extension ID in its native messaging `allowed_origins`. The Chrome Web Store assigns the Chrome ID when the first listing is created; Firefox uses the stable GUID in the generated manifest.
 
 

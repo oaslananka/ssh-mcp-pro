@@ -8,6 +8,8 @@ Browser access is **off by default** for every device and every permission profi
 
 ## Setup
 
+Store users can start at the public [browser setup guide](https://ssh-mcp-pro.oaslananka.dev/browser-setup). The extension popup links there for a short explanation of device enrollment, AI-client MCP configuration and sharing. This setup route is public and does not require a signed-in dashboard session.
+
 1. Install and register the native messaging host for your browser(s):
 
    ```sh
