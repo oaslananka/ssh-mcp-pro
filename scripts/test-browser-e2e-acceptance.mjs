@@ -17,7 +17,7 @@ import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -328,7 +328,14 @@ function assertDomAcceptance(label, result) {
 }
 
 async function runFirefoxAcceptance(binary, url, reports) {
-  const profileDir = mkdtempSync(join(tmpdir(), "ssh-mcp-firefox-"));
+  // Snap Firefox cannot access the caller's /tmp directory because it uses
+  // a private mount. Its own common user directory is available to both.
+  const snapCommon = join(homedir(), "snap", "firefox", "common");
+  const profileRoot =
+    process.platform === "linux" && existsSync("/snap/bin/firefox") && existsSync(snapCommon)
+      ? snapCommon
+      : tmpdir();
+  const profileDir = mkdtempSync(join(profileRoot, "ssh-mcp-firefox-"));
   const shotPath = join(profileDir, "firefox-fixture.png");
   const reportId = randomUUID();
   reports.set(reportId, null);
