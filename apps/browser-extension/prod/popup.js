@@ -109,13 +109,15 @@ denyBtn.addEventListener("click", (event) => {
   void sendCommand({ type: "approval.decide", id: currentState.pendingApproval.id, approved: false });
 });
 
-async function refresh() {
-  try {
-    const response = await api.runtime.sendMessage({ type: "session.status" });
-    if (response?.ok) render(response);
-  } catch {
-    showFeedback("Background worker unavailable");
-  }
+function refresh() {
+  return api.runtime.sendMessage({ type: "session.status" }).then(
+    (response) => {
+      if (response?.ok) render(response);
+    },
+    () => {
+      showFeedback("Background worker unavailable");
+    },
+  );
 }
 
 await refresh();
