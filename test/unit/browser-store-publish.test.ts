@@ -2,7 +2,7 @@ import { createHmac, generateKeyPairSync, createVerify, randomBytes } from "node
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { inflateRawSync } from "node:zlib";
+import { gzipSync, inflateRawSync } from "node:zlib";
 import { afterEach, describe, expect, test } from "vitest";
 import {
   amoAddonId,
@@ -77,14 +77,70 @@ function fakeFetch(responses: Array<{ status?: number; body: unknown }>) {
     calls.push({ url, init });
     const next = responses.shift();
     if (!next) throw new Error(`Unexpected request to ${url}`);
-    return new Response(JSON.stringify(next.body), { status: next.status ?? 200 });
+    const body = typeof next.body === "function" ? next.body(calls) : next.body;
+    return new Response(JSON.stringify(body), { status: next.status ?? 200 });
   };
   return { fetch, calls };
 }
 
 function io(fetch: (url: string, init?: RequestInit) => Promise<Response>) {
   const lines: string[] = [];
-  return { lines, io: { fetch, log: (line: string) => lines.push(line), wait: async () => {} } };
+  return {
+    lines,
+    io: {
+      fetch,
+      log: (line: string) => lines.push(line),
+      wait: async () => {},
+      readSourceArchive: () => gzipSync(Buffer.from("fixture source")),
+      readPreview: (fingerprint: string) => ({
+        png: readFileSync("apps/browser-extension/store-previews/firefox-popup.png"),
+        metadata: {
+          ...JSON.parse(
+            readFileSync("apps/browser-extension/store-previews/firefox-preview.json", "utf8"),
+          ),
+          package_fingerprint: fingerprint,
+        },
+      }),
+    },
+  };
+}
+
+const amoVersionPath =
+  "https://addons.mozilla.org/api/v5/addons/addon/browser-control%40ssh-mcp-pro/versions/1.2.3/";
+const amoListingPath =
+  "https://addons.mozilla.org/api/v5/addons/addon/browser-control%40ssh-mcp-pro/";
+
+function versionEvidenceResponses() {
+  const evidence = (source: string | null) => (calls: Call[]) => {
+    const submitted = calls.find(
+      (call) =>
+        call.init?.method === "POST" &&
+        (call.url.endsWith("/versions/") || call.url.endsWith("/addons/addon/")),
+    );
+    const body = JSON.parse(String(submitted?.init?.body));
+    return {
+      version: "1.2.3",
+      channel: "listed",
+      is_disabled: false,
+      is_source_editable: true,
+      file: { status: "unreviewed" },
+      source,
+      approval_notes: body.version?.approval_notes ?? body.approval_notes,
+    };
+  };
+  return [
+    { body: evidence(null) },
+    { body: {} },
+    { body: evidence("https://addons.mozilla.org/source/archive.tar.gz") },
+  ];
+}
+
+function currentListing() {
+  return {
+    ...JSON.parse(readFileSync("apps/browser-extension/store-metadata.json", "utf8")),
+    guid: "browser-control@ssh-mcp-pro",
+    latest_listed_version: { version: "1.2.3" },
+  };
 }
 
 describe("browser store packaging", () => {
@@ -249,7 +305,11 @@ describe("release-coupled store workflow", () => {
 
 describe("publish-browser-extension command", () => {
   const chromeEnv = { CWS_ACCESS_TOKEN: "t", CWS_PUBLISHER_ID: "pub", CWS_ITEM_ID: ITEM };
-  const amoEnv = { AMO_JWT_ISSUER: "user:1:2", AMO_JWT_SECRET: "s" };
+  const amoEnv = {
+    AMO_JWT_ISSUER: "user:1:2",
+    AMO_JWT_SECRET: "s",
+    EXPECTED_SOURCE_SHA: "a".repeat(40),
+  };
 
   test("parses only the supported arguments", () => {
     expect(parseArguments(["chrome", "check"]).directory).toMatch(/browser-extension/u);
@@ -536,6 +596,7 @@ describe("publish-browser-extension command", () => {
           },
         },
       },
+      ...versionEvidenceResponses(),
       { body: { privacy_policy: null } },
       { body: {} },
     ]);
@@ -550,6 +611,9 @@ describe("publish-browser-extension command", () => {
       "https://addons.mozilla.org/api/v5/addons/addon/browser-control%40ssh-mcp-pro/",
       "https://addons.mozilla.org/api/v5/addons/upload/",
       "https://addons.mozilla.org/api/v5/addons/addon/",
+      amoVersionPath + "?show_source=true",
+      amoVersionPath,
+      amoVersionPath + "?show_source=true",
       "https://addons.mozilla.org/api/v5/addons/addon/browser-control%40ssh-mcp-pro/eula_policy/?show_source=true",
       "https://addons.mozilla.org/api/v5/addons/addon/browser-control%40ssh-mcp-pro/eula_policy/",
     ]);
@@ -562,13 +626,12 @@ describe("publish-browser-extension command", () => {
         upload: "u-first",
         license: metadata.license,
         release_notes: {
-          "en-US":
-            "SSH MCP Pro Browser Sharing release. See the corresponding version's release notes in the project repository.",
+          "en-US": expect.stringContaining("ssh-mcp-pro-v1.2.3"),
         },
         approval_notes: expect.stringContaining("disposable browser profile"),
       },
     });
-    expect(JSON.parse(String(calls[5].init?.body))).toEqual({
+    expect(JSON.parse(String(calls[8].init?.body))).toEqual({
       privacy_policy: { "en-US": privacyPolicy },
     });
     expect(run.lines.at(-1)).toBe("AMO first listing created and submitted for review");
@@ -612,7 +675,12 @@ describe("publish-browser-extension command", () => {
     const privacyPolicy = readFileSync("docs/security/privacy-policy.md", "utf8").trim();
     const { fetch, calls } = fakeFetch([
       { body: { username: "dev" } },
-      { body: { guid: "browser-control@ssh-mcp-pro" } },
+      {
+        body: {
+          guid: "browser-control@ssh-mcp-pro",
+          latest_listed_version: { version: "1.2.2", file: { status: "public" } },
+        },
+      },
       { body: { results: [{ version: "1.2.2" }], next: null } },
       { body: { privacy_policy: { "en-US": privacyPolicy } } },
       { body: { uuid: "u-2", processed: true, valid: true, validation: {} } },
@@ -624,6 +692,8 @@ describe("publish-browser-extension command", () => {
           file: { status: "unreviewed" },
         },
       },
+      ...versionEvidenceResponses(),
+      { body: currentListing() },
     ]);
     await main(
       ["firefox", "submit", packageDir(firefoxManifest)],
@@ -637,23 +707,27 @@ describe("publish-browser-extension command", () => {
       "https://addons.mozilla.org/api/v5/addons/addon/browser-control%40ssh-mcp-pro/eula_policy/?show_source=true",
       "https://addons.mozilla.org/api/v5/addons/upload/",
       "https://addons.mozilla.org/api/v5/addons/addon/browser-control%40ssh-mcp-pro/versions/",
+      amoVersionPath + "?show_source=true",
+      amoVersionPath,
+      amoVersionPath + "?show_source=true",
+      amoListingPath + "?show_source=true",
     ]);
     expect(JSON.parse(String(calls[5].init?.body))).toEqual({
       upload: "u-2",
       license: "AGPL-3.0-only",
       release_notes: {
-        "en-US":
-          "SSH MCP Pro Browser Sharing release. See the corresponding version's release notes in the project repository.",
+        "en-US": expect.stringContaining("ssh-mcp-pro-v1.2.3"),
       },
       approval_notes: expect.stringContaining("disposable browser profile"),
     });
   });
 
   test("Firefox submit skips a version already submitted to AMO", async () => {
-    const privacyPolicy = readFileSync("docs/security/privacy-policy.md", "utf8").trim();
     const { fetch, calls } = fakeFetch([
       { body: { username: "dev" } },
-      { body: { guid: "browser-control@ssh-mcp-pro" } },
+      {
+        body: { guid: "browser-control@ssh-mcp-pro", latest_listed_version: { version: "1.2.4" } },
+      },
       {
         body: {
           results: [
@@ -662,7 +736,6 @@ describe("publish-browser-extension command", () => {
           next: null,
         },
       },
-      { body: { privacy_policy: { "en-US": privacyPolicy } } },
     ]);
     const run = io(fetch);
     await main(
@@ -670,8 +743,10 @@ describe("publish-browser-extension command", () => {
       { ...amoEnv, BROWSER_STORE_SUBMIT: "enabled" },
       run.io,
     );
-    expect(calls).toHaveLength(4);
-    expect(run.lines.at(-1)).toBe("AMO already has version 1.2.3; skipping duplicate submit");
+    expect(calls).toHaveLength(3);
+    expect(run.lines.at(-1)).toBe(
+      "AMO historical listed version exists; preserving newer listing metadata",
+    );
   });
 
   test.each([
@@ -700,10 +775,11 @@ describe("publish-browser-extension command", () => {
   );
 
   test("Firefox scans later pages without following provider-supplied next URLs", async () => {
-    const privacyPolicy = readFileSync("docs/security/privacy-policy.md", "utf8").trim();
     const { fetch, calls } = fakeFetch([
       { body: {} },
-      { body: { guid: "browser-control@ssh-mcp-pro" } },
+      {
+        body: { guid: "browser-control@ssh-mcp-pro", latest_listed_version: { version: "1.2.4" } },
+      },
       { body: { results: [{ version: "1.2.2" }], next: "https://untrusted.example/redirect" } },
       {
         body: {
@@ -711,7 +787,6 @@ describe("publish-browser-extension command", () => {
           next: null,
         },
       },
-      { body: { privacy_policy: { "en-US": privacyPolicy } } },
     ]);
     const run = io(fetch);
     await main(
@@ -719,12 +794,12 @@ describe("publish-browser-extension command", () => {
       { ...amoEnv, BROWSER_STORE_SUBMIT: "enabled" },
       run.io,
     );
-    expect(calls).toHaveLength(5);
+    expect(calls).toHaveLength(4);
     expect(calls[3].url).toBe(
       "https://addons.mozilla.org/api/v5/addons/addon/browser-control%40ssh-mcp-pro/versions/?filter=all_with_unlisted&page_size=100&page=2",
     );
     expect(calls.every((call) => new URL(call.url).hostname === "addons.mozilla.org")).toBe(true);
-    expect(run.lines.at(-1)).toContain("skipping duplicate submit");
+    expect(run.lines.at(-1)).toContain("preserving newer listing metadata");
   });
 
   test("Firefox fails closed if the version listing is incomplete after the page limit", async () => {
@@ -763,7 +838,12 @@ describe("publish-browser-extension command", () => {
     const privacyPolicy = readFileSync("docs/security/privacy-policy.md", "utf8").trim();
     const { fetch, calls } = fakeFetch([
       { body: { username: "dev" } },
-      { body: { guid: "browser-control@ssh-mcp-pro" } },
+      {
+        body: {
+          guid: "browser-control@ssh-mcp-pro",
+          latest_listed_version: { version: "1.2.2", file: { status: "public" } },
+        },
+      },
       { body: { results: [{ version: "1.2.2" }], next: null } },
       { body: { privacy_policy: { "en-US": "Older policy" } } },
       { body: {} },
@@ -776,6 +856,8 @@ describe("publish-browser-extension command", () => {
           file: { status: "unreviewed" },
         },
       },
+      ...versionEvidenceResponses(),
+      { body: currentListing() },
     ]);
     await main(
       ["firefox", "submit", packageDir(firefoxManifest)],

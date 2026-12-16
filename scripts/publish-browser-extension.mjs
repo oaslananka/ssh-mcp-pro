@@ -28,6 +28,18 @@ import {
   storePackage,
 } from "./lib/browser-store.mjs";
 
+import {
+  ensureAmoListingMetadata,
+  ensureAmoVersionSource,
+  prepareAmoReleaseEvidence,
+} from "./lib/browser-store-amo-release.mjs";
+
+import {
+  ensureAmoApprovedPreview,
+  firefoxPreviewFingerprint,
+  verifyAmoPreview,
+} from "./lib/browser-store-amo-preview.mjs";
+
 const PUBLISH_TYPES = new Set(["DEFAULT_PUBLISH", "STAGED_PUBLISH"]);
 const POLL_ATTEMPTS = 60;
 const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
@@ -376,12 +388,14 @@ async function ensureAmoPrivacyPolicy(addon, privacyPolicy, env, io) {
       "AMO privacy policy lookup",
     )
   ).json();
-  if (current?.privacy_policy?.["en-US"] === privacyPolicy) return;
+  if (current?.privacy_policy?.["en-US"]?.replace(/\r\n/g, "\n") === privacyPolicy) return;
   await requireOk(
     await io.fetch(url, {
       method: "PATCH",
       headers: { ...amoAuth(env), "content-type": "application/json" },
-      body: JSON.stringify({ privacy_policy: { "en-US": privacyPolicy } }),
+      body: JSON.stringify({
+        privacy_policy: { ...current?.privacy_policy, "en-US": privacyPolicy },
+      }),
       redirect: "error",
       signal: AbortSignal.timeout(60_000),
     }),
@@ -451,7 +465,7 @@ async function createAmoAddon(addon, uploadId, manifest, metadata, env, io) {
   assertAmoListedVersion(created.latest_listed_version, manifest.version);
 }
 
-export async function runFirefox(mode, archive, manifest, env, io) {
+export async function runFirefox(mode, archive, manifest, env, io, fingerprint) {
   if (env.AMO_BASE_URL !== undefined)
     throw new StoreOperationError("AMO_BASE_URL is not supported");
   const addon = amoAddonId(env, manifest);
@@ -488,13 +502,38 @@ export async function runFirefox(mode, archive, manifest, env, io) {
       throw new StoreOperationError("AMO add-on is disabled; review its status in the dashboard");
     const version = await findAmoVersion(addon, manifest.version, env, io);
     if (version) assertAmoListedVersion(version, manifest.version);
+    if (version && existing.latest_listed_version?.version !== manifest.version) {
+      io.log("AMO historical listed version exists; preserving newer listing metadata");
+      return;
+    }
+    if (!version) {
+      const latest = existing.latest_listed_version;
+      const newer = (candidate, previous) => {
+        if (!/^\d+\.\d+\.\d+$/u.test(candidate) || !/^\d+\.\d+\.\d+$/u.test(previous ?? ""))
+          return false;
+        const a = candidate.split(".").map(BigInt);
+        const b = previous.split(".").map(BigInt);
+        return a[0] > b[0] || (a[0] === b[0] && (a[1] > b[1] || (a[1] === b[1] && a[2] > b[2])));
+      };
+      if (latest?.file?.status !== "public" || !newer(manifest.version, latest.version))
+        throw new StoreOperationError(
+          "AMO new version requires a newer release than the latest approved listed version",
+        );
+    }
+    const evidence = prepareAmoReleaseEvidence(metadata, manifest, archive, env, io);
     await ensureAmoPrivacyPolicy(addon, privacyPolicy, env, io);
     if (version) {
+      await ensureAmoVersionSource(addon, manifest.version, evidence, env, io);
+      const current = await ensureAmoListingMetadata(addon, manifest, metadata, env, io);
+      await ensureAmoApprovedPreview(addon, manifest, current, fingerprint, env, io);
       io.log(`AMO already has version ${manifest.version}; skipping duplicate submit`);
       return;
     }
     const uploadId = await amoUpload(archive, "listed", env, io);
-    await submitAmoVersion(addon, uploadId, manifest.version, metadata, env, io);
+    await submitAmoVersion(addon, uploadId, manifest.version, evidence.metadata, env, io);
+    await ensureAmoVersionSource(addon, manifest.version, evidence, env, io);
+    const current = await ensureAmoListingMetadata(addon, manifest, metadata, env, io);
+    await ensureAmoApprovedPreview(addon, manifest, current, fingerprint, env, io);
     io.log("AMO version submitted for review");
     return;
   }
@@ -502,8 +541,10 @@ export async function runFirefox(mode, archive, manifest, env, io) {
   if (addon !== manifestGuid) {
     throw new StoreOperationError("AMO first listing must use the Firefox manifest add-on ID");
   }
+  const evidence = prepareAmoReleaseEvidence(metadata, manifest, archive, env, io);
   const uploadId = await amoUpload(archive, "listed", env, io);
-  await createAmoAddon(addon, uploadId, manifest, metadata, env, io);
+  await createAmoAddon(addon, uploadId, manifest, evidence.metadata, env, io);
+  await ensureAmoVersionSource(addon, manifest.version, evidence, env, io);
   await ensureAmoPrivacyPolicy(addon, privacyPolicy, env, io);
   io.log("AMO first listing created and submitted for review");
 }
@@ -512,11 +553,18 @@ const DEFAULT_IO = { fetch, log: console.log, wait: delay };
 
 export async function main(argv = process.argv.slice(2), env = process.env, io = DEFAULT_IO) {
   const { store, mode, directory } = parseArguments(argv);
-  const { manifest, archive } = storePackage(readPackageDirectory(directory), store);
+  const files = readPackageDirectory(directory);
+  const { manifest, archive } = storePackage(files, store);
   assertVersionMatches(manifest, env);
   io.log(`Prepared browser extension archive (${manifest.version}): ${archive.length} bytes`);
   if (store === "chrome") await runChrome(mode, archive, env, io, manifest);
-  else await runFirefox(mode, archive, manifest, env, io);
+  else {
+    const fingerprint = firefoxPreviewFingerprint(files);
+    if (mode === "submit" && env.BROWSER_STORE_SUBMIT === "enabled") {
+      verifyAmoPreview(fingerprint, io);
+    }
+    await runFirefox(mode, archive, manifest, env, io, fingerprint);
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

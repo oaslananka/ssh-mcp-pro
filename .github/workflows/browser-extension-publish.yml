@@ -166,11 +166,23 @@ jobs:
           set -euo pipefail
           test -n "${DOPPLER_TOKEN}" || { echo "Missing browser-stores Doppler read token"; exit 1; }
           doppler run --no-fallback --project ssh-mcp-pro --config ci -- node scripts/publish-browser-extension.mjs chrome "${{ steps.mode.outputs.store_mode }}"
+      - name: Build exact Firefox reviewer source archive
+        if: ${{ matrix.store == 'firefox' && steps.mode.outputs.store_mode == 'submit' }}
+        env:
+          EXPECTED_SOURCE_SHA: ${{ needs.package.outputs.source_sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SOURCE_SHA"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          git archive --format=tar --output=artifacts/browser-extension/ssh-mcp-pro-browser-source.tar "$EXPECTED_SOURCE_SHA"
+          test "$(git get-tar-commit-id < artifacts/browser-extension/ssh-mcp-pro-browser-source.tar)" = "$EXPECTED_SOURCE_SHA"
+          gzip -n artifacts/browser-extension/ssh-mcp-pro-browser-source.tar
       - name: Firefox Add-ons
         if: ${{ matrix.store == 'firefox' }}
         env:
           BROWSER_STORE_SUBMIT: ${{ steps.mode.outputs.submit_flag }}
           EXPECTED_EXTENSION_VERSION: ${{ needs.package.outputs.version }}
+          EXPECTED_SOURCE_SHA: ${{ needs.package.outputs.source_sha }}
           DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
         run: |
           set -euo pipefail

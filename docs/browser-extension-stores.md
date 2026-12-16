@@ -56,6 +56,22 @@ Chrome requires a manual first listing. AMO supports first-listing creation thro
    native host's allowed origins before releasing a version that uses native
    messaging.
 
+## Firefox listing and reviewer evidence
+
+The protected Firefox submit job creates a deterministic compressed source archive from the exact verified release Git commit, without local untracked files. It records the release version, exact source URL and SHA-256 hashes of the Firefox ZIP and source archive in reviewer notes. The archive is attached only to the matching listed version and its presence is re-read; existing reviewer source is never replaced. If a prior upload is partially complete, rerun the same release rather than submitting another version.
+
+The version-neutral English summary, description, homepage and developer comments in the checked-in metadata are reconciled against the latest listed version after source attachment. Other translations, categories and manual previews are preserved. A new version requires an earlier approved listed version; older tags cannot overwrite the latest listing. Privacy wording describes both legacy timed sessions and current explicitly shared tabs.
+
+The Firefox preview is a real browser capture, not generated artwork. The PNG and capture evidence live in `apps/browser-extension/store-previews/`; the capture metadata binds the image to the exact release package and source. The package fingerprint normalizes only the manifest version. Any other extension change requires a new capture from the real built Firefox package before submission; do not change the fingerprint just to bypass this gate. Once AMO approves the version, rerun its verified release tag with submission enabled to synchronize the matching preview and caption. The workflow never deletes other previews or publishes the new UI as current while review is pending. A partially uploaded unlabeled image requires inspection before retry. Review approval is external and no recurring polling job is installed.
+
+For a local Firefox submission, build the package, use a clean checkout of the exact approved release tag, set `EXPECTED_SOURCE_SHA` to that commit, then run:
+
+```bash
+git archive --format=tar --output=artifacts/browser-extension/ssh-mcp-pro-browser-source.tar "$EXPECTED_SOURCE_SHA"
+test "$(git get-tar-commit-id < artifacts/browser-extension/ssh-mcp-pro-browser-source.tar)" = "$EXPECTED_SOURCE_SHA"
+gzip -n artifacts/browser-extension/ssh-mcp-pro-browser-source.tar
+```
+
 ## Credentials
 
 Store API credentials live in Doppler project `ssh-mcp-pro`, **root config
