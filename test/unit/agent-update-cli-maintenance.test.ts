@@ -8,6 +8,7 @@ const deps = vi.hoisted(() => ({
   recover: vi.fn(),
   recoverWindows: vi.fn(),
   recoverPrecutover: vi.fn(),
+  recoverDisabledOriginal: vi.fn(),
   migrateLinux: vi.fn(),
   migrateWindows: vi.fn(),
   inspectWindows: vi.fn(),
@@ -50,6 +51,7 @@ vi.mock("../../src/remote/agent-windows-migration-native.js", () => ({
   inspectWindowsLegacyMigration: deps.inspectWindows,
   migrateWindowsLegacyTask: deps.migrateWindows,
   recoverWindowsPrecutoverMigration: deps.recoverPrecutover,
+  recoverWindowsDisabledOriginalMigration: deps.recoverDisabledOriginal,
 }));
 vi.mock("../../src/remote/agent-native-migration-record.js", () => ({
   readNativeMigrationRecord: deps.record,
@@ -411,4 +413,23 @@ test("early Windows migration retry requires explicit maintenance and the origin
   ])
     await expect(runAgentUpdateCommand(argv, "1.27.0", config)).rejects.toThrow(/usage/i);
   expect(deps.recoverPrecutover).toHaveBeenCalledTimes(1);
+});
+
+test("later Windows recovery has a separate explicit maintenance command", async () => {
+  deps.recoverDisabledOriginal.mockResolvedValue({ migration: "migrated" });
+  const command = "recover-windows-disabled-migration";
+  await expect(
+    runAgentUpdateCommand(["update", command, "--maintenance", "1.20.1"], "1.28.1", config),
+  ).resolves.toEqual({ migration: "migrated" });
+  expect(deps.recoverDisabledOriginal).toHaveBeenCalledWith(config, "1.20.1");
+  expect(deps.recoverPrecutover).not.toHaveBeenCalled();
+  for (const argv of [
+    ["update", command],
+    ["update", command, "1.20.1"],
+    ["update", command, "--maintenance", "bad"],
+    ["update", command, "--maintenance", "1.20.1", "extra"],
+  ]) {
+    await expect(runAgentUpdateCommand(argv, "1.28.1", config)).rejects.toThrow(/usage/i);
+  }
+  expect(deps.recoverDisabledOriginal).toHaveBeenCalledTimes(1);
 });

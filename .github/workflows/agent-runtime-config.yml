@@ -143,3 +143,5 @@ jobs:
       - name: Native Windows owner crash and signed recovery
         shell: bash
         run: node test/helpers/native-windows-owner-recovery.mjs
+      - name: Native Windows disabled-original task recovery proof
+        run: node test/helpers/native-windows-owner-disabled-original.mjs

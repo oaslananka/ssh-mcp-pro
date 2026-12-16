@@ -180,3 +180,15 @@ test("Windows native browser bridge and ancestor ACL regressions run on the host
   expect(workflow.match(/- "test\/unit\/agent-browser-local-bridge\.test\.ts"/gu)).toHaveLength(2);
   expect(job).not.toContain("continue-on-error:");
 });
+
+test("native disabled-original proof uses an isolated task without starting it", () => {
+  const workflow = readText(".github/workflows/agent-runtime-config.yml");
+  const fixture = readText("test/helpers/native-windows-owner-disabled-original.mjs");
+  expect(workflow).toContain("node test/helpers/native-windows-owner-disabled-original.mjs");
+  expect(fixture).toContain("assertHostedRunner()");
+  expect(fixture).toContain("maintenance.assertDisabledOriginal(stopped, original)");
+  expect(fixture).toContain("maintenance.replace(stopped, action)");
+  expect(fixture).toContain("Unregister-ScheduledTask");
+  expect(fixture).not.toContain("Start-ScheduledTask");
+  expect(fixture).not.toContain("maintenance.start(");
+});

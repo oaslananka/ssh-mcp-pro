@@ -47,6 +47,51 @@ function Require-Expected {
  if((Digest (Definition)) -cne $req.digest){throw 'Native task definition changed'}
  return $task
 }
+# Compare only the exact exported original task with Enabled removed.
+# DTDs and external XML resolution are forbidden; no definition is executed.
+function Parse-TaskXml([byte[]]$bytes) {
+ $settings=[Xml.XmlReaderSettings]::new()
+ $settings.DtdProcessing=[Xml.DtdProcessing]::Prohibit
+ $settings.XmlResolver=$null
+ $settings.MaxCharactersInDocument=1048576
+ $stream=[IO.StringReader]::new([Text.UTF8Encoding]::new($false,$true).GetString($bytes))
+ $reader=[Xml.XmlReader]::Create($stream,$settings)
+ try {
+  $doc=[Xml.XmlDocument]::new()
+  $doc.XmlResolver=$null
+  $doc.Load($reader)
+  return ,$doc
+ }finally{$reader.Dispose();$stream.Dispose()}
+}
+function Remove-Enabled($doc,[bool]$expected) {
+ $ns=[Xml.XmlNamespaceManager]::new($doc.NameTable)
+ $ns.AddNamespace('t','http://schemas.microsoft.com/windows/2004/02/mit/task')
+ if($doc.SelectNodes('/t:Task/t:Settings',$ns).Count -ne 1){throw 'Invalid preserved task settings'}
+ $nodes=$doc.SelectNodes('/t:Task/t:Settings/t:Enabled',$ns)
+ if($nodes.Count -gt 1){throw 'Ambiguous task enablement'}
+ if($nodes.Count -eq 0){
+  if(-not $expected){throw 'Explicit disabled state required'}
+ }else{
+  $node=$nodes[0]
+  $value=$node.InnerText
+  if($value -cne 'true' -and $value -cne 'false'){throw 'Invalid task enablement'}
+  if(($value -ceq 'true') -ne $expected){throw 'Unexpected preserved task enablement'}
+  $null=$node.ParentNode.RemoveChild($node)
+ }
+}
+function Assert-DisabledOriginal {
+ $task=Require-Expected
+ Assert-Stopped $task
+ $old=[Convert]::FromBase64String($env:SSH_MCP_TASK_ORIGINAL)
+ if((Digest $old) -cne $req.originalDigest){throw 'Preserved task digest differs'}
+ $before=Parse-TaskXml $old
+ $after=Parse-TaskXml (Definition)
+ Remove-Enabled $before $true
+ Remove-Enabled $after $false
+ if($before.OuterXml -cne $after.OuterXml){throw 'Disabled original task XML differs'}
+ $null=Require-Expected
+ 'matched'
+}
 function Assert-TaskWriteAccess {
  $null=Require-Expected
  $service=New-Object -ComObject Schedule.Service
@@ -165,6 +210,7 @@ switch($req.operation){
   @{action=@{execute=[string]$task.Actions[0].Execute;arguments=[string]$task.Actions[0].Arguments};state=$task.State.ToString();enabled=[bool]$task.Settings.Enabled;enginePid=$engine;definition=[Convert]::ToBase64String((Definition))}|ConvertTo-Json -Compress
  }
  'check-write' {Assert-TaskWriteAccess}
+ 'check-disabled-original' {Assert-DisabledOriginal}
  'stop' {Stop-Exact}
  'replace' {
   $task=Require-Expected
@@ -207,6 +253,7 @@ export function createWindowsTaskMaintenance(name = "ssh-mcp-pro-agent") {
     legacy?: WindowsLegacyIdentity,
     replacement?: WindowsTaskAction,
     enginePid?: number,
+    original?: { definition: string; definitionSha256: string },
   ) {
     return execFileSync(
       shell,
@@ -214,7 +261,15 @@ export function createWindowsTaskMaintenance(name = "ssh-mcp-pro-agent") {
       {
         env: {
           ...process.env,
-          SSH_MCP_TASK_MAINTENANCE: JSON.stringify({ name, operation, digest, legacy, enginePid }),
+          SSH_MCP_TASK_MAINTENANCE: JSON.stringify({
+            name,
+            operation,
+            digest,
+            legacy,
+            enginePid,
+            originalDigest: original?.definitionSha256,
+          }),
+          ...(original ? { SSH_MCP_TASK_ORIGINAL: original.definition } : {}),
           SSH_MCP_TASK_REPLACEMENT: replacement
             ? JSON.stringify(actionSchema.parse(replacement))
             : "",
@@ -249,6 +304,28 @@ export function createWindowsTaskMaintenance(name = "ssh-mcp-pro-agent") {
         throw new Error(
           "Current Windows token lacks task maintenance rights; use an authorized local administrator session",
         );
+    },
+    assertDisabledOriginal(
+      snapshot: WindowsTaskSnapshot,
+      original: { definition: string; definitionSha256: string },
+    ) {
+      if (snapshot.enabled || snapshot.state !== "Disabled" || snapshot.enginePid !== 0)
+        throw new Error("Recovery requires a stopped, disabled original task");
+      // A single Windows environment value is bounded by the OS. Refuse
+      // oversized definitions rather than relaxing the equality check.
+      if (original.definition.length > 24_000)
+        throw new Error("Preserved Windows task definition exceeds recovery comparison bound");
+      if (
+        operation(
+          "check-disabled-original",
+          snapshot.definitionSha256,
+          undefined,
+          undefined,
+          undefined,
+          original,
+        ) !== "matched"
+      )
+        throw new Error("Disabled original Windows task definition could not be verified");
     },
     stop: (snapshot: WindowsTaskSnapshot, legacy?: WindowsLegacyIdentity) => {
       operation("stop", snapshot.definitionSha256, legacy, undefined, snapshot.enginePid);
