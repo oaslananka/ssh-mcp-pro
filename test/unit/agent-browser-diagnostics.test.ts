@@ -1,8 +1,8 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, describe, expect, test } from "vitest";
 import {
@@ -14,6 +14,7 @@ import {
   installBrowserHost,
 } from "../../src/remote/agent-browser-installer.js";
 import { browserBridgePermitted } from "../../src/remote/agent-browser-local-bridge.js";
+import { runBrowserNativeHostWithDiagnostics } from "../../src/remote/agent-browser-native-host.js";
 import {
   BROWSER_BRIDGE_OPT_IN_FILE,
   browserBridgeOptInEnabled,
@@ -185,20 +186,23 @@ describe("owner-local browser bridge opt-in and diagnostics", TIMEOUT, () => {
     ).toBe("host_version_mismatch");
   });
 
-  test("native host binary emits bounded bridge.diagnostic to verified caller and stays silent to unknown callers", async () => {
+  test("native host CLI wrapper emits bounded bridge.diagnostic to verified caller and stays silent to unknown callers", async () => {
     const dir = createPrivateConfigDir();
     const missingConfig = join(dir, "agent.json");
-    const bin = resolve("dist", "browser-native-bin.js");
     const caller = `chrome-extension://${BROWSER_CHROMIUM_DEV_EXTENSION_ID}/`;
 
-    const verified = spawnSync(process.execPath, [bin, caller], {
-      env: { ...process.env, SSHAUTOMATOR_AGENT_CONFIG: missingConfig },
-      input: Buffer.alloc(0),
-      timeout: 20_000,
-    });
-    expect(verified.status).toBe(1);
+    const verifiedFrames: Buffer[] = [];
+    const verifiedOk = await runBrowserNativeHostWithDiagnostics(
+      [caller],
+      missingConfig,
+      Readable.from([]),
+      (frame) => {
+        verifiedFrames.push(frame);
+      },
+    );
+    expect(verifiedOk).toBe(false);
     const messages: Record<string, unknown>[] = [];
-    for await (const msg of decodeNativeMessages(Readable.from([verified.stdout]))) {
+    for await (const msg of decodeNativeMessages(Readable.from(verifiedFrames))) {
       messages.push(msg);
     }
     expect(messages).toEqual([
@@ -210,17 +214,17 @@ describe("owner-local browser bridge opt-in and diagnostics", TIMEOUT, () => {
       },
     ]);
 
-    const unknown = spawnSync(
-      process.execPath,
-      [bin, "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"],
-      {
-        env: { ...process.env, SSHAUTOMATOR_AGENT_CONFIG: missingConfig },
-        input: Buffer.alloc(0),
-        timeout: 20_000,
+    const unknownFrames: Buffer[] = [];
+    const unknownOk = await runBrowserNativeHostWithDiagnostics(
+      ["chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/"],
+      missingConfig,
+      Readable.from([]),
+      (frame) => {
+        unknownFrames.push(frame);
       },
     );
-    expect(unknown.status).toBe(1);
-    expect(unknown.stdout.length).toBe(0);
+    expect(unknownOk).toBe(false);
+    expect(unknownFrames).toHaveLength(0);
   });
 
   test("detects unsafe host directory ACL in browser status", () => {
