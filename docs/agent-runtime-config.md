@@ -311,6 +311,15 @@ from a local authorized elevated session of the same enrolled user when needed.
 Establish exclusive maintenance first. The command re-verifies the preserved
 stage, fallback, enrollment and task write rights, archives the second failure
 and the disabled task digest atomically, then follows the native transaction.
+Explicit Windows recovery is online: before preserving a continuation, it
+reacquires independently verified provenance for the exact recorded fallback
+artifact and source commit, without modifying the original reconstruction or
+historical evidence. The refreshed proof must also pass offline replay before
+any task change. Only that in-memory proof is used for subsequent fallback
+verification; rollback never downloads replacement evidence. If fresh
+verification, retained integrity or task identity fails, the continuation is
+not consumed. Ordinary migration still requires its retained proof to verify
+before the migration record is created.
 A second continuation is refused. Do not manually re-enable the original task,
 delete the database or bypass the process scan. If it fails, stop and preserve
 the operation labels and recorded phase for diagnosis. A successful return alone

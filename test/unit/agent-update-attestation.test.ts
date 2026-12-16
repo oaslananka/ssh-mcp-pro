@@ -4,6 +4,7 @@ import {
   verifyPublicReleaseAttestation,
   captureVerifiedReleaseAttestation,
   verifyRetainedReleaseAttestation,
+  refreshVerifiedReleaseAttestation,
   type AttestationCommand,
 } from "../../src/remote/agent-update-attestation.js";
 
@@ -123,4 +124,58 @@ test("retains verified evidence for a later offline cryptographic replay without
     verifyRetainedReleaseAttestation("fixture.mjs", "c".repeat(64), sourceSha, snapshot, f.command),
   ).rejects.toThrow(/identity/i);
   expect(f.command).toHaveBeenCalledTimes(commandsBefore + 1);
+});
+
+test("explicit online refresh binds fresh verification to the unchanged historical reference", async () => {
+  const f = fixture();
+  const historical = {
+    schema: 1,
+    sha256,
+    sourceSha,
+    roots: "old independent roots",
+    bundles: "stale historical proof",
+  };
+  const before = JSON.stringify(historical);
+  const fresh = await refreshVerifiedReleaseAttestation(
+    "fixture.mjs",
+    sha256,
+    sourceSha,
+    historical,
+    f.fetcher,
+    f.command,
+  );
+  expect(fresh).toMatchObject({ schema: 1, sha256, sourceSha });
+  expect(fresh.bundles).toContain(bundle.mediaType);
+  expect(JSON.stringify(historical)).toBe(before);
+  await verifyRetainedReleaseAttestation("fixture.mjs", sha256, sourceSha, fresh, f.command);
+  expect(f.fetcher).toHaveBeenCalledTimes(1);
+  expect(f.command).toHaveBeenCalledTimes(3);
+  await expect(
+    refreshVerifiedReleaseAttestation(
+      "fixture.mjs",
+      sha256,
+      sourceSha,
+      { ...historical, sha256: "c".repeat(64) },
+      f.fetcher,
+      f.command,
+    ),
+  ).rejects.toThrow(/identity/i);
+  expect(f.fetcher).toHaveBeenCalledTimes(1);
+});
+test("explicit refresh does not fall back to historical proof after a fresh rejection", async () => {
+  const f = fixture();
+  f.command
+    .mockImplementationOnce(async () => "{}")
+    .mockRejectedValueOnce(Error("fresh proof rejected"));
+  await expect(
+    refreshVerifiedReleaseAttestation(
+      "fixture.mjs",
+      sha256,
+      sourceSha,
+      { schema: 1, sha256, sourceSha, roots: "old", bundles: "old" },
+      f.fetcher,
+      f.command,
+    ),
+  ).rejects.toThrow("fresh proof rejected");
+  expect(f.command).toHaveBeenCalledTimes(2);
 });
