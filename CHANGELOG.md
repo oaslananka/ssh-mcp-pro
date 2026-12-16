@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.28.6](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.28.5...ssh-mcp-pro-v1.28.6) (2026-12-16)
+
+
+### Bug Fixes
+
+* **web:** expose canonical public breadcrumb navigation metadata ([#539](https://github.com/oaslananka/ssh-mcp-pro/issues/539)) ([123aa3f](https://github.com/oaslananka/ssh-mcp-pro/commit/123aa3fdc59957b6f670d57b9623f9b5ec948ebb))
+
 ## [1.28.5](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.28.4...ssh-mcp-pro-v1.28.5) (2026-12-16)
 
 
