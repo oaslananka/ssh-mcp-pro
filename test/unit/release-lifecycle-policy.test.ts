@@ -31,6 +31,18 @@ describe("gated release lifecycle", () => {
     expect(triggers).not.toContain("feature/**");
   });
 
+  test("Windows installs the pnpm shim beside the selected Node runtime", () => {
+    const recovery = fs.readFileSync(".github/workflows/agent-runtime-config.yml", "utf8");
+    for (const job of [
+      ci.split("  integration-windows:")[1],
+      recovery.split("  native-windows-proof:")[1],
+    ]) {
+      expect(job?.split("pnpm install")[0]).toContain(
+        'corepack enable --install-directory "$(dirname "$(command -v node)")" pnpm',
+      );
+    }
+  });
+
   test("keeps Node 24/26 on PRs and verifies Node 22 weekly and before releases", () => {
     const matrix = section(ci, "  unit:\n", "  node22-compatibility:\n");
     expect(matrix).toContain("node: 24.24.0");

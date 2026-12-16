@@ -56,10 +56,10 @@ The [OpenAI review cases](review-test-cases.json) contain five positive and thre
 
 ## Compare the existing listing
 
-Use complete authenticated `tools/list` JSON exports from the installed connection and an isolated candidate with equivalent grants. Combine all pages first. Keep exports private and outside version control. Exclude HTTP headers, credentials and tool results.
+Use complete authenticated `tools/list` JSON exports from the installed connection and an isolated candidate with equivalent grants. Combine all pages first. Keep exports private and outside version control. Exclude HTTP headers, credentials and tool results. Save the exports locally as `artifacts/openai-installed.json` and `artifacts/openai-candidate.json`. Delete the exports after comparison and before uploading any build artifacts.
 
 ```bash
-node scripts/validate-chatgpt-app.mjs --compare-tools installed.json candidate.json
+node scripts/validate-chatgpt-app.mjs --compare-tools
 ```
 
 The comparison checks the 23 installed names and reports added, missing and changed descriptors, including input and output schemas, annotations, OAuth scopes and UI metadata. A nonzero exit requires review. An unchanged inventory alone cannot establish that the tools work. Exercise each operation against disposable test devices, verify account isolation and record the results. Keep the three-tool sandbox separate. Using that account to refresh the existing listing would omit 20 tools.

@@ -1,5 +1,6 @@
 import { id, nowIso, randomToken, signEnvelope, type PemKeyPair } from "./crypto.js";
 import { asString, isRecord, safeError } from "./http-util.js";
+import { requireKnownToolCapability } from "./mcp-tool-auth.js";
 import { REVIEWER_DEMO_TOOL_NAMES } from "./mcp-tools.js";
 import { reviewerDemoToolResult } from "./reviewer-demo-fixtures.js";
 import { mergeCustomPolicy } from "./policy.js";
@@ -23,22 +24,7 @@ import type {
   RemotePrincipal,
   RemoteToolName,
 } from "./types.js";
-import {
-  REVIEWER_DEMO_USER_ID,
-  TOOL_CAPABILITY_MAP,
-  isBrowserTool,
-  isDesktopTool,
-} from "./types.js";
-
-const TOOL_CAPABILITIES = new Map<string, RemoteCapability>(Object.entries(TOOL_CAPABILITY_MAP));
-
-function requireKnownToolCapability(tool: RemoteToolName): RemoteCapability {
-  const capability = TOOL_CAPABILITIES.get(tool);
-  if (!capability) {
-    throw safeError("INVALID_SCOPE", "Unknown tool", 403);
-  }
-  return capability;
-}
+import { REVIEWER_DEMO_USER_ID, isBrowserTool, isDesktopTool } from "./types.js";
 
 export class RemoteAgentOperations {
   constructor(

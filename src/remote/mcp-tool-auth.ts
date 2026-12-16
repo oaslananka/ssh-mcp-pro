@@ -1,10 +1,22 @@
-import type { RemotePrincipal, RemoteScope, RemoteToolName } from "./types.js";
-import { REMOTE_SCOPES, SCOPE_CAPABILITY_MAP, TOOL_CAPABILITY_MAP } from "./types.js";
+import { safeError } from "./http-util.js";
+import { scopesGrantCapability } from "./scopes.js";
+import type { RemoteCapability, RemotePrincipal, RemoteScope, RemoteToolName } from "./types.js";
+import { REMOTE_SCOPES, TOOL_CAPABILITY_MAP } from "./types.js";
+
+const TOOL_CAPABILITIES = new Map<string, RemoteCapability>(Object.entries(TOOL_CAPABILITY_MAP));
+
+export function requireKnownToolCapability(tool: RemoteToolName): RemoteCapability {
+  const capability = TOOL_CAPABILITIES.get(tool);
+  if (!capability) {
+    throw safeError("INVALID_SCOPE", "Unknown tool", 403);
+  }
+  return capability;
+}
 
 /** Use the same mapping for advertised permissions and incremental consent. */
 function toolScopes(name: RemoteToolName, operation?: unknown): RemoteScope[] {
-  const capability = TOOL_CAPABILITY_MAP[name];
-  const scopes = REMOTE_SCOPES.filter((scope) => SCOPE_CAPABILITY_MAP[scope].includes(capability));
+  const capability = requireKnownToolCapability(name);
+  const scopes = REMOTE_SCOPES.filter((scope) => scopesGrantCapability([scope], capability));
   // Copying reads the source as well as writing the destination.
   if (name === "file_replace" || (name === "file_manage" && operation === "copy")) {
     scopes.push("files:read");

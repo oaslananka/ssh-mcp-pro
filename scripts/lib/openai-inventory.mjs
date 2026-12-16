@@ -51,7 +51,7 @@ function indexInventory(snapshot) {
 export function compareOpenAIInventory(baseline, candidate) {
   const before = indexInventory(baseline);
   const after = indexInventory(candidate);
-  if (!isDeepStrictEqual([...before.keys()].sort(), installed)) {
+  if (before.size !== installed.length || installed.some((name) => !before.has(name))) {
     throw new Error("Baseline must contain all 23 installed SSH Device Inspector tools.");
   }
   const changed = [];
@@ -60,12 +60,14 @@ export function compareOpenAIInventory(baseline, candidate) {
     if (!newTool) continue;
     const fields = [...new Set([...Object.keys(oldTool), ...Object.keys(newTool)])]
       .filter((field) => !isDeepStrictEqual(oldTool[field], newTool[field]))
-      .sort();
+      .sort((left, right) => left.localeCompare(right, "en"));
     if (fields.length) changed.push({ name, fields });
   }
   return {
     missing: installed.filter((name) => !after.has(name)),
-    added: [...after.keys()].filter((name) => !before.has(name)).sort(),
+    added: [...after.keys()]
+      .filter((name) => !before.has(name))
+      .sort((left, right) => left.localeCompare(right, "en")),
     changed,
   };
 }

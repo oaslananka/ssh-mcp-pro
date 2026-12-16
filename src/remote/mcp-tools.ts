@@ -1,10 +1,11 @@
 import { toolSecuritySchemes } from "./mcp-tool-auth.js";
 import type { RemoteCapability, RemotePrincipal, RemoteToolName } from "./types.js";
 import { REMOTE_TOOLS, TOOL_CAPABILITY_MAP } from "./types.js";
-import { BROWSER_OUTPUT_SCHEMAS, BROWSER_TOOL_DESCRIPTORS } from "./mcp-tools-browser.js";
+import { BROWSER_TOOL_DESCRIPTORS } from "./mcp-tools-browser.js";
 import { buildRemoteToolAnnotations, type ToolAnnotations } from "./mcp-tool-annotations.js";
+import { ACTION_OUTPUT_SCHEMA, REMOTE_OUTPUT_SCHEMAS } from "./mcp-tool-output.js";
 import { toolMeta } from "./mcp-tool-ui.js";
-import { DESKTOP_OUTPUT_SCHEMAS, DESKTOP_TOOL_DESCRIPTORS } from "./mcp-tools-desktop.js";
+import { DESKTOP_TOOL_DESCRIPTORS } from "./mcp-tools-desktop.js";
 export { type ToolAnnotations } from "./mcp-tool-annotations.js";
 
 interface RemoteToolDescriptor {
@@ -30,81 +31,6 @@ const limitSchema = {
   minimum: 1,
   maximum: 200,
   default: 50,
-};
-
-// Every hosted MCP tool returns structuredContent. Exposing the actual
-// top-level result shape helps clients validate responses and plan follow-up
-// calls without assuming an arbitrary JSON blob.
-const ACTION_OUTPUT_SCHEMA: Record<string, unknown> = {
-  type: "object",
-  properties: { action: { type: "object" } },
-  required: ["action"],
-};
-
-const SYNTHETIC_OUTPUT_PROPERTIES = {
-  sample_data: { type: "boolean" },
-  source: { type: "string", enum: ["synthetic"] },
-};
-
-const REMOTE_OUTPUT_SCHEMAS: Partial<Record<RemoteToolName, Record<string, unknown>>> = {
-  ...DESKTOP_OUTPUT_SCHEMAS,
-  ...BROWSER_OUTPUT_SCHEMAS,
-  list_hosts: {
-    type: "object",
-    properties: {
-      hosts: { type: "array", items: { type: "object" } },
-      ...SYNTHETIC_OUTPUT_PROPERTIES,
-    },
-    required: ["hosts"],
-  },
-  list_agents: {
-    type: "object",
-    properties: {
-      agents: { type: "array", items: { type: "object" } },
-      ...SYNTHETIC_OUTPUT_PROPERTIES,
-    },
-    required: ["agents"],
-  },
-  get_system_status: {
-    type: "object",
-    properties: { action: { type: "object" }, ...SYNTHETIC_OUTPUT_PROPERTIES },
-    required: ["action"],
-  },
-  create_enrollment_token: {
-    type: "object",
-    properties: {
-      alias: { type: "string" },
-      dashboard_url: { type: "string" },
-      next_step: { type: "string" },
-      requires_confirmation: { type: "boolean", const: true },
-    },
-    required: ["alias", "dashboard_url", "next_step", "requires_confirmation"],
-  },
-  get_agent_install_command: {
-    type: "object",
-    properties: {
-      agent_id: { type: "string" },
-      alias: { type: "string" },
-      commands: { type: "object" },
-      token_recoverable: { type: "boolean" },
-    },
-    required: ["agent_id", "alias", "commands", "token_recoverable"],
-  },
-  update_agent_policy: {
-    type: "object",
-    properties: { agent: { type: "object" } },
-    required: ["agent"],
-  },
-  revoke_agent: {
-    type: "object",
-    properties: { agent: { type: "object" } },
-    required: ["agent"],
-  },
-  get_audit_events: {
-    type: "object",
-    properties: { events: { type: "array", items: { type: "object" } } },
-    required: ["events"],
-  },
 };
 
 const descriptors: Record<

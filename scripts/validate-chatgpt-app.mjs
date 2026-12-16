@@ -16,14 +16,14 @@ const origin = "https://ssh-mcp-pro.oaslananka.dev";
 const endpoint = origin + "/mcp";
 const server = remote.mcpServers?.["ssh-mcp-pro"];
 const auth = server?.extensions?.["com.openai"]?.auth;
-const allowedAuthFields = [
+const allowedAuthFields = new Set([
   "type",
   "client",
   "defaultScopes",
   "authorizationUrl",
   "tokenUrl",
   "registrationUrl",
-];
+]);
 if (
   auth?.authorizationUrl !== origin + "/oauth/authorize" ||
   auth.tokenUrl !== origin + "/oauth/token" ||
@@ -31,7 +31,7 @@ if (
   auth.type !== "oauth" ||
   auth.client?.mode !== "dcr" ||
   Object.keys(auth.client).length !== 1 ||
-  Object.keys(auth).some((key) => !allowedAuthFields.includes(key)) ||
+  Object.keys(auth).some((key) => !allowedAuthFields.has(key)) ||
   Object.keys(server.headers ?? {}).length !== 0 ||
   Object.keys(remote.mcpServers).length !== 1
 ) {
@@ -95,15 +95,16 @@ if (JSON.stringify(bundle).toLowerCase().includes("sshautomator")) {
   throw new Error("Portable plugin must not advertise the legacy brand.");
 }
 
-const [flag, baseline, candidate, ...extra] = process.argv.slice(2);
+const [flag, ...extra] = process.argv.slice(2);
 if (flag !== undefined) {
-  if (flag !== "--compare-tools" || !baseline || !candidate || extra.length) {
-    throw new Error(
-      "Usage: node scripts/validate-chatgpt-app.mjs --compare-tools installed.json candidate.json",
-    );
+  if (flag !== "--compare-tools" || extra.length) {
+    throw new Error("Usage: node scripts/validate-chatgpt-app.mjs --compare-tools");
   }
-  const readSnapshot = (path) => JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/u, ""));
-  const diff = compareOpenAIInventory(readSnapshot(baseline), readSnapshot(candidate));
+  const parseSnapshot = (data) => JSON.parse(data.replace(/^\uFEFF/u, ""));
+  const diff = compareOpenAIInventory(
+    parseSnapshot(readFileSync("artifacts/openai-installed.json", "utf8")),
+    parseSnapshot(readFileSync("artifacts/openai-candidate.json", "utf8")),
+  );
   console.log(JSON.stringify(diff, null, 2));
   if (diff.missing.length || diff.added.length || diff.changed.length) {
     throw new Error("Review the inventory differences before reconnecting the published listing.");
