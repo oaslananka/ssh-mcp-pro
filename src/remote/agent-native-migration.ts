@@ -42,11 +42,11 @@ function failureStep(error: unknown): string {
   return error instanceof NativeMigrationStepError ? error.message : "unknown";
 }
 
-async function recoveryRequired(
+async function recoveryError(
   driver: NativeMigration,
   failure: unknown,
   trialFailure?: unknown,
-): Promise<never> {
+): Promise<Error> {
   const detail =
     "; failed operation: " +
     failureStep(failure) +
@@ -54,12 +54,12 @@ async function recoveryRequired(
   try {
     await driver.recordRecoveryRequired();
   } catch {
-    throw new Error(
+    return new Error(
       "Native migration requires explicit recovery; recovery record could not be confirmed" +
         detail,
     );
   }
-  throw new Error("Native migration requires explicit recovery" + detail);
+  return new Error("Native migration requires explicit recovery" + detail);
 }
 
 async function rollback(driver: NativeMigration, trialFailure: unknown): Promise<"rolled_back"> {
@@ -76,7 +76,7 @@ async function rollback(driver: NativeMigration, trialFailure: unknown): Promise
     await migrationStep("record-rolled-back", () => driver.recordPhase("rolled_back"));
     return "rolled_back";
   } catch (error) {
-    return recoveryRequired(driver, error, trialFailure);
+    throw await recoveryError(driver, error, trialFailure);
   }
 }
 
@@ -94,7 +94,7 @@ export async function migrateNativeService(
     await migrationStep("record-legacy-stopped", () => driver.recordPhase("legacy_stopped"));
     await migrationStep("record-trial-starting", () => driver.recordPhase("trial_starting"));
   } catch (error) {
-    return recoveryRequired(driver, error);
+    throw await recoveryError(driver, error);
   }
   try {
     await migrationStep("start-trial", () => driver.startTrial());
@@ -110,6 +110,6 @@ export async function migrateNativeService(
     return "migrated";
   } catch (error) {
     // The durable commit may already have succeeded. Do not blindly undo it.
-    return recoveryRequired(driver, error);
+    throw await recoveryError(driver, error);
   }
 }
