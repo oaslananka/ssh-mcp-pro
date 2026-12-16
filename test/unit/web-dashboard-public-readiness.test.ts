@@ -1,5 +1,5 @@
 import type { ServerResponse } from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { parse } from "parse5";
@@ -8,6 +8,12 @@ import { describe, expect, test } from "vitest";
 import { RemoteControlPlane } from "../../src/remote/control-plane.js";
 import { hashSecret, randomToken } from "../../src/remote/crypto.js";
 import { publicPages } from "../../src/remote/web-dashboard-public-content.js";
+import { renderPublicPageAsHtml } from "../../src/remote/web-dashboard-public-html.js";
+import {
+  PRIVACY_MARKDOWN,
+  TERMS_MARKDOWN,
+  SUPPORT_MARKDOWN,
+} from "../../src/remote/web-dashboard-public-legal-source.js";
 import { negotiatePublicPage } from "../../src/remote/web-dashboard-public-routes.js";
 import { captureResponse, request, testConfig } from "../helpers/web-dashboard-fixture.js";
 
@@ -51,6 +57,33 @@ async function get(
   return response;
 }
 describe("public discovery and representation boundaries", () => {
+  test("compiled legal text exactly matches the authoritative documents", () => {
+    expect(PRIVACY_MARKDOWN).toBe(readFileSync("docs/security/privacy-policy.md", "utf8"));
+    expect(TERMS_MARKDOWN).toBe(readFileSync("docs/security/terms-of-service.md", "utf8"));
+    expect(SUPPORT_MARKDOWN).toBe(readFileSync("docs/security/support.md", "utf8"));
+  });
+
+  test("encodes JSON-LD in script context without changing the original text", async () => {
+    await withPlane(async (cp) => {
+      const title = 'Public "title" & <tag> <!-- <ScRiPt> </ScRiPt><script>unexpected()</script>';
+      const description = "A literal < sign, > sign, and & ampersand.";
+      const markupAsHtml = renderPublicPageAsHtml(
+        { path: "/glossary", title, description, sections: [] },
+        cp.config,
+      );
+      const document = parse(markupAsHtml);
+      const scripts = elements(document, "script");
+      expect(scripts).toHaveLength(1);
+      const script = scripts.at(0);
+      if (!script) throw new Error("JSON-LD missing");
+      const json = textContent(script);
+      expect(json.toLowerCase()).not.toContain("</script");
+      expect(json).not.toContain("<!--");
+      expect(JSON.parse(json)).toMatchObject({ name: title, headline: title, description });
+      expect(textContent(document)).toContain(title);
+    });
+  });
+
   test("negotiates exact media preferences without ignoring exclusions", () => {
     for (const [accept, expected] of [
       [undefined, "html"],
@@ -62,6 +95,12 @@ describe("public discovery and representation boundaries", () => {
       ["text/html;q=0,text/markdown;q=0", undefined],
       ["application/json", undefined],
       ["text/markdown;q=garbage", undefined],
+      ["text/markdown;q=0.123", "markdown"],
+      ["text/markdown;q=1.000", "markdown"],
+      ["text/markdown;q=1.001", undefined],
+      ["text/markdown;q=0.1234", undefined],
+      ["text/markdown;q=0.1.2", undefined],
+      ["text/markdown;q=.5", undefined],
     ] as const)
       expect(negotiatePublicPage(accept)).toBe(expected);
   });

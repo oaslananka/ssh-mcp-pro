@@ -1,4 +1,5 @@
 import { escape as escapeAsHtml } from "html-escaper";
+import encodeScriptJsonAsHtml from "jsesc";
 import { DASHBOARD_BRAND_FINGERPRINT } from "./web-dashboard-brand.js";
 import {
   markdownPath,
@@ -92,17 +93,21 @@ function signInAsHtml(config: PublicConfig): string {
   return googleAsHtml + githubAsHtml || '<a class="action" href="/dashboard">Open workspace</a>';
 }
 
-function serializeJsonLd(page: PublicPage, canonical: string): string {
-  // JSON script content has different escaping rules from HTML attributes.
-  return JSON.stringify({
-    "@context": "https://schema.org",
-    "@type": "WebPage",
-    name: page.title,
-    headline: page.title,
-    description: page.description,
-    url: canonical,
-    dateModified: page.modified ?? PUBLIC_CONTENT_MODIFIED,
-  }).replaceAll("<", String.raw`\u003c`);
+function serializeJsonLdAsHtml(page: PublicPage, canonical: string): string {
+  // JSON script elements are raw-text contexts, not HTML text or attributes.
+  // Preserve JSON round-trip semantics while neutralizing script end tags and comment openers.
+  return encodeScriptJsonAsHtml(
+    {
+      "@context": "https://schema.org",
+      "@type": "WebPage",
+      name: page.title,
+      headline: page.title,
+      description: page.description,
+      url: canonical,
+      dateModified: page.modified ?? PUBLIC_CONTENT_MODIFIED,
+    },
+    { json: true, isScriptContext: true },
+  );
 }
 
 export function renderPublicPageAsHtml(page: PublicPage, config: PublicConfig): string {
@@ -114,7 +119,7 @@ export function renderPublicPageAsHtml(page: PublicPage, config: PublicConfig): 
   const descriptionAsHtml = escapeAsHtml(page.description);
   const canonicalAsHtml = escapeAsHtml(canonical);
   const markdownAsHtml = escapeAsHtml(markdownPath(page.path));
-  const schemaAsHtml = serializeJsonLd(page, canonical);
+  const schemaAsHtml = serializeJsonLdAsHtml(page, canonical);
   const actionsAsHtml =
     page.path === "/"
       ? signInAsHtml(config)

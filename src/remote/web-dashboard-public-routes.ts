@@ -19,8 +19,10 @@ type Representation = "html" | "markdown" | undefined;
 function parseQuality(raw: string | undefined): number {
   if (raw === undefined) return 1;
   if (raw.length > 5) return 0;
-  const [whole, fraction = "", extra] = raw.split(".");
-  if (extra !== undefined || (whole !== "0" && whole !== "1")) return 0;
+  const parts = raw.split(".");
+  const whole = parts.at(0);
+  const fraction = parts.at(1) ?? "";
+  if (parts.length > 2 || (whole !== "0" && whole !== "1")) return 0;
   if (fraction.length > 3 || [...fraction].some((c) => c < "0" || c > "9")) return 0;
   if (whole === "1" && [...fraction].some((c) => c !== "0")) return 0;
   return Number(raw);
@@ -128,7 +130,8 @@ function robots(config: RemoteConfig): string {
   ].join("\n");
 }
 
-function xmlSitemap(pages: readonly PublicPage[], config: RemoteConfig): string {
+// The sitemap is XML; HTML entity escaping is also valid for XML text nodes.
+function renderSitemapAsHtmlEscapedXml(pages: readonly PublicPage[], config: RemoteConfig): string {
   let entriesAsHtml = "";
   for (const p of pages) {
     entriesAsHtml +=
@@ -292,7 +295,7 @@ function serveDiscoveryFile(
       send(req, res, "text/plain", () => robots(config));
       return true;
     case "/sitemap.xml":
-      send(req, res, "application/xml", () => xmlSitemap(pages, config));
+      send(req, res, "application/xml", () => renderSitemapAsHtmlEscapedXml(pages, config));
       return true;
     case "/sitemap.md":
       send(
