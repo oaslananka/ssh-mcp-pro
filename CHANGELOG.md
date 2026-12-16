@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.28.4](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.28.3...ssh-mcp-pro-v1.28.4) (2026-12-16)
+
+
+### Bug Fixes
+
+* **web:** clarify public agent guidance and sitemap discovery ([#535](https://github.com/oaslananka/ssh-mcp-pro/issues/535)) ([ed4b8d6](https://github.com/oaslananka/ssh-mcp-pro/commit/ed4b8d61c8cdd1905e3222ecfee442e8e7ec487a))
+
 ## [1.28.3](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.28.2...ssh-mcp-pro-v1.28.3) (2026-12-16)
 
 
