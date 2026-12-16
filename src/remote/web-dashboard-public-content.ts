@@ -172,6 +172,8 @@ export function sitemapAsMarkdown(
   return [
     "## Sitemap",
     "",
+    "See the [complete documentation sitemap](" + publicUrl(config, "/sitemap.md") + ").",
+    "",
     ...pages.map(
       (page) => "- [" + page.title + "](" + publicUrl(config, markdownPath(page.path)) + ")",
     ),
@@ -190,6 +192,7 @@ export function renderPageMarkdown(
     "description: " + JSON.stringify(page.description),
     "url: " + JSON.stringify(publicUrl(config, page.path)),
     "dateModified: " + (page.modified ?? PUBLIC_CONTENT_MODIFIED),
+    "last_updated: " + (page.modified ?? PUBLIC_CONTENT_MODIFIED),
     "---",
     "",
   ];

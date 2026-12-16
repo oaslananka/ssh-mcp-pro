@@ -118,6 +118,8 @@ describe("public discovery and representation boundaries", () => {
         expect(markdown.getHeader("link")).toContain('rel="describedby"');
         expect(markdown.body).toEqual(mirror.body);
         expect(markdown.body.startsWith("---\n")).toBe(true);
+        expect(markdown.body).toContain("last_updated: " + (page.modified ?? "2026-12-16"));
+        expect(markdown.body).toContain(new URL("/sitemap.md", cp.config.publicBaseUrl).href);
         const document = parse(html.body);
         expect(elements(document, "h1")).toHaveLength(1);
         expect(elements(document, "main")).toHaveLength(1);
@@ -174,6 +176,13 @@ describe("public discovery and representation boundaries", () => {
         expect(linked.origin).toBe(new URL(cp.config.publicBaseUrl).origin);
         expect((await get(cp, linked.pathname)).statusCode).toBe(200);
       }
+      const agents = await get(cp, "/AGENTS.md");
+      for (const heading of ["## Installation", "## Configuration", "## Usage"]) {
+        expect(agents.body).toContain(heading);
+      }
+      expect(agents.body).toContain(new URL("/mcp", cp.config.publicBaseUrl).href);
+      expect(agents.body).toContain("OAuth");
+      expect(agents.body).not.toContain("private-fixture-account");
       const full = await get(cp, "/llms-full.txt");
       expect(full.body).toContain("SSH MCP Pro glossary");
       const robots = await get(cp, "/robots.txt");
