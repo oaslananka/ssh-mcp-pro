@@ -1,6 +1,6 @@
 /** Release-bound AMO metadata and source archive handling. */
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { AMO_API, StoreOperationError, amoJwt, requireOk } from "./browser-store.mjs";
 
 const MAX_SOURCE_BYTES = 20 * 1024 * 1024;
@@ -11,16 +11,51 @@ function sha256(data) {
 }
 
 function readSourceArchive() {
-  const file = lstatSync("artifacts/browser-extension/ssh-mcp-pro-browser-source.tar.gz");
-  if (!file.isFile() || file.isSymbolicLink() || file.size > MAX_SOURCE_BYTES)
-    throw new StoreOperationError("Firefox release source archive is invalid");
-  return readFileSync("artifacts/browser-extension/ssh-mcp-pro-browser-source.tar.gz");
+  // Inspect and read the same open descriptor. Never re-open a checked path.
+  const fd = openSync(
+    "artifacts/browser-extension/ssh-mcp-pro-browser-source.tar.gz",
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  );
+  try {
+    const file = fstatSync(fd);
+    if (!file.isFile() || file.size > MAX_SOURCE_BYTES || file.size < 10)
+      throw new StoreOperationError("Firefox release source archive is invalid");
+    const buffer = Buffer.alloc(file.size + 1);
+    let offset = 0;
+    while (offset < buffer.length) {
+      const count = readSync(fd, buffer, offset, buffer.length - offset, null);
+      if (count === 0) break;
+      offset += count;
+    }
+    if (offset !== file.size)
+      throw new StoreOperationError("Firefox source archive changed during read");
+    return buffer.subarray(0, offset);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+export function stableVersionParts(value) {
+  if (typeof value !== "string" || value.length > 32) return null;
+  const parts = value.split(".");
+  if (parts.length !== 3 || parts.some((part) => !/^[0-9]{1,10}$/u.test(part))) return null;
+  return parts.map(BigInt);
+}
+
+export function isNewerStableVersion(candidate, previous) {
+  const a = stableVersionParts(candidate);
+  const b = stableVersionParts(previous);
+  if (!a || !b) return false;
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) return a[i] > b[i];
+  }
+  return false;
 }
 
 export function prepareAmoReleaseEvidence(metadata, manifest, archive, env, io) {
   const sourceSha = env.EXPECTED_SOURCE_SHA;
   const version = manifest.version;
-  if (!/^[a-f0-9]{40}$/u.test(sourceSha ?? "") || !/^\d+\.\d+\.\d+$/u.test(version))
+  if (!/^[a-f0-9]{40}$/u.test(sourceSha ?? "") || !stableVersionParts(version))
     throw new StoreOperationError(
       "Firefox submit requires an exact verified release source SHA and version",
     );
@@ -100,7 +135,7 @@ export async function ensureAmoVersionSource(addon, version, evidence, env, io) 
   assertVersion(current, version);
   // Never replace a historical or unrelated reviewer archive. Notes bind the
   // exact uploaded extension and source bytes to this release before attachment.
-  if (current.approval_notes?.replace(/\r\n/g, "\n") !== evidence.metadata.approval_notes)
+  if (current.approval_notes?.replaceAll("\r\n", "\n") !== evidence.metadata.approval_notes)
     throw new StoreOperationError(
       "AMO version reviewer evidence differs; inspect the existing version before changing its source",
     );
@@ -130,7 +165,7 @@ export async function ensureAmoVersionSource(addon, version, evidence, env, io) 
   assertVersion(verified, version);
   if (
     !verified.source ||
-    verified.approval_notes?.replace(/\r\n/g, "\n") !== evidence.metadata.approval_notes
+    verified.approval_notes?.replaceAll("\r\n", "\n") !== evidence.metadata.approval_notes
   )
     throw new StoreOperationError("AMO source archive was not attached to the expected release");
   io.log("AMO release source archive attached and verified");

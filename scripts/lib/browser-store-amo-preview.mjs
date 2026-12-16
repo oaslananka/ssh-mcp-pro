@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { AMO_API, StoreOperationError, amoJwt, requireOk, storePackage } from "./browser-store.mjs";
 
+import { stableVersionParts } from "./browser-store-amo-release.mjs";
+
 function hash(data) {
   return createHash("sha256").update(data).digest("hex");
 }
@@ -40,7 +42,7 @@ export function verifyAmoPreview(fingerprint, io) {
     metadata.image_sha256 !== hash(png) ||
     typeof metadata.caption !== "string" ||
     !metadata.caption.trim() ||
-    !/^\d+\.\d+\.\d+$/u.test(metadata.captured_version) ||
+    !stableVersionParts(metadata.captured_version) ||
     !/^[a-f0-9]{40}$/u.test(metadata.capture_source_sha) ||
     !/^[a-f0-9]{64}$/u.test(metadata.capture_package_sha256)
   )
@@ -87,8 +89,10 @@ export async function ensureAmoApprovedPreview(addon, manifest, current, fingerp
   ).json();
   if (!Number.isSafeInteger(created?.id) || created.id < 1)
     throw new StoreOperationError("AMO returned an invalid preview ID");
+  const previewId = Number(created.id);
+  const previewPath = encodeURIComponent(String(previewId));
   await requireOk(
-    await io.fetch(endpoint + "previews/" + created.id + "/", {
+    await io.fetch(endpoint + "previews/" + previewPath + "/", {
       method: "PATCH",
       headers: { ...auth(), "content-type": "application/json" },
       body: JSON.stringify({ caption: { "en-US": metadata.caption }, position: 0 }),
