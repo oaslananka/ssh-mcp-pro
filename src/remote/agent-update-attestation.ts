@@ -206,10 +206,31 @@ export async function verifyRetainedReleaseAttestation(
   retained: unknown,
   command: AttestationCommand = runCommand,
 ): Promise<void> {
-  const evidence = evidenceSchema.parse(retained);
-  if (evidence.sha256 !== digest.parse(sha256) || evidence.sourceSha !== commit.parse(sourceSha))
-    throw new Error("Retained attestation identity does not match the runtime");
+  const evidence = retainedEvidence(sha256, sourceSha, retained);
   await inIsolatedDirectory((directory, env) =>
     verifyEvidence(filename, evidence, directory, env, command),
   );
+}
+
+function retainedEvidence(sha256: string, sourceSha: string, retained: unknown) {
+  const evidence = evidenceSchema.parse(retained);
+  if (evidence.sha256 !== digest.parse(sha256) || evidence.sourceSha !== commit.parse(sourceSha))
+    throw new Error("Retained attestation identity does not match the runtime");
+  return evidence;
+}
+
+/** Explicit online maintenance only. The caller must first establish the
+ * immutable retained backup and its authorization. Reacquire independent
+ * proof for exactly the same artifact and source, without modifying the
+ * historical evidence. Never use this during offline replay or rollback. */
+export async function refreshVerifiedReleaseAttestation(
+  filename: string,
+  sha256: string,
+  sourceSha: string,
+  retained: unknown,
+  fetcher: typeof fetch = fetch,
+  command: AttestationCommand = runCommand,
+): Promise<ReleaseAttestationEvidence> {
+  retainedEvidence(sha256, sourceSha, retained);
+  return captureVerifiedReleaseAttestation(filename, sha256, sourceSha, fetcher, command);
 }

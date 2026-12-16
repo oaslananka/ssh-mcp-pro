@@ -19,6 +19,8 @@ import { readLegacyPrivateFile } from "./agent-legacy-package-backup.js";
 import {
   verifyPublicReleaseAttestation,
   verifyRetainedReleaseAttestation,
+  refreshVerifiedReleaseAttestation,
+  type ReleaseAttestationEvidence,
 } from "./agent-update-attestation.js";
 import { windowsGhAttestationCommand } from "./agent-trusted-windows-tools.js";
 import { verifyStagedReference } from "./agent-supervisor-store.js";
@@ -166,6 +168,7 @@ interface MigrationOptions {
   legacy?: { action: WindowsTaskAction; identity: WindowsLegacyIdentity };
   verify?: Verify;
   verifyFallbackAttestation?: typeof verifyRetainedReleaseAttestation;
+  refreshFallbackAttestation?: typeof refreshVerifiedReleaseAttestation;
   scan?: () => void;
   timeoutMs?: number;
   recoverPrecutover?: boolean;
@@ -224,6 +227,8 @@ export async function migrateWindowsLegacyTask(
   }
   assertRecoveryTask(original);
   const retained = verifyReconstructedLegacy(config);
+  if (recovery && recovery.legacy.backupSha256 !== retained.sha256)
+    throw new Error("Retained fallback does not match the recorded migration");
   if (
     retained.version !== legacyVersion ||
     !["same_as_server", "older_than_server"].includes(
@@ -272,23 +277,51 @@ export async function migrateWindowsLegacyTask(
       throw new Error("Native task stop not confirmed");
     scan();
   }
-  async function verifyFallback() {
+  let refreshedFallbackEvidence: ReleaseAttestationEvidence | undefined;
+  function readFallbackEvidence() {
     assertEnrollment();
     const verified = verifyReconstructedLegacy(config);
-    if (verified.sha256 !== retained.sha256) throw new Error("Verified Windows fallback changed");
-    const evidence = JSON.parse(
+    if (
+      verified.sha256 !== retained.sha256 ||
+      verified.version !== retained.version ||
+      verified.releaseSha256 !== retained.releaseSha256 ||
+      verified.sourceSha !== retained.sourceSha
+    )
+      throw new Error("Verified Windows fallback changed");
+    return JSON.parse(
       readLegacyPrivateFile(
         join(backup, "package", "release-attestation.json"),
         8 * 1024 * 1024,
       ).toString("utf8"),
-    );
+    ) as unknown;
+  }
+  async function verifyFallback() {
+    const evidence = readFallbackEvidence();
     await (options.verifyFallbackAttestation ?? verifyRetainedReleaseAttestation)(
       join(backup, "package", "release.tgz"),
       retained.releaseSha256,
       retained.sourceSha,
-      evidence,
+      refreshedFallbackEvidence ?? evidence,
       windowsGhAttestationCommand,
     );
+  }
+  async function prepareRecoveryFallback() {
+    const evidence = readFallbackEvidence();
+    // A prior transparency-log proof can cease to verify. This is an
+    // explicitly online recovery, not a permissive offline fallback: obtain
+    // new independently verified evidence for the exact recorded artifact.
+    // Keep the reconstructed tree and original evidence byte-for-byte intact.
+    refreshedFallbackEvidence = await (
+      options.refreshFallbackAttestation ?? refreshVerifiedReleaseAttestation
+    )(
+      join(backup, "package", "release.tgz"),
+      retained.releaseSha256,
+      retained.sourceSha,
+      evidence,
+      undefined,
+      windowsGhAttestationCommand,
+    );
+    await verifyFallback();
   }
   async function verifyTrial() {
     assertEnrollment();
@@ -321,7 +354,7 @@ export async function migrateWindowsLegacyTask(
           maintenance.assertWriteAccess(state);
           if (recovery) {
             scan();
-            await verifyFallback();
+            await prepareRecoveryFallback();
             await verifyTrial();
             const confirmed = current(original.action);
             assertRecoveryTask(confirmed);
@@ -329,6 +362,8 @@ export async function migrateWindowsLegacyTask(
               throw new Error("Original task changed during recovery verification");
             maintenance.assertWriteAccess(confirmed);
             scan();
+          } else {
+            await verifyFallback();
           }
         },
         async preserve() {
