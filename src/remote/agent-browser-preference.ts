@@ -88,7 +88,9 @@ export function setBrowserBridgeOptIn(configPath: string, value: boolean) {
     assertPrivateSupervisorPaths([{ path, kind: "file" }]);
   }
   if (!value && current) {
-    withDirectory(parent, () => unlinkSync("browser-bridge-opt-in.json"));
+    withDirectory(parent, () => {
+      unlinkSync("browser-bridge-opt-in.json");
+    });
   }
   return {
     browserBridge: value,
