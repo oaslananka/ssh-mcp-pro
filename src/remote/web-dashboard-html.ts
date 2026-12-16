@@ -135,8 +135,8 @@ ${AI_CLIENT_STYLES}</style>
       const pageMeta = {
         devices: { title: 'Your devices', description: 'The computers and servers you have connected to ssh-mcp-pro.' },
         'add-device': { title: 'Connect a device', description: 'Add a computer you own and choose what AI can do on it.' },
-        clients: { title: 'Connect an AI app', description: 'Use the same secure MCP connection in the assistant you prefer.' },
-        'ai-clients': { title: 'AI clients', description: 'Manage AI assistants authorized for your account.' },
+        clients: { title: 'AI Setup', description: 'Connect ChatGPT, Claude or another compatible AI app to your MCP endpoint.' },
+        'ai-clients': { title: 'Connected AI Apps', description: 'Manage existing AI connections and their device access.' },
         audit: { title: 'Open activity', description: 'Review actions requested through your connected devices.' },
         usage: { title: currentUser.serviceOwner ? 'Usage & Users' : 'Usage', description: 'Tool calls, quota limits, and execution metrics for your account.' },
       }[activeTab] || { title: 'Your devices', description: '' };
@@ -193,8 +193,8 @@ ${AI_CLIENT_STYLES}</style>
               \${navItem('devices', 'Devices')}
               \${currentUser.serviceOwner ? navItem('usage', 'Usage & Users') : navItem('usage', 'Usage')}
               \${navItem('add-device', 'Add a device')}
-              \${navItem('clients', 'AI connections')}
-              \${navItem('ai-clients', 'AI clients')}
+              \${navItem('clients', 'AI Setup')}
+              \${navItem('ai-clients', 'Connected AI Apps')}
               \${navItem('audit', 'Activity')}
             </nav>
             <div class="sidebar-bottom">

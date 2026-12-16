@@ -1,6 +1,6 @@
 # Manage which AI connections can access your devices
 
-Each OAuth authorization creates its own AI connection. An owner can decide which
+A successful OAuth token exchange creates an independent AI connection, or renews an explicitly selected existing connection. An owner can decide which
 enrolled devices that connection can see and use through the SSH MCP Pro cloud
 control plane, without disabling the device for other AI connections.
 
@@ -15,7 +15,7 @@ The authorization page asks two questions before you sign in:
   ceilings) so you can pick individual machines or join an existing shared AI
   profile before finishing authorization.
   **Current and future devices** explicitly includes later enrollments.
-  **Choose devices later** shares none until you select them under **AI clients**.
+  **Choose devices later** shares none until you select them under **Connected AI Apps**.
   Existing all-devices grants are unchanged.
 - **Access level:** **Read-only inspection** is the default, limited to requested
   host, device, status, log and file read permissions. **Full access** grants
@@ -24,22 +24,31 @@ The authorization page asks two questions before you sign in:
   or leave without connecting. No unrequested permissions are added.
 
 Each device's permission profile still limits what any AI can do on it: full
-access cannot exceed a device set to **Read-only**. Browser control is shown as
-an optional choice but is not available yet. Desktop control stays a per-device
-opt-in under **Devices**.
+access cannot exceed a device set to **Read-only**. Browser control is optional
+and requires a compatible agent, native browser extension and explicit device
+permission. See [Browser control](browser-control.md) for setup and availability.
+Desktop control stays a per-device opt-in under **Devices**.
 
-Connecting the same app twice, for example from a web and a desktop client,
-creates two independent connections. **AI clients** sorts by display name and
-shows shared registration counts only for an identical client ID. A display
-name alone never merges apps or permissions. To manage multiple connections
-(such as web and desktop) with one device list, create a **Shared AI app
-profile** under **AI clients** and explicitly assign each connection to it (or
-pick that profile during post-login device selection). Each connection keeps its
-own OAuth identity, tokens, scopes and independent **Disconnect this AI** action.
+Open **AI Setup** for connection instructions. **Connected AI Apps** groups
+recognized providers by their registered HTTPS callback addresses, not merely
+their display names. Grouping is for management and does not merge OAuth identities.
+
+During authorization, when a compatible existing connection is available, you can
+explicitly renew it or create a new independent connection. A successful token
+exchange activates the replacement with the existing device access and retires
+the old credentials. Failed or abandoned authorization leaves the old connection
+working. The service cannot infer that two registrations belong to the same
+external AI account.
+
+Expand a provider group to manage individual connections or save a common device
+list. A group update starts with the intersection of existing permissions and
+requires confirmation before changing them. Existing custom shared profiles are
+preserved and remain separately manageable. Every connection retains independent
+credentials, scopes and disconnection controls.
 
 ## Configure device access
 
-1. Sign in to the web workspace and open **AI clients**.
+1. Sign in to the web workspace and open **Connected AI Apps**.
 2. Under the authorized connection, select **All my devices** or the enrolled
    devices it may access. Online and offline devices can both be selected. A
    newly added device is shared automatically only with connections set to
@@ -58,7 +67,7 @@ An AI connected without a selected device receives an empty device list. A
 missing or denied device cannot be accessed by guessing its ID or alias.
 
 Older unbound credentials retain the existing compatibility behavior until
-you save device access in **AI clients**. The dashboard explains that this
+you save device access in **Connected AI Apps**. The dashboard explains that this
 ends legacy access and asks you to confirm; those clients must reconnect.
 New connection-bound grants are enforced regardless of that setting.
 
@@ -71,7 +80,7 @@ the account lists or can call them, even when it was granted the
 `shell:exec` or `sudo:exec` scope; a call returns `CAPABILITY_DENIED` with
 a short explanation. Status, logs, file and desktop tools are not affected.
 
-To turn them on, open **AI clients** and switch **Shell commands for AI** on.
+To turn them on, open **Connected AI Apps** and switch **Shell commands for AI** on.
 The change applies to the next request of every connection, and turning it off
 again takes effect just as quickly. Each change is recorded in the activity
 audit. The device permission profile and OAuth scopes still have to allow each

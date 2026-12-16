@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import { migrateRemoteStoreSchema } from "./store-schema.js";
 import { prepareRemoteStoreFile } from "./store-file-permissions.js";
 import { RemoteAccountStore } from "./store-accounts.js";
+import { agentFromRow } from "./store-agent-row.js";
 import {
   RemoteOAuthStore,
   type OAuthConnectionSummary,
@@ -275,6 +276,16 @@ export class RemoteStore {
     this.oauth.setOAuthConnectionDevices(userId, connectionId, agentIds, now);
   }
 
+  setOAuthProviderDevices(
+    userId: string,
+    provider: import("./oauth-provider-group.js").OAuthProviderGroup,
+    connectionIds: string[],
+    agentIds: string[] | "all",
+    now: string,
+  ): void {
+    this.oauth.setOAuthProviderDevices(userId, provider, connectionIds, agentIds, now);
+  }
+
   revokeOAuthConnection(userId: string, connectionId: string, now: string): boolean {
     return this.oauth.revokeOAuthConnection(userId, connectionId, now);
   }
@@ -340,6 +351,18 @@ export class RemoteStore {
     return this.oauth.getAuthorizationCodeByHash(codeHash);
   }
 
+  listReconnectCandidates(
+    userId: string,
+    clientId: string,
+    redirectUri: string,
+  ): OAuthConnectionSummary[] {
+    return this.oauth.listReconnectCandidates(userId, clientId, redirectUri);
+  }
+
+  redeemAuthorizationCode(codeHash: string, now: string, refresh?: OAuthRefreshTokenRecord): void {
+    this.oauth.redeemAuthorizationCode(codeHash, now, refresh);
+  }
+
   markAuthorizationCodeUsed(codeHash: string, usedAt: string): void {
     this.oauth.markAuthorizationCodeUsed(codeHash, usedAt);
   }
@@ -392,7 +415,7 @@ export class RemoteStore {
   getAgent(agentId: string): RemoteAgentRecord | undefined {
     const row = this.db.prepare("SELECT * FROM agents WHERE id = ?").get(agentId) as
       Record<string, unknown> | undefined;
-    return row ? this.agentFromRow(row) : undefined;
+    return row ? agentFromRow(row) : undefined;
   }
 
   /**
@@ -427,7 +450,7 @@ export class RemoteStore {
     const row = this.db
       .prepare("SELECT * FROM agents WHERE user_id = ? AND alias = ?")
       .get(userId, alias) as Record<string, unknown> | undefined;
-    return row ? this.agentFromRow(row) : undefined;
+    return row ? agentFromRow(row) : undefined;
   }
 
   listAgents(userId: string): RemoteAgentRecord[] {
@@ -435,26 +458,7 @@ export class RemoteStore {
       this.db
         .prepare("SELECT * FROM agents WHERE user_id = ? ORDER BY created_at")
         .all(userId) as Record<string, unknown>[]
-    ).map((row) => this.agentFromRow(row));
-  }
-
-  private agentFromRow(row: Record<string, unknown>): RemoteAgentRecord {
-    return {
-      id: rowString(row, "id"),
-      userId: rowString(row, "user_id"),
-      alias: rowString(row, "alias"),
-      status: rowString(row, "status") as RemoteAgentRecord["status"],
-      publicKey: optionalRowString(row, "public_key"),
-      profile: rowString(row, "profile") as RemoteAgentRecord["profile"],
-      policy: parseJson(rowString(row, "policy_json")),
-      policyVersion: Number(row["policy_version"] ?? 1),
-      hostMetadata: optionalRowString(row, "host_metadata_json")
-        ? parseJson(optionalRowString(row, "host_metadata_json") ?? "{}")
-        : undefined,
-      lastSeenAt: optionalRowString(row, "last_seen_at"),
-      createdAt: rowString(row, "created_at"),
-      updatedAt: rowString(row, "updated_at"),
-    };
+    ).map((row) => agentFromRow(row));
   }
 
   insertEnrollmentToken(token: AgentEnrollmentTokenRecord): void {

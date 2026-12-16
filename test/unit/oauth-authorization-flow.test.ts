@@ -78,7 +78,8 @@ describe("OAuth browser authorization boundary", () => {
         '<input type="radio" name="device_access" value="current" checked>',
       );
       expect(consent.body).toContain("Browser control (optional)");
-      expect(consent.body).toMatch(/<input type="checkbox" disabled>/u);
+      expect(consent.body).toContain("share a tab in the browser extension");
+      expect(consent.body).not.toContain("Not available yet");
       expect(consent.body).toContain("Shell commands stay off until you turn on");
       expect(consent.body).toContain("Sign-in returns to an app on this computer");
       expect(consent.body).not.toContain("identity published by");
@@ -140,6 +141,8 @@ describe("OAuth browser authorization boundary", () => {
         ),
       ).rejects.toMatchObject({ code: "INVALID_TOKEN" });
       expect(identity.fetchGitHubUser).toHaveBeenCalledTimes(1);
+      expect(store.listUserOAuthConnections("github:81")).toEqual([]);
+      store.redeemAuthorizationCode(hashSecret(code), new Date().toISOString());
       expect(store.listUserOAuthConnections("github:81")).toEqual([
         expect.objectContaining({ clientId: "fixture-client", allDevices: true }),
       ]);
@@ -163,6 +166,13 @@ describe("OAuth browser authorization boundary", () => {
       addDevice("agt_current", "github:81");
       addDevice("agt_revoked", "github:81", "revoked");
       addDevice("agt_other", "github:82");
+      // An independent registration has no eligible replacement candidate here.
+      store.insertClient({
+        ...store.getClient("fixture-client")!,
+        id: "fixture-current-row",
+        clientId: "fixture-current-client",
+      });
+      authorize.searchParams.set("client_id", "fixture-current-client");
       const currentConsent = captureResponse();
       await flow.handleAuthorize(
         request("GET", authorize.pathname + authorize.search),
@@ -198,9 +208,15 @@ describe("OAuth browser authorization boundary", () => {
         ),
         currentResponse as unknown as ServerResponse,
       );
+      const currentHref = /href="([^"]+)"/.exec(currentResponse.body)?.[1];
+      expect(currentHref).toBeTruthy();
+      const currentCode = new URL(currentHref!.replaceAll("&amp;", "&")).searchParams.get("code");
+      expect(currentCode).toBeTruthy();
+      expect(store.listUserOAuthConnections("github:81")).toHaveLength(1);
+      addDevice("agt_future", "github:81");
+      store.redeemAuthorizationCode(hashSecret(currentCode!), new Date().toISOString());
       const current = store.listUserOAuthConnections("github:81").find((c) => !c.allDevices);
       expect(current?.deviceIds).toEqual(["agt_current"]);
-      addDevice("agt_future", "github:81");
       expect(store.listGrantedDevices("github:81", current!.id)).toEqual(["agt_current"]);
       expect(store.isDeviceGranted("github:81", current!.id, "agt_other")).toBe(false);
       expect(store.isDeviceGranted("github:81", current!.id, "agt_revoked")).toBe(false);

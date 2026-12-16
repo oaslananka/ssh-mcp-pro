@@ -153,6 +153,58 @@ function seedClient(
 }
 
 describe("centralized AI profiles and post-login device selection", () => {
+  test("applies a provider group device list atomically and rejects stale, foreign and profile-managed groups", async () => {
+    const { baseUrl, controlPlane } = await createHarness();
+    const store = controlPlane.store;
+    const now = new Date().toISOString();
+    seedUser(controlPlane, "usr_owner", "owner");
+    seedUser(controlPlane, "usr_other", "other");
+    seedAgent(controlPlane, "usr_owner", "agt_one", "first");
+    seedAgent(controlPlane, "usr_owner", "agt_two", "second");
+    seedAgent(controlPlane, "usr_other", "agt_foreign", "foreign");
+    seedClient(controlPlane, "cli_a", "Claude", "https://claude.ai/callback");
+    seedClient(controlPlane, "cli_b", "Claude Web", "https://claude.ai/callback");
+    seedClient(controlPlane, "cli_spoof", "Claude", "https://claude.ai.example.test/callback");
+    const a = store.createOAuthConnection("usr_owner", "cli_a", now, { deviceIds: ["agt_one"] });
+    const b = store.createOAuthConnection("usr_owner", "cli_b", now, { deviceIds: ["agt_two"] });
+    const foreign = store.createOAuthConnection("usr_other", "cli_a", now, true);
+    const spoof = store.createOAuthConnection("usr_owner", "cli_spoof", now, false);
+    const cookie = seedSession(controlPlane, "usr_owner");
+    const put = (connectionIds: string[], deviceIds: string[]) =>
+      fetch(baseUrl + "/api/dashboard/ai-provider-devices", {
+        method: "PUT",
+        headers: {
+          Cookie: cookie,
+          Origin: baseUrl,
+          "X-SSH-MCP-Dashboard": "1",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ provider: "claude", connectionIds, deviceIds }),
+      });
+    expect((await put([a, foreign], ["agt_two"])).status).toBe(409);
+    expect((await put([a, b], ["agt_foreign"])).status).toBe(409);
+    expect(store.listGrantedDevices("usr_owner", a)).toEqual(["agt_one"]);
+    const result = await put([a, b], ["agt_two"]);
+    expect(result.status).toBe(200);
+    expect(await result.json()).toMatchObject({ updated: true, connectionCount: 2 });
+    expect(store.listGrantedDevices("usr_owner", a)).toEqual(["agt_two"]);
+    expect(store.listGrantedDevices("usr_owner", b)).toEqual(["agt_two"]);
+    expect(store.listGrantedDevices("usr_owner", spoof)).toEqual([]);
+    expect(store.listGrantedDevices("usr_other", foreign)).toEqual(["agt_foreign"]);
+    const extra = store.createOAuthConnection("usr_owner", "cli_b", now, false);
+    expect((await put([a, b], ["agt_one"])).status).toBe(409);
+    expect(store.listGrantedDevices("usr_owner", a)).toEqual(["agt_two"]);
+    const profile = store.oauthProfiles.createProfile(
+      "usr_owner",
+      "existing profile",
+      ["agt_one"],
+      now,
+    );
+    store.oauthProfiles.assignConnectionProfile("usr_owner", extra, profile.id, now);
+    expect((await put([a, b, extra], ["agt_two"])).status).toBe(409);
+    expect(store.listGrantedDevices("usr_owner", extra)).toEqual(["agt_one"]);
+  });
+
   test("shared AI profile syncs devices across web and desktop while preserving independent credentials and revocation", async () => {
     const { baseUrl, controlPlane } = await createHarness();
     seedUser(controlPlane, "usr_owner", "owner");
@@ -444,10 +496,138 @@ describe("centralized AI profiles and post-login device selection", () => {
     const replayRes = await postConfirm(confirmValue, "agt_one");
     expect(replayRes.status).toBe(403);
 
+    expect(controlPlane.store.listUserOAuthConnections("usr_owner")).toEqual([]);
+    const exchange = await fetch(baseUrl + "/oauth/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id: "cli_picker",
+        code: codeMatch![1]!,
+        redirect_uri: "https://claude.ai/callback",
+        code_verifier: verifier,
+      }),
+    });
+    expect(exchange.status).toBe(200);
     const connections = controlPlane.store.listUserOAuthConnections("usr_owner");
     expect(connections).toHaveLength(1);
     expect(connections[0]?.deviceIds).toEqual(["agt_two"]);
     expect(connections[0]?.allDevices).toBe(false);
+    const oldConnection = connections[0]!;
+    const oldTokens = (await exchange.json()) as { access_token: string; refresh_token: string };
+    expect(oldTokens.refresh_token).toBeTruthy();
+
+    // A fresh dynamic registration can represent the same external integration.
+    // A matching known callback offers an explicit choice, never silent replacement.
+    seedClient(controlPlane, "cli_reconnect", "Claude", "https://claude.ai/callback");
+    async function prepareRenewal() {
+      const proof = randomToken(32);
+      const url = new URL(authUrl);
+      url.searchParams.set("client_id", "cli_reconnect");
+      url.searchParams.set("code_challenge", pkceChallenge(proof));
+      const start = await fetch(url);
+      const txCookie = (start.headers.get("set-cookie") ?? "").split(";")[0]!;
+      const txId = /name="transaction" value="([^"]+)"/.exec(await start.text())?.[1]!;
+      expect(txId).toBeTruthy();
+      const approval = await fetch(baseUrl + "/oauth/approve", {
+        method: "POST",
+        headers: { Cookie: txCookie, "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          transaction: txId,
+          provider: "github",
+          device_access: "current",
+          grant_mode: "read_only",
+        }),
+      });
+      expect(approval.status).toBe(200);
+      const picker = await fetch(
+        baseUrl + "/oauth/callback/github?code=gh_code&state=" + encodeURIComponent(txId),
+        { headers: { Cookie: txCookie } },
+      );
+      const html = await picker.text();
+      expect(picker.status).toBe(200);
+      expect(html).toContain("Renew an existing connection");
+      expect(html).toContain(oldConnection.id);
+      expect(html).toContain("New independent connection");
+      const csrf = /name="confirm_token" value="([^"]+)"/.exec(html)?.[1]!;
+      const renewalForm = new URLSearchParams({
+        transaction: txId,
+        confirm_mode: "renew",
+        replace_connection_id: oldConnection.id,
+      });
+      renewalForm.set("confirm_token", csrf);
+      const confirmation = await fetch(baseUrl + "/oauth/confirm-devices", {
+        method: "POST",
+        headers: { Cookie: txCookie, "Content-Type": "application/x-www-form-urlencoded" },
+        body: renewalForm,
+      });
+      expect(confirmation.status).toBe(200);
+      const code = /code=([A-Za-z0-9_-]+)/.exec(await confirmation.text())?.[1]!;
+      expect(code).toBeTruthy();
+      return { code, proof };
+    }
+    const first = await prepareRenewal();
+    const competing = await prepareRenewal();
+    const exchangeRenewal = (attempt: typeof first, proof = attempt.proof) =>
+      fetch(baseUrl + "/oauth/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          grant_type: "authorization_code",
+          client_id: "cli_reconnect",
+          code: attempt.code,
+          redirect_uri: "https://claude.ai/callback",
+          code_verifier: proof,
+        }),
+      });
+    // No new live cards and no revocation merely from consenting.
+    expect(controlPlane.store.listUserOAuthConnections("usr_owner")).toHaveLength(1);
+    expect(controlPlane.store.getOAuthConnection("usr_owner", oldConnection.id)?.status).toBe(
+      "active",
+    );
+    expect((await exchangeRenewal(first, randomToken(32))).status).toBeGreaterThanOrEqual(400);
+    expect(
+      controlPlane.store.getRefreshTokenByHash(hashSecret(oldTokens.refresh_token))?.revokedAt,
+    ).toBeUndefined();
+    const renewed = await exchangeRenewal(first);
+    expect(renewed.status).toBe(200);
+    expect(((await renewed.json()) as { refresh_token: string }).refresh_token).toBeTruthy();
+    expect(controlPlane.store.getOAuthConnection("usr_owner", oldConnection.id)?.status).toBe(
+      "revoked",
+    );
+    expect(
+      controlPlane.store.getRefreshTokenByHash(hashSecret(oldTokens.refresh_token))?.revokedAt,
+    ).toBeTruthy();
+    const live = controlPlane.store
+      .listUserOAuthConnections("usr_owner")
+      .filter((c) => c.status === "active");
+    expect(live).toHaveLength(1);
+    expect(live[0]).toMatchObject({
+      clientId: "cli_reconnect",
+      deviceIds: ["agt_two"],
+      allDevices: false,
+      providerGroup: "claude",
+      renewableGrants: 1,
+    });
+    // Another outstanding replacement of the same retired connection must fail.
+    expect((await exchangeRenewal(competing)).status).toBeGreaterThanOrEqual(400);
+    expect(
+      controlPlane.store
+        .listUserOAuthConnections("usr_owner")
+        .filter((c) => c.status === "active")
+        .map((c) => c.id),
+    ).toEqual([live[0]!.id]);
+    const refreshForm = new URLSearchParams({
+      grant_type: "refresh_token",
+      client_id: "cli_picker",
+    });
+    refreshForm.set("refresh_token", oldTokens.refresh_token);
+    const refreshOld = await fetch(baseUrl + "/oauth/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: refreshForm,
+    });
+    expect(refreshOld.status).toBe(400);
 
     // Verify foreign profile cannot be attached directly even with a valid profile ID.
     expect(() =>

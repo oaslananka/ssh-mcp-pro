@@ -25,7 +25,7 @@ export const DASHBOARD_AI_PROFILE_SCRIPT = `    function renderAiProfilesSection
                 '<button type="button" class="btn btn-outline btn-sm" onclick="assignAiConnectionProfile(' + ci + ', null)">Detach</button>' +
                 '<button type="button" class="btn btn-outline btn-sm" onclick="disconnectAiConnection(' + ci + ')">Disconnect</button></span></li>';
             }).join('') + '</ul>'
-          : '<p class="ai-profile-empty-links">No active connections assigned yet. Assign connections below to manage them together.</p>';
+          : '<p class="ai-profile-empty-links">No active connections assigned yet. Assign connections in Connected AI Apps to manage them together.</p>';
         return '<article class="card ai-connection-card"><div class="ai-connection-top"><div><span class="eyebrow">SHARED AI PROFILE</span><h3>' +
           escapeHtml(profile.name) + '</h3><small>' + linked.length + ' linked connection(s) · credentials & revocation stay separate</small></div>' +
           '<span class="status-pill online">' + (allDevices ? 'All devices' : selected.size + ' device(s)') + '</span></div>' +
@@ -61,7 +61,7 @@ export const DASHBOARD_AI_PROFILE_SCRIPT = `    function renderAiProfilesSection
           body: JSON.stringify({ name, deviceIds: currentIds }),
         });
         if (!res.ok) throw new Error('Profile creation failed');
-        aiClientNotice = 'Created shared profile ' + name + '. Assign AI connections below to use it.';
+        aiClientNotice = 'Created shared profile ' + name + '. Assign connections in Connected AI Apps to use it.';
         await loadAiClients();
       } catch {
         aiClientNotice = 'Could not create shared profile. Choose a unique name and try again.';

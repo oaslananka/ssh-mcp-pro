@@ -160,7 +160,13 @@ export interface OAuthRefreshTokenRecord {
   createdAt: string;
 }
 
+/** Deferred connection grant; activation occurs only during code redemption. */
+export type OAuthConnectionIntent =
+  | { selection: import("./store-oauth-device-grants.js").OAuthDeviceConnectionSelection }
+  | { replaceConnectionId: string };
+
 export interface OAuthAuthorizationCode {
+  connectionIntent?: OAuthConnectionIntent | undefined;
   connectionId?: string | undefined;
   id: string;
   codeHash: string;

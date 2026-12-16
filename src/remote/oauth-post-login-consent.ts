@@ -5,6 +5,7 @@ import { readBody, safeError } from "./http-util.js";
 import type { OAuthDeviceConnectionSelection } from "./store-oauth-device-grants.js";
 import type { OAuthClientProfileSummary } from "./store-oauth-profiles.js";
 import type { RemoteAgentRecord } from "./types.js";
+import type { OAuthConnectionSummary } from "./store-oauth.js";
 
 export interface PostLoginConsentView {
   transactionId: string;
@@ -13,12 +14,14 @@ export interface PostLoginConsentView {
   redirectHost: string;
   devices: readonly RemoteAgentRecord[];
   profiles: readonly OAuthClientProfileSummary[];
+  reconnectCandidates?: readonly OAuthConnectionSummary[];
 }
 
 export interface ParsedDeviceConfirmation {
   transactionId: string;
   confirmToken: string;
   selection: OAuthDeviceConnectionSelection;
+  replaceConnectionId?: string;
 }
 
 const VOID_TAGS = new Set(["meta", "input"]);
@@ -53,7 +56,7 @@ function radioOption(
   extraChildren: readonly string[] = [],
 ): string {
   return el("label", { class: "permission-option" }, [
-    el("input", { type: "radio", name, value, checked }),
+    el("input", { type: "radio", name, value, checked, required: name === "confirm_mode" }),
     el("span", { class: "permission-copy" }, [
       el("strong", {}, [escapeText(title)]),
       el("small", {}, [escapeText(description)]),
@@ -87,20 +90,17 @@ export function renderConsentDeviceOptions(): string {
       "device_access",
       "all",
       "Current and future devices",
-      "Also shares devices you add later. Each device's profile still limits the AI. Change access any time under AI clients.",
+      "Also shares devices you add later. Each device's profile still limits the AI. Change access any time under Connected AI Apps.",
     ),
     radioOption(
       "device_access",
       "later",
       "Choose devices later",
-      "The AI sees no devices until you select them under AI clients in your workspace.",
+      "The AI sees no devices until you select them under Connected AI Apps in your workspace.",
     ),
-    el("label", { class: "permission-option is-disabled" }, [
-      el("input", { type: "checkbox", disabled: true }),
-      el("span", { class: "permission-copy" }, [
-        el("strong", {}, ["Browser control (optional)"]),
-        el("small", {}, ["Not available yet. When released, it stays off unless you turn it on."]),
-      ]),
+    el("p", { class: "empty-note" }, [
+      el("strong", {}, ["Browser control (optional)"]),
+      " — Enable browser access for a compatible device in your workspace and share a tab in the browser extension. Installing an extension alone does not grant access.",
     ]),
   ]);
 }
@@ -197,6 +197,20 @@ export function renderPostLoginDeviceSelectionPage(
   view: PostLoginConsentView,
 ): void {
   const activeDevices = view.devices.filter((device) => device.status !== "revoked");
+  const reconnectCandidates = view.reconnectCandidates ?? [];
+  const reconnectOptions = reconnectCandidates.map((connection) =>
+    el("option", { value: connection.id }, [
+      escapeText(
+        connection.clientName +
+          " · " +
+          connection.id.slice(-8) +
+          " · " +
+          (connection.lastTokenAt
+            ? "Last token " + connection.lastTokenAt
+            : "Created " + connection.createdAt),
+      ),
+    ]),
+  );
   const documentBody = [
     "<!doctype html>",
     el("html", { lang: "en" }, [
@@ -218,27 +232,58 @@ export function renderPostLoginDeviceSelectionPage(
             el("input", { type: "hidden", name: "transaction", value: view.transactionId }),
             el("input", { type: "hidden", name: "confirm_token", value: view.confirmToken }),
             el("fieldset", { class: "permission-options" }, [
-              el("legend", {}, ["Device access"]),
+              el("legend", {}, ["Connection and device access"]),
+              ...(reconnectOptions.length
+                ? [
+                    el("p", {}, [
+                      "Choose renewal only for the same AI integration. A new independent connection leaves existing connections unchanged.",
+                    ]),
+                    radioOption(
+                      "confirm_mode",
+                      "renew",
+                      "Renew an existing connection",
+                      "Keeps its device access and shared profile. Its old credentials stop working only when the new authorization is exchanged successfully.",
+                      false,
+                      [
+                        el(
+                          "select",
+                          {
+                            class: "profile-select",
+                            name: "replace_connection_id",
+                            "aria-label": "Connection to renew",
+                          },
+                          [el("option", { value: "" }, ["Choose connection"]), ...reconnectOptions],
+                        ),
+                      ],
+                    ),
+                  ]
+                : []),
               radioOption(
                 "confirm_mode",
                 "selected",
-                "Selected devices below",
+                reconnectOptions.length
+                  ? "New independent connection · selected devices"
+                  : "Selected devices below",
                 "Only checked devices are shared. Future devices stay private until you allow them.",
-                true,
+                reconnectOptions.length === 0,
               ),
               el("div", { class: "device-list" }, buildDeviceItems(activeDevices)),
               radioOption(
                 "confirm_mode",
                 "all",
-                "Current and future devices",
+                reconnectOptions.length
+                  ? "New independent connection · current and future devices"
+                  : "Current and future devices",
                 "Includes devices you add later. Change or revoke any time in your workspace.",
               ),
               ...buildProfileSelector(view.profiles),
               radioOption(
                 "confirm_mode",
                 "later",
-                "Choose devices later",
-                "Start with no shared devices until you pick them under AI clients.",
+                reconnectOptions.length
+                  ? "New independent connection · choose devices later"
+                  : "Choose devices later",
+                "Start with no shared devices until you pick them under Connected AI Apps.",
               ),
             ]),
             el("button", { type: "submit", class: "submit-btn" }, [
@@ -267,7 +312,14 @@ export async function parsePostLoginDeviceSelection(
   const params = new URLSearchParams(raw);
   const transactionId = params.get("transaction") ?? "";
   const confirmToken = params.get("confirm_token") ?? "";
-  const mode = params.get("confirm_mode") ?? "selected";
+  const mode = params.get("confirm_mode") ?? "";
+  if (mode === "renew") {
+    const replaceConnectionId = params.get("replace_connection_id") ?? "";
+    if (!/^con_[a-f0-9]{32}$/u.test(replaceConnectionId)) {
+      throw safeError("FORBIDDEN", "Select a valid connection to renew", 400);
+    }
+    return { transactionId, confirmToken, selection: false, replaceConnectionId };
+  }
   if (mode === "all") return { transactionId, confirmToken, selection: true };
   if (mode === "later") return { transactionId, confirmToken, selection: false };
   if (mode === "profile") {

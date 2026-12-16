@@ -362,16 +362,13 @@ export class OAuthHandler {
     if (!this.isReviewerGrantAllowed(user, scopes)) {
       throw safeError("INVALID_TOKEN", "Reviewer authorization is no longer valid", 403);
     }
-    try {
-      this.store.markAuthorizationCodeUsed(codeRecord.codeHash, nowIso());
-    } catch {
-      throw safeError("INVALID_TOKEN", "Authorization code is expired or already used");
-    }
-    const connection = codeRecord.connectionId
-      ? this.store.getOAuthConnection(codeRecord.userId, codeRecord.connectionId)
-      : undefined;
+    const connection =
+      codeRecord.connectionId && !codeRecord.connectionIntent
+        ? this.store.getOAuthConnection(codeRecord.userId, codeRecord.connectionId)
+        : undefined;
     if (
       codeRecord.connectionId &&
+      !codeRecord.connectionIntent &&
       (connection?.clientId !== clientId || connection.status !== "active")
     ) {
       throw safeError("INVALID_TOKEN", "Authorization connection is no longer valid", 403);
@@ -388,21 +385,26 @@ export class OAuthHandler {
       jwtKeyPair,
       user,
       scopes,
-      connection ? { clientId, connectionId: connection.id } : undefined,
+      codeRecord.connectionId ? { clientId, connectionId: codeRecord.connectionId } : undefined,
     );
     const refreshToken = client.grantTypes.includes("refresh_token") ? randomToken(32) : undefined;
-    if (refreshToken) {
-      this.store.createRefreshToken({
-        tokenHash: hashSecret(refreshToken),
-        familyId: id("refreshfam"),
-        clientId,
-        connectionId: codeRecord.connectionId,
-        userId: codeRecord.userId,
-        resource: codeRecord.resource,
-        scope: scopes.join(" "),
-        expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-        createdAt: nowIso(),
-      });
+    const refresh: OAuthRefreshTokenRecord | undefined = refreshToken
+      ? {
+          tokenHash: hashSecret(refreshToken),
+          familyId: id("refreshfam"),
+          clientId,
+          connectionId: codeRecord.connectionId,
+          userId: codeRecord.userId,
+          resource: codeRecord.resource,
+          scope: scopes.join(" "),
+          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+          createdAt: nowIso(),
+        }
+      : undefined;
+    try {
+      this.store.redeemAuthorizationCode(codeRecord.codeHash, nowIso(), refresh);
+    } catch {
+      throw safeError("INVALID_TOKEN", "Authorization code or connection is no longer valid");
     }
     jsonResponse(
       res,

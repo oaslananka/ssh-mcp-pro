@@ -18,6 +18,7 @@ import { DashboardAuthHandler } from "./web-dashboard-auth.js";
 import {
   handleAiClientMutation,
   handleAiConnectionMutation,
+  handleAiProviderDevices,
   handleShellToolsSetting,
 } from "./web-dashboard-ai-connection-routes.js";
 import {
@@ -174,6 +175,10 @@ export class WebDashboardHandler {
       ) {
         return true;
       }
+    }
+    if (pathname === "/api/dashboard/ai-provider-devices" && req.method === "PUT") {
+      await handleAiProviderDevices(this.deps, this.getPrincipalFromSession(req), req, res);
+      return true;
     }
     if (pathname.startsWith("/api/dashboard/ai-connections/")) {
       if (req.method === "DELETE") {

@@ -85,6 +85,36 @@ describe("AI connection removal in the dashboard", () => {
     expect(f.elements.aiRemoveDialog.showModal).not.toHaveBeenCalled();
   });
 
+  test("groups recognized provider callbacks without merging independent grants", () => {
+    const f = fixture();
+    f.context.aiConnectionsList = [
+      {
+        ...active,
+        id: "con_one",
+        clientName: "Claude Web",
+        providerGroup: "claude",
+        renewableGrants: 1,
+        deviceIds: ["agt_fixture"],
+      },
+      {
+        ...active,
+        id: "con_two",
+        clientName: "Claude Desktop",
+        providerGroup: "claude",
+        renewableGrants: 0,
+        deviceIds: [],
+      },
+      { ...active, id: "con_unknown", clientName: "Claude", renewableGrants: 0 },
+    ];
+    const page = f.run<string>("renderAiConnectionCards()");
+    expect(page.match(/class="card ai-provider-group"/g)).toHaveLength(2);
+    expect(page).toContain("2 connections · 1 renewable");
+    expect(page).toContain("Manage device access for all 2 connections");
+    expect(page).toContain('data-group-device="claude" value="agt_fixture">');
+    expect(page).toContain("No renewable grant");
+    expect(page).toContain("Last tool activity: Not recorded");
+  });
+
   test("does not equate same-name clients with the same registration", () => {
     const f = fixture();
     f.context.aiConnectionsList = [
