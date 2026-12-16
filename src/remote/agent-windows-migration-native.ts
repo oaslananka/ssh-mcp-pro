@@ -9,6 +9,8 @@ import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
 import {
   createNativeMigrationRecord,
+  readNativeMigrationRecord,
+  resumeWindowsPrecutoverRecord,
   type MigrationPhase,
 } from "./agent-native-migration-record.js";
 import { verifyReconstructedLegacy } from "./agent-legacy-reconstruction.js";
@@ -31,6 +33,7 @@ import {
   type WindowsLegacyIdentity,
 } from "./agent-windows-task-maintenance.js";
 import { runWindowsMaintenance } from "./agent-windows-migration.js";
+import { assertNoWindowsPrecutoverAgents } from "./agent-windows-process-scan.js";
 import { setAutomaticUpdate } from "./agent-auto-update-preference.js";
 import type { StagedReference } from "./agent-update-journal.js";
 
@@ -49,9 +52,9 @@ function exists(path: string): boolean {
     throw error;
   }
 }
-function assertFresh(parent: string): void {
+function assertFresh(parent: string, recovering = false): void {
   for (const path of [
-    "migration",
+    ...(recovering ? [] : ["migration"]),
     "updates/supervisor",
     "windows-supervisor-state.json",
     "windows-legacy-ready.json",
@@ -101,13 +104,15 @@ function assertLegacy(
 export function inspectWindowsLegacyMigration(configPath: string, version: string) {
   const config = resolve(configPath),
     legacy = standardLegacy(config);
-  const snapshot = createWindowsTaskMaintenance().capture();
+  const maintenance = createWindowsTaskMaintenance();
+  const snapshot = maintenance.capture();
   assertLegacy(snapshot, legacy.action, legacy.identity, version);
   assertPrivateSupervisorPaths([
     { path: dirname(config), kind: "directory" },
     { path: config, kind: "file" },
   ]);
   assertFresh(dirname(config));
+  maintenance.assertWriteAccess(snapshot);
   return { version, deviceId: readSupervisorEnrollment(config).deviceId, state: snapshot.state };
 }
 const legacyReadySchema = z.strictObject({
@@ -160,6 +165,7 @@ interface MigrationOptions {
   verifyFallbackAttestation?: typeof verifyRetainedReleaseAttestation;
   scan?: () => void;
   timeoutMs?: number;
+  recoverPrecutover?: boolean;
 }
 /** Only the standard local task is exposed by the CLI. Alternate native
  * fixture names and verifier injection are for isolated integration tests. */
@@ -176,13 +182,29 @@ export async function migrateWindowsLegacyTask(
     { path: parent, kind: "directory" },
     { path: config, kind: "file" },
   ]);
-  assertFresh(parent);
+  const recovering = options.recoverPrecutover === true;
+  assertFresh(parent, recovering);
+  const recovery = recovering ? readNativeMigrationRecord(config) : undefined;
   const enrollment = readSupervisorEnrollment(config);
   const controller = createWindowsTaskController(options.name);
   const maintenance = createWindowsTaskMaintenance(options.name);
   const legacy = options.legacy ?? standardLegacy(config);
   const original = maintenance.capture();
   assertLegacy(original, legacy.action, legacy.identity, legacyVersion);
+  if (
+    recovery &&
+    (recovery.phase !== "recovery_required" ||
+      recovery.recoveryFrom !== "legacy_stopping" ||
+      recovery.legacy.platform !== "windows-task" ||
+      !recovery.legacy.enabled ||
+      original.state !== "Ready" ||
+      original.enginePid !== 0 ||
+      original.definitionSha256 !== recovery.legacy.definitionSha256 ||
+      original.definition !== recovery.legacy.definition)
+  )
+    throw new Error(
+      "Recovery requires the exact unchanged, stopped, enabled original Windows task",
+    );
   const retained = verifyReconstructedLegacy(config);
   if (
     retained.version !== legacyVersion ||
@@ -212,7 +234,8 @@ export async function migrateWindowsLegacyTask(
     process.env.SystemRoot!,
   );
   const fallbackDefinition = Buffer.from(JSON.stringify(fallback));
-  const scan = options.scan ?? controller.assertNoKnownAgents;
+  const scan =
+    options.scan ?? (recovering ? assertNoWindowsPrecutoverAgents : controller.assertNoKnownAgents);
   let record: ReturnType<typeof createNativeMigrationRecord> | undefined;
   function assertEnrollment() {
     if (
@@ -269,7 +292,7 @@ export async function migrateWindowsLegacyTask(
     const migration = await runWindowsMaintenance(
       {
         async preflight() {
-          assertFresh(parent);
+          assertFresh(parent, recovering);
           assertEnrollment();
           const state = current(original.action);
           if (
@@ -277,13 +300,29 @@ export async function migrateWindowsLegacyTask(
             state.enginePid !== original.enginePid
           )
             throw new Error("Legacy task changed during preparation");
+          maintenance.assertWriteAccess(state);
+          if (recovery) {
+            scan();
+            await verifyFallback();
+            await verifyTrial();
+            const confirmed = current(original.action);
+            if (
+              confirmed.state !== "Ready" ||
+              confirmed.enginePid !== 0 ||
+              !confirmed.enabled ||
+              confirmed.definitionSha256 !== original.definitionSha256
+            )
+              throw new Error("Original task changed during recovery verification");
+            maintenance.assertWriteAccess(confirmed);
+            scan();
+          }
         },
         async preserve() {
-          record = createNativeMigrationRecord(config, {
+          const input = {
             deviceId: enrollment.deviceId,
             baseline,
             legacy: {
-              platform: "windows-task",
+              platform: "windows-task" as const,
               definition: original.definition,
               definitionSha256: original.definitionSha256,
               enabled: original.enabled,
@@ -293,7 +332,10 @@ export async function migrateWindowsLegacyTask(
                 definitionSha256: createHash("sha256").update(fallbackDefinition).digest("hex"),
               },
             },
-          });
+          };
+          record = recovery
+            ? resumeWindowsPrecutoverRecord(config, recovery, input)
+            : createNativeMigrationRecord(config, input);
         },
         async advance(phase: MigrationPhase) {
           if (!record) throw new Error("Migration record unavailable");
@@ -301,6 +343,15 @@ export async function migrateWindowsLegacyTask(
         },
         async stop(action) {
           const state = current(action);
+          if (recovery && sameAction(action, original.action) && state.enabled) {
+            if (
+              state.state !== "Ready" ||
+              state.enginePid !== 0 ||
+              state.definitionSha256 !== original.definitionSha256
+            )
+              throw new Error("Original task changed before recovery stop");
+            scan();
+          }
           if (
             sameAction(action, original.action) &&
             state.enabled &&
@@ -355,4 +406,12 @@ export async function migrateWindowsLegacyTask(
   } finally {
     record?.close();
   }
+}
+
+/** Explicit retry of the exact retained pre-cutover migration. */
+export function recoverWindowsPrecutoverMigration(configPath: string, legacyVersion: string) {
+  const recovery = readNativeMigrationRecord(configPath);
+  return migrateWindowsLegacyTask(configPath, legacyVersion, recovery.baseline, {
+    recoverPrecutover: true,
+  });
 }

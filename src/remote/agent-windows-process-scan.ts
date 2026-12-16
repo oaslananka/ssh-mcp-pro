@@ -63,7 +63,7 @@ $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
 $req=ConvertFrom-Json $env:SSH_MCP_RECOVERY_SCAN
 $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-if($sid -cne $req.sid){throw 'Native scan owner changed'}
+if($null -ne $req.sid -and $sid -cne $req.sid){throw 'Native scan owner changed'}
 $rows=[Collections.Generic.List[object]]::new()
 foreach($p in @(Get-CimInstance -ClassName Win32_Process)){
  if($p.ProcessId -eq $PID -or $p.ProcessId -eq $req.pid -or $p.ProcessId -eq $req.hostPid){continue}
@@ -82,45 +82,61 @@ foreach($p in @(Get-CimInstance -ClassName Win32_Process)){
 ConvertTo-Json -InputObject @($rows.ToArray()) -Depth 3 -Compress
 `;
 
+function scanWindowsAgentProcesses(userSid: string | null, hostPid: number) {
+  const root = process.env.SystemRoot;
+  if (process.platform !== "win32" || !root || !isAbsolute(root))
+    throw new Error("Windows system directory unavailable");
+  const shell = join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  try {
+    const output = execFileSync(
+      shell,
+      ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", scanScript],
+      {
+        env: {
+          ...process.env,
+          SSH_MCP_RECOVERY_SCAN: JSON.stringify({
+            sid: userSid,
+            pid: process.pid,
+            hostPid,
+            launchers,
+          }),
+        },
+        encoding: "utf8",
+        timeout: 30_000,
+        maxBuffer: 4 * 1024 * 1024,
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    const rows = z.array(nativeRowSchema).max(8192).parse(JSON.parse(output));
+    return rows.flatMap(({ pid, name, commandLine, owner }) => {
+      const kind = classifyWindowsAgentProcess(name, commandLine);
+      return kind === "none" ? [] : [{ pid, kind, owner }];
+    });
+  } catch {
+    throw new Error("Native Windows process scan could not be established");
+  }
+}
+
 function nativeEvidence(): WindowsProcessEvidence {
   const guard = createWindowsContainment();
-  const root = process.env.SystemRoot;
-  if (!root || !isAbsolute(root)) throw new Error("Windows system directory unavailable");
-  const shell = join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
   return {
     identity: guard.leaseIdentity,
-    scan(userSid) {
-      try {
-        const output = execFileSync(
-          shell,
-          ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", scanScript],
-          {
-            env: {
-              ...process.env,
-              SSH_MCP_RECOVERY_SCAN: JSON.stringify({
-                sid: userSid,
-                pid: process.pid,
-                hostPid: process.ppid,
-                launchers,
-              }),
-            },
-            encoding: "utf8",
-            timeout: 30_000,
-            maxBuffer: 4 * 1024 * 1024,
-            windowsHide: true,
-            stdio: ["ignore", "pipe", "pipe"],
-          },
-        );
-        const rows = z.array(nativeRowSchema).max(8192).parse(JSON.parse(output));
-        return rows.flatMap(({ pid, name, commandLine, owner }) => {
-          const kind = classifyWindowsAgentProcess(name, commandLine);
-          return kind === "none" ? [] : [{ pid, kind, owner }];
-        });
-      } catch {
-        throw new Error("Native Windows process scan could not be established");
-      }
-    },
+    scan: (sid) => scanWindowsAgentProcesses(sid, process.ppid),
   };
+}
+
+/** Standalone owner maintenance: no job-host exception. The scanner derives
+ * the effective owner SID in the same native invocation, excludes only its
+ * own PID and the calling CLI, and refuses unknown or ambiguous candidates. */
+export function assertNoWindowsPrecutoverAgents() {
+  const [blocking] = scanWindowsAgentProcesses(null, 0).filter((item) => item.owner !== "other");
+  if (blocking)
+    throw new Error(
+      "Known or ambiguous Windows agent process exists (PID " +
+        blocking.pid +
+        "); establish exclusive maintenance before retry",
+    );
 }
 
 /** Recovery-only exclusion check within a verified native host. It covers known

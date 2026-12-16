@@ -82,3 +82,23 @@ test("task maintenance refuses invalid native platform, arbitrary task names, an
   Object.defineProperty(process, "platform", { configurable: true, value: "linux" });
   expect(() => createWindowsTaskMaintenance()).toThrow(/requires Windows/i);
 });
+
+test("write authority preflight binds to captured definition and fails closed", () => {
+  const task = createWindowsTaskMaintenance();
+  const snapshot = task.capture();
+  native.exec.mockReturnValueOnce("allowed");
+  task.assertWriteAccess(snapshot);
+  expect(JSON.parse(native.exec.mock.lastCall![2].env.SSH_MCP_TASK_MAINTENANCE)).toEqual({
+    name: "ssh-mcp-pro-agent",
+    operation: "check-write",
+    digest: snapshot.definitionSha256,
+  });
+  native.exec.mockReturnValueOnce("denied");
+  expect(() => task.assertWriteAccess(snapshot)).toThrow(/maintenance rights/);
+  native.exec.mockReturnValueOnce("unexpected");
+  expect(() => task.assertWriteAccess(snapshot)).toThrow(/maintenance rights/);
+  native.exec.mockImplementationOnce(() => {
+    throw new Error("fixture failure");
+  });
+  expect(() => task.assertWriteAccess(snapshot)).toThrow(/authority could not be established/);
+});
