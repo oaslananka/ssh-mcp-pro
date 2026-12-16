@@ -8,6 +8,7 @@ import {
   symlinkSync,
   linkSync,
   realpathSync,
+  readFileSync,
 } from "node:fs";
 import { once } from "node:events";
 import { execFileSync } from "node:child_process";
@@ -47,6 +48,7 @@ import {
   encodeNativeMessage,
   decodeNativeMessages,
 } from "../../src/remote/browser-native-framing.js";
+import { assertPrivateSupervisorPaths } from "../../src/remote/agent-supervisor-permissions.js";
 import type { AgentPolicy } from "../../src/remote/types.js";
 
 const directories: string[] = [];
@@ -476,3 +478,55 @@ describe("actual local agent and native-host transport", TIMEOUT, () => {
     },
   );
 });
+
+test.skipIf(process.platform !== "win32")(
+  "creates private Windows browser directories despite inherited foreign read access, and refuses an unsafe existing directory",
+  () => {
+    const root = join(config(), "..");
+    const parent = join(root, "parent-with-inherited-read");
+    mkdirSync(parent);
+    // This is an empty disposable fixture, not an actual enrollment or host
+    // directory. The foreign SID receives read/execute only, never mutation.
+    execFileSync(
+      join(process.env.SystemRoot!, "System32", "icacls.exe"),
+      [parent, "/grant", "*S-1-1-0:(OI)(CI)(RX)"],
+      { stdio: "pipe", windowsHide: true, timeout: 20_000 },
+    );
+    const product = join(parent, "ssh-mcp-pro");
+    const host = join(product, "browser-host");
+    const { env, registrations } = installerFixture(join(root, "agent.json"), parent);
+    const options = { browser: "chrome" };
+    expect(installBrowserHost(env, { ...options, checkOnly: true }).mode).toBe("check");
+    expect(existsSync(product)).toBe(false);
+    // Reproduce the old mkdir behavior. Never repair an already existing ACL.
+    mkdirSync(product);
+    const sentinel = join(product, "preserve.txt");
+    writeFileSync(sentinel, "unchanged fixture");
+    expect(() => assertPrivateSupervisorPaths([{ path: product, kind: "directory" }])).toThrow(
+      /private/i,
+    );
+    expect(() => installBrowserHost(env, options)).toThrow(/private/i);
+    expect(registrations.size).toBe(0);
+    expect(existsSync(host)).toBe(false);
+    expect(readFileSync(sentinel, "utf8")).toBe("unchanged fixture");
+    expect(() => assertPrivateSupervisorPaths([{ path: product, kind: "directory" }])).toThrow(
+      /private/i,
+    );
+    // Remove only the synthetic directory and test a truly fresh install.
+    rmSync(product, { recursive: true });
+    expect(installBrowserHost(env, options).targets[0]?.action).toBe("installed");
+    assertPrivateSupervisorPaths(
+      [
+        { path: product, kind: "directory" },
+        { path: host, kind: "directory" },
+      ],
+      host,
+    );
+    expect(inspectBrowserHostStatus(env, "chrome")[0]?.healthy).toBe(true);
+    expect(installBrowserHost(env, options).targets[0]?.action).toBe("unchanged");
+    expect(registrations.size).toBe(1);
+    expect(uninstallBrowserHost(env, "chrome").removed).toEqual(["chrome"]);
+    expect(registrations.size).toBe(0);
+  },
+  90_000,
+);

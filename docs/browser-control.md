@@ -17,6 +17,13 @@ Store users can start at the public [browser setup guide](https://ssh-mcp-pro.oa
    ssh-mcp-pro-agent browser status
    ```
 
+   On Windows, the installer creates missing user-owned product and host
+   directories with a private owner/SYSTEM/Administrators DACL. If an existing
+   directory has foreign access or an unsafe path, installation refuses without
+   changing its permissions or replacing another native host. Resolve the
+   existing directory with the device owner before retrying; do not grant
+   broader permissions or disable the private-path checks.
+
    To target specific browsers or pin a store extension ID:
 
    ```sh
