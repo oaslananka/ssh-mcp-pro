@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.28.7](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.28.6...ssh-mcp-pro-v1.28.7) (2026-12-16)
+
+
+### Bug Fixes
+
+* **browser:** add owner-local bridge opt-in and structured native-host diagnostics ([#543](https://github.com/oaslananka/ssh-mcp-pro/issues/543)) ([2dd1c55](https://github.com/oaslananka/ssh-mcp-pro/commit/2dd1c55069465f9f604776063890d85601e8ea79))
+* **recovery:** certify exact reviewed cross-release rollback preflight ([#541](https://github.com/oaslananka/ssh-mcp-pro/issues/541)) ([4ef9256](https://github.com/oaslananka/ssh-mcp-pro/commit/4ef92569f6f0f8f9ebd887991c7d0e03ec5e1650))
+
 ## [1.28.6](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.28.5...ssh-mcp-pro-v1.28.6) (2026-12-16)
 
 
