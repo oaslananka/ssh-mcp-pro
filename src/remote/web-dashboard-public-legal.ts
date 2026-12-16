@@ -6,7 +6,7 @@ const documents = [
     path: "/privacy",
     file: "privacy-policy.md",
     description: "Privacy and data handling for the hosted SSH MCP Pro service.",
-    modified: "2026-12-15",
+    modified: "2026-12-16",
   },
   {
     path: "/terms",
