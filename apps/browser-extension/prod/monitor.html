@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SSH MCP Pro — Browser companion</title>
+    <link rel="stylesheet" href="popup.css" />
+    <link rel="stylesheet" href="monitor.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header class="header">
+        <div class="brand">
+          <img class="brand-icon" src="icons/icon-48.png" width="40" height="40" alt="" />
+          <div>
+            <p class="eyebrow">BROWSER COMPANION</p>
+            <h1>SSH MCP Pro</h1>
+          </div>
+        </div>
+        <span id="agent" class="pill pill-muted" role="status">Checking agent…</span>
+      </header>
+      <p class="intro">Monitor your shared tab, pause or stop access, and check local setup.</p>
+      <div class="dashboard">
+        <section class="card" aria-labelledby="sessionHeading">
+          <div class="row">
+            <h2 id="sessionHeading">Sharing session</h2>
+            <span class="scope">One tab</span>
+          </div>
+          <strong id="state" class="state-title">Checking session…</strong>
+          <p id="scopeDetail" class="muted">Waiting for local status.</p>
+          <p id="approval" class="connection-hint" hidden>
+            Action confirmation required. Open the toolbar popup.
+          </p>
+          <div class="actions monitor-actions">
+            <button id="pause" class="btn btn-secondary" disabled>Pause</button>
+            <button id="stop" class="btn btn-danger" disabled>Stop sharing</button>
+          </div>
+          <p class="muted note">Start sharing, resume, or approve actions in the toolbar popup.</p>
+        </section>
+        <section class="card" aria-labelledby="activityHeading">
+          <div class="row">
+            <h2 id="activityHeading">Recent actions</h2>
+            <button id="clear" class="small-button" disabled>Clear</button>
+          </div>
+          <p id="empty" class="muted">No recorded actions in this session.</p>
+          <ol id="activity" class="activity-list" aria-label="Recent browser actions"></ol>
+          <p class="note muted">
+            Last 20 outcomes in local memory. Cleared when sharing stops; no page contents or typed
+            text are stored.
+          </p>
+        </section>
+        <section class="card" aria-labelledby="connectionHeading">
+          <p class="eyebrow">SETUP &amp; SETTINGS</p>
+          <h2 id="connectionHeading">Local agent connection</h2>
+          <p id="diagnostic" class="muted">Checking the local native messaging bridge.</p>
+          <dl class="settings-list">
+            <div>
+              <dt>Transport</dt>
+              <dd>Native messaging</dd>
+            </div>
+            <div>
+              <dt>Access</dt>
+              <dd>Explicit tab consent</dd>
+            </div>
+            <div>
+              <dt>Private browsing</dt>
+              <dd>Not supported</dd>
+            </div>
+            <div>
+              <dt>Extension version</dt>
+              <dd id="version">—</dd>
+            </div>
+          </dl>
+          <p class="note muted">
+            Device and AI connection permissions are managed in SSH MCP Pro. No background all-sites
+            access.
+          </p>
+          <div class="links">
+            <a
+              class="btn btn-secondary"
+              href="https://ssh-mcp-pro.oaslananka.dev/browser-setup"
+              target="_blank"
+              rel="noopener noreferrer"
+              >Setup guide</a
+            >
+            <a
+              class="btn btn-secondary"
+              href="https://ssh-mcp-pro.oaslananka.dev/"
+              target="_blank"
+              rel="noopener noreferrer"
+              >Open SSH MCP Pro</a
+            >
+          </div>
+        </section>
+      </div>
+      <output id="feedback" class="feedback" hidden></output>
+    </main>
+    <script type="module" src="monitor.js"></script>
+  </body>
+</html>

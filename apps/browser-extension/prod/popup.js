@@ -14,6 +14,7 @@ const readOnly = document.getElementById("readOnly");
 const modeChoice = document.getElementById("modeChoice");
 const shareHint = document.getElementById("shareHint");
 const feedback = document.getElementById("feedback");
+const monitorBtn = document.getElementById("monitorBtn");
 
 let currentState = null;
 
@@ -185,6 +186,13 @@ function refresh() {
     },
   );
 }
+
+monitorBtn.addEventListener("click", (event) => {
+  if (!event.isTrusted) return;
+  Promise.resolve()
+    .then(() => api.runtime.openOptionsPage())
+    .catch(() => showFeedback("Could not open companion settings"));
+});
 
 await refresh();
 setInterval(() => {

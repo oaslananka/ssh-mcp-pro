@@ -23,6 +23,10 @@ const OUTPUT_ROOT = join(PROJECT_ROOT, "artifacts", "browser-extension");
 const FIREFOX_ADDON_ID = "browser-control@ssh-mcp-pro";
 const PROD_FILES = [
   "background.js",
+  "monitor.html",
+  "monitor.js",
+  "monitor.css",
+  "activity.js",
   "page-bridge.js",
   "popup.css",
   "popup.html",
@@ -56,6 +60,7 @@ function buildManifest(target, version) {
       "Share an explicitly chosen browser tab with your authorized SSH MCP Pro AI client with local consent and instant stop.",
     permissions: ["activeTab", "scripting", "tabs", "nativeMessaging"],
     incognito: "not_allowed",
+    options_ui: { page: "monitor.html", open_in_tab: true },
     icons: {
       16: "icons/icon-16.png",
       32: "icons/icon-32.png",
@@ -79,6 +84,8 @@ function buildManifest(target, version) {
   if (target === "chromium") {
     return {
       ...base,
+      permissions: [...base.permissions, "sidePanel"],
+      side_panel: { default_path: "monitor.html" },
       key: devPublicKey(),
       background: {
         service_worker: "background.js",
@@ -90,6 +97,11 @@ function buildManifest(target, version) {
 
   return {
     ...base,
+    sidebar_action: {
+      default_panel: "monitor.html",
+      default_title: "SSH MCP Pro",
+      open_at_install: false,
+    },
     background: {
       scripts: ["background.js"],
       type: "module",

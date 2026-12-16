@@ -1,3 +1,4 @@
+import { createActivityLog } from "./activity.js";
 import {
   ExtensionSessionController,
   canonicalOrigin,
@@ -16,6 +17,7 @@ const NATIVE_HOST_NAME = "io.github.oaslananka.ssh_mcp_pro";
 const PROTOCOL = "ssh-mcp-pro.browser.v1";
 
 const controller = new ExtensionSessionController();
+const activity = createActivityLog();
 let nativePort = null;
 let agentConnected = false;
 let connectionStatus = "connecting";
@@ -31,6 +33,7 @@ function browserLabel() {
 
 function syncSharingState() {
   const state = controller.getState();
+  if (!state.active) activity.clear();
   sendStatusToAgent(state);
   renderBadge(state);
   return state;
@@ -120,6 +123,7 @@ function connectNative() {
     agentConnected = false;
     reportedPaused = null;
     controller.stop("Native host disconnected");
+    activity.clear();
     syncSharingState();
     scheduleReconnect();
   });
@@ -298,6 +302,7 @@ const OP_HANDLERS = new Map([
 
 async function handleBridgeRequest(message) {
   const port = nativePort;
+  const requestToken = controller.getState().session?.documentToken;
   try {
     const state = controller.getState();
     const tab = state.session ? await api.tabs.get(state.session.tabId).catch(() => null) : null;
@@ -316,6 +321,8 @@ async function handleBridgeRequest(message) {
       typeof message.args?.tab_id === "number" ? message.args.tab_id : undefined;
     const auth = controller.authorize(message.op, message.authority, requestedTabId, tab?.url);
     if (!auth.ok) {
+      if (requestToken && controller.getState().session?.documentToken === requestToken)
+        activity.record(message.op, "blocked");
       postNative({
         type: "response",
         protocol: PROTOCOL,
@@ -371,10 +378,15 @@ async function handleBridgeRequest(message) {
         throw fail("Sharing changed before the browser result could be returned");
       }
     }
-    if (nativePort === port)
+    if (nativePort === port) {
+      if (controller.getState().session?.documentToken === documentToken)
+        activity.record(message.op, "completed");
       postNative({ type: "response", protocol: PROTOCOL, id: message.id, ok: true, result });
+    }
   } catch (error) {
     if (nativePort !== port) return;
+    if (requestToken && controller.getState().session?.documentToken === requestToken)
+      activity.record(message.op, "blocked");
     postNative({
       type: "response",
       protocol: PROTOCOL,
@@ -395,13 +407,17 @@ async function handleNativeMessage(message) {
   if (message.type === "bridge.ready") {
     agentConnected = message.available === true;
     connectionStatus = agentConnected ? "connected" : "agent_unavailable";
-    if (!agentConnected) controller.stop("Agent bridge unavailable");
+    if (!agentConnected) {
+      controller.stop("Agent bridge unavailable");
+      activity.clear();
+    }
     reportedPaused = null;
     syncSharingState();
     return;
   }
   if (message.type === "bridge.revoke") {
     controller.stop("Revoked by agent");
+    activity.clear();
     syncSharingState();
     return;
   }
@@ -413,6 +429,7 @@ async function handleNativeMessage(message) {
 function applySessionToggle(type) {
   if (type === "session.pause") return controller.pause();
   if (type === "session.resume") return controller.resume();
+  activity.clear();
   return controller.stop("Stopped by user");
 }
 
@@ -447,6 +464,7 @@ async function handlePopupCommand(message) {
         title: tab.title,
         mode: message.mode,
       });
+      activity.clear();
       syncSharingState();
       return { ok: true, agentConnected, connectionStatus, ...next };
     }
@@ -475,6 +493,7 @@ api.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
     if (
       controller.handleTabUpdated(tabId, changeInfo.url ?? tab?.url, changeInfo.title ?? tab?.title)
     ) {
+      if (!controller.getState().active) activity.clear();
       syncSharingState();
     }
   }
@@ -482,12 +501,54 @@ api.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
 
 api.tabs.onRemoved.addListener((tabId) => {
   if (controller.handleTabRemoved(tabId)) {
+    activity.clear();
     syncSharingState();
   }
 });
 
+function monitorStatus() {
+  const state = controller.getState();
+  if (!state.active) activity.clear();
+  return {
+    ok: true,
+    agentConnected,
+    connectionStatus,
+    active: state.active,
+    paused: state.paused,
+    session: state.session ? { origin: state.session.origin, mode: state.session.mode } : null,
+    approvalPending: Boolean(state.pendingApproval),
+    activity: activity.list(),
+  };
+}
+
+function handleMonitorCommand(message) {
+  switch (message?.type) {
+    case "monitor.status":
+      break;
+    case "monitor.pause":
+      controller.pause();
+      syncSharingState();
+      break;
+    case "monitor.stop":
+      applySessionToggle("session.stop");
+      syncSharingState();
+      break;
+    case "monitor.clear":
+      activity.clear();
+      break;
+    default:
+      return { ok: false, error: "Use the toolbar popup to start, resume or approve sharing" };
+  }
+  return monitorStatus();
+}
+
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (sender.id !== api.runtime.id || sender.url !== api.runtime.getURL("popup.html")) return false;
+  if (sender.id !== api.runtime.id) return false;
+  if (sender.url === api.runtime.getURL("monitor.html")) {
+    sendResponse(handleMonitorCommand(message));
+    return false;
+  }
+  if (sender.url !== api.runtime.getURL("popup.html")) return false;
   void handlePopupCommand(message).then((result) => {
     sendResponse(result);
   });

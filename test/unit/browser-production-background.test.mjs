@@ -384,3 +384,46 @@ test("consumes native disconnect lastError and returns only a safe setup diagnos
   expect(vi.getTimerCount()).toBe(1);
   vi.clearAllTimers();
 });
+
+function monitor(message, url = "chrome-extension://fixture-extension/monitor.html") {
+  let response;
+  const result = listener(message, { id: "fixture-extension", url }, (value) => {
+    response = value;
+  });
+  expect(result).toBe(false);
+  return response;
+}
+
+test("monitor can only observe, pause, stop and clear; no new access", async () => {
+  expect(monitor({ type: "session.share", tabId: 7, tabUrl: tab.url })).toMatchObject({
+    ok: false,
+  });
+  expect(monitor({ type: "monitor.status" })).toMatchObject({ active: false, activity: [] });
+  await popup({ type: "session.share", mode: "read" });
+  const before = monitor({ type: "monitor.status" });
+  expect(before.session).toEqual({ origin, mode: "read" });
+  expect(JSON.stringify(before)).not.toContain("documentToken");
+  expect(monitor({ type: "monitor.pause" })).toMatchObject({ active: true, paused: true });
+  expect(monitor({ type: "session.resume" })).toMatchObject({ ok: false });
+  expect(monitor({ type: "approval.decide", approved: true })).toMatchObject({ ok: false });
+  expect(monitor({ type: "monitor.stop" })).toMatchObject({ active: false, activity: [] });
+  expect(
+    monitor({ type: "monitor.status" }, "https://fixture.example/monitor.html"),
+  ).toBeUndefined();
+});
+
+test("records only real, bounded operation outcomes and clears when sharing ends", async () => {
+  await popup({ type: "session.share", mode: "read" });
+  await request("tabs.list", "activity-list");
+  await request("page.type", "activity-blocked", { text: "private fixture secret" });
+  const result = monitor({ type: "monitor.status" });
+  expect(result.activity).toEqual([
+    { time: expect.any(Number), operation: "page.type", outcome: "blocked" },
+    { time: expect.any(Number), operation: "tabs.list", outcome: "completed" },
+  ]);
+  expect(JSON.stringify(result.activity)).not.toMatch(/fixture|https|secret|connection_id|tab_id/);
+  expect(monitor({ type: "monitor.clear" }).activity).toEqual([]);
+  await request("tabs.list", "activity-list2");
+  await popup({ type: "session.stop" });
+  expect(monitor({ type: "monitor.status" }).activity).toEqual([]);
+});
