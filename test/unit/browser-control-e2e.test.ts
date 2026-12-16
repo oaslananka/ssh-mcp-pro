@@ -460,10 +460,39 @@ describe("production extension deterministic packaging", () => {
       "scripting",
       "tabs",
       "nativeMessaging",
+      "sidePanel",
+    ]);
+    expect(r1.packages.firefox.permissions).toEqual([
+      "activeTab",
+      "scripting",
+      "tabs",
+      "nativeMessaging",
     ]);
     for (const target of ["chromium", "firefox"]) {
       const targetDir = join(out1, target);
       const manifest = JSON.parse(readFileSync(join(targetDir, "manifest.json"), "utf8"));
+      expect(manifest.permissions).toEqual(
+        target === "chromium"
+          ? ["activeTab", "scripting", "tabs", "nativeMessaging", "sidePanel"]
+          : ["activeTab", "scripting", "tabs", "nativeMessaging"],
+      );
+      expect(manifest.host_permissions).toBeUndefined();
+      expect(manifest.optional_host_permissions).toBeUndefined();
+      expect(manifest.content_scripts).toBeUndefined();
+      expect(manifest.options_ui).toEqual({ page: "monitor.html", open_in_tab: true });
+      if (target === "chromium") {
+        expect(manifest.side_panel).toEqual({ default_path: "monitor.html" });
+        expect(manifest.sidebar_action).toBeUndefined();
+      } else {
+        expect(manifest.sidebar_action).toMatchObject({
+          default_panel: "monitor.html",
+          open_at_install: false,
+        });
+        expect(manifest.side_panel).toBeUndefined();
+      }
+      for (const name of ["monitor.html", "monitor.js", "monitor.css", "activity.js"]) {
+        expect(readFileSync(join(targetDir, name), "utf8").length).toBeGreaterThan(0);
+      }
       expect(manifest.icons).toEqual({
         16: "icons/icon-16.png",
         32: "icons/icon-32.png",
