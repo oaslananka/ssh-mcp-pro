@@ -17,6 +17,7 @@ const native = vi.hoisted(() => ({
   record: vi.fn(),
   readRecord: vi.fn(),
   resumeRecord: vi.fn(),
+  resumeDisabledRecord: vi.fn(),
   readiness: vi.fn(),
   preference: vi.fn(),
 }));
@@ -50,6 +51,7 @@ vi.mock("../../src/remote/agent-native-migration-record.js", () => ({
   createNativeMigrationRecord: native.record,
   readNativeMigrationRecord: native.readRecord,
   resumeWindowsPrecutoverRecord: native.resumeRecord,
+  resumeWindowsDisabledOriginalRecord: native.resumeDisabledRecord,
 }));
 vi.mock("../../src/remote/agent-auto-update-preference.js", () => ({
   setAutomaticUpdate: native.preference,
@@ -98,6 +100,7 @@ function fixture() {
   const maintenance = {
     capture: vi.fn(() => ({ ...state })),
     assertWriteAccess: vi.fn(),
+    assertDisabledOriginal: vi.fn(),
     stop: vi.fn((_snapshot: unknown, _identity?: unknown) => {
       state = { ...state, enabled: false, state: "Disabled", enginePid: 0 };
     }),
@@ -139,6 +142,7 @@ function fixture() {
   native.fallback.mockReturnValue(fallback);
   native.record.mockReturnValue(record);
   native.resumeRecord.mockReturnValue(record);
+  native.resumeDisabledRecord.mockReturnValue(record);
   native.readiness.mockResolvedValue(undefined);
   vi.stubEnv("SystemRoot", "C:\\Windows");
   const verify = vi.fn();
@@ -332,4 +336,93 @@ test.each([
   ).rejects.toThrow(/exact unchanged/);
   expect(native.resumeRecord).not.toHaveBeenCalled();
   expect(f.maintenance.stop).not.toHaveBeenCalled();
+});
+
+function disabledRecoveryFixture() {
+  const f = fixture();
+  const prior = {
+    deviceId: device,
+    baseline,
+    phase: "recovery_required",
+    recoveryFrom: "legacy_restoring",
+    legacy: {
+      platform: "windows-task",
+      enabled: true,
+      definition: "b2xk",
+      definitionSha256: "f".repeat(64),
+    },
+  };
+  native.readRecord.mockReturnValue(prior);
+  f.change({
+    enabled: false,
+    state: "Disabled",
+    enginePid: 0,
+    definition: "bmV3",
+    definitionSha256: "9".repeat(64),
+  });
+  const scan = vi.fn();
+  return {
+    ...f,
+    prior,
+    scan,
+    recover: () =>
+      migrateWindowsLegacyTask(f.config, version, baseline, {
+        ...f.options,
+        recoverDisabledOriginal: true,
+        scan,
+      }),
+  };
+}
+test("disabled-original recovery archives the previous enabled definition, not the current disabled XML", async () => {
+  const f = disabledRecoveryFixture();
+  await expect(f.recover()).resolves.toMatchObject({ migration: "migrated" });
+  expect(f.maintenance.assertDisabledOriginal).toHaveBeenCalledTimes(5);
+  expect(f.scan).toHaveBeenCalledBefore(native.resumeDisabledRecord);
+  expect(f.options.verifyFallbackAttestation).toHaveBeenCalledBefore(native.resumeDisabledRecord);
+  expect(native.resumeDisabledRecord).toHaveBeenCalledWith(
+    f.config,
+    f.prior,
+    expect.objectContaining({
+      legacy: expect.objectContaining({
+        definition: "b2xk",
+        definitionSha256: "f".repeat(64),
+        enabled: true,
+      }),
+    }),
+    "9".repeat(64),
+  );
+  expect(native.resumeRecord).not.toHaveBeenCalled();
+  expect(native.record).not.toHaveBeenCalled();
+  expect(f.maintenance.stop).not.toHaveBeenCalled();
+  expect(native.resumeDisabledRecord).toHaveBeenCalledBefore(f.maintenance.replace);
+  expect(native.readiness).toHaveBeenCalledBefore(native.preference);
+});
+test("disabled-original proof failure never consumes continuation or changes task", async () => {
+  const f = disabledRecoveryFixture();
+  f.maintenance.assertDisabledOriginal.mockImplementation(() => {
+    throw Error("XML mismatch");
+  });
+  await expect(f.recover()).rejects.toThrow("XML mismatch");
+  expect(native.resumeDisabledRecord).not.toHaveBeenCalled();
+  expect(f.maintenance.replace).not.toHaveBeenCalled();
+  expect(f.maintenance.start).not.toHaveBeenCalled();
+});
+test("disabled-original continuation refuses different recovery phase and live task", async () => {
+  const f = disabledRecoveryFixture();
+  native.readRecord.mockReturnValue({ ...f.prior, recoveryFrom: "trial_starting" });
+  await expect(f.recover()).rejects.toThrow(/exact unchanged/);
+  native.readRecord.mockReturnValue(f.prior);
+  f.change({ state: "Running", enginePid: 123, enabled: true });
+  await expect(f.recover()).rejects.toThrow(/exact unchanged/);
+  expect(native.resumeDisabledRecord).not.toHaveBeenCalled();
+  expect(f.maintenance.start).not.toHaveBeenCalled();
+});
+test("archive failure does not permit disabled-original selection", async () => {
+  const f = disabledRecoveryFixture();
+  native.resumeDisabledRecord.mockImplementation(() => {
+    throw Error("history mismatch");
+  });
+  await expect(f.recover()).rejects.toThrow("history mismatch");
+  expect(f.maintenance.replace).not.toHaveBeenCalled();
+  expect(f.maintenance.start).not.toHaveBeenCalled();
 });

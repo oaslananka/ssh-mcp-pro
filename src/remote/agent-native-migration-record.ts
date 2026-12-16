@@ -232,6 +232,85 @@ export function resumeWindowsPrecutoverRecord(
   }
 }
 
+/** Owner-directed continuation only after the prior pre-cutover retry reached
+ * legacy_restoring and left the exact original task disabled. The native
+ * adapter proves that XML and exclusive stopped state before invoking this
+ * transaction. Both failure records remain immutable; a second continuation
+ * is refused even if the native state returns to the same phase. */
+export function resumeWindowsDisabledOriginalRecord(
+  configPath: string,
+  expected: MigrationState,
+  input: MigrationInput,
+  disabledDefinitionSha256: string,
+) {
+  const proposed = inputSchema.parse(input);
+  validateDefinition(proposed.legacy);
+  const observedDigest = digest.parse(disabledDefinitionSha256);
+  const { config, directory, file } = paths(configPath);
+  checkDatabase(directory, file, true);
+  const db = new DatabaseSync(file);
+  try {
+    if (db.prepare("PRAGMA journal_mode").get()?.journal_mode !== "delete")
+      throw new Error("Unsupported migration database journal mode");
+    db.exec("PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000; BEGIN IMMEDIATE");
+    try {
+      const current = readState(db, config);
+      const originalInput = inputSchema.parse({
+        deviceId: current.deviceId,
+        baseline: current.baseline,
+        legacy: current.legacy,
+      });
+      if (
+        current.phase !== "recovery_required" ||
+        current.recoveryFrom !== "legacy_restoring" ||
+        current.legacy.platform !== "windows-task" ||
+        !current.legacy.enabled ||
+        !current.legacy.reconstructedFallback ||
+        observedDigest === current.legacy.definitionSha256 ||
+        !isDeepStrictEqual(current, expected) ||
+        !isDeepStrictEqual(originalInput, proposed)
+      )
+        throw new Error("Disabled-original recovery record no longer matches");
+      const previous = db
+        .prepare(
+          "SELECT previous_state FROM windows_precutover_retry WHERE id = 1 AND length(previous_state) <= 1500000",
+        )
+        .get();
+      if (typeof previous?.previous_state !== "string")
+        throw new Error("Original Windows retry history unavailable");
+      const early = stateSchema.parse(JSON.parse(previous.previous_state));
+      // This transition is deliberately restricted to the recorded first
+      // attempt and its exact unchanged enrollment/artifacts.
+      assertPrecutoverRecord(
+        early,
+        {
+          ...current,
+          recoveryFrom: "legacy_stopping",
+        },
+        proposed,
+      );
+      db.exec(
+        "CREATE TABLE windows_disabled_original_recovery (id INTEGER PRIMARY KEY CHECK (id = 1), previous_state TEXT NOT NULL, disabled_definition_sha256 TEXT NOT NULL)",
+      );
+      db.prepare("INSERT INTO windows_disabled_original_recovery VALUES (1, ?, ?)").run(
+        JSON.stringify(current),
+        observedDigest,
+      );
+      db.prepare("UPDATE native_migration SET state = ? WHERE id = 1").run(
+        JSON.stringify({ ...current, phase: "preserved", recoveryFrom: null }),
+      );
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    return recordHandle(db, config);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+}
+
 /** The exclusive directory is retained even after a failed write or terminal
  * outcome. Recovery must never overwrite or automatically reclaim it.
  * Only protected local service-definition bytes are stored, not enrollment keys.

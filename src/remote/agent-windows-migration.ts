@@ -1,4 +1,4 @@
-import { migrateNativeService } from "./agent-native-migration.js";
+import { migrateNativeService, migrationStep } from "./agent-native-migration.js";
 import type { MigrationPhase } from "./agent-native-migration-record.js";
 import type { WindowsTaskAction } from "./agent-windows-install.js";
 
@@ -44,26 +44,28 @@ export function runWindowsMaintenance(
     preserveLegacy: () => driver.preserve(),
     recordPhase: (phase) => driver.advance(phase),
     async stopLegacy() {
-      await driver.verifyFallback();
-      await driver.verifyTrial();
-      await driver.stop(legacy);
+      await migrationStep("verify-fallback", () => driver.verifyFallback());
+      await migrationStep("verify-stage", () => driver.verifyTrial());
+      await migrationStep("stop-task", () => driver.stop(legacy));
     },
     assertLegacyStopped: () => driver.assertStopped(),
     async startTrial() {
-      await driver.assertStopped();
-      await driver.verifyTrial();
-      await driver.select(legacy, trial);
-      await driver.start(trial);
+      await migrationStep("prove-exclusive-stop", () => driver.assertStopped());
+      await migrationStep("verify-stage", () => driver.verifyTrial());
+      await migrationStep("select-trial-task", () => driver.select(legacy, trial));
+      await migrationStep("start-task", () => driver.start(trial));
     },
     confirmTrial: () => driver.confirmTrial(),
     commit: () => driver.commit(),
     stopTrial: () => driver.stop(selectedForRecovery(driver, legacy, trial)),
     assertTrialStopped: () => driver.assertStopped(),
     async restoreLegacy() {
-      await driver.verifyFallback();
-      await driver.select(selectedForRecovery(driver, legacy, trial), fallback);
-      await driver.assertStopped();
-      await driver.start(fallback);
+      await migrationStep("verify-fallback", () => driver.verifyFallback());
+      await migrationStep("select-fallback-task", () =>
+        driver.select(selectedForRecovery(driver, legacy, trial), fallback),
+      );
+      await migrationStep("prove-exclusive-stop", () => driver.assertStopped());
+      await migrationStep("start-fallback-task", () => driver.start(fallback));
     },
     confirmLegacy: () => driver.confirmFallback(),
     recordRecoveryRequired: () => driver.advance("recovery_required"),

@@ -287,10 +287,34 @@ requires the exact preserved staged artifact, verified reconstructed fallback,
 unchanged enrollment, effective task permissions and exclusive maintenance
 with no known or ambiguous agent process. It atomically retains the original
 failure in the existing migration database before the normal transaction.
-It refuses later-phase failures, mismatches and repeated retries. Do not
+The early-phase command refuses later-phase failures, mismatches and repeated retries. Do not
 delete the migration database or clear a lease to retry. If the command
 refuses, inspect the reported condition before taking any further action.
 
+
+### Recover a verified disabled original Windows task
+
+A separate later-phase recovery command is available only if the recorded
+pre-cutover retry failed from `legacy_restoring`, the previous failure history
+is intact, and the original task is now stopped and disabled. Its exported XML
+must match the saved original except for the enablement setting; changed actions,
+principals, triggers or any other setting are refused. This is not a general retry
+or a means to clear a failed trial or active supervisor.
+
+~~~powershell
+ssh-mcp-pro-agent update migration-status
+ssh-mcp-pro-agent update recover-windows-disabled-migration --maintenance 1.20.1
+~~~
+
+Use a separately verified release CLI and the actual legacy installed version,
+from a local authorized elevated session of the same enrolled user when needed.
+Establish exclusive maintenance first. The command re-verifies the preserved
+stage, fallback, enrollment and task write rights, archives the second failure
+and the disabled task digest atomically, then follows the native transaction.
+A second continuation is refused. Do not manually re-enable the original task,
+delete the database or bypass the process scan. If it fails, stop and preserve
+the operation labels and recorded phase for diagnosis. A successful return alone
+does not establish browser native messaging readiness.
 
 ### Inspect the current Linux user service
 

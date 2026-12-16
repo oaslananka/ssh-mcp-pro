@@ -13,6 +13,7 @@ import {
   createNativeMigrationRecord,
   readNativeMigrationRecord,
   resumeWindowsPrecutoverRecord,
+  resumeWindowsDisabledOriginalRecord,
 } from "../../src/remote/agent-native-migration-record.js";
 import { generateEd25519PemKeyPair, nowIso } from "../../src/remote/crypto.js";
 import { createAgentPolicy } from "../../src/remote/policy.js";
@@ -287,6 +288,119 @@ test("pre-cutover retry rejects changed source and any later-phase failure", () 
       ),
     ).toThrow();
     expect(readNativeMigrationRecord(f.config)).toEqual(previous);
+  } finally {
+    f.cleanup();
+  }
+}, 30_000);
+
+test("one disabled-original continuation retains both failures and cannot be consumed twice", () => {
+  const f = windowsRetryFixture();
+  try {
+    const first = createNativeMigrationRecord(f.config, f.input);
+    first.advance("legacy_stopping");
+    first.advance("recovery_required");
+    first.close();
+    const early = readNativeMigrationRecord(f.config);
+    const retry = resumeWindowsPrecutoverRecord(f.config, early, f.input);
+    for (const phase of [
+      "legacy_stopping",
+      "legacy_stopped",
+      "trial_starting",
+      "trial_stopping",
+      "trial_stopped",
+      "legacy_restoring",
+      "recovery_required",
+    ] as const)
+      retry.advance(phase);
+    retry.close();
+    const later = readNativeMigrationRecord(f.config);
+    const resume = resumeWindowsDisabledOriginalRecord(f.config, later, f.input, "9".repeat(64));
+    expect(readNativeMigrationRecord(f.config).phase).toBe("preserved");
+    for (const phase of [
+      "legacy_stopping",
+      "legacy_stopped",
+      "trial_starting",
+      "trial_stopping",
+      "trial_stopped",
+      "legacy_restoring",
+      "recovery_required",
+    ] as const)
+      resume.advance(phase);
+    resume.close();
+    const db = new DatabaseSync(join(f.root, "migration", "recovery.db"), { readOnly: true });
+    try {
+      expect(
+        JSON.parse(
+          String(
+            db.prepare("SELECT previous_state FROM windows_precutover_retry").get()?.previous_state,
+          ),
+        ),
+      ).toEqual(early);
+      const archived = db
+        .prepare(
+          "SELECT previous_state, disabled_definition_sha256 FROM windows_disabled_original_recovery",
+        )
+        .get();
+      expect(JSON.parse(String(archived?.previous_state))).toEqual(later);
+      expect(archived?.disabled_definition_sha256).toBe("9".repeat(64));
+    } finally {
+      db.close();
+    }
+    expect(() =>
+      resumeWindowsDisabledOriginalRecord(f.config, later, f.input, "9".repeat(64)),
+    ).toThrow();
+    expect(readNativeMigrationRecord(f.config)).toEqual(later);
+  } finally {
+    f.cleanup();
+  }
+}, 30_000);
+test("disabled-original continuation refuses missing first retry history, changed digest and wrong phase", () => {
+  const f = windowsRetryFixture();
+  try {
+    const first = createNativeMigrationRecord(f.config, f.input);
+    first.advance("legacy_stopping");
+    first.advance("recovery_required");
+    first.close();
+    const early = readNativeMigrationRecord(f.config);
+    expect(() =>
+      resumeWindowsDisabledOriginalRecord(f.config, early, f.input, "9".repeat(64)),
+    ).toThrow(/no longer matches/);
+    const retry = resumeWindowsPrecutoverRecord(f.config, early, f.input);
+    for (const phase of [
+      "legacy_stopping",
+      "legacy_stopped",
+      "trial_starting",
+      "trial_stopping",
+      "trial_stopped",
+      "legacy_restoring",
+      "recovery_required",
+    ] as const)
+      retry.advance(phase);
+    retry.close();
+    const later = readNativeMigrationRecord(f.config);
+    expect(() =>
+      resumeWindowsDisabledOriginalRecord(
+        f.config,
+        later,
+        f.input,
+        f.input.legacy.definitionSha256,
+      ),
+    ).toThrow(/no longer matches/);
+    expect(() =>
+      resumeWindowsDisabledOriginalRecord(
+        f.config,
+        later,
+        { ...f.input, baseline: { ...f.input.baseline, sha256: "8".repeat(64) } },
+        "9".repeat(64),
+      ),
+    ).toThrow(/no longer matches/);
+    const db = new DatabaseSync(join(f.root, "migration", "recovery.db"));
+    db.exec("DROP TABLE windows_precutover_retry");
+    db.close();
+    expect(() =>
+      resumeWindowsDisabledOriginalRecord(f.config, later, f.input, "9".repeat(64)),
+    ).toThrow();
+    expect(readNativeMigrationRecord(f.config)).toEqual(later);
   } finally {
     f.cleanup();
   }

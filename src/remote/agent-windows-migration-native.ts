@@ -11,6 +11,7 @@ import {
   createNativeMigrationRecord,
   readNativeMigrationRecord,
   resumeWindowsPrecutoverRecord,
+  resumeWindowsDisabledOriginalRecord,
   type MigrationPhase,
 } from "./agent-native-migration-record.js";
 import { verifyReconstructedLegacy } from "./agent-legacy-reconstruction.js";
@@ -32,6 +33,7 @@ import {
   type WindowsTaskSnapshot,
   type WindowsLegacyIdentity,
 } from "./agent-windows-task-maintenance.js";
+import { migrationStep } from "./agent-native-migration.js";
 import { runWindowsMaintenance } from "./agent-windows-migration.js";
 import { assertNoWindowsPrecutoverAgents } from "./agent-windows-process-scan.js";
 import { setAutomaticUpdate } from "./agent-auto-update-preference.js";
@@ -80,11 +82,12 @@ function assertLegacy(
   action: WindowsTaskAction,
   identity: WindowsLegacyIdentity,
   version: string,
+  allowDisabled = false,
 ): void {
   if (
     snapshot.action.execute.toLowerCase() !== action.execute.toLowerCase() ||
     snapshot.action.arguments !== action.arguments ||
-    !snapshot.enabled
+    (!snapshot.enabled && !allowDisabled)
   )
     throw new Error("Existing task is not the supported enabled legacy npm agent");
   const metadata = z
@@ -166,6 +169,7 @@ interface MigrationOptions {
   scan?: () => void;
   timeoutMs?: number;
   recoverPrecutover?: boolean;
+  recoverDisabledOriginal?: boolean;
 }
 /** Only the standard local task is exposed by the CLI. Alternate native
  * fixture names and verifier injection are for isolated integration tests. */
@@ -182,7 +186,10 @@ export async function migrateWindowsLegacyTask(
     { path: parent, kind: "directory" },
     { path: config, kind: "file" },
   ]);
-  const recovering = options.recoverPrecutover === true;
+  const disabledOriginal = options.recoverDisabledOriginal === true;
+  if (disabledOriginal && options.recoverPrecutover)
+    throw new Error("Select exactly one recovery mode");
+  const recovering = options.recoverPrecutover === true || disabledOriginal;
   assertFresh(parent, recovering);
   const recovery = recovering ? readNativeMigrationRecord(config) : undefined;
   const enrollment = readSupervisorEnrollment(config);
@@ -190,21 +197,32 @@ export async function migrateWindowsLegacyTask(
   const maintenance = createWindowsTaskMaintenance(options.name);
   const legacy = options.legacy ?? standardLegacy(config);
   const original = maintenance.capture();
-  assertLegacy(original, legacy.action, legacy.identity, legacyVersion);
-  if (
-    recovery &&
-    (recovery.phase !== "recovery_required" ||
-      recovery.recoveryFrom !== "legacy_stopping" ||
+  assertLegacy(original, legacy.action, legacy.identity, legacyVersion, disabledOriginal);
+  function assertRecoveryTask(snapshot: WindowsTaskSnapshot) {
+    if (!recovery) return;
+    if (
+      recovery.phase !== "recovery_required" ||
+      recovery.recoveryFrom !== (disabledOriginal ? "legacy_restoring" : "legacy_stopping") ||
       recovery.legacy.platform !== "windows-task" ||
       !recovery.legacy.enabled ||
-      original.state !== "Ready" ||
-      original.enginePid !== 0 ||
-      original.definitionSha256 !== recovery.legacy.definitionSha256 ||
-      original.definition !== recovery.legacy.definition)
-  )
-    throw new Error(
-      "Recovery requires the exact unchanged, stopped, enabled original Windows task",
-    );
+      snapshot.enginePid !== 0 ||
+      !sameAction(snapshot.action, original.action)
+    )
+      throw new Error("Recovery requires the exact unchanged original Windows task");
+    if (disabledOriginal) {
+      maintenance.assertDisabledOriginal(snapshot, recovery.legacy);
+    } else if (
+      snapshot.state !== "Ready" ||
+      !snapshot.enabled ||
+      snapshot.definitionSha256 !== recovery.legacy.definitionSha256 ||
+      snapshot.definition !== recovery.legacy.definition
+    ) {
+      throw new Error(
+        "Recovery requires the exact unchanged, stopped, enabled original Windows task",
+      );
+    }
+  }
+  assertRecoveryTask(original);
   const retained = verifyReconstructedLegacy(config);
   if (
     retained.version !== legacyVersion ||
@@ -306,12 +324,8 @@ export async function migrateWindowsLegacyTask(
             await verifyFallback();
             await verifyTrial();
             const confirmed = current(original.action);
-            if (
-              confirmed.state !== "Ready" ||
-              confirmed.enginePid !== 0 ||
-              !confirmed.enabled ||
-              confirmed.definitionSha256 !== original.definitionSha256
-            )
+            assertRecoveryTask(confirmed);
+            if (confirmed.definitionSha256 !== original.definitionSha256)
               throw new Error("Original task changed during recovery verification");
             maintenance.assertWriteAccess(confirmed);
             scan();
@@ -323,9 +337,9 @@ export async function migrateWindowsLegacyTask(
             baseline,
             legacy: {
               platform: "windows-task" as const,
-              definition: original.definition,
-              definitionSha256: original.definitionSha256,
-              enabled: original.enabled,
+              definition: recovery?.legacy.definition ?? original.definition,
+              definitionSha256: recovery?.legacy.definitionSha256 ?? original.definitionSha256,
+              enabled: recovery?.legacy.enabled ?? original.enabled,
               backupSha256: retained.sha256,
               reconstructedFallback: {
                 definition: fallbackDefinition.toString("base64"),
@@ -333,9 +347,24 @@ export async function migrateWindowsLegacyTask(
               },
             },
           };
-          record = recovery
-            ? resumeWindowsPrecutoverRecord(config, recovery, input)
-            : createNativeMigrationRecord(config, input);
+          if (disabledOriginal && recovery) {
+            // No native operation before the second failure is archived.
+            const snapshot = current(original.action);
+            assertRecoveryTask(snapshot);
+            if (snapshot.definitionSha256 !== original.definitionSha256)
+              throw new Error("Disabled original changed before recovery preservation");
+            scan();
+            record = resumeWindowsDisabledOriginalRecord(
+              config,
+              recovery,
+              input,
+              snapshot.definitionSha256,
+            );
+          } else {
+            record = recovery
+              ? resumeWindowsPrecutoverRecord(config, recovery, input)
+              : createNativeMigrationRecord(config, input);
+          }
         },
         async advance(phase: MigrationPhase) {
           if (!record) throw new Error("Migration record unavailable");
@@ -358,6 +387,13 @@ export async function migrateWindowsLegacyTask(
             state.definitionSha256 !== original.definitionSha256
           )
             throw new Error("Legacy task definition changed");
+          if (disabledOriginal && sameAction(action, original.action)) {
+            assertRecoveryTask(state);
+            if (state.definitionSha256 !== original.definitionSha256)
+              throw new Error("Disabled original task changed");
+            scan();
+            return;
+          }
           maintenance.stop(
             state,
             sameAction(action, original.action) ? legacy.identity : undefined,
@@ -367,12 +403,18 @@ export async function migrateWindowsLegacyTask(
           assertStopped();
         },
         async select(expected, action) {
-          assertStopped();
-          maintenance.replace(current(expected), action);
+          await migrationStep("exclusive-task-state", async () => assertStopped());
+          const snapshot = current(expected);
+          if (disabledOriginal && sameAction(expected, original.action)) {
+            assertRecoveryTask(snapshot);
+            if (snapshot.definitionSha256 !== original.definitionSha256)
+              throw new Error("Disabled original changed before task replacement");
+          }
+          await migrationStep("native-replace", async () => maintenance.replace(snapshot, action));
         },
         async start(action) {
-          assertStopped();
-          maintenance.start(current(action));
+          await migrationStep("exclusive-task-state", async () => assertStopped());
+          await migrationStep("native-start", async () => maintenance.start(current(action)));
         },
         confirmTrial,
         async confirmFallback() {
@@ -413,5 +455,13 @@ export function recoverWindowsPrecutoverMigration(configPath: string, legacyVers
   const recovery = readNativeMigrationRecord(configPath);
   return migrateWindowsLegacyTask(configPath, legacyVersion, recovery.baseline, {
     recoverPrecutover: true,
+  });
+}
+
+/** Distinct explicit owner continuation of the verified disabled original task. */
+export function recoverWindowsDisabledOriginalMigration(configPath: string, legacyVersion: string) {
+  const recovery = readNativeMigrationRecord(configPath);
+  return migrateWindowsLegacyTask(configPath, legacyVersion, recovery.baseline, {
+    recoverDisabledOriginal: true,
   });
 }

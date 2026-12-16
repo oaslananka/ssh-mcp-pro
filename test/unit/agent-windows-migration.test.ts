@@ -72,3 +72,15 @@ test("unexpected selected task after failed trial cannot be overwritten", async 
   expect(f.driver.select).toHaveBeenCalledTimes(1);
   expect(f.calls).not.toContain("start verified fallback");
 });
+
+test("reports both failed task selections without exposing native exception text", async () => {
+  const f = fixture();
+  vi.mocked(f.driver.select)
+    .mockRejectedValueOnce(new Error("private command arguments"))
+    .mockRejectedValueOnce(new Error("private rollback environment"));
+  await expect(runWindowsMaintenance(f.driver, f.legacy, f.trial, f.fallback)).rejects.toThrow(
+    "Native migration requires explicit recovery; failed operation: restore-legacy/select-fallback-task; initial trial failure: start-trial/select-trial-task",
+  );
+  expect(f.driver.start).not.toHaveBeenCalled();
+  expect(f.calls.at(-1)).toBe("recovery_required");
+});
