@@ -447,6 +447,24 @@ describe("native host installer lifecycle and conflict safety", () => {
 });
 
 describe("production extension deterministic packaging", () => {
+  test("toolbar popup has an intrinsic width independent of viewport sizing", () => {
+    const out = makeTempDir("ssh-popup-size-");
+    buildProductionBrowserExtensions(out);
+    for (const target of ["chromium", "firefox"]) {
+      const directory = join(out, target);
+      const html = readFileSync(join(directory, "popup.html"), "utf8");
+      const css = readFileSync(join(directory, "popup.css"), "utf8");
+      expect(html).toContain('<body class="toolbar-popup">');
+      const rule = css.match(/body\.toolbar-popup\s*\{([^}]+)\}/u)?.[1];
+      expect(rule).toMatch(/(?:^|;)\s*width:\s*380px;/u);
+      expect(rule).toMatch(/min-width:\s*380px;/u);
+      expect(css).not.toMatch(/max-width:\s*100vw/u);
+      expect(readFileSync(join(directory, "monitor.html"), "utf8")).not.toContain(
+        'class="toolbar-popup"',
+      );
+    }
+  });
+
   test("produces byte-identical Chromium and Firefox store ZIPs with minimal permissions", () => {
     const out1 = makeTempDir("ssh-mcp-ext-1-");
     const out2 = makeTempDir("ssh-mcp-ext-2-");

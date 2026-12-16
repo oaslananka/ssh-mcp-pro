@@ -44,8 +44,6 @@
 }
 body {
   margin: 0;
-  width: 380px;
-  max-width: 100vw;
   font-family:
     system-ui,
     -apple-system,
@@ -56,6 +54,20 @@ body {
   line-height: 1.5;
   background: linear-gradient(145deg, var(--bg-top), var(--bg) 55%);
   color: var(--fg);
+}
+/* Browser action popups are intrinsically sized by the browser. A viewport
+ * relative maximum width feeds the initial small viewport back into sizing.
+ * Keep only the toolbar document fixed; the monitor remains responsive. */
+body.toolbar-popup {
+  width: 380px;
+  min-width: 380px;
+}
+.toolbar-popup .shell {
+  padding: 12px;
+  gap: 10px;
+}
+.toolbar-popup .card {
+  padding: 12px;
 }
 .shell {
   padding: 16px;
