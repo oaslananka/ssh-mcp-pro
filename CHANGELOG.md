@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.27.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.26.0...ssh-mcp-pro-v1.27.0) (2026-12-16)
+
+
+### Features
+
+* **web:** make public documentation agent-readable and accessible ([#515](https://github.com/oaslananka/ssh-mcp-pro/issues/515)) ([9c1942a](https://github.com/oaslananka/ssh-mcp-pro/commit/9c1942a998ea36c1fc0eac589d6c2ca6d4ecf8a0))
+
+
+### Bug Fixes
+
+* **oauth:** renew AI connections safely and simplify setup navigation ([#511](https://github.com/oaslananka/ssh-mcp-pro/issues/511)) ([4920e22](https://github.com/oaslananka/ssh-mcp-pro/commit/4920e22fa07fac3f795bb1454aa5fb2257c72bf2))
+
 ## [1.26.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.25.0...ssh-mcp-pro-v1.26.0) (2026-12-15)
 
 
