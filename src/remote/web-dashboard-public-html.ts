@@ -94,6 +94,14 @@ function signInAsHtml(config: PublicConfig): string {
 }
 
 function serializeJsonLdAsHtml(page: PublicPage, canonical: string): string {
+  // Public navigation only: never include dashboard users, device IDs, or OAuth state.
+  const homeUrl = new URL("/", canonical).href;
+  const breadcrumbs = [
+    { "@type": "ListItem", position: 1, name: "Home", item: homeUrl },
+    ...(page.path === "/"
+      ? []
+      : [{ "@type": "ListItem", position: 2, name: page.title, item: canonical }]),
+  ];
   // JSON script elements are raw-text contexts, not HTML text or attributes.
   // Preserve JSON round-trip semantics while neutralizing script end tags and comment openers.
   return encodeScriptJsonAsHtml(
@@ -105,6 +113,7 @@ function serializeJsonLdAsHtml(page: PublicPage, canonical: string): string {
       description: page.description,
       url: canonical,
       dateModified: page.modified ?? PUBLIC_CONTENT_MODIFIED,
+      breadcrumb: { "@type": "BreadcrumbList", itemListElement: breadcrumbs },
     },
     { json: true, isScriptContext: true },
   );

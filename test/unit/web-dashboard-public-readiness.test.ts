@@ -79,7 +79,28 @@ describe("public discovery and representation boundaries", () => {
       const json = textContent(script);
       expect(json.toLowerCase()).not.toContain("</script");
       expect(json).not.toContain("<!--");
-      expect(JSON.parse(json)).toMatchObject({ name: title, headline: title, description });
+      expect(JSON.parse(json)).toMatchObject({
+        name: title,
+        headline: title,
+        description,
+        breadcrumb: {
+          "@type": "BreadcrumbList",
+          itemListElement: [
+            {
+              "@type": "ListItem",
+              position: 1,
+              name: "Home",
+              item: new URL("/", cp.config.publicBaseUrl).href,
+            },
+            {
+              "@type": "ListItem",
+              position: 2,
+              name: title,
+              item: new URL("/glossary", cp.config.publicBaseUrl).href,
+            },
+          ],
+        },
+      });
       expect(textContent(document)).toContain(title);
     });
   });
@@ -154,6 +175,27 @@ describe("public discovery and representation boundaries", () => {
           name: page.title,
           description: page.description,
           dateModified: page.modified ?? "2026-12-16",
+          breadcrumb: {
+            "@type": "BreadcrumbList",
+            itemListElement: [
+              {
+                "@type": "ListItem",
+                position: 1,
+                name: "Home",
+                item: new URL("/", cp.config.publicBaseUrl).href,
+              },
+              ...(page.path === "/"
+                ? []
+                : [
+                    {
+                      "@type": "ListItem",
+                      position: 2,
+                      name: page.title,
+                      item: new URL(page.path, cp.config.publicBaseUrl).href,
+                    },
+                  ]),
+            ],
+          },
         });
         const head = await get(cp, page.path, { accept: "text/markdown" }, "HEAD");
         expect(head.statusCode).toBe(200);
