@@ -1,8 +1,8 @@
 {
   "captured_version": "1.27.0",
-  "capture_source_sha": "9fb64ca7642240153fc0883459e8c8559b6dafaf",
-  "capture_package_sha256": "1bf525fe2b27703e1fe93d4bdf65e29863282d7912851909c9822b5032038ff7",
-  "package_fingerprint": "353abf24747548257cf96d5f98ea1dcd27a380ab78bb9f07086777d0f76c59a3",
-  "image_sha256": "68fcf7881fcccfac761f0b1495403e7dbd1d4882dcbb47680b8c44b560d1bb0b",
-  "caption": "Desktop Firefox sharing controls (1.27.0 interface), before connecting an agent. Sharing starts off."
+  "capture_source_sha": "0233ab1e1a823435408c4e237d787bfea9fb0701",
+  "capture_package_sha256": "b9859173403324b4282f94160a1d087ff16a327b219d5d9794c96398f72970e7",
+  "package_fingerprint": "f577a867d4931c61faed014544ddd8704b2d33d813c2a919a17c318b3e4306e5",
+  "image_sha256": "ace7b1e3f8236e992f93acef6b746f94fb25cbdc5dddbc0ddee7afdfdadbd162",
+  "caption": "Desktop Firefox: single-tab sharing controls, activity and settings, before connecting the local agent."
 }

@@ -14,10 +14,13 @@ let sent;
 let tab;
 let executeScript;
 let capture;
+let disconnect;
+let lastErrorReads;
 
 beforeEach(async () => {
   vi.resetModules();
   sent = [];
+  lastErrorReads = 0;
   tab = { id: 7, windowId: 1, url: origin + "/docs", title: "Fixture", active: true };
   executeScript = vi.fn(async () => [{ result: { sensitiveVisible: false } }]);
   capture = vi.fn(async () => "data:image/png;base64,fixture");
@@ -32,7 +35,11 @@ beforeEach(async () => {
             receive = fn;
           },
         },
-        onDisconnect: { addListener() {} },
+        onDisconnect: {
+          addListener(fn) {
+            disconnect = fn;
+          },
+        },
         postMessage(message) {
           sent.push(message);
         },
@@ -350,4 +357,73 @@ describe("production browser background privacy boundary", () => {
     tab.incognito = true;
     expect(await popup({ type: "session.share", mode: "read" })).toMatchObject({ ok: false });
   });
+});
+
+test("consumes native disconnect lastError and returns only a safe setup diagnosis", async () => {
+  vi.useFakeTimers();
+  Object.defineProperty(chrome.runtime, "lastError", {
+    configurable: true,
+    get() {
+      lastErrorReads++;
+      return { message: "Specified native messaging host not found. private fixture path" };
+    },
+  });
+  await popup({ type: "session.share", mode: "read" });
+  disconnect();
+  const result = await popup({ type: "session.status" });
+  expect(lastErrorReads).toBe(1);
+  expect(result).toMatchObject({
+    ok: true,
+    agentConnected: false,
+    connectionStatus: "host_missing",
+    active: false,
+  });
+  expect(JSON.stringify(result)).not.toContain("private fixture");
+  expect(vi.getTimerCount()).toBe(1);
+  await popup({ type: "session.status" });
+  expect(vi.getTimerCount()).toBe(1);
+  vi.clearAllTimers();
+});
+
+function monitor(message, url = "chrome-extension://fixture-extension/monitor.html") {
+  let response;
+  const result = listener(message, { id: "fixture-extension", url }, (value) => {
+    response = value;
+  });
+  expect(result).toBe(false);
+  return response;
+}
+
+test("monitor can only observe, pause, stop and clear; no new access", async () => {
+  expect(monitor({ type: "session.share", tabId: 7, tabUrl: tab.url })).toMatchObject({
+    ok: false,
+  });
+  expect(monitor({ type: "monitor.status" })).toMatchObject({ active: false, activity: [] });
+  await popup({ type: "session.share", mode: "read" });
+  const before = monitor({ type: "monitor.status" });
+  expect(before.session).toEqual({ origin, mode: "read" });
+  expect(JSON.stringify(before)).not.toContain("documentToken");
+  expect(monitor({ type: "monitor.pause" })).toMatchObject({ active: true, paused: true });
+  expect(monitor({ type: "session.resume" })).toMatchObject({ ok: false });
+  expect(monitor({ type: "approval.decide", approved: true })).toMatchObject({ ok: false });
+  expect(monitor({ type: "monitor.stop" })).toMatchObject({ active: false, activity: [] });
+  expect(
+    monitor({ type: "monitor.status" }, "https://fixture.example/monitor.html"),
+  ).toBeUndefined();
+});
+
+test("records only real, bounded operation outcomes and clears when sharing ends", async () => {
+  await popup({ type: "session.share", mode: "read" });
+  await request("tabs.list", "activity-list");
+  await request("page.type", "activity-blocked", { text: "private fixture secret" });
+  const result = monitor({ type: "monitor.status" });
+  expect(result.activity).toEqual([
+    { time: expect.any(Number), operation: "page.type", outcome: "blocked" },
+    { time: expect.any(Number), operation: "tabs.list", outcome: "completed" },
+  ]);
+  expect(JSON.stringify(result.activity)).not.toMatch(/fixture|https|secret|connection_id|tab_id/);
+  expect(monitor({ type: "monitor.clear" }).activity).toEqual([]);
+  await request("tabs.list", "activity-list2");
+  await popup({ type: "session.stop" });
+  expect(monitor({ type: "monitor.status" }).activity).toEqual([]);
 });
