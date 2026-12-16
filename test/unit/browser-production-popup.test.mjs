@@ -191,7 +191,28 @@ test("gives actionable missing-host guidance rather than suggesting an extension
     connectionStatus: "host_missing",
   });
   await vi.advanceTimersByTimeAsync(1000);
+  expect(elements.get("agentPill").textContent).toBe("Host missing");
   expect(elements.get("shareHint").textContent).toContain("register this browser");
+  expect(elements.get("shareBtn").disabled).toBe(true);
+});
+
+test.each([
+  ["agent_not_enrolled", "Setup needed", "not enrolled"],
+  ["bridge_disabled", "Bridge off", "browser enable"],
+  ["browser_policy_disabled", "Policy off", "Manage device"],
+  ["host_version_mismatch", "Update needed", "browser install"],
+  ["host_acl_unsafe", "Permission check", "owner-only permissions"],
+  ["agent_offline", "Agent offline", "not running"],
+])("distinguishes %s from generic offline errors", async (status, pill, expectedHint) => {
+  sendMessage.mockResolvedValueOnce({
+    ok: true,
+    active: false,
+    agentConnected: false,
+    connectionStatus: status,
+  });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(elements.get("agentPill").textContent).toBe(pill);
+  expect(elements.get("shareHint").textContent).toContain(expectedHint);
   expect(elements.get("shareBtn").disabled).toBe(true);
 });
 

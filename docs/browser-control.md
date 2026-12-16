@@ -17,6 +17,14 @@ Store users can start at the public [browser setup guide](https://ssh-mcp-pro.oa
    ssh-mcp-pro-agent browser status
    ```
 
+   On an enrolled device, `browser install` also records an owner-local,
+   enrollment-bound browser bridge opt-in (`browser-bridge-opt-in.json`) so
+   the device agent opens its private local bridge automatically when browser
+   access is enabled in the signed dashboard policy. You can toggle this local
+   switch at any time with `ssh-mcp-pro-agent browser enable` or
+   `ssh-mcp-pro-agent browser disable`, or override it for any run with
+   `SSH_MCP_AGENT_BROWSER=off`.
+
    On Windows, the installer creates missing user-owned product and host
    directories with a private owner/SYSTEM/Administrators DACL. If an existing
    directory has foreign access or an unsafe path, installation refuses without
@@ -82,9 +90,11 @@ extension stores are never available.
 The device owner keeps two local switches that win over the dashboard:
 
 - **Stop sharing** in the extension popup revokes the session and invalidates pending work. Sharing again requires a new explicit local selection.
-- The local bridge opens only when the agent starts with
-  `SSH_MCP_AGENT_BROWSER=on`. Without it, or with `SSH_MCP_AGENT_BROWSER=off`,
-  the bridge stays closed, so the extension cannot connect at all.
+- The local bridge opens only when the device owner opts in locally — either
+  through `ssh-mcp-pro-agent browser install` / `ssh-mcp-pro-agent browser enable`
+  (stored as a private enrollment-bound preference) or with
+  `SSH_MCP_AGENT_BROWSER=on`. Setting `SSH_MCP_AGENT_BROWSER=off` or running
+  `ssh-mcp-pro-agent browser disable` always keeps the bridge closed.
 
 ## Tools
 

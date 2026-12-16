@@ -1,4 +1,5 @@
 import { installedChromiumExtensionIds } from "./agent-browser-host-identity.js";
+import { safeBrowserBridgeOptInEnabled } from "./agent-browser-preference.js";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import {
   chmodSync,
@@ -178,13 +179,18 @@ export interface BrowserLocalBridgeOptions {
   allowedExtensionIds?: readonly string[];
 }
 
-/** An explicit local opt-in AND an applied, signed, site-scoped policy are required. */
+/** An explicit local opt-in (env or owner-bound preference) AND an applied, signed, site-scoped policy are required. */
 export function browserBridgePermitted(
   policy: AgentPolicy,
   env = process.env.SSH_MCP_AGENT_BROWSER,
+  configFile?: string,
 ): boolean {
+  if (env === "off") return false;
+  const locallyOptedIn =
+    env === "on" ||
+    (env === undefined && configFile !== undefined && safeBrowserBridgeOptInEnabled(configFile));
   if (
-    env !== "on" ||
+    !locallyOptedIn ||
     policy.capabilities["browser.read"] !== true ||
     !Array.isArray(policy.allowBrowserOrigins) ||
     policy.allowBrowserOrigins.length === 0

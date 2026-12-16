@@ -27,7 +27,12 @@ export class AgentBrowserRuntime {
   }
 
   private start(): void {
-    if (!this.connected || !browserBridgePermitted(this.policy()) || this.bridge || this.pending) {
+    if (
+      !this.connected ||
+      !browserBridgePermitted(this.policy(), process.env.SSH_MCP_AGENT_BROWSER, this.configFile) ||
+      this.bridge ||
+      this.pending
+    ) {
       return;
     }
     const generation = this.epoch;
@@ -61,13 +66,17 @@ export class AgentBrowserRuntime {
     timeoutMs: number,
   ): Promise<BrowserDispatchOutcome> {
     const currentPolicy = this.policy();
-    if (!this.connected || !browserBridgePermitted(currentPolicy) || !this.bridge?.dispatch) {
+    if (
+      !this.connected ||
+      !browserBridgePermitted(currentPolicy, process.env.SSH_MCP_AGENT_BROWSER, this.configFile) ||
+      !this.bridge?.dispatch
+    ) {
       return {
         ok: false,
         error: {
           code: "UNSUPPORTED_PLATFORM",
           message:
-            "Browser bridge is not active on this device. Start the agent with SSH_MCP_AGENT_BROWSER=on and enable browser access.",
+            "Browser bridge is not active on this device. Run ssh-mcp-pro-agent browser enable (or set SSH_MCP_AGENT_BROWSER=on) and enable browser access.",
         },
       };
     }

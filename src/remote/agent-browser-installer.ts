@@ -11,6 +11,15 @@ import {
   readManagedText,
   writeManagedText,
 } from "./agent-browser-host-fs.js";
+import {
+  hasUnsafeWindowsHostDirectory,
+  isBrowserBridgeMetadataPresent,
+} from "./agent-browser-diagnostics.js";
+import {
+  readBrowserBridgeOptInState,
+  setBrowserBridgeOptIn,
+  trySetBrowserBridgeOptIn,
+} from "./agent-browser-preference.js";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
 import {
   assertExistingTrustedHostDirectory,
@@ -256,10 +265,16 @@ export function inspectBrowserHostStatus(
 ): BrowserInstallTargetStatus[] {
   const env = resolveEnv(envInput);
   const targets = normalizeTargets(browserArg);
-  const identity = readHostIdentity(env.baseDir);
+  const unsafeDir = hasUnsafeWindowsHostDirectory(env.platform, env.baseDir);
+  const identity = unsafeDir ? undefined : readHostIdentity(env.baseDir);
   const installedVersion = identity?.version;
   const selectedIds = selectedChromiumIds(identity?.chromiumExtensionIds ?? [], extensionIds);
-  return targets.map((browser) => inspectSingleTarget(env, browser, installedVersion, selectedIds));
+  return targets.map((browser) => {
+    const status = inspectSingleTarget(env, browser, installedVersion, selectedIds);
+    if (!unsafeDir) return status;
+    const issues = [...status.issues, "directory_acl_unsafe"];
+    return { ...status, healthy: false, issues };
+  });
 }
 
 function targetAction(
@@ -518,29 +533,55 @@ function parseBrowserArgs(argv: string[]) {
   return { subcommand, browser, extensionIds, checkOnly };
 }
 
+function defaultAgentConfigPath(): string {
+  return (
+    process.env.SSHAUTOMATOR_AGENT_CONFIG ?? path.join(os.homedir(), ".sshautomator", "agent.json")
+  );
+}
+
 export function runAgentBrowserCommand(
   argv: string[],
   packageVersion: string,
+  configPath = defaultAgentConfigPath(),
 ): Record<string, unknown> {
   const { subcommand, browser, extensionIds, checkOnly } = parseBrowserArgs(argv);
   const env: BrowserInstallerEnv = { packageVersion };
   switch (subcommand) {
-    case "install":
-      return installBrowserHost(env, {
+    case "install": {
+      const result = installBrowserHost(env, {
         browser,
         extensionIds: extensionIds.length > 0 ? extensionIds : undefined,
         checkOnly,
       });
+      return checkOnly
+        ? result
+        : { ...result, bridgeOptIn: trySetBrowserBridgeOptIn(configPath, true) };
+    }
+    case "enable":
+      return setBrowserBridgeOptIn(configPath, true);
+    case "disable":
+      return setBrowserBridgeOptIn(configPath, false);
     case "status":
       return {
         version: packageVersion,
+        bridgeOptIn: readBrowserBridgeOptInState(configPath),
+        bridgeActive: isBrowserBridgeMetadataPresent(configPath),
         targets: inspectBrowserHostStatus(env, browser, extensionIds),
       };
-    case "uninstall":
-      return uninstallBrowserHost(env, browser);
+    case "uninstall": {
+      const result = uninstallBrowserHost(env, browser);
+      const anyLeft =
+        result.skippedConflicts.length > 0 ||
+        inspectBrowserHostStatus(env, MANAGED_BROWSER_TARGETS.join(",")).some(
+          (item) => item.installed || item.conflict,
+        );
+      return anyLeft
+        ? result
+        : { ...result, bridgeOptIn: trySetBrowserBridgeOptIn(configPath, false) };
+    }
     default:
       throw new Error(
-        "Usage: ssh-mcp-pro-agent browser <install|status|uninstall> [--browser chrome|edge|chromium|firefox|all] [--extension-id <id>] [--check]",
+        "Usage: ssh-mcp-pro-agent browser <install|status|enable|disable|uninstall> [--browser chrome|edge|chromium|firefox|all] [--extension-id <id>] [--check]",
       );
   }
 }
