@@ -2,6 +2,7 @@ import { resolve, join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import {
   inspectExternalWindowsAgents,
+  assertNoWindowsPrecutoverAgents,
   assertNoExternalWindowsAgents,
 } from "../../src/remote/agent-windows-process-scan.js";
 
@@ -13,6 +14,7 @@ vi.mock("node:child_process", async (original) => ({
 vi.mock("../../src/remote/agent-windows-containment.js", () => ({
   createWindowsContainment: () => ({ leaseIdentity: native.identity }),
 }));
+const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
 const root = resolve("fixture", "windows");
 const identity = {
   kind: "windows-job",
@@ -27,11 +29,15 @@ const row = (pid: number, name: string, commandLine: string | null, owner: strin
 });
 beforeEach(() => {
   vi.resetAllMocks();
+  Object.defineProperty(process, "platform", { configurable: true, value: "win32" });
   vi.stubEnv("SystemRoot", root);
   native.identity.mockReturnValue(identity);
   native.exec.mockReturnValue("[]");
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  Object.defineProperty(process, "platform", platform);
+  vi.unstubAllEnvs();
+});
 test("native process evidence bounds the actual query and only returns known or ambiguous relevant candidates", () => {
   native.exec.mockReturnValue(
     JSON.stringify([
@@ -96,4 +102,26 @@ test("native scan fails closed on malformed, oversized, inaccessible or changed 
   expect(() => inspectExternalWindowsAgents()).toThrow(/directory unavailable/i);
   vi.stubEnv("SystemRoot", undefined);
   expect(() => inspectExternalWindowsAgents()).toThrow(/directory unavailable/i);
+});
+
+test("standalone precutover scan keeps conservative classification and has no host exception", () => {
+  assertNoWindowsPrecutoverAgents();
+  expect(native.identity).not.toHaveBeenCalled();
+  expect(JSON.parse(native.exec.mock.lastCall![2].env.SSH_MCP_RECOVERY_SCAN)).toMatchObject({
+    sid: null,
+    pid: process.pid,
+    hostPid: 0,
+  });
+  for (const owner of ["same", "unknown"]) {
+    native.exec.mockReturnValueOnce(
+      JSON.stringify([row(128, "node.exe", "node agent.mjs", owner)]),
+    );
+    expect(() => assertNoWindowsPrecutoverAgents()).toThrow(/PID 128/);
+  }
+  native.exec.mockReturnValueOnce(
+    JSON.stringify([row(128, "node.exe", "node agent.mjs", "other")]),
+  );
+  expect(() => assertNoWindowsPrecutoverAgents()).not.toThrow();
+  Object.defineProperty(process, "platform", { configurable: true, value: "linux" });
+  expect(() => assertNoWindowsPrecutoverAgents()).toThrow(/directory unavailable/);
 });
