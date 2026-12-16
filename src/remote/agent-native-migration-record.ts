@@ -102,7 +102,7 @@ function paths(configPath: string) {
   return { config, directory, file: join(directory, "recovery.db") };
 }
 
-function checkDatabase(directory: string, file: string): void {
+function checkDatabase(directory: string, file: string, requireSettled = false): void {
   assertPrivateSupervisorPaths([
     { path: directory, kind: "directory" },
     { path: file, kind: "file" },
@@ -115,6 +115,7 @@ function checkDatabase(directory: string, file: string): void {
       if (error instanceof Error && "code" in error && error.code === "ENOENT") continue;
       throw error;
     }
+    if (requireSettled) throw new Error("Unsettled migration database requires inspection");
     assertPrivateSupervisorPaths([{ path, kind: "file" }]);
   }
 }
@@ -160,6 +161,28 @@ function recordHandle(db: DatabaseSync, config: string) {
   };
 }
 
+function assertPrecutoverRecord(
+  current: MigrationState,
+  expected: MigrationState,
+  proposed: MigrationInput,
+) {
+  const expectedInput = inputSchema.parse({
+    deviceId: current.deviceId,
+    baseline: current.baseline,
+    legacy: current.legacy,
+  });
+  if (
+    current.phase !== "recovery_required" ||
+    current.recoveryFrom !== "legacy_stopping" ||
+    current.legacy.platform !== "windows-task" ||
+    !current.legacy.enabled ||
+    !current.legacy.reconstructedFallback ||
+    !isDeepStrictEqual(current, expected) ||
+    !isDeepStrictEqual(expectedInput, proposed)
+  )
+    throw new Error("Windows pre-cutover recovery record no longer matches");
+}
+
 /** The only supported retry is a one-time, owner-directed Windows retry
  * before any native cutover. The adapter must first reprove the stopped task,
  * exact original definition, enrolled identity, fallback and staged artifact.
@@ -172,16 +195,8 @@ export function resumeWindowsPrecutoverRecord(
   const proposed = inputSchema.parse(input);
   validateDefinition(proposed.legacy);
   const { config, directory, file } = paths(configPath);
-  checkDatabase(directory, file);
-  // Refuse unsettled sidecars instead of allowing SQLite to recover them.
-  for (const suffix of ["-journal", "-wal", "-shm"]) {
-    try {
-      lstatSync(file + suffix);
-      throw new Error("Unsettled migration database requires inspection");
-    } catch (error) {
-      if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
-    }
-  }
+  // Reject unsettled sidecars instead of allowing SQLite to recover them.
+  checkDatabase(directory, file, true);
   const db = new DatabaseSync(file);
   try {
     if (db.prepare("PRAGMA journal_mode").get()?.journal_mode !== "delete")
@@ -189,21 +204,7 @@ export function resumeWindowsPrecutoverRecord(
     db.exec("PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000; BEGIN IMMEDIATE");
     try {
       const current = readState(db, config);
-      const expectedInput = inputSchema.parse({
-        deviceId: current.deviceId,
-        baseline: current.baseline,
-        legacy: current.legacy,
-      });
-      if (
-        current.phase !== "recovery_required" ||
-        current.recoveryFrom !== "legacy_stopping" ||
-        current.legacy.platform !== "windows-task" ||
-        !current.legacy.enabled ||
-        !current.legacy.reconstructedFallback ||
-        !isDeepStrictEqual(current, expected) ||
-        !isDeepStrictEqual(expectedInput, proposed)
-      )
-        throw new Error("Windows pre-cutover recovery record no longer matches");
+      assertPrecutoverRecord(current, expected, proposed);
       // A singleton history table deliberately rejects a second retry even
       // if the phase and definition happen to return to the same values.
       db.exec(
