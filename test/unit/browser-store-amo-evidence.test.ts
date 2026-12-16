@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
 import { describe, expect, test } from "vitest";
 import {
+  isLowerHex,
   ensureAmoListingMetadata,
   ensureAmoVersionSource,
   prepareAmoReleaseEvidence,
@@ -75,6 +76,20 @@ function version(overrides = {}) {
 }
 
 describe("release-bound AMO evidence", () => {
+  test("validates only exact lowercase hexadecimal strings", () => {
+    expect(isLowerHex("ab".repeat(32), 64)).toBe(true);
+    for (const value of [
+      null,
+      42,
+      "A".repeat(64),
+      "a".repeat(65),
+      "g".repeat(64),
+      "a".repeat(63) + "\n",
+      "a".repeat(100000),
+    ]) {
+      expect(isLowerHex(value, 64)).toBe(false);
+    }
+  });
   test("requires the exact release commit and a bounded source archive", () => {
     expect(evidence.metadata.approval_notes).toContain(env.EXPECTED_SOURCE_SHA);
     expect(evidence.metadata.approval_notes).toContain(hash(archive));

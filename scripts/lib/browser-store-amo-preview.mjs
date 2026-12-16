@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { AMO_API, StoreOperationError, amoJwt, requireOk, storePackage } from "./browser-store.mjs";
 
-import { stableVersionParts } from "./browser-store-amo-release.mjs";
+import { isLowerHex, stableVersionParts } from "./browser-store-amo-release.mjs";
 
 function hash(data) {
   return createHash("sha256").update(data).digest("hex");
@@ -30,7 +30,7 @@ function loadPreview() {
 
 export function verifyAmoPreview(fingerprint, io) {
   const { metadata, png } = (io.readPreview ?? loadPreview)(fingerprint);
-  if (metadata.package_fingerprint !== fingerprint || !/^[a-f0-9]{64}$/u.test(fingerprint))
+  if (metadata.package_fingerprint !== fingerprint || !isLowerHex(fingerprint, 64))
     throw new StoreOperationError(
       "Firefox preview does not match this package; recapture the real browser UI",
     );
@@ -43,8 +43,8 @@ export function verifyAmoPreview(fingerprint, io) {
     typeof metadata.caption !== "string" ||
     !metadata.caption.trim() ||
     !stableVersionParts(metadata.captured_version) ||
-    !/^[a-f0-9]{40}$/u.test(metadata.capture_source_sha) ||
-    !/^[a-f0-9]{64}$/u.test(metadata.capture_package_sha256)
+    !isLowerHex(metadata.capture_source_sha, 40) ||
+    !isLowerHex(metadata.capture_package_sha256, 64)
   )
     throw new StoreOperationError("Firefox preview capture evidence is invalid");
   return { metadata, png };

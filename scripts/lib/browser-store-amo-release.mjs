@@ -35,6 +35,14 @@ function readSourceArchive() {
   }
 }
 
+export function isLowerHex(value, length) {
+  if (typeof value !== "string" || value.length !== length) return false;
+  for (const char of value) {
+    if (!"0123456789abcdef".includes(char)) return false;
+  }
+  return true;
+}
+
 export function stableVersionParts(value) {
   if (typeof value !== "string" || value.length > 32) return null;
   const parts = value.split(".");
@@ -55,7 +63,7 @@ export function isNewerStableVersion(candidate, previous) {
 export function prepareAmoReleaseEvidence(metadata, manifest, archive, env, io) {
   const sourceSha = env.EXPECTED_SOURCE_SHA;
   const version = manifest.version;
-  if (!/^[a-f0-9]{40}$/u.test(sourceSha ?? "") || !stableVersionParts(version))
+  if (!isLowerHex(sourceSha, 40) || !stableVersionParts(version))
     throw new StoreOperationError(
       "Firefox submit requires an exact verified release source SHA and version",
     );
