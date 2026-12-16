@@ -1,0 +1,87 @@
+import type { RemoteConfig } from "./types.js";
+import { publicUrl } from "./web-dashboard-public-content.js";
+
+/** Public transport reference, not an alternative to the authenticated MCP tool inventory. */
+export function publicOpenApi(config: Pick<RemoteConfig, "publicBaseUrl">): object {
+  const jsonResponse = {
+    description: "JSON response",
+    content: { "application/json": { schema: { type: "object", additionalProperties: true } } },
+  };
+  return {
+    openapi: "3.1.0",
+    info: {
+      title: "SSH MCP Pro public integration API",
+      version: "1.0.0",
+      description:
+        "Reference for discovery and the hosted MCP transport. Tool schemas are discovered through authenticated MCP tools/list; the private dashboard is not an API for AI integrations.",
+    },
+    servers: [{ url: publicUrl(config, "/") }],
+    paths: {
+      "/.well-known/oauth-protected-resource": {
+        get: {
+          operationId: "getProtectedResourceMetadata",
+          summary: "Discover OAuth protected-resource metadata",
+          security: [],
+          responses: { "200": jsonResponse },
+        },
+      },
+      "/.well-known/oauth-authorization-server": {
+        get: {
+          operationId: "getAuthorizationServerMetadata",
+          summary: "Discover the OAuth authorization server",
+          security: [],
+          responses: { "200": jsonResponse },
+        },
+      },
+      "/oauth/jwks.json": {
+        get: {
+          operationId: "getPublicSigningKeys",
+          summary: "Discover the public JWT verification keys",
+          security: [],
+          responses: { "200": jsonResponse },
+        },
+      },
+      "/mcp": {
+        post: {
+          operationId: "sendMcpMessage",
+          summary: "Send an authenticated MCP JSON-RPC request",
+          description:
+            "Use an MCP client implementing the supported protocol and its negotiated headers. Tool discovery and execution are scope and device-policy controlled.",
+          security: [{ bearerAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["jsonrpc", "method"],
+                  properties: {
+                    jsonrpc: { const: "2.0" },
+                    method: { type: "string" },
+                    id: { type: ["string", "number", "null"] },
+                    params: { type: "object", additionalProperties: true },
+                  },
+                  additionalProperties: true,
+                },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "MCP result or JSON-RPC error",
+              content: {
+                "application/json": { schema: { type: "object", additionalProperties: true } },
+                "text/event-stream": { schema: { type: "string" } },
+              },
+            },
+            "202": { description: "Notification accepted without a result" },
+            "400": { description: "Invalid request" },
+            "401": { description: "Authentication required or invalid" },
+            "403": { description: "Access denied" },
+          },
+        },
+      },
+    },
+    components: { securitySchemes: { bearerAuth: { type: "http", scheme: "bearer" } } },
+  };
+}

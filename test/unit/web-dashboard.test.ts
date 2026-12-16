@@ -15,16 +15,16 @@ import {
 } from "../helpers/web-dashboard-fixture.js";
 
 describe("Web Dashboard and Multi-provider OAuth", () => {
-  test("serves HTML dashboard on root and /dashboard", async () => {
+  test("serves the private HTML dashboard", async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "dashboard-test-"));
     const cp = new RemoteControlPlane(testConfig(dir));
     await cp.initialize();
     try {
       const res = captureResponse();
       const handled = await cp.handleHttp(
-        request("GET", "/"),
+        request("GET", "/dashboard"),
         res as unknown as ServerResponse,
-        "/",
+        "/dashboard",
       );
       expect(handled).toBe(true);
       expect(res.statusCode).toBe(200);
