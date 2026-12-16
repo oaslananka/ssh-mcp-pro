@@ -10,6 +10,9 @@ const active = {
   status: "active",
   deviceIds: ["agt_fixture"],
   redirectHosts: ["example.test"],
+  renewableGrants: 1,
+  pendingAuthorizations: 0,
+  lastTokenAt: "2026-12-16T00:00:00.000Z",
 };
 const revoked = {
   id: "con_revoked",
@@ -34,7 +37,12 @@ function fixture() {
   };
   const fetch = vi.fn<typeof globalThis.fetch>();
   const context = createContext({
-    document: { getElementById: (id: keyof typeof elements) => elements[id] },
+    document: {
+      getElementById: (id: keyof typeof elements) => elements[id],
+      querySelector: () => ({ checked: true }),
+      querySelectorAll: () => [],
+    },
+    window: { confirm: vi.fn().mockReturnValue(true) },
     console: { error: vi.fn() },
     currentUser: { provider: "github" },
     aiClientsList: [],
@@ -107,12 +115,90 @@ describe("AI connection removal in the dashboard", () => {
       { ...active, id: "con_unknown", clientName: "Claude", renewableGrants: 0 },
     ];
     const page = f.run<string>("renderAiConnectionCards()");
-    expect(page.match(/class="card ai-provider-group"/g)).toHaveLength(2);
-    expect(page).toContain("2 connections · 1 renewable");
-    expect(page).toContain("Manage device access for all 2 connections");
-    expect(page).toContain('data-group-device="claude" value="agt_fixture">');
-    expect(page).toContain("No renewable grant");
+    expect(page.match(/class="card ai-provider-group"/g)).toHaveLength(1);
+    expect(page).toContain("1 connection · 1 renewable");
+    expect(page).not.toContain("Manage device access for all 2 connections");
+    expect(page).toContain("Connections needing attention (2)");
+    expect(page).toContain("Reconnect needed");
     expect(page).toContain("Last tool activity: Not recorded");
+    expect(page).not.toContain('data-group-device="claude"');
+  });
+
+  test("separates abandoned, pending and expired OAuth from renewable connections", () => {
+    const f = fixture();
+    f.context.aiConnectionsList = [
+      {
+        ...active,
+        id: "con_redeemed",
+        providerGroup: "chatgpt",
+        renewableGrants: 1,
+      },
+      {
+        ...active,
+        id: "con_pending",
+        providerGroup: "chatgpt",
+        renewableGrants: 0,
+        pendingAuthorizations: 1,
+        lastTokenAt: undefined,
+        clientName: "Pending <ChatGPT>",
+      },
+      {
+        ...active,
+        id: "con_abandoned",
+        providerGroup: "chatgpt",
+        renewableGrants: 0,
+        pendingAuthorizations: 0,
+        lastTokenAt: undefined,
+        clientName: "Abandoned",
+      },
+      {
+        ...active,
+        id: "con_expired",
+        providerGroup: "chatgpt",
+        renewableGrants: 0,
+        pendingAuthorizations: 0,
+        clientName: "Expired token",
+      },
+    ];
+    const page = f.run<string>("renderAiConnectionCards()");
+    expect(page.match(/class="card ai-provider-group"/g)).toHaveLength(1);
+    expect(page).toContain("1 connection · 1 renewable");
+    expect(page).toContain("Connections needing attention (3)");
+    expect(page).toContain("Authorization not yet completed");
+    expect(page).toContain("Setup never completed");
+    expect(page).toContain("Reconnect needed");
+    expect(page).toContain("Pending &lt;ChatGPT&gt;");
+    expect(page).toContain("Short-lived access tokens may remain valid");
+    expect(page).not.toContain("Manage device access for all 4 connections");
+    // Each unresolved entry has only an explicit disconnect action, not an automatic revoke.
+    expect(page.match(/Disconnect this entry/g)).toHaveLength(3);
+    expect(f.fetch).not.toHaveBeenCalled();
+  });
+
+  test("provider-wide device change never includes pending or non-renewable grants", async () => {
+    const f = fixture();
+    const connections = [
+      { ...active, id: "con_renew_1", providerGroup: "claude", renewableGrants: 1 },
+      { ...active, id: "con_renew_2", providerGroup: "claude", renewableGrants: 1 },
+      {
+        ...active,
+        id: "con_pending",
+        providerGroup: "claude",
+        renewableGrants: 0,
+        pendingAuthorizations: 1,
+        lastTokenAt: undefined,
+      },
+    ];
+    f.context.aiConnectionsList = connections;
+    f.fetch.mockResolvedValueOnce(Response.json({ updated: true, connectionCount: 2 }));
+    f.fetch.mockResolvedValueOnce(inventory(connections));
+    await f.run<Promise<void>>("saveProviderDevices('claude')");
+    const call = f.fetch.mock.calls[0];
+    expect(call?.[0]).toBe("/api/dashboard/ai-provider-devices");
+    const body = JSON.parse(String(call?.[1]?.body));
+    expect(body.connectionIds).toEqual(["con_renew_1", "con_renew_2"]);
+    expect(body.allDevices).toBe(true);
+    expect(f.context.aiClientNotice).toContain("2 connections");
   });
 
   test("does not equate same-name clients with the same registration", () => {
