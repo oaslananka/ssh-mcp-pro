@@ -31,12 +31,48 @@ function shareStateLabel(state) {
   return "Sharing (Read only)";
 }
 
+function connectionPillLabel(state) {
+  if (state.agentConnected) return "Agent connected";
+  switch (state.connectionStatus) {
+    case "connecting":
+      return "Connecting…";
+    case "host_missing":
+      return "Host missing";
+    case "host_forbidden":
+      return "Not authorized";
+    case "host_version_mismatch":
+      return "Update needed";
+    case "host_acl_unsafe":
+      return "Permission check";
+    case "agent_not_enrolled":
+      return "Setup needed";
+    case "bridge_disabled":
+      return "Bridge off";
+    case "browser_policy_disabled":
+      return "Policy off";
+    default:
+      return "Agent offline";
+  }
+}
+
 function connectionHint(reason) {
   switch (reason) {
     case "host_missing":
       return "Local browser host is not installed. Install the SSH MCP Pro agent and register this browser using the setup guide.";
     case "host_forbidden":
       return "This extension is not authorized by the local host. Check browser registration in the setup guide.";
+    case "host_version_mismatch":
+      return "The registered browser host version does not match the installed agent. Re-run ssh-mcp-pro-agent browser install.";
+    case "host_acl_unsafe":
+      return "Local host or agent directory permissions are too broad. Tighten owner-only permissions and re-run browser install.";
+    case "agent_not_enrolled":
+      return "This computer is not enrolled with SSH MCP Pro yet. Enroll the device agent using the setup guide.";
+    case "bridge_disabled":
+      return "The local browser bridge is disabled on this device. Run ssh-mcp-pro-agent browser enable and restart the agent.";
+    case "browser_policy_disabled":
+      return "Browser access is off in this device's dashboard policy. Enable Browser access under Manage device.";
+    case "agent_offline":
+      return "The local host is installed, but the SSH MCP Pro agent is not running. Start the device agent and retry.";
     case "agent_unavailable":
       return "The local host is installed, but the agent is unavailable. Check that the agent is running and browser access is enabled.";
     case "connecting":
@@ -50,11 +86,7 @@ function render(state) {
   stateRevision += 1;
   currentState = state;
   if (feedback.textContent === "Background worker unavailable") showFeedback("");
-  agentPill.textContent = state.agentConnected
-    ? "Agent connected"
-    : state.connectionStatus === "connecting"
-      ? "Connecting…"
-      : "Agent offline";
+  agentPill.textContent = connectionPillLabel(state);
   agentPill.className = state.agentConnected ? "pill pill-ok" : "pill pill-muted";
 
   if (state.active && state.session) {

@@ -17,11 +17,21 @@ const api = globalThis.browser ?? globalThis.chrome;
 const NATIVE_HOST_NAME = "io.github.oaslananka.ssh_mcp_pro";
 const PROTOCOL = "ssh-mcp-pro.browser.v1";
 
+const DIAGNOSTIC_REASONS = new Set([
+  "agent_not_enrolled",
+  "agent_offline",
+  "bridge_disabled",
+  "browser_policy_disabled",
+  "host_version_mismatch",
+  "host_acl_unsafe",
+  "agent_unavailable",
+]);
 const controller = new ExtensionSessionController();
 const activity = createActivityLog();
 let nativePort = null;
 let agentConnected = false;
 let connectionStatus = "connecting";
+let portDiagnostic = null;
 let reconnectTimer = null;
 let reportedPaused = null;
 
@@ -101,6 +111,7 @@ function nativeFailure(message) {
 function connectNative() {
   if (nativePort || reconnectTimer) return;
   if (connectionStatus === "disconnected") connectionStatus = "connecting";
+  portDiagnostic = null;
   try {
     nativePort = api.runtime.connectNative(NATIVE_HOST_NAME);
   } catch (error) {
@@ -119,7 +130,8 @@ function connectNative() {
     // Export only the fixed diagnostic category, never the native error text.
     const error = api.runtime.lastError?.message ?? port.error?.message;
     if (nativePort !== port) return;
-    connectionStatus = nativeFailure(error);
+    connectionStatus = portDiagnostic ?? nativeFailure(error);
+    portDiagnostic = null;
     nativePort = null;
     agentConnected = false;
     reportedPaused = null;
@@ -405,7 +417,22 @@ async function handleBridgeRequest(message) {
 
 async function handleNativeMessage(message) {
   if (!message || typeof message !== "object") return;
+  if (message.type === "bridge.diagnostic") {
+    const reason =
+      typeof message.reason === "string" && DIAGNOSTIC_REASONS.has(message.reason)
+        ? message.reason
+        : "agent_unavailable";
+    portDiagnostic = reason;
+    agentConnected = false;
+    connectionStatus = reason;
+    controller.stop("Agent bridge unavailable");
+    activity.clear();
+    reportedPaused = null;
+    syncSharingState();
+    return;
+  }
   if (message.type === "bridge.ready") {
+    portDiagnostic = null;
     agentConnected = message.available === true;
     connectionStatus = agentConnected ? "connected" : "agent_unavailable";
     if (!agentConnected) {

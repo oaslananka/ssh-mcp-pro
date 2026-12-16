@@ -1,14 +1,17 @@
 import { createConnection, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join } from "node:path";
+import { diagnoseUnavailableBridge } from "./agent-browser-diagnostics.js";
 import {
   BROWSER_CHROMIUM_DEV_EXTENSION_ID,
   BROWSER_FIREFOX_EXTENSION_ID,
   BROWSER_NATIVE_HOST_NAME,
+  BROWSER_PROTOCOL_VERSION,
 } from "./browser-protocol.js";
 import { decodeNativeMessages, encodeNativeMessage } from "./browser-native-framing.js";
 import { readBrowserBridgeMetadata } from "./agent-browser-local-bridge.js";
 import { installedChromiumExtensionIds } from "./agent-browser-host-identity.js";
+import { installedPackageVersion } from "./package-version.js";
 
 const DEFAULT_CONFIG = join(homedir(), ".sshautomator", "agent.json");
 const MAX_NATIVE_STATUS_MESSAGES = 128;
@@ -184,5 +187,42 @@ export async function runBrowserNativeHost(
     }
   } finally {
     socket.destroy();
+  }
+}
+
+/**
+ * CLI wrapper around `runBrowserNativeHost` that emits a single bounded
+ * `bridge.diagnostic` frame to a verified caller before returning `false` when
+ * the local bridge is unavailable. Unrecognized callers receive zero bytes.
+ */
+export async function runBrowserNativeHostWithDiagnostics(
+  callerArgs: string[],
+  configFile = process.env.SSHAUTOMATOR_AGENT_CONFIG ?? DEFAULT_CONFIG,
+  input: AsyncIterable<Uint8Array> = process.stdin,
+  output: (frame: Buffer) => void | Promise<void> = (frame) =>
+    new Promise<void>((resolve) => {
+      process.stdout.write(frame, () => resolve());
+    }),
+): Promise<boolean> {
+  try {
+    await runBrowserNativeHost(callerArgs, configFile, input, (frame) => {
+      void output(frame);
+    });
+    return true;
+  } catch {
+    if (validatedNativeCaller(callerArgs)) {
+      const reason = diagnoseUnavailableBridge(configFile, {
+        packageVersion: installedPackageVersion(),
+      });
+      await output(
+        encodeNativeMessage({
+          type: "bridge.diagnostic",
+          protocol: BROWSER_PROTOCOL_VERSION,
+          available: false,
+          reason,
+        }),
+      );
+    }
+    return false;
   }
 }

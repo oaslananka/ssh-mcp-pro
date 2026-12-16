@@ -22,6 +22,18 @@ function diagnose(status) {
       return "Native browser host not installed. Follow the setup guide to register this browser.";
     case "host_forbidden":
       return "Browser registration does not authorize this extension.";
+    case "host_version_mismatch":
+      return "Registered browser host version differs from the installed agent. Re-run ssh-mcp-pro-agent browser install.";
+    case "host_acl_unsafe":
+      return "Local browser host or agent directory permissions are too broad. Tighten owner-only permissions and retry.";
+    case "agent_not_enrolled":
+      return "This device is not enrolled yet. Complete device enrollment from the setup guide.";
+    case "bridge_disabled":
+      return "Local browser sharing is disabled on this device. Run ssh-mcp-pro-agent browser enable and restart the agent.";
+    case "browser_policy_disabled":
+      return "Browser access is off in this device's dashboard policy. Enable Browser access under Manage device.";
+    case "agent_offline":
+      return "The native host is installed, but the device agent is not running.";
     case "agent_unavailable":
       return "The native host is installed but the agent is unavailable.";
     case "connecting":
