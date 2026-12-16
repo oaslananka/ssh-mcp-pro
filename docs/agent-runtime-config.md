@@ -265,6 +265,33 @@ with native job containment and the old protocol's readiness acknowledgement
 migration record requires explicit local recovery. This is a one-time
 maintenance transition; subsequent verified stable updates are automatic.
 
+Before recording a migration, Windows checks the current token's effective
+task read, write and execution rights without changing the task. An older
+task registered by an administrator may be readable but not writable by
+the standard user. Use a separately authorized elevated session of the same
+enrolled user if required; the new agent task remains limited and interactive.
+Do not change task permissions or move the enrollment to another user.
+
+If an earlier migration recorded recovery required from legacy stopping,
+and the original task is still enabled, stopped and byte-for-byte unchanged,
+a separately verified CLI containing the recovery command can perform one
+explicit retry:
+
+~~~powershell
+ssh-mcp-pro-agent update migration-status
+ssh-mcp-pro-agent update recover-windows-migration --maintenance 1.20.1
+~~~
+
+Replace the example version with the installed legacy version. The retry
+requires the exact preserved staged artifact, verified reconstructed fallback,
+unchanged enrollment, effective task permissions and exclusive maintenance
+with no known or ambiguous agent process. It atomically retains the original
+failure in the existing migration database before the normal transaction.
+It refuses later-phase failures, mismatches and repeated retries. Do not
+delete the migration database or clear a lease to retry. If the command
+refuses, inspect the reported condition before taking any further action.
+
+
 ### Inspect the current Linux user service
 
 On an existing Linux device with a systemd user service, run:

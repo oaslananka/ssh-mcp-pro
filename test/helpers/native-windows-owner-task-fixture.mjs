@@ -153,6 +153,13 @@ if($req.operation -eq 'crash'){
   assert.deepEqual(created.action, action);
   digest = created.definitionSha256;
   assertOwned();
+  maintenance.assertWriteAccess(created);
+  assert.deepEqual(
+    maintenance.capture(),
+    created,
+    "Read-only write-authority probe changed the task",
+  );
+  console.log("PASS: native Windows task write authority verified without mutation");
   return {
     start() {
       const task = assertOwned();

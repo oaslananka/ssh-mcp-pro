@@ -47,6 +47,56 @@ function Require-Expected {
  if((Digest (Definition)) -cne $req.digest){throw 'Native task definition changed'}
  return $task
 }
+function Assert-TaskWriteAccess {
+ $null=Require-Expected
+ $service=New-Object -ComObject Schedule.Service
+ $service.Connect()
+ $descriptor=$service.GetFolder('\').GetTask($name).GetSecurityDescriptor(7)
+ $raw=[Security.AccessControl.RawSecurityDescriptor]::new($descriptor)
+ $bytes=New-Object byte[] $raw.BinaryLength
+ $raw.GetBinaryForm($bytes,0)
+ Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+public static class SshMcpTaskAccess {
+ [StructLayout(LayoutKind.Sequential)]
+ struct Mapping { public uint Read, Write, Execute, All; }
+ [DllImport("advapi32.dll", SetLastError=true)]
+ [return: MarshalAs(UnmanagedType.Bool)]
+ static extern bool DuplicateToken(IntPtr token, int level, out IntPtr duplicate);
+ [DllImport("advapi32.dll", SetLastError=true)]
+ [return: MarshalAs(UnmanagedType.Bool)]
+ static extern bool AccessCheck(byte[] descriptor, IntPtr token, uint desired,
+   ref Mapping mapping, byte[] privileges, ref uint length, out uint granted,
+   [MarshalAs(UnmanagedType.Bool)] out bool allowed);
+ [DllImport("kernel32.dll", SetLastError=true)]
+ [return: MarshalAs(UnmanagedType.Bool)]
+ static extern bool CloseHandle(IntPtr handle);
+ public static bool CanMaintain(byte[] descriptor) {
+   IntPtr duplicate;
+   using (WindowsIdentity identity = WindowsIdentity.GetCurrent()) {
+     if (!DuplicateToken(identity.Token, 2, out duplicate))
+       throw new Win32Exception(Marshal.GetLastWin32Error());
+   }
+   try {
+     Mapping mapping = new Mapping { Read=0x120089, Write=0x120116, Execute=0x1200a0, All=0x1f01ff };
+     uint desired = mapping.Read | mapping.Write | mapping.Execute;
+     byte[] privileges = new byte[1024];
+     uint length = (uint)privileges.Length, granted;
+     bool allowed;
+     if (!AccessCheck(descriptor, duplicate, desired, ref mapping, privileges, ref length, out granted, out allowed))
+       throw new Win32Exception(Marshal.GetLastWin32Error());
+     return allowed && (granted & desired) == desired;
+   } finally { CloseHandle(duplicate); }
+ }
+}
+'@
+ if(-not [SshMcpTaskAccess]::CanMaintain($bytes)){'denied';return}
+ $null=Require-Expected
+ 'allowed'
+}
 function Assert-Stopped($task){
  if($task.Settings.Enabled -or @(Instances).Count -ne 0 -or $task.State -ne 'Disabled'){throw 'Task is not exclusively stopped and disabled'}
 }
@@ -114,6 +164,7 @@ switch($req.operation){
   $engine=if($instances.Count -eq 1){[int]$instances[0].EnginePID}else{0}
   @{action=@{execute=[string]$task.Actions[0].Execute;arguments=[string]$task.Actions[0].Arguments};state=$task.State.ToString();enabled=[bool]$task.Settings.Enabled;enginePid=$engine;definition=[Convert]::ToBase64String((Definition))}|ConvertTo-Json -Compress
  }
+ 'check-write' {Assert-TaskWriteAccess}
  'stop' {Stop-Exact}
  'replace' {
   $task=Require-Expected
@@ -185,6 +236,20 @@ export function createWindowsTaskMaintenance(name = "ssh-mcp-pro-agent") {
   }
   return {
     capture,
+    assertWriteAccess(snapshot: WindowsTaskSnapshot) {
+      let result: string;
+      try {
+        result = operation("check-write", snapshot.definitionSha256);
+      } catch {
+        throw new Error(
+          "Native task write authority could not be established; inspect the task permissions before maintenance",
+        );
+      }
+      if (result !== "allowed")
+        throw new Error(
+          "Current Windows token lacks task maintenance rights; use an authorized local administrator session",
+        );
+    },
     stop: (snapshot: WindowsTaskSnapshot, legacy?: WindowsLegacyIdentity) => {
       operation("stop", snapshot.definitionSha256, legacy, undefined, snapshot.enginePid);
     },

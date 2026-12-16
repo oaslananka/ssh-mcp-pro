@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { closeSync, lstatSync, mkdirSync, openSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { compareAgentVersion } from "./package-version.js";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
@@ -101,7 +102,7 @@ function paths(configPath: string) {
   return { config, directory, file: join(directory, "recovery.db") };
 }
 
-function checkDatabase(directory: string, file: string): void {
+function checkDatabase(directory: string, file: string, requireSettled = false): void {
   assertPrivateSupervisorPaths([
     { path: directory, kind: "directory" },
     { path: file, kind: "file" },
@@ -114,6 +115,7 @@ function checkDatabase(directory: string, file: string): void {
       if (error instanceof Error && "code" in error && error.code === "ENOENT") continue;
       throw error;
     }
+    if (requireSettled) throw new Error("Unsettled migration database requires inspection");
     assertPrivateSupervisorPaths([{ path, kind: "file" }]);
   }
 }
@@ -129,6 +131,105 @@ function readState(db: DatabaseSync, config: string): MigrationState {
   if (readSupervisorEnrollment(config, state.deviceId).fingerprint !== state.enrollmentFingerprint)
     throw new Error("Native migration enrollment identity changed");
   return state;
+}
+
+function recordHandle(db: DatabaseSync, config: string) {
+  return {
+    advance(phase: MigrationPhase) {
+      const next = phaseSchema.parse(phase);
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const current = readState(db, config);
+        if (!transitions[current.phase].includes(next))
+          throw new Error("Invalid native migration phase transition");
+        db.prepare("UPDATE native_migration SET state = ? WHERE id = 1").run(
+          JSON.stringify({
+            ...current,
+            phase: next,
+            recoveryFrom: next === "recovery_required" ? current.phase : null,
+          }),
+        );
+        db.exec("COMMIT");
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    },
+    close() {
+      db.close();
+    },
+  };
+}
+
+function assertPrecutoverRecord(
+  current: MigrationState,
+  expected: MigrationState,
+  proposed: MigrationInput,
+) {
+  const expectedInput = inputSchema.parse({
+    deviceId: current.deviceId,
+    baseline: current.baseline,
+    legacy: current.legacy,
+  });
+  if (
+    current.phase !== "recovery_required" ||
+    current.recoveryFrom !== "legacy_stopping" ||
+    current.legacy.platform !== "windows-task" ||
+    !current.legacy.enabled ||
+    !current.legacy.reconstructedFallback ||
+    !isDeepStrictEqual(current, expected) ||
+    !isDeepStrictEqual(expectedInput, proposed)
+  )
+    throw new Error("Windows pre-cutover recovery record no longer matches");
+}
+
+/** The only supported retry is a one-time, owner-directed Windows retry
+ * before any native cutover. The adapter must first reprove the stopped task,
+ * exact original definition, enrolled identity, fallback and staged artifact.
+ * Archive the complete previous state atomically; never delete the journal. */
+export function resumeWindowsPrecutoverRecord(
+  configPath: string,
+  expected: MigrationState,
+  input: MigrationInput,
+) {
+  const proposed = inputSchema.parse(input);
+  validateDefinition(proposed.legacy);
+  const { config, directory, file } = paths(configPath);
+  // Reject unsettled sidecars instead of allowing SQLite to recover them.
+  checkDatabase(directory, file, true);
+  const db = new DatabaseSync(file);
+  try {
+    if (db.prepare("PRAGMA journal_mode").get()?.journal_mode !== "delete")
+      throw new Error("Unsupported migration database journal mode");
+    db.exec("PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000; BEGIN IMMEDIATE");
+    try {
+      const current = readState(db, config);
+      assertPrecutoverRecord(current, expected, proposed);
+      // A singleton history table deliberately rejects a second retry even
+      // if the phase and definition happen to return to the same values.
+      db.exec(
+        "CREATE TABLE windows_precutover_retry (id INTEGER PRIMARY KEY CHECK (id = 1), previous_state TEXT NOT NULL)",
+      );
+      db.prepare("INSERT INTO windows_precutover_retry (id, previous_state) VALUES (1, ?)").run(
+        JSON.stringify(current),
+      );
+      db.prepare("UPDATE native_migration SET state = ? WHERE id = 1").run(
+        JSON.stringify({
+          ...current,
+          phase: "preserved",
+          recoveryFrom: null,
+        }),
+      );
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+    return recordHandle(db, config);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 }
 
 /** The exclusive directory is retained even after a failed write or terminal
@@ -165,31 +266,7 @@ export function createNativeMigrationRecord(configPath: string, input: Migration
     db.prepare("INSERT INTO native_migration (id, state) VALUES (1, ?)").run(
       JSON.stringify(initial),
     );
-    return {
-      advance(phase: MigrationPhase) {
-        const next = phaseSchema.parse(phase);
-        db.exec("BEGIN IMMEDIATE");
-        try {
-          const current = readState(db, config);
-          if (!transitions[current.phase].includes(next))
-            throw new Error("Invalid native migration phase transition");
-          db.prepare("UPDATE native_migration SET state = ? WHERE id = 1").run(
-            JSON.stringify({
-              ...current,
-              phase: next,
-              recoveryFrom: next === "recovery_required" ? current.phase : null,
-            }),
-          );
-          db.exec("COMMIT");
-        } catch (error) {
-          db.exec("ROLLBACK");
-          throw error;
-        }
-      },
-      close() {
-        db.close();
-      },
-    };
+    return recordHandle(db, config);
   } catch (error) {
     db.close();
     throw error;

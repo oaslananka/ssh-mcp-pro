@@ -4,6 +4,7 @@ import { readAgentUpdateStatus } from "./agent-update-status.js";
 import {
   inspectWindowsLegacyMigration,
   migrateWindowsLegacyTask,
+  recoverWindowsPrecutoverMigration,
 } from "./agent-windows-migration-native.js";
 import {
   createWindowsReconstructionTools,
@@ -357,6 +358,17 @@ export async function runAgentUpdateCommand(
   configPath: string,
 ) {
   switch (argv[1]) {
+    case "recover-windows-migration":
+      if (
+        argv.length !== 4 ||
+        argv[2] !== "--maintenance" ||
+        !argv[3] ||
+        compareAgentVersion(argv[3], argv[3]) !== "same_as_server"
+      )
+        throw new Error(
+          "Usage: ssh-mcp-pro-agent update recover-windows-migration --maintenance INSTALLED_VERSION",
+        );
+      return recoverWindowsPrecutoverMigration(configPath, argv[3]);
     case "recover-windows":
       if (argv.length !== 4 || argv[2] !== "--maintenance" || !argv[3])
         throw new Error("Usage: ssh-mcp-pro-agent update recover-windows --maintenance LEASE_ID");
