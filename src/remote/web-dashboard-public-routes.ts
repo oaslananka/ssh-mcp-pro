@@ -156,9 +156,21 @@ function agentGuidance(config: RemoteConfig): string {
     "",
     "SSH MCP Pro connects compatible MCP clients to explicitly authorized devices through a policy-controlled gateway. Public documentation is not a grant.",
     "",
-    "## Quick start",
+    "## Installation",
     "",
-    "Read the public overview and browser setup guide. Use a compatible MCP client, discover OAuth metadata and obtain explicit authorization for the intended device. Discover tools using authenticated tools/list.",
+    "Sign in to the [workspace](" +
+      publicUrl(config, "/dashboard") +
+      ") and enroll a computer you own or manage with permission. Follow its platform-specific device agent installation instructions. The browser extension and native host are optional and only needed for explicit tab sharing.",
+    "",
+    "## Configuration",
+    "",
+    "Configure a compatible MCP client with the hosted endpoint " +
+      publicUrl(config, "/mcp") +
+      ". Discover the OAuth protected-resource metadata and complete the client's authorization flow. Grant access only to the intended devices and capabilities; the public server URL alone grants no access.",
+    "",
+    "## Usage",
+    "",
+    "After authorization, discover the permitted tools with an authenticated MCP tools/list request. Start with read-only inspection, confirm the target device and effective policy, and verify results before attempting changes. For local stdio use, the documented command is npx -y ssh-mcp-pro.",
     "",
     "## API and tools",
     "",
