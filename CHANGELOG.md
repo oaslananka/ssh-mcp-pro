@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.27.1](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.27.0...ssh-mcp-pro-v1.27.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **agent:** recover unchanged Windows pre-cutover migration ([#519](https://github.com/oaslananka/ssh-mcp-pro/issues/519)) ([a6c404f](https://github.com/oaslananka/ssh-mcp-pro/commit/a6c404f9df52d04b1f67e970ff7813903f96a2ba))
+* **browser:** synchronize Firefox listing and release evidence ([#516](https://github.com/oaslananka/ssh-mcp-pro/issues/516)) ([5e84899](https://github.com/oaslananka/ssh-mcp-pro/commit/5e84899b6b2a00ae37e826bc6a720a31fc930942))
+
 ## [1.27.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.26.0...ssh-mcp-pro-v1.27.0) (2026-12-16)
 
 
