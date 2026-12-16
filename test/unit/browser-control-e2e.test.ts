@@ -490,7 +490,13 @@ describe("production extension deterministic packaging", () => {
         });
         expect(manifest.side_panel).toBeUndefined();
       }
-      for (const name of ["monitor.html", "monitor.js", "monitor.css", "activity.js"]) {
+      for (const name of [
+        "monitor.html",
+        "monitor.js",
+        "monitor.css",
+        "monitor-command.js",
+        "activity.js",
+      ]) {
         expect(readFileSync(join(targetDir, name), "utf8").length).toBeGreaterThan(0);
       }
       expect(manifest.icons).toEqual({

@@ -1,3 +1,4 @@
+import { handleMonitorCommand } from "./monitor-command.js";
 import { createActivityLog } from "./activity.js";
 import {
   ExtensionSessionController,
@@ -506,46 +507,18 @@ api.tabs.onRemoved.addListener((tabId) => {
   }
 });
 
-function monitorStatus() {
-  const state = controller.getState();
-  if (!state.active) activity.clear();
-  return {
-    ok: true,
-    agentConnected,
-    connectionStatus,
-    active: state.active,
-    paused: state.paused,
-    session: state.session ? { origin: state.session.origin, mode: state.session.mode } : null,
-    approvalPending: Boolean(state.pendingApproval),
-    activity: activity.list(),
-  };
-}
-
-function handleMonitorCommand(message) {
-  switch (message?.type) {
-    case "monitor.status":
-      break;
-    case "monitor.pause":
-      controller.pause();
-      syncSharingState();
-      break;
-    case "monitor.stop":
-      applySessionToggle("session.stop");
-      syncSharingState();
-      break;
-    case "monitor.clear":
-      activity.clear();
-      break;
-    default:
-      return { ok: false, error: "Use the toolbar popup to start, resume or approve sharing" };
-  }
-  return monitorStatus();
-}
-
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== api.runtime.id) return false;
   if (sender.url === api.runtime.getURL("monitor.html")) {
-    sendResponse(handleMonitorCommand(message));
+    sendResponse(
+      handleMonitorCommand(message, {
+        controller,
+        activity,
+        connection: { agentConnected, connectionStatus },
+        syncSharingState,
+        applySessionToggle,
+      }),
+    );
     return false;
   }
   if (sender.url !== api.runtime.getURL("popup.html")) return false;

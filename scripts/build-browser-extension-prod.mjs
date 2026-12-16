@@ -25,6 +25,7 @@ const PROD_FILES = [
   "background.js",
   "monitor.html",
   "monitor.js",
+  "monitor-command.js",
   "monitor.css",
   "activity.js",
   "page-bridge.js",
