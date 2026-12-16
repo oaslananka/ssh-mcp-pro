@@ -38,7 +38,7 @@ For a new Windows, Linux or macOS device with a browser, choose its OS on
 **Add Device**, copy the recommended setup command, and run it on that
 device. Open the printed approval URL in a browser on the same device,
 choose the initial profile, approve, and wait for the device to appear
-Online. The advanced Node CLI requires Node 22.22.2 or newer and runs in
+Online. The advanced Node CLI requires Node 22.24.0 or newer and runs in
 the foreground. For an already enrolled device, use **Recover connection**
 on the Devices page instead; the browser installer refuses to replace an
 existing identity.
@@ -77,8 +77,14 @@ that one-time token.
 ### Option C: From an authenticated MCP client
 
 If your authenticated connector has the `agents:admin` scope, call
-`create_enrollment_token` with an alias and requested profile. Use the
-returned token with the installer in Step 2 or the returned npm commands.
+`create_enrollment_token` with an alias. The response contains a
+`dashboard_url` and `requires_confirmation: true`. Follow that link, sign in
+to your own dashboard, verify the alias, and choose permissions there.
+The link cannot set the access profile or enroll a device. Older clients
+can still send labels and a requested profile, but those fields have no
+effect on this handoff. Clients that previously consumed a token from the
+tool result must direct the user to the dashboard instead. The authenticated
+HTTP API in Option B still returns a token. Keep it out of chat.
 
 ## Step 2 — Run the bootstrap on the new device
 

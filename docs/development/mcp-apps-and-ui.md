@@ -52,17 +52,18 @@ when the host sends them, and respect `prefers-reduced-motion`.
   own. Screenshots arrive as data in the tool result.
 - All data goes through server tools with the same OAuth scopes, device grants
   and agent policy as direct tool calls.
-- For a public ChatGPT submission, set `_meta.ui.domain` to the dedicated
-  widget origin assigned to the app.
+- The resources use the origin of the configured public base URL for
+  `_meta.ui.domain`. Verify the HTTPS origin against the existing OpenAI
+  listing before rollout.
 
 ## Tool metadata
 
-Every tool carries `title`, explicit `readOnlyHint`, `destructiveHint`,
-`idempotentHint` and `openWorldHint` annotations, and the
-`openai/toolInvocation/invoking` and `openai/toolInvocation/invoked` status
-strings. Tool failures that the model can act on (policy, device, platform)
-are returned as `isError: true` results with a stable `error.code`, not as
-JSON-RPC errors.
+Hosted tools include a title and explicit read-only, destructive, idempotence
+and open-world hints. The server advertises the OAuth scopes for each tool
+in `securitySchemes` and its `_meta` mirror. Selected tools also have progress
+labels. Missing OAuth scopes can return `_meta["mcp/www_authenticate"]`
+with an insufficient-scope challenge. Device policy denials and synthetic
+reviewer restrictions never ask the host to widen access.
 
 ## References
 

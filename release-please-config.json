@@ -72,6 +72,11 @@
         {
           "type": "generic",
           "path": "src/mcp.ts"
+        },
+        {
+          "type": "json",
+          "path": "apps/claude/plugin/.claude-plugin/plugin.json",
+          "jsonpath": "$.version"
         }
       ]
     }

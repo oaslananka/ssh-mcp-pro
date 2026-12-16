@@ -4,7 +4,7 @@ Thanks for improving `ssh-mcp-pro`. This project accepts focused pull requests t
 
 ## Development Prerequisites
 
-- Node.js 24.15.0. The supported engine range is `^22.22.2 || ^24.15.0`, but local development and CI currently use Node.js 24.15.0.
+- Node.js 24.24.0 for local development. CI tests Node 24 and 26 with a separate compatibility check for Node 22.24.0.
 - pnpm 11.29.0 through Corepack. The repository has `engine-strict=true`, so mismatched tool versions fail early.
 - Docker for integration and end-to-end tests that start SSH fixtures.
 - Git with repository hooks enabled by `pnpm run prepare`.

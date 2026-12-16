@@ -25,6 +25,7 @@ interface TestElement {
 function browserHarness(
   options: {
     local?: boolean;
+    hash?: string;
     localAvailable?: boolean;
     permission?: "granted" | "prompt" | "denied";
     localReadyStalls?: boolean;
@@ -90,7 +91,7 @@ function browserHarness(
   const clipboard = vi.fn(async (_text: string) => {});
   const context = createContext({
     window: {
-      location: { search: locationSearch, pathname: "/dashboard" },
+      location: { search: locationSearch, pathname: "/dashboard", hash: options.hash },
       history: { replaceState() {} },
       sessionStorage: {
         getItem: (key: string) => stored.get(key) ?? null,
@@ -198,6 +199,15 @@ function browserHarness(
 }
 
 describe("Dashboard same-device browser enrollment", () => {
+  test("an enrollment link suggests only an alias and waits for owner confirmation", async () => {
+    const page = browserHarness({ hash: "#enroll=dev%26test&requested_profile=full-admin" });
+    expect(await page.run("activeTab")).toBe("add-device");
+    expect(page.node("enrollAlias").value).toBe("dev&test");
+    expect(page.node("enrollProfile").value).toBe("read-only");
+    expect(page.data.creates).toBe(0);
+    expect(page.data.handoffs).toHaveLength(0);
+  });
+
   test("sends a one-time credential only to the approved local listener, never to displayed commands", async () => {
     const page = browserHarness({ local: true });
     await page.run("generateEnrollment()");
@@ -403,7 +413,7 @@ describe("guided setup clipboard actions", () => {
     const html = String(page.run("activeTab = 'add-device'; renderTabContent()"));
     expect(html).not.toContain("Download and run");
     expect(html).not.toContain("22.12");
-    expect(html).toContain("22.22.2");
+    expect(html).toContain("22.24.0");
     expect(html).toContain("Recover connection");
     expect(html).toContain("same device");
     expect(html).toContain("another device");

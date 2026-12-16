@@ -252,7 +252,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 <div class="wizard-method-header">
                   <div class="wizard-method-title">npx (advanced)</div>
                 </div>
-                <p class="wizard-method-desc">Requires Node.js 22.22.2 or newer. Foreground mode: keep the terminal open.</p>
+                <p class="wizard-method-desc">Requires Node.js 22.24.0 or newer. Foreground mode: keep the terminal open.</p>
                 <div class="code-box">
                   <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy Windows foreground command" onclick="copySnippet('cmdWinNpx')">Copy</button>
                   <span id="cmdWinNpx">\${escapeHtml(BROWSER_SETUP_COMMANDS.windowsNpx)}</span>
@@ -279,7 +279,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 <div class="wizard-method-header">
                   <div class="wizard-method-title">Other ways to connect</div>
                 </div>
-                <p class="wizard-method-desc">Requires Node.js 22.22.2 or newer. Foreground mode: keep the terminal open.</p>
+                <p class="wizard-method-desc">Requires Node.js 22.24.0 or newer. Foreground mode: keep the terminal open.</p>
                 <div class="code-box">
                   <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy macOS foreground command" onclick="copySnippet('cmdMacNpx')">Copy</button>
                   <span id="cmdMacNpx">\${escapeHtml(BROWSER_SETUP_COMMANDS.unixNpx)}</span>
@@ -316,7 +316,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 <div class="wizard-method-header">
                   <div class="wizard-method-title">Other ways to connect</div>
                 </div>
-                <p class="wizard-method-desc">Requires Node.js 22.22.2 or newer. Foreground mode: keep the terminal open.</p>
+                <p class="wizard-method-desc">Requires Node.js 22.24.0 or newer. Foreground mode: keep the terminal open.</p>
                 <div class="code-box">
                   <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy Linux foreground command" onclick="copySnippet('cmdLinuxNpx')">Copy</button>
                   <span id="cmdLinuxNpx">\${escapeHtml(BROWSER_SETUP_COMMANDS.unixNpx)}</span>

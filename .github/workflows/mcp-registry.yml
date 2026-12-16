@@ -33,7 +33,7 @@ defaults:
     shell: bash
 
 env:
-  NODE_VERSION: 26.3.0
+  NODE_VERSION: 26.15.0
   PNPM_VERSION: 11.29.0
 
 jobs:

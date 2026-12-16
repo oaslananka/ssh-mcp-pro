@@ -11,6 +11,7 @@ describe("MCP Apps scoped device overview", () => {
     const read = listRemoteToolDescriptors(["agents.read"]);
     const tool = read.find((item) => item.name === "list_agents");
     expect(tool?._meta).toEqual({
+      securitySchemes: [{ type: "oauth2", scopes: ["agents:read"] }],
       ui: { resourceUri: DEVICE_OVERVIEW_RESOURCE_URI, visibility: ["model", "app"] },
       "openai/toolInvocation/invoking": expect.any(String),
       "openai/toolInvocation/invoked": expect.any(String),
@@ -27,7 +28,11 @@ describe("MCP Apps scoped device overview", () => {
     expect(resource.uri).toBe(DEVICE_OVERVIEW_RESOURCE_URI);
     expect(resource.mimeType).toBe(DEVICE_OVERVIEW_MIME);
     expect(resource._meta).toEqual({
-      ui: { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: true },
+      ui: {
+        domain: "https://host.example.invalid",
+        csp: { connectDomains: [], resourceDomains: [] },
+        prefersBorder: true,
+      },
     });
     expect(resource.text).toContain('sendRequest("ui/initialize"');
     expect(resource.text).toContain("ui/notifications/initialized");

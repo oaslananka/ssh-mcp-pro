@@ -76,12 +76,32 @@ describe("Cross-platform MCP app identity", () => {
         "com.openai": {
           auth: {
             type: "oauth",
+            authorizationUrl: "https://ssh-mcp-pro.oaslananka.dev/oauth/authorize",
+            tokenUrl: "https://ssh-mcp-pro.oaslananka.dev/oauth/token",
+            registrationUrl: "https://ssh-mcp-pro.oaslananka.dev/oauth/register",
             client: { mode: "dcr" },
             defaultScopes: ["hosts:read", "agents:read", "status:read"],
           },
         },
       },
     });
+  });
+
+  test("Claude and ChatGPT connect to the same hosted inspection service", () => {
+    const claude = JSON.parse(readFileSync("apps/claude/plugin/.mcp.json", "utf8"));
+    const openai = JSON.parse(readFileSync("apps/chatgpt/plugin/mcp.json", "utf8"));
+    const hosted = openai.mcpServers["ssh-mcp-pro"];
+    expect(claude).toEqual({
+      mcpServers: { "ssh-mcp-pro": { type: "http", url: hosted.url } },
+    });
+    const skill = readFileSync("apps/claude/plugin/skills/device-status/SKILL.md", "utf8");
+    const scopes = hosted.extensions["com.openai"].auth.defaultScopes;
+    const tools = listRemoteToolDescriptors(capabilitiesFromScopes(scopes));
+    expect(tools).toHaveLength(3);
+    for (const tool of tools) {
+      expect(skill).toContain(tool.name);
+      expect(tool.annotations?.readOnlyHint).toBe(true);
+    }
   });
 
   test("installs Gemini CLI extension without relying on unbuilt GitHub dist", () => {

@@ -60,7 +60,7 @@ export function statusForPackage(current, latest, deprecated) {
 export function statusForDirectPackage(name, current, latest, deprecated) {
   if (
     name === "@modelcontextprotocol/server-legacy" &&
-    current === "2.4.0" &&
+    current === "2.5.0" &&
     typeof deprecated === "string" &&
     deprecated.includes("frozen copy of v1's SSE transport") &&
     deprecated.includes("migration purposes only")

@@ -1,6 +1,6 @@
 # Privacy Policy for ssh-mcp-pro
 
-Last updated: December 16, 2026
+Last updated: December 17, 2026
 
 This notice describes the hosted ssh-mcp-pro service at https://ssh-mcp-pro.oaslananka.dev and its locally installed open-source server. This notice does not replace the policies of AI host platforms.
 
@@ -27,7 +27,9 @@ The **SSH MCP Pro Browser Sharing** extension operates locally on your computer 
 
 ## Retention and removal
 
-Account, action and audit records are retained while needed for operation and security; do not assume automatic deletion after a fixed period. Removing a device revokes its access and removes its device record, but historical security audit events may remain. Logging out deletes the web session. Complete account removal is not currently self-service. For removal or retention requests, contact the maintainer through the project's GitHub Issues or private Security Advisories.
+- Signing out deletes the dashboard session. The service removes expired sessions, authorization codes, refresh tokens and one-time device enrollment tokens during cleanup.
+- Revoking device access stops new requests. Removing the revoked device also deletes its device record, enrollment tokens and action records from the service database. Separate security audit events survive device removal.
+- Account records, actions on retained devices and security audit events have no fixed automatic deletion period. Complete account removal is not currently self-service. Contact the maintainer through the project's GitHub Issues or private Security Advisories for retention or removal requests. Keep personal details, credentials and device logs out of public issues.
 
 ## Your choices and contact
 

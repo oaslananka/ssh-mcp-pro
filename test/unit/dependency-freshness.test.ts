@@ -114,29 +114,29 @@ describe("dependency freshness helpers", () => {
     expect(
       freshness.statusForDirectPackage(
         "@modelcontextprotocol/server-legacy",
-        "2.4.0",
-        "2.4.0",
+        "2.5.0",
+        "2.5.0",
         notice,
       ),
     ).toMatchObject({ status: "advisory" });
     expect(
       freshness.statusForDirectPackage(
         "@modelcontextprotocol/server-legacy",
-        "2.4.1",
-        "2.4.1",
+        "2.5.1",
+        "2.5.1",
         notice,
       ),
     ).toMatchObject({ status: "fail" });
     expect(
       freshness.statusForDirectPackage(
         "@modelcontextprotocol/server-legacy",
-        "2.4.0",
-        "2.4.0",
+        "2.5.0",
+        "2.5.0",
         "deprecated for an unrelated security concern",
       ),
     ).toMatchObject({ status: "fail" });
     expect(
-      freshness.statusForDirectPackage("@modelcontextprotocol/server", "2.4.0", "2.4.0", notice),
+      freshness.statusForDirectPackage("@modelcontextprotocol/server", "2.5.0", "2.5.0", notice),
     ).toMatchObject({ status: "fail" });
   });
 

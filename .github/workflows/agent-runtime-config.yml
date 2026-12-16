@@ -93,7 +93,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         with:
-          node-version: 26.3.0
+          node-version: 26.15.0
           package-manager-cache: false
       - name: Enable pnpm
         run: |
@@ -121,13 +121,15 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         with:
-          node-version: 26.3.0
+          node-version: 26.15.0
           package-manager-cache: false
       - name: Enable pnpm
         shell: bash
         run: |
           set -euo pipefail
-          corepack enable
+          # Keep the shim next to setup-node's executable. The image's
+          # preinstalled Corepack can otherwise launch pnpm with an older Node.
+          corepack enable --install-directory "$(dirname "$(command -v node)")" pnpm
           corepack prepare pnpm@11.29.0 --activate
       # Keep TypeScript native realpath within the installed package.
       - name: Install locked dependencies

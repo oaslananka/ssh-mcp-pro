@@ -14,6 +14,12 @@ import {
 } from "../../src/remote/oauth-consent-scopes.js";
 
 describe("remote scope helpers", () => {
+  test("omitted and empty scope do not grant log or file access", () => {
+    expect(scopeList("")).toEqual(["hosts:read", "agents:read", "status:read"]);
+    expect(scopeList("   ")).toEqual(scopeList(""));
+    expect(scopeList("logs:read")).toEqual(["logs:read"]);
+  });
+
   test("parses only supported OAuth scopes", () => {
     expect(parseScopes(undefined)).toEqual([]);
     expect(parseScopes("hosts:read unknown agents:admin")).toEqual(["hosts:read", "agents:admin"]);

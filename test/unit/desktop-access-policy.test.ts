@@ -247,11 +247,15 @@ describe("MCP results for desktop tools", () => {
   });
 
   test("serves a self-contained desktop viewer app", () => {
-    const resource = createDesktopViewerAppResource();
+    const resource = createDesktopViewerAppResource("https://host.example.invalid/app");
     expect(resource.uri).toBe(DESKTOP_VIEWER_RESOURCE_URI);
     expect(resource.mimeType).toBe("text/html;profile=mcp-app");
     expect(resource._meta).toEqual({
-      ui: { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: false },
+      ui: {
+        domain: "https://host.example.invalid",
+        csp: { connectDomains: [], resourceDomains: [] },
+        prefersBorder: false,
+      },
     });
     expect(resource.text).toContain("ui/initialize");
     expect(resource.text).toContain("ui/notifications/tool-result");

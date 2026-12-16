@@ -8,7 +8,7 @@ import { sha256Base64Url } from "./crypto.js";
 import { compareAgentVersion, installedPackageVersion } from "./package-version.js";
 import { parseScopes } from "./scopes.js";
 import type { RemoteAgentRecord, RemoteErrorCode, RemoteScope } from "./types.js";
-import { ISSUABLE_REMOTE_SCOPES } from "./types.js";
+import { DEFAULT_INSPECTION_SCOPES, ISSUABLE_REMOTE_SCOPES } from "./types.js";
 import { formDecode } from "./util.js";
 
 export const AGENT_NONCE_TTL_MS = 300_000;
@@ -183,7 +183,7 @@ export function scopeList(scope: string): RemoteScope[] {
     throw safeError("INVALID_SCOPE", "Requested scope is not supported");
   }
   const scopes = parseScopes(scope);
-  return scopes.length > 0 ? scopes : ["hosts:read", "agents:read", "status:read", "logs:read"];
+  return scopes.length > 0 ? scopes : [...DEFAULT_INSPECTION_SCOPES];
 }
 
 export function sanitizeAgent(

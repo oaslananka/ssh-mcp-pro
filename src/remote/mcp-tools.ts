@@ -1,10 +1,11 @@
+import { toolSecuritySchemes } from "./mcp-tool-auth.js";
 import type { RemoteCapability, RemotePrincipal, RemoteToolName } from "./types.js";
 import { REMOTE_TOOLS, TOOL_CAPABILITY_MAP } from "./types.js";
-import { BROWSER_OUTPUT_SCHEMAS, BROWSER_TOOL_DESCRIPTORS } from "./mcp-tools-browser.js";
+import { BROWSER_TOOL_DESCRIPTORS } from "./mcp-tools-browser.js";
 import { buildRemoteToolAnnotations, type ToolAnnotations } from "./mcp-tool-annotations.js";
-import { DEVICE_OVERVIEW_RESOURCE_URI } from "./device-overview-app.js";
-import { DESKTOP_VIEWER_RESOURCE_URI } from "./desktop-viewer-app.js";
-import { DESKTOP_OUTPUT_SCHEMAS, DESKTOP_TOOL_DESCRIPTORS } from "./mcp-tools-desktop.js";
+import { ACTION_OUTPUT_SCHEMA, REMOTE_OUTPUT_SCHEMAS } from "./mcp-tool-output.js";
+import { toolMeta } from "./mcp-tool-ui.js";
+import { DESKTOP_TOOL_DESCRIPTORS } from "./mcp-tools-desktop.js";
 export { type ToolAnnotations } from "./mcp-tool-annotations.js";
 
 interface RemoteToolDescriptor {
@@ -14,6 +15,7 @@ interface RemoteToolDescriptor {
   capability: RemoteCapability;
   inputSchema: Record<string, unknown>;
   outputSchema: Record<string, unknown>;
+  securitySchemes: ReturnType<typeof toolSecuritySchemes>;
   annotations?: ToolAnnotations;
   _meta?: Record<string, unknown>;
 }
@@ -31,84 +33,12 @@ const limitSchema = {
   default: 50,
 };
 
-// Every hosted MCP tool returns structuredContent. Exposing the actual
-// top-level result shape helps clients validate responses and plan follow-up
-// calls without assuming an arbitrary JSON blob.
-const ACTION_OUTPUT_SCHEMA: Record<string, unknown> = {
-  type: "object",
-  properties: { action: { type: "object" } },
-  required: ["action"],
-};
-
-const SYNTHETIC_OUTPUT_PROPERTIES = {
-  sample_data: { type: "boolean" },
-  source: { type: "string", enum: ["synthetic"] },
-};
-
-const REMOTE_OUTPUT_SCHEMAS: Partial<Record<RemoteToolName, Record<string, unknown>>> = {
-  ...DESKTOP_OUTPUT_SCHEMAS,
-  ...BROWSER_OUTPUT_SCHEMAS,
-  list_hosts: {
-    type: "object",
-    properties: {
-      hosts: { type: "array", items: { type: "object" } },
-      ...SYNTHETIC_OUTPUT_PROPERTIES,
-    },
-    required: ["hosts"],
-  },
-  list_agents: {
-    type: "object",
-    properties: {
-      agents: { type: "array", items: { type: "object" } },
-      ...SYNTHETIC_OUTPUT_PROPERTIES,
-    },
-    required: ["agents"],
-  },
-  get_system_status: {
-    type: "object",
-    properties: { action: { type: "object" }, ...SYNTHETIC_OUTPUT_PROPERTIES },
-    required: ["action"],
-  },
-  create_enrollment_token: {
-    type: "object",
-    properties: {
-      agent_id: { type: "string" },
-      alias: { type: "string" },
-      commands: { type: "object" },
-      enrollment_token: { type: "string" },
-    },
-    required: ["agent_id", "alias", "commands", "enrollment_token"],
-  },
-  get_agent_install_command: {
-    type: "object",
-    properties: {
-      agent_id: { type: "string" },
-      alias: { type: "string" },
-      commands: { type: "object" },
-      token_recoverable: { type: "boolean" },
-    },
-    required: ["agent_id", "alias", "commands", "token_recoverable"],
-  },
-  update_agent_policy: {
-    type: "object",
-    properties: { agent: { type: "object" } },
-    required: ["agent"],
-  },
-  revoke_agent: {
-    type: "object",
-    properties: { agent: { type: "object" } },
-    required: ["agent"],
-  },
-  get_audit_events: {
-    type: "object",
-    properties: { events: { type: "array", items: { type: "object" } } },
-    required: ["events"],
-  },
-};
-
 const descriptors: Record<
   RemoteToolName,
-  Omit<RemoteToolDescriptor, "name" | "capability" | "outputSchema" | "annotations"> & {
+  Omit<
+    RemoteToolDescriptor,
+    "name" | "capability" | "outputSchema" | "annotations" | "securitySchemes"
+  > & {
     title: string;
   }
 > = {
@@ -125,8 +55,9 @@ const descriptors: Record<
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   create_enrollment_token: {
-    title: "Create Enrollment Token",
-    description: "Create a one-time token and install command for enrolling a new outbound agent.",
+    title: "Prepare Device Enrollment",
+    description:
+      "Open the signed-in dashboard to approve enrollment and generate the one-time device token there. The link only pre-fills the alias. Choose access level in the dashboard. Never paste setup secrets into chat.",
     inputSchema: {
       type: "object",
       required: ["alias"],
@@ -519,37 +450,6 @@ const descriptors: Record<
   ...BROWSER_TOOL_DESCRIPTORS,
 };
 
-/** MCP Apps views rendered by hosts that support the io.modelcontextprotocol/ui extension. */
-const TOOL_UI_RESOURCES: ReadonlyMap<RemoteToolName, string> = new Map(
-  Object.entries({
-    list_agents: DEVICE_OVERVIEW_RESOURCE_URI,
-    desktop_screenshot: DESKTOP_VIEWER_RESOURCE_URI,
-  }) as Array<[RemoteToolName, string]>,
-);
-
-/** Short host progress labels (ChatGPT shows them while a call runs; others ignore them). */
-const TOOL_INVOCATION_LABELS: ReadonlyMap<RemoteToolName, [string, string]> = new Map(
-  Object.entries({
-    list_agents: ["Checking your devices…", "Devices checked"],
-    desktop_screenshot: ["Capturing the screen…", "Screen captured"],
-    desktop_click: ["Clicking…", "Clicked"],
-    desktop_type_text: ["Typing…", "Typed"],
-    desktop_press_keys: ["Pressing keys…", "Keys pressed"],
-  }) as Array<[RemoteToolName, [string, string]]>,
-);
-
-function toolMeta(name: RemoteToolName): Record<string, unknown> | undefined {
-  const resourceUri = TOOL_UI_RESOURCES.get(name);
-  const labels = TOOL_INVOCATION_LABELS.get(name);
-  if (!resourceUri && !labels) return undefined;
-  return {
-    ...(resourceUri ? { ui: { resourceUri, visibility: ["model", "app"] } } : {}),
-    ...(labels
-      ? { "openai/toolInvocation/invoking": labels[0], "openai/toolInvocation/invoked": labels[1] }
-      : {}),
-  };
-}
-
 // Existing signed Docker actions remain dispatchable for v1.x clients. New clients
 // discover generic shell/process operations instead of product-specific shortcuts.
 const LEGACY_APP_SPECIFIC_TOOL_NAMES = new Set<RemoteToolName>([
@@ -577,19 +477,21 @@ export function listRemoteToolDescriptors(
   return REMOTE_TOOLS.filter(
     (name) =>
       (!reviewerOnly || REVIEWER_DEMO_TOOL_NAMES.has(name)) &&
+      name !== "browser_screenshot" &&
       !LEGACY_APP_SPECIFIC_TOOL_NAMES.has(name) &&
       allowed.has(TOOL_CAPABILITY_MAP[name]) &&
       (name !== "file_replace" || allowed.has("files.read")),
   ).map((name) => {
     const { title, ...descriptor } = descriptors[name];
-    const meta = toolMeta(name);
+    const securitySchemes = toolSecuritySchemes(name);
     return {
       name,
       title,
       capability: TOOL_CAPABILITY_MAP[name],
       outputSchema: REMOTE_OUTPUT_SCHEMAS[name] ?? ACTION_OUTPUT_SCHEMA,
       annotations: buildRemoteToolAnnotations(name, title),
-      ...(meta ? { _meta: meta } : {}),
+      securitySchemes,
+      _meta: { ...toolMeta(name), securitySchemes },
       ...descriptor,
     };
   });
