@@ -164,6 +164,23 @@ export async function handleShellToolsSetting(
   jsonResponse(res, 200, { shellTools: body.enabled }, addNoStore());
 }
 
+function parseProviderDeviceSelection(body: Record<string, unknown>): string[] | "all" {
+  let selection: string[] | "all";
+  if (body.allDevices === true && body.deviceIds === undefined) {
+    selection = "all";
+  } else if (
+    body.allDevices === undefined &&
+    Array.isArray(body.deviceIds) &&
+    body.deviceIds.length <= 100 &&
+    body.deviceIds.every((id): id is string => typeof id === "string")
+  ) {
+    selection = body.deviceIds;
+  } else {
+    throw safeError("FORBIDDEN", "Select all devices or at most 100 devices", 400);
+  }
+  return selection;
+}
+
 /** Explicit account-owned group update; a stale group or shared profile fails atomically. */
 export async function handleAiProviderDevices(
   deps: { store: RemoteStore; audit: (event: Omit<AuditEvent, "id" | "createdAt">) => void },
@@ -189,19 +206,7 @@ export async function handleAiProviderDevices(
   ) {
     throw safeError("FORBIDDEN", "Invalid AI provider group", 400);
   }
-  let selection: string[] | "all";
-  if (body.allDevices === true && body.deviceIds === undefined) {
-    selection = "all";
-  } else if (
-    body.allDevices === undefined &&
-    Array.isArray(body.deviceIds) &&
-    body.deviceIds.length <= 100 &&
-    body.deviceIds.every((id): id is string => typeof id === "string")
-  ) {
-    selection = body.deviceIds;
-  } else {
-    throw safeError("FORBIDDEN", "Select all devices or at most 100 devices", 400);
-  }
+  const selection = parseProviderDeviceSelection(body);
   try {
     deps.store.setOAuthProviderDevices(
       principal.userId,

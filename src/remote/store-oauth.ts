@@ -372,66 +372,75 @@ export class RemoteOAuthStore {
       const code = this.getAuthorizationCodeByHash(codeHash);
       if (!code || code.usedAt || code.expiresAt <= now)
         throw tokenUseConflict("Authorization code expired or used");
-      if (code.connectionIntent) {
-        if (!code.connectionId) throw new Error("Missing deferred connection identity");
-        const intent = code.connectionIntent;
-        let selection: OAuthDeviceConnectionSelection;
-        let replaced: string | undefined;
-        if ("replaceConnectionId" in intent) {
-          replaced = intent.replaceConnectionId;
-          if (!this.canReplaceConnection(code.userId, replaced, code.clientId, code.redirectUri)) {
-            throw new Error("Selected connection is no longer available");
-          }
-          const existing = this.db
-            .prepare(
-              "SELECT profile_id AS profileId, all_devices AS allDevices FROM oauth_connections WHERE id = ? AND user_id = ? AND status = 'active'",
-            )
-            .get(replaced, code.userId);
-          if (!existing) throw new Error("Selected connection is no longer available");
-          // Preserve the effective device grant as it exists at redemption time.
-          selection =
-            typeof existing.profileId === "string"
-              ? { profileId: existing.profileId }
-              : existing.allDevices === 1
-                ? true
-                : { deviceIds: this.listGrantedDevices(code.userId, replaced) };
-        } else {
-          selection = intent.selection;
-        }
-        insertOAuthDeviceConnection(
-          this.db,
-          code.connectionId,
-          code.userId,
-          code.clientId,
-          now,
-          selection,
-        );
-        if (replaced && !this.revokeOAuthConnection(code.userId, replaced, now)) {
-          throw new Error("Selected connection was already replaced");
-        }
-      } else if (code.connectionId) {
-        const connection = this.getOAuthConnection(code.userId, code.connectionId);
-        if (connection?.status !== "active" || connection.clientId !== code.clientId) {
-          throw new Error("Authorization connection is no longer available");
-        }
-      }
+      this.activateAuthorizationConnection(code, now);
       this.markAuthorizationCodeUsed(codeHash, now);
-      if (refresh) {
-        if (
-          refresh.connectionId !== code.connectionId ||
-          refresh.clientId !== code.clientId ||
-          refresh.userId !== code.userId ||
-          refresh.resource !== code.resource
-        ) {
-          throw new Error("Refresh credential does not match authorization");
-        }
-        this.createRefreshToken(refresh);
-      }
+      if (refresh) this.persistAuthorizationRefresh(code, refresh);
       this.db.exec("COMMIT");
     } catch (error) {
       this.db.exec("ROLLBACK");
       throw error;
     }
+  }
+
+  private activateAuthorizationConnection(code: OAuthAuthorizationCode, now: string): void {
+    if (code.connectionIntent) {
+      if (!code.connectionId) throw new Error("Missing deferred connection identity");
+      const intent = code.connectionIntent;
+      let selection: OAuthDeviceConnectionSelection;
+      let replaced: string | undefined;
+      if ("replaceConnectionId" in intent) {
+        replaced = intent.replaceConnectionId;
+        if (!this.canReplaceConnection(code.userId, replaced, code.clientId, code.redirectUri)) {
+          throw new Error("Selected connection is no longer available");
+        }
+        const existing = this.db
+          .prepare(
+            "SELECT profile_id AS profileId, all_devices AS allDevices FROM oauth_connections WHERE id = ? AND user_id = ? AND status = 'active'",
+          )
+          .get(replaced, code.userId);
+        if (!existing) throw new Error("Selected connection is no longer available");
+        // Preserve the effective device grant as it exists at redemption time.
+        selection =
+          typeof existing.profileId === "string"
+            ? { profileId: existing.profileId }
+            : existing.allDevices === 1
+              ? true
+              : { deviceIds: this.listGrantedDevices(code.userId, replaced) };
+      } else {
+        selection = intent.selection;
+      }
+      insertOAuthDeviceConnection(
+        this.db,
+        code.connectionId,
+        code.userId,
+        code.clientId,
+        now,
+        selection,
+      );
+      if (replaced && !this.revokeOAuthConnection(code.userId, replaced, now)) {
+        throw new Error("Selected connection was already replaced");
+      }
+    } else if (code.connectionId) {
+      const connection = this.getOAuthConnection(code.userId, code.connectionId);
+      if (connection?.status !== "active" || connection.clientId !== code.clientId) {
+        throw new Error("Authorization connection is no longer available");
+      }
+    }
+  }
+
+  private persistAuthorizationRefresh(
+    code: OAuthAuthorizationCode,
+    refresh: OAuthRefreshTokenRecord,
+  ): void {
+    if (
+      refresh.connectionId !== code.connectionId ||
+      refresh.clientId !== code.clientId ||
+      refresh.userId !== code.userId ||
+      refresh.resource !== code.resource
+    ) {
+      throw new Error("Refresh credential does not match authorization");
+    }
+    this.createRefreshToken(refresh);
   }
 
   /** A zero refresh count alone does not prove a client is safe to remove. */

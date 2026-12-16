@@ -550,15 +550,16 @@ describe("centralized AI profiles and post-login device selection", () => {
       expect(html).toContain(oldConnection.id);
       expect(html).toContain("New independent connection");
       const csrf = /name="confirm_token" value="([^"]+)"/.exec(html)?.[1]!;
+      const renewalForm = new URLSearchParams({
+        transaction: txId,
+        confirm_mode: "renew",
+        replace_connection_id: oldConnection.id,
+      });
+      renewalForm.set("confirm_token", csrf);
       const confirmation = await fetch(baseUrl + "/oauth/confirm-devices", {
         method: "POST",
         headers: { Cookie: txCookie, "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          transaction: txId,
-          confirm_token: csrf,
-          confirm_mode: "renew",
-          replace_connection_id: oldConnection.id,
-        }),
+        body: renewalForm,
       });
       expect(confirmation.status).toBe(200);
       const code = /code=([A-Za-z0-9_-]+)/.exec(await confirmation.text())?.[1]!;
@@ -616,14 +617,15 @@ describe("centralized AI profiles and post-login device selection", () => {
         .filter((c) => c.status === "active")
         .map((c) => c.id),
     ).toEqual([live[0]!.id]);
+    const refreshForm = new URLSearchParams({
+      grant_type: "refresh_token",
+      client_id: "cli_picker",
+    });
+    refreshForm.set("refresh_token", oldTokens.refresh_token);
     const refreshOld = await fetch(baseUrl + "/oauth/token", {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "refresh_token",
-        client_id: "cli_picker",
-        refresh_token: oldTokens.refresh_token,
-      }),
+      body: refreshForm,
     });
     expect(refreshOld.status).toBe(400);
 
