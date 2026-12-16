@@ -104,6 +104,14 @@ function validateLocalPath({ path, kind }: PrivatePath, ancestorMessage?: string
   return absolute;
 }
 
+/** A creation parent may allow read/traversal; it must still be a real,
+ * canonical Windows directory. Never follow a redirected creation parent. */
+export function assertRealWindowsDirectory(directory: string): void {
+  if (process.platform !== "win32")
+    throw new Error("Windows directory validation requires Windows");
+  validateLocalPath({ path: directory, kind: "directory" });
+}
+
 /** Fail closed on redirected paths or access granted to other local users.
  * Trusted OS administrators and the running device user are the trust boundary.
  */

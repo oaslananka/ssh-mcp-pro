@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -167,3 +175,18 @@ test("Windows browser host does not create a child if existing product root ACL 
   expect(native.exec).toHaveBeenCalledTimes(1);
   expect(native.exec.mock.calls[0]![2].env.SSH_MCP_ENROLLMENT_DIRECTORY).toBeUndefined();
 });
+
+test.skipIf(process.platform === "win32")(
+  "refuses a redirected Windows creation parent before any native process runs",
+  () => {
+    const real = join(root, "real");
+    const redirected = join(root, "redirected");
+    mkdirSync(real);
+    symlinkSync(real, redirected);
+    expect(() => ensureManagedBaseDirs("win32", redirected, redirected)).toThrow(
+      /non-redirected parent/,
+    );
+    expect(existsSync(join(real, "ssh-mcp-pro"))).toBe(false);
+    expect(native.exec).not.toHaveBeenCalled();
+  },
+);
