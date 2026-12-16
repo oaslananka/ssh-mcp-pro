@@ -14,10 +14,13 @@ let sent;
 let tab;
 let executeScript;
 let capture;
+let disconnect;
+let lastErrorReads;
 
 beforeEach(async () => {
   vi.resetModules();
   sent = [];
+  lastErrorReads = 0;
   tab = { id: 7, windowId: 1, url: origin + "/docs", title: "Fixture", active: true };
   executeScript = vi.fn(async () => [{ result: { sensitiveVisible: false } }]);
   capture = vi.fn(async () => "data:image/png;base64,fixture");
@@ -32,7 +35,11 @@ beforeEach(async () => {
             receive = fn;
           },
         },
-        onDisconnect: { addListener() {} },
+        onDisconnect: {
+          addListener(fn) {
+            disconnect = fn;
+          },
+        },
         postMessage(message) {
           sent.push(message);
         },
@@ -350,4 +357,30 @@ describe("production browser background privacy boundary", () => {
     tab.incognito = true;
     expect(await popup({ type: "session.share", mode: "read" })).toMatchObject({ ok: false });
   });
+});
+
+test("consumes native disconnect lastError and returns only a safe setup diagnosis", async () => {
+  vi.useFakeTimers();
+  Object.defineProperty(chrome.runtime, "lastError", {
+    configurable: true,
+    get() {
+      lastErrorReads++;
+      return { message: "Specified native messaging host not found. private fixture path" };
+    },
+  });
+  await popup({ type: "session.share", mode: "read" });
+  disconnect();
+  const result = await popup({ type: "session.status" });
+  expect(lastErrorReads).toBe(1);
+  expect(result).toMatchObject({
+    ok: true,
+    agentConnected: false,
+    connectionStatus: "host_missing",
+    active: false,
+  });
+  expect(JSON.stringify(result)).not.toContain("private fixture");
+  expect(vi.getTimerCount()).toBe(1);
+  await popup({ type: "session.status" });
+  expect(vi.getTimerCount()).toBe(1);
+  vi.clearAllTimers();
 });

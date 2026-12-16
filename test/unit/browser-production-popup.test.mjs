@@ -136,3 +136,29 @@ describe("production popup selection", () => {
     );
   });
 });
+
+test("gives actionable missing-host guidance rather than suggesting an extension reinstall", async () => {
+  sendMessage.mockResolvedValueOnce({
+    ok: true,
+    active: false,
+    agentConnected: false,
+    connectionStatus: "host_missing",
+  });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(elements.get("shareHint").textContent).toContain("register this browser");
+  expect(elements.get("shareBtn").disabled).toBe(true);
+});
+
+test("does not present a stale connected status when background polling fails", async () => {
+  sendMessage.mockRejectedValueOnce(new Error("private fixture detail"));
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(elements.get("agentPill").textContent).toBe("Status unavailable");
+  expect(elements.get("shareState").textContent).toBe("Sharing status unknown");
+  expect(elements.get("shareBtn").disabled).toBe(true);
+  expect(elements.get("feedback").textContent).not.toContain("private fixture");
+  sendMessage.mockResolvedValueOnce({ ok: true, active: false, agentConnected: true });
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(elements.get("agentPill").textContent).toBe("Agent connected");
+  expect(elements.get("shareBtn").disabled).toBe(false);
+  expect(elements.get("feedback").hidden).toBe(true);
+});

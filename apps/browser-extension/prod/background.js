@@ -18,6 +18,7 @@ const PROTOCOL = "ssh-mcp-pro.browser.v1";
 const controller = new ExtensionSessionController();
 let nativePort = null;
 let agentConnected = false;
+let connectionStatus = "connecting";
 let reconnectTimer = null;
 let reportedPaused = null;
 
@@ -84,19 +85,37 @@ function scheduleReconnect() {
   }, 3_000);
 }
 
+function nativeFailure(message) {
+  const text = typeof message === "string" ? message.slice(0, 256).toLowerCase() : "";
+  if (text.includes("host not found") || text.includes("no such native application"))
+    return "host_missing";
+  if (text.includes("forbidden") || text.includes("not allowed") || text.includes("access denied"))
+    return "host_forbidden";
+  return "disconnected";
+}
+
 function connectNative() {
-  if (nativePort) return;
+  if (nativePort || reconnectTimer) return;
+  if (connectionStatus === "disconnected") connectionStatus = "connecting";
   try {
     nativePort = api.runtime.connectNative(NATIVE_HOST_NAME);
-  } catch {
+  } catch (error) {
     agentConnected = false;
+    connectionStatus = nativeFailure(error?.message);
     scheduleReconnect();
     return;
   }
   nativePort.onMessage.addListener((message) => {
     void handleNativeMessage(message);
   });
+  const port = nativePort;
   nativePort.onDisconnect.addListener(() => {
+    // Chromium exposes lastError only inside this callback. Reading it prevents
+    // unchecked runtime.lastError noise. Firefox reports the error on the port.
+    // Export only the fixed diagnostic category, never the native error text.
+    const error = api.runtime.lastError?.message ?? port.error?.message;
+    if (nativePort !== port) return;
+    connectionStatus = nativeFailure(error);
     nativePort = null;
     agentConnected = false;
     reportedPaused = null;
@@ -375,6 +394,7 @@ async function handleNativeMessage(message) {
   if (!message || typeof message !== "object") return;
   if (message.type === "bridge.ready") {
     agentConnected = message.available === true;
+    connectionStatus = agentConnected ? "connected" : "agent_unavailable";
     if (!agentConnected) controller.stop("Agent bridge unavailable");
     reportedPaused = null;
     syncSharingState();
@@ -400,7 +420,7 @@ async function handlePopupCommand(message) {
   try {
     if (message?.type === "session.status") {
       if (!nativePort) connectNative();
-      return { ok: true, agentConnected, ...syncSharingState() };
+      return { ok: true, agentConnected, connectionStatus, ...syncSharingState() };
     }
     if (message?.type === "session.share") {
       if (!agentConnected) return { ok: false, error: "Connect SSH MCP Pro first" };
@@ -428,7 +448,7 @@ async function handlePopupCommand(message) {
         mode: message.mode,
       });
       syncSharingState();
-      return { ok: true, agentConnected, ...next };
+      return { ok: true, agentConnected, connectionStatus, ...next };
     }
     if (
       message?.type === "session.pause" ||
@@ -437,12 +457,12 @@ async function handlePopupCommand(message) {
     ) {
       const next = applySessionToggle(message.type);
       syncSharingState();
-      return { ok: true, agentConnected, ...next };
+      return { ok: true, agentConnected, connectionStatus, ...next };
     }
     if (message?.type === "approval.decide") {
       const handled = controller.decideApproval(message.id, Boolean(message.approved));
       syncSharingState();
-      return { ok: handled, agentConnected, ...controller.getState() };
+      return { ok: handled, agentConnected, connectionStatus, ...controller.getState() };
     }
     return { ok: false, error: "Unknown popup command" };
   } catch (error) {

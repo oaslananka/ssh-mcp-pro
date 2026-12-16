@@ -9,8 +9,14 @@
   <body>
     <main class="shell">
       <header class="header">
-        <h1>SSH MCP Pro</h1>
-        <span id="agentPill" class="pill pill-muted">Checking agent…</span>
+        <div class="brand">
+          <img class="brand-icon" src="icons/icon-48.png" width="40" height="40" alt="" />
+          <div>
+            <p class="eyebrow">BROWSER SHARING</p>
+            <h1>SSH MCP Pro</h1>
+          </div>
+        </div>
+        <span id="agentPill" class="pill pill-muted" role="status">Checking agent…</span>
       </header>
 
       <p class="intro">
@@ -18,11 +24,16 @@
         SSH MCP Pro.
       </p>
 
-      <section class="card" aria-live="polite">
+      <section class="card session-card" aria-labelledby="sessionLabel" aria-live="polite">
         <div class="row">
-          <strong id="shareState">Not sharing</strong>
+          <p id="sessionLabel" class="eyebrow">YOUR SESSION</p>
+          <span class="scope">One tab</span>
         </div>
-        <p id="tabDetail" class="muted">No tab is shared with your AI client.</p>
+        <strong id="shareState" class="state-title">Checking session…</strong>
+        <p id="tabDetail" class="muted">Waiting for the local sharing status.</p>
+        <div class="boundary">
+          <span class="boundary-icon" aria-hidden="true">✓</span> You decide what to share.
+        </div>
       </section>
 
       <section id="approvalCard" class="card card-warn" hidden aria-live="assertive">
@@ -34,15 +45,22 @@
         </div>
       </section>
 
-      <section id="shareControls" class="card">
-        <p id="shareHint" class="muted" hidden>Connect SSH MCP Pro to enable sharing.</p>
-        <label id="modeChoice" class="mode-choice">
+      <section id="shareControls" class="card controls-card" aria-labelledby="controlsLabel">
+        <h2 id="controlsLabel">Sharing controls</h2>
+        <p id="shareHint" class="connection-hint" role="status">
+          Checking the local SSH MCP Pro agent…
+        </p>
+        <label id="modeChoice" class="mode-choice" hidden>
           <input id="readOnly" type="checkbox" />
-          <span>Read only</span>
+          <span class="mode-copy"
+            ><strong>Read only</strong><span>Disable actions on the shared tab.</span></span
+          >
         </label>
 
         <div class="actions">
-          <button id="shareBtn" type="button" class="btn btn-primary">Start sharing</button>
+          <button id="shareBtn" type="button" class="btn btn-primary" disabled>
+            Start sharing
+          </button>
           <button id="pauseBtn" type="button" class="btn btn-secondary" hidden>Pause</button>
           <button id="stopBtn" type="button" class="btn btn-danger" hidden>Stop sharing</button>
         </div>
@@ -50,6 +68,7 @@
 
       <output id="feedback" class="feedback" hidden></output>
       <footer class="popup-footer">
+        <p class="footer-note">Local consent · No background access</p>
         <a
           href="https://ssh-mcp-pro.oaslananka.dev/browser-setup"
           target="_blank"

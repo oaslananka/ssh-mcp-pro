@@ -28,9 +28,29 @@ function shareStateLabel(state) {
   return "Sharing (Read only)";
 }
 
+function connectionHint(reason) {
+  switch (reason) {
+    case "host_missing":
+      return "Local browser host is not installed. Install the SSH MCP Pro agent and register this browser using the setup guide.";
+    case "host_forbidden":
+      return "This extension is not authorized by the local host. Check browser registration in the setup guide.";
+    case "agent_unavailable":
+      return "The local host is installed, but the agent is unavailable. Check that the agent is running and browser access is enabled.";
+    case "connecting":
+      return "Waiting for the local agent to respond…";
+    default:
+      return "Connect SSH MCP Pro to enable sharing. Check the local agent and browser registration.";
+  }
+}
+
 function render(state) {
   currentState = state;
-  agentPill.textContent = state.agentConnected ? "Agent connected" : "Agent offline";
+  if (feedback.textContent === "Background worker unavailable") showFeedback("");
+  agentPill.textContent = state.agentConnected
+    ? "Agent connected"
+    : state.connectionStatus === "connecting"
+      ? "Connecting…"
+      : "Agent offline";
   agentPill.className = state.agentConnected ? "pill pill-ok" : "pill pill-muted";
 
   if (state.active && state.session) {
@@ -48,6 +68,7 @@ function render(state) {
     shareBtn.hidden = false;
     modeChoice.hidden = !state.agentConnected;
     shareHint.hidden = state.agentConnected;
+    shareHint.textContent = state.agentConnected ? "" : connectionHint(state.connectionStatus);
     shareBtn.disabled = !state.agentConnected;
     shareBtn.textContent = "Start sharing";
     pauseBtn.hidden = true;
@@ -139,13 +160,28 @@ denyBtn.addEventListener("click", (event) => {
   });
 });
 
+function markUnavailable() {
+  agentPill.textContent = "Status unavailable";
+  agentPill.className = "pill pill-muted";
+  shareBtn.disabled = true;
+  modeChoice.hidden = true;
+  shareHint.hidden = false;
+  shareHint.textContent =
+    "Cannot confirm agent status. Reopen this panel or check the setup guide.";
+  shareState.textContent = "Sharing status unknown";
+  tabDetail.textContent =
+    "The background worker did not respond. Check the agent before continuing.";
+  showFeedback("Background worker unavailable");
+}
+
 function refresh() {
   return api.runtime.sendMessage({ type: "session.status" }).then(
     (response) => {
       if (response?.ok) render(response);
+      else markUnavailable();
     },
     () => {
-      showFeedback("Background worker unavailable");
+      markUnavailable();
     },
   );
 }
