@@ -130,26 +130,45 @@ python3 scripts/verify-encrypted-backup.py \
   --rollback-target-digest "$VERIFIED_TARGET_DIGEST"
 ~~~
 
-Require exit zero and `rollbackCompatibility: known-identical-image-and-schema`.
-Omitting both digest arguments runs the original integrity-only verifier and
-does not satisfy the rollback gate. One missing argument, an unknown image,
-different release digests, or an unrecognized schema fails closed. The current
-reviewed allowlist contains only the observed 1.22.2 and 1.25.0 release index
-digests and their exact SQLite schema fingerprints. No cross-release pair is
-certified; even an additive schema change does not authorize a downgrade.
-Historical schema variants and new releases need independent review and
-explicit test evidence before updating this allowlist. Do not edit the
-allowlist or provide a different source identity simply to make a check pass.
+Require exit zero and an explicit `rollbackCompatibility` result:
+`known-identical-image-and-schema` for a reviewed same-image recovery, or
+`reviewed-exact-cross-release-and-schema` only for the exact pair below.
+Omitting both digest arguments runs the original integrity-only verifier
+and does **not** satisfy the rollback gate. One missing argument, an
+unknown digest, an unreviewed source/target pair or an unrecognized
+SQLite schema fails closed.
 
-The check reads the extracted snapshot only, never production. It neither
-authenticates the operator-supplied digest provenance nor validates runtime
-configuration, effective grant behavior or release startup. A pass is a
-necessary precondition for a same-image recovery, not rollback authorization.
-Preserve the current writer and encrypted snapshots if compatibility is
-uncertain. Rehearse effective account/connection/profile grants, shell opt-in,
-revocations, refresh-token rotation and signed device actions with the actual
-target, preserving newer writes. Use a compatible forward recovery image
-rather than an unsupported downgrade.
+The **only** reviewed cross-release direction is:
+
+- **Source:** v1.28.6, OCI index `sha256:eddd6a804c13e9e04c7256a8bc69fc875d2848efb064c91bcd477ba037d29afa`
+- **Target:** v1.28.2, OCI index `sha256:07829426f13ba5d122471556a4746a1ed977d8396c5c46080086735f98a609ad`
+- **Exact schema:** `43059356ef87300f8a78f086f3c61b0a05292deadf6927f7683b709c850655ae`
+
+These are immutable **OCI index** digests, not mutable tags or
+architecture-specific image IDs. They were verified against release source
+revisions and both clean released RemoteStore databases. An independently
+decrypted offsite production-copy snapshot showed the same fingerprint.
+In network-isolated sequential images, synthetic v1.28.6 owner grants,
+shared profiles, all-device selection and revocation were interpreted
+consistently by v1.28.2 and again by v1.28.6, including cross-owner denials.
+This is a reviewed **preflight compatibility exception**, not blanket
+permission to restart an old writer. The reverse direction, other image
+pairs, altered schemas and unrecognized historical variants remain denied.
+The older 1.22.2/1.25.0 images remain recognized for same-image recovery only;
+their incompatible cross-version behavior is **not** waived.
+
+The checker reads the extracted snapshot only, never production. It does
+not authenticate operator-supplied digest provenance, prove the source
+is the **latest** authoritative post-write snapshot, demonstrate OAuth
+refresh-token replay rejection or guarantee live startup. A pass is a
+**necessary precondition, not live rollback authorization**. Independently
+verify the offsite backup and private decryption identity, stop the sole
+authoritative writer before a final consistent snapshot, and test OAuth
+access/refresh, effective granted/revoked scopes, signed agent reconnection,
+identity continuity and service health on an isolated restored **actual**
+target. Never start the retained old MSI writer against stale data or
+discard new production writes. Keep the current writer and preserve all
+encrypted backups if any required acceptance is incomplete.
 
 For the optional real-release schema and post-upgrade grant rehearsal, use
 a Linux development host with the two reviewed immutable images already
@@ -159,7 +178,15 @@ production data.
 ~~~bash
 SSH_MCP_REQUIRE_RELEASE_ROLLBACK_TESTS=true python3 test/unit/backup_restore_verifier_test.py \
   OfflineRestoreVerifierTests.test_real_release_schema_gate_after_upgrade
+
+SSH_MCP_REQUIRE_RELEASE_ROLLBACK_TESTS=true python3 test/unit/backup_restore_verifier_test.py \
+  OfflineRestoreVerifierTests.test_real_reviewed_1286_postwrite_reverse_image_grants
 ~~~
+
+The second test checks exact image labels, clean schema equivalence,
+synthetic post-upgrade grants and revocation across both releases, and an
+encrypted post-write snapshot's offline gate. Both tests use disposable
+network-disabled containers, no live data and no image pulls.
 
 ## Rehearse reverse migration after destination writes
 

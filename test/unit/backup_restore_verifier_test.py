@@ -20,7 +20,9 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from backup_validation import VerificationFailure
 from rollback_compatibility import KNOWN_SCHEMAS, schema_fingerprint, validate_rollback_compatibility
 
-OLD_IMAGE, CURRENT_IMAGE = KNOWN_SCHEMAS
+# Historical pair remains deliberately unreviewed for cross-version rollback.
+OLD_IMAGE = "sha256:bcba8bdcfe8350a4d27b533cc34ed39fbf5ae7908f21db3e4a1b365520115f2b"
+CURRENT_IMAGE = "sha256:24f3385cc2aab5dc409b4bb86077b5dac46d35ba440b9b6f8aa369302a2cc4d7"
 
 
 
@@ -34,14 +36,14 @@ def fixture(root, mode="valid", gz=False):
     data = root / "data"
     data.mkdir()
     db = data / "sshautomator.db"
-    with sqlite3.connect(db) as connection:
+    with closing(sqlite3.connect(db)) as connection, connection:
         connection.executescript(
             "CREATE TABLE users(id TEXT PRIMARY KEY);"
             "CREATE TABLE agents(id TEXT PRIMARY KEY);"
             "CREATE TABLE audit_events(id TEXT PRIMARY KEY);"
         )
     if mode == "large-db":
-        with sqlite3.connect(db) as connection:
+        with closing(sqlite3.connect(db)) as connection, connection:
             connection.execute("CREATE TABLE padding(data BLOB)")
             connection.execute("INSERT INTO padding VALUES (zeroblob(?))", (130 * 1024 * 1024,))
     if mode == "bad-db":
@@ -141,6 +143,40 @@ class OfflineRestoreVerifierTests(unittest.TestCase):
                     db.execute("CREATE TABLE unexpected(id TEXT)")
                 with self.assertRaises(VerificationFailure) as failure:
                     validate_rollback_compatibility(root, CURRENT_IMAGE, CURRENT_IMAGE)
+                self.assertEqual(failure.exception.code, "ROLLBACK_SCHEMA_UNRECOGNIZED")
+
+    def test_reviewed_1286_to_1282_pair_requires_exact_schema_and_direction(self):
+        from rollback_compatibility import validate_rollback_compatibility
+
+        reviewed_source = "sha256:eddd6a804c13e9e04c7256a8bc69fc875d2848efb064c91bcd477ba037d29afa"
+        reviewed_target = "sha256:07829426f13ba5d122471556a4746a1ed977d8396c5c46080086735f98a609ad"
+        with tempfile.TemporaryDirectory(prefix="ssh-reviewed-pair-") as tmp:
+            root = pathlib.Path(tmp)
+            db_path = root / "sshautomator.db"
+            with closing(sqlite3.connect(db_path)) as db, db:
+                db.execute("CREATE TABLE fixture(id TEXT PRIMARY KEY)")
+                fingerprint = schema_fingerprint(db)
+
+            with patch.dict(KNOWN_SCHEMAS, {reviewed_source: fingerprint,
+                                           reviewed_target: fingerprint}):
+                self.assertEqual(
+                    validate_rollback_compatibility(root, reviewed_source, reviewed_target),
+                    "reviewed-exact-cross-release-and-schema",
+                )
+                for source, target in [
+                    (reviewed_target, reviewed_source),
+                    (CURRENT_IMAGE, OLD_IMAGE),
+                    (reviewed_source, CURRENT_IMAGE),
+                ]:
+                    with self.subTest(source=source, target=target):
+                        with self.assertRaises(VerificationFailure) as failure:
+                            validate_rollback_compatibility(root, source, target)
+                        self.assertEqual(failure.exception.code, "ROLLBACK_CROSS_VERSION_UNVERIFIED")
+
+                with closing(sqlite3.connect(db_path)) as db, db:
+                    db.execute("CREATE TABLE unsafe_new_scope(id TEXT)")
+                with self.assertRaises(VerificationFailure) as failure:
+                    validate_rollback_compatibility(root, reviewed_source, reviewed_target)
                 self.assertEqual(failure.exception.code, "ROLLBACK_SCHEMA_UNRECOGNIZED")
 
     @unittest.skipUnless(
@@ -248,6 +284,121 @@ try {
             check(upgraded, CURRENT_IMAGE, OLD_IMAGE, "ROLLBACK_CROSS_VERSION_UNVERIFIED")
             check(upgraded, OLD_IMAGE, OLD_IMAGE, "ROLLBACK_SCHEMA_UNRECOGNIZED")
 
+    @unittest.skipUnless(
+        os.environ.get("SSH_MCP_REQUIRE_RELEASE_ROLLBACK_TESTS") == "true",
+        "opt-in test requires the two exact reviewed release images locally",
+    )
+    def test_real_reviewed_1286_postwrite_reverse_image_grants(self):
+        from rollback_compatibility import (
+            REVIEWED_1282_INDEX, REVIEWED_1286_INDEX, REVIEWED_SHARED_SCHEMA,
+        )
+
+        # Synthetic identities only: never mount live data, expose a port,
+        # pull an unverified tag, or contact an external OAuth provider.
+        images = {
+            REVIEWED_1282_INDEX: "043123cc2ce1e167ff827aca044d7ebf9b2c7f10",
+            REVIEWED_1286_INDEX: "f00e688e2c720cb9457a4fef0f7b6dfd99bb05d8",
+        }
+        script = r"""
+import assert from "node:assert/strict";
+import {RemoteStore} from "/app/dist/remote/store.js";
+import {createAgentPolicy} from "/app/dist/remote/policy.js";
+const store = new RemoteStore("/fixture/sshautomator.db");
+const owner = "github:9999998801", foreign = "github:9999998802";
+const now = new Date().toISOString();
+try {
+  if (process.argv[1] === "upgrade") {
+    store.upsertUser({internalId:owner,id:"9999998801",login:"isolated-owner",now});
+    store.upsertUser({internalId:foreign,id:"9999998802",login:"isolated-other",now});
+    const policy=createAgentPolicy("read-only");
+    for (const [id,userId] of [["agt_compat_first",owner],
+      ["agt_compat_second",owner],["agt_compat_foreign",foreign]]) {
+      store.insertAgent({id,userId,alias:id,status:"offline",profile:policy.profile,
+        policy,policyVersion:policy.version,createdAt:now,updatedAt:now});
+    }
+    for (const [clientId,name] of [["cli_compat_profile","profile"],
+      ["cli_compat_all","all"],["cli_compat_revoked","revoked"]]) {
+      store.insertClient({id:clientId,clientId,clientName:name,
+        redirectUris:["https://example.test/cb"],
+        grantTypes:["authorization_code","refresh_token"],
+        responseTypes:["code"],tokenEndpointAuthMethod:"none",createdAt:now});
+    }
+    const a=store.createOAuthConnection(owner,"cli_compat_profile",now);
+    store.setOAuthConnectionDevices(owner,a,["agt_compat_first"],now);
+    const profile=store.oauthProfiles.createProfile(owner,"Isolated",["agt_compat_second"],now);
+    store.oauthProfiles.assignConnectionProfile(owner,a,profile.id,now);
+    const b=store.createOAuthConnection(owner,"cli_compat_all",now);
+    store.setOAuthConnectionDevices(owner,b,"all",now);
+    const revoked=store.createOAuthConnection(owner,"cli_compat_revoked",now);
+    store.setOAuthConnectionDevices(owner,revoked,["agt_compat_first"],now);
+    assert(store.revokeOAuthConnection(owner,revoked,now));
+  }
+  if (process.argv[1] !== "source") {
+    const rows=store.listUserOAuthConnections(owner);
+    const find=s=>{const row=rows.find(r=>r.clientId==="cli_compat_"+s);assert(row);return row.id};
+    const a=find("profile"),b=find("all"),revoked=find("revoked");
+    assert.deepEqual(store.listGrantedDevices(owner,a),["agt_compat_second"]);
+    assert.equal(store.isDeviceGranted(owner,a,"agt_compat_first"),false);
+    assert.equal(store.isDeviceGranted(owner,a,"agt_compat_second"),true);
+    assert.equal(store.isDeviceGranted(foreign,a,"agt_compat_second"),false);
+    assert.equal(store.isDeviceGranted(owner,a,"agt_compat_foreign"),false);
+    assert.deepEqual(store.listGrantedDevices(owner,b).sort(),
+      ["agt_compat_first","agt_compat_second"]);
+    assert.equal(store.isDeviceGranted(owner,b,"agt_compat_foreign"),false);
+    assert.equal(store.isDeviceGranted(foreign,b,"agt_compat_second"),false);
+    assert.equal(store.isDeviceGranted(owner,revoked,"agt_compat_first"),false);
+  }
+  console.log(JSON.stringify({status:"PASS",synthetic:true}));
+} finally {store.close()}
+"""
+        with tempfile.TemporaryDirectory(prefix="ssh-reviewed-release-fixture-") as tmp:
+            root = pathlib.Path(tmp)
+            _archive, identity = fixture(root)
+            data = root / "data"
+            data.chmod(0o700)
+            for key in data.glob("*.json"):
+                key.chmod(0o600)
+            (data / "sshautomator.db").unlink()
+
+            def run_release(digest, phase):
+                image = "ghcr.io/oaslananka/ssh-mcp-pro@" + digest
+                revision = run("docker", "image", "inspect", image, "--format",
+                               '{{index .Config.Labels "org.opencontainers.image.revision"}}')
+                self.assertEqual(revision.decode().strip(), images[digest])
+                result = run(
+                    "docker", "run", "--rm", "--pull", "never", "--network", "none",
+                    "--read-only", "--cap-drop", "ALL", "--security-opt",
+                    "no-new-privileges", "--memory", "384m", "--cpus", "1",
+                    "--pids-limit", "64", "--user", f"{os.getuid()}:{os.getgid()}",
+                    "--mount", f"type=bind,source={data},target=/fixture",
+                    "--entrypoint", "node", image, "--input-type=module",
+                    "-e", script, phase,
+                )
+                self.assertEqual(json.loads(result.decode().strip())["status"], "PASS")
+                with closing(sqlite3.connect(data / "sshautomator.db")) as db:
+                    self.assertEqual(schema_fingerprint(db), REVIEWED_SHARED_SCHEMA)
+
+            run_release(REVIEWED_1282_INDEX, "source")
+            run_release(REVIEWED_1286_INDEX, "upgrade")
+            recipient = run("age-keygen", "-y", str(identity)).decode().strip()
+            code, result, stderr = invoke(
+                CREATOR, "--source-dir", str(data), "--recipient", recipient,
+                "--output", "postwrite.tar.gz.age", cwd=root,
+            )
+            self.assertEqual(code, 0, result)
+            self.assertEqual(stderr, b"")
+            code, result, stderr = verify(
+                root / "postwrite.tar.gz.age", identity,
+                "--rollback-source-digest", REVIEWED_1286_INDEX,
+                "--rollback-target-digest", REVIEWED_1282_INDEX,
+            )
+            self.assertEqual(code, 0, result)
+            self.assertEqual(stderr, b"")
+            self.assertEqual(result["rollbackCompatibility"],
+                             "reviewed-exact-cross-release-and-schema")
+            run_release(REVIEWED_1282_INDEX, "verify")
+            run_release(REVIEWED_1286_INDEX, "verify")
+
     def test_tar_roundtrip(self):
         self.assert_restores(False)
 
@@ -318,7 +469,7 @@ try {
             root = pathlib.Path(tmp)
             _, identity = fixture(root)
             output = root / "created.tar.gz.age"
-            with sqlite3.connect(root / "data" / "sshautomator.db") as source:
+            with closing(sqlite3.connect(root / "data" / "sshautomator.db")) as source, source:
                 source.execute("PRAGMA journal_mode=WAL")
                 source.execute("INSERT INTO users VALUES ('committed-wal-row')")
                 source.commit()
@@ -335,7 +486,7 @@ try {
                     db_bytes = tar.extractfile("sshautomator.db").read()
                 restored = root / "restored.db"
                 restored.write_bytes(db_bytes)
-                with sqlite3.connect(restored) as connection:
+                with closing(sqlite3.connect(restored)) as connection, connection:
                     self.assertEqual(connection.execute("SELECT id FROM users").fetchall(),
                                      [("committed-wal-row",)])
 
