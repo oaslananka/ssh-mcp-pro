@@ -13,26 +13,45 @@ export class AgentEnrollmentService {
     private readonly audit: (event: Omit<AuditEvent, "id" | "createdAt">) => void,
   ) {}
 
-  createEnrollmentToken(
-    principal: RemotePrincipal,
-    args: Record<string, unknown>,
-  ): Record<string, unknown> {
+  /** Only the signed-in owner may finish an MCP enrollment in the browser. */
+  prepareEnrollment(principal: RemotePrincipal, args: Record<string, unknown>) {
+    const alias = this.availableAlias(principal, args);
+    const url = new URL("/dashboard", this.config.publicBaseUrl);
+    url.hash = new URLSearchParams({ enroll: alias }).toString();
+    return {
+      alias,
+      dashboard_url: url.href,
+      requires_confirmation: true,
+      next_step:
+        "Open the dashboard, verify the device and choose access before generating setup commands. Keep the token out of chat.",
+    };
+  }
+
+  private availableAlias(principal: RemotePrincipal, args: Record<string, unknown>): string {
     if (!hasCapability(principal.capabilities, "agents.admin")) {
       throw safeError("INVALID_SCOPE", "agents:admin scope is required", 403);
     }
     const alias = asString(args.alias)?.trim();
-    if (!alias) {
-      throw safeError("FORBIDDEN", "alias is required");
+    if (!alias || alias.length > 80) {
+      throw safeError("FORBIDDEN", "alias must contain 1 to 80 characters");
     }
+    const existing = this.store.getAgentByAlias(principal.userId, alias);
+    if (existing && existing.status !== "revoked") {
+      throw safeError("FORBIDDEN", "Agent alias already exists");
+    }
+    return alias;
+  }
+
+  createEnrollmentToken(
+    principal: RemotePrincipal,
+    args: Record<string, unknown>,
+  ): Record<string, unknown> {
+    const alias = this.availableAlias(principal, args);
     const profile = asString(args.requested_profile) ?? "read-only";
     const policy = createAgentPolicy(
       profile === "operations" || profile === "full-admin" ? profile : "read-only",
     );
     const now = nowIso();
-    const existing = this.store.getAgentByAlias(principal.userId, alias);
-    if (existing && existing.status !== "revoked") {
-      throw safeError("FORBIDDEN", "Agent alias already exists");
-    }
     const agent: RemoteAgentRecord = {
       id: id("agt"),
       userId: principal.userId,

@@ -12,7 +12,7 @@ import type {
   OAuthAuthorizationCode,
   RemoteConfig,
 } from "./types.js";
-import { REVIEWER_DEMO_USER_ID } from "./types.js";
+import { DEFAULT_INSPECTION_SCOPES, REVIEWER_DEMO_USER_ID } from "./types.js";
 import { continueBrowserNavigation } from "./oauth-browser-navigation.js";
 import {
   renderClientIdentityAsHtml,
@@ -105,7 +105,9 @@ export class OAuthAuthorizationFlow {
     const codeChallengeMethod = url.searchParams.get("code_challenge_method") ?? "";
     const state = url.searchParams.get("state") ?? "";
     const resource = url.searchParams.get("resource") ?? this.config.mcpResourceUrl;
-    const scope = url.searchParams.get("scope") ?? "hosts:read agents:read status:read logs:read";
+    const requestedScopes = url.searchParams.get("scope")?.trim() ?? "";
+    const scope =
+      requestedScopes.length > 0 ? requestedScopes : DEFAULT_INSPECTION_SCOPES.join(" ");
 
     // An https client_id names a Client ID Metadata Document (CIMD).
     await this.clientMetadata.ensureClient(clientId);

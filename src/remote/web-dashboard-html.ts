@@ -434,8 +434,18 @@ ${DASHBOARD_AI_PROFILE_SCRIPT}
         .catch(() => feedback('Copy failed'));
     }
 
+    // An MCP link may suggest a device name, never permissions or automatic enrollment.
+    const suggestedAlias = typeof window !== 'undefined' && window.location?.hash?.startsWith('#enroll=') ? new URLSearchParams(window.location.hash.slice(1)).get('enroll') : null;
+    if (suggestedAlias && !localBrowserLink) activeTab = 'add-device';
     renderHeader();
     renderApp();
+    if (suggestedAlias && !localBrowserLink) {
+      const field = document.getElementById('enrollAlias');
+      if (field) {
+        field.value = suggestedAlias.slice(0, 80);
+        field.focus();
+      }
+    }
   </script>
   <footer class="site-footer"><span>ssh-mcp-pro · Designed for controlled remote operations</span><span><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="https://github.com/oaslananka/ssh-mcp-pro/issues" rel="noopener noreferrer">Support</a></span></footer>
 </body>

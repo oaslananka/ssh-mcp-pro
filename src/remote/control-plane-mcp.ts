@@ -8,6 +8,7 @@ import {
   safeError,
   readJson,
 } from "./http-util.js";
+import { toolAuthChallenge } from "./mcp-tool-auth.js";
 import { listRemoteToolDescriptors } from "./mcp-tools.js";
 import type { RemoteConfig, RemotePrincipal, RemoteToolName } from "./types.js";
 import { REMOTE_ERROR_CODES, TOOL_CAPABILITY_MAP } from "./types.js";
@@ -269,7 +270,12 @@ export class RemoteMcpRequestHandler {
           } catch (error) {
             // Interrupted executions, policy, capability and device failures are
             // tool outcomes with a stable code, so the model can explain or recover.
-            const outcome = toolErrorResult(error);
+            const outcome = this.toolFailure(
+              error,
+              principal,
+              name as RemoteToolName,
+              rpc.params.arguments?.operation,
+            );
             if (outcome) return outcome;
             throw error;
           }
@@ -286,6 +292,20 @@ export class RemoteMcpRequestHandler {
     } finally {
       await handler.close();
     }
+  }
+
+  private toolFailure(
+    error: unknown,
+    principal: RemotePrincipal,
+    name: RemoteToolName,
+    operation: unknown,
+  ) {
+    const outcome = toolErrorResult(error);
+    if (!outcome || !isRecord(error) || error.code !== "INVALID_SCOPE") return outcome;
+    return {
+      ...outcome,
+      ...toolAuthChallenge(principal, name, operation, this.config.publicBaseUrl),
+    };
   }
 
   private async handleMcpToolCall(
@@ -311,7 +331,7 @@ export class RemoteMcpRequestHandler {
     } catch (error) {
       // Same model-readable outcome as the modern path for policy, device and
       // platform failures; authentication failures stay protocol errors.
-      const outcome = toolErrorResult(error);
+      const outcome = this.toolFailure(error, principal, name, args.operation);
       if (outcome) {
         jsonResponse(res, 200, { jsonrpc: "2.0", id: rpcId, result: outcome });
         return;
@@ -348,7 +368,7 @@ export class RemoteMcpRequestHandler {
       return createDeviceOverviewAppResource(this.config.publicBaseUrl);
     }
     if (uri === DESKTOP_VIEWER_RESOURCE_URI && principal.capabilities.includes("desktop.view")) {
-      return createDesktopViewerAppResource();
+      return createDesktopViewerAppResource(this.config.publicBaseUrl);
     }
     return undefined;
   }

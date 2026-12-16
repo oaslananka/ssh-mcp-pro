@@ -1600,6 +1600,9 @@ describe("remote control plane remote-agent contracts", () => {
         agentKeys.privateKeyPem,
       );
       await harness.agentHandler.handleActionResult(connection, result);
+      const verified = await actionPromise;
+      for (const key of ["action_id", "agent_id", "nonce", "signature"])
+        expect(verified.action).not.toHaveProperty(key);
       await expect(actionPromise).resolves.toEqual({
         action: expect.objectContaining({
           status: "ok",
@@ -1650,10 +1653,13 @@ describe("remote control plane remote-agent contracts", () => {
       expect(enrollment).toEqual(
         expect.objectContaining({
           alias: "new-agent",
-          enrollment_token: expect.any(String),
-          commands: expect.objectContaining({ run: AGENT_RUN_COMMAND }),
+          dashboard_url: expect.stringContaining("/dashboard#enroll=new-agent"),
+          requires_confirmation: true,
         }),
       );
+      expect(enrollment).not.toHaveProperty("enrollment_token");
+      expect(enrollment).not.toHaveProperty("commands");
+      expect(harness.store.getAgentByAlias(adminPrincipal.userId, "new-agent")).toBeFalsy();
 
       closeHandlers.forEach((handler) => handler());
       expect(harness.store.getAgent(agent.id)).toEqual(
@@ -1970,7 +1976,18 @@ describe("remote control plane remote-agent contracts", () => {
         message: "Copy requires files.read and files.write",
       });
 
-      // The extra read permission applies to copies, not all write operations.
+      await expect(
+        harness.callRemoteTool(principal(["files.write"]), "file_replace", {
+          agent_id_or_alias: agent.alias,
+          path: "/tmp/source.txt",
+        }),
+      ).rejects.toMatchObject({
+        code: "INVALID_SCOPE",
+        status: 403,
+        message: "Replace requires files.read and files.write",
+      });
+
+      // Creating a directory still works with write permission alone.
       const writable = agentRecord({ id: "agt_writable_fixture", alias: "writable-fixture" });
       writable.policy.capabilities["files.write"] = true;
       harness.store.insertAgent(writable);

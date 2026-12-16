@@ -500,7 +500,12 @@ describe("remote control plane and outbound agent flow", () => {
         }),
         expectedStatus: 200,
       });
-      expect(statusResult.result).toBeDefined();
+      expect(statusResult.result).toMatchObject({
+        structuredContent: { action: { status: "ok" } },
+      });
+      for (const key of ["signature", "nonce", "agent_id", "action_id"]) {
+        expect(JSON.stringify(statusResult.result)).not.toContain(key);
+      }
 
       const deniedShell = await jsonFetch(`${baseUrl}/mcp`, {
         method: "POST",
@@ -527,6 +532,7 @@ describe("remote control plane and outbound agent flow", () => {
         structuredContent: { error: { code: "CAPABILITY_DENIED" } },
       });
       expect(JSON.stringify(deniedShell)).toContain("CAPABILITY_DENIED");
+      expect(JSON.stringify(deniedShell)).not.toContain("mcp/www_authenticate");
 
       const policyChange = await jsonFetch(`${baseUrl}/api/agents/${agentId}/policy`, {
         method: "PATCH",
@@ -1602,9 +1608,17 @@ describe("remote control plane and outbound agent flow", () => {
         narrowList.tools.find((t) => t.name === "get_system_status")?.annotations,
       ).toMatchObject({
         readOnlyHint: true,
-        openWorldHint: true,
+        openWorldHint: false,
         title: "Get System Status",
       });
+      expect(narrowList.tools.find((t) => t.name === "get_system_status")?._meta).toMatchObject({
+        securitySchemes: [{ type: "oauth2", scopes: ["status:read"] }],
+      });
+      const insufficient = await a.callTool({ name: "list_hosts", arguments: {} });
+      expect(insufficient.isError).toBe(true);
+      expect(insufficient._meta?.["mcp/www_authenticate"]).toEqual([
+        `Bearer resource_metadata="${baseUrl}/.well-known/oauth-protected-resource", error="insufficient_scope", scope="hosts:read"`,
+      ]);
       const listed = await a.callTool({ name: "list_agents", arguments: {} });
       expect(listed.structuredContent).toEqual({ agents: [] });
       const meta = {
@@ -1661,6 +1675,16 @@ describe("remote control plane and outbound agent flow", () => {
         }),
       });
       expect(noMeta).toMatchObject({ error: { code: -32602 } });
+      expect(controlPlane.store.listAgents("github:169144131")).toEqual([]);
+      const handoff = await b.callTool({
+        name: "create_enrollment_token",
+        arguments: { alias: "new & device", requested_profile: "full-admin" },
+      });
+      expect(handoff.structuredContent).toMatchObject({
+        requires_confirmation: true,
+        dashboard_url: baseUrl + "/dashboard#enroll=new+%26+device",
+      });
+      expect(JSON.stringify(handoff)).not.toMatch(/enrollment_token|--token|full-admin/u);
       expect(controlPlane.store.listAgents("github:169144131")).toEqual([]);
       const legacyHeaders = { Authorization: `Bearer ${narrow}` };
       const legacyList = await jsonFetch(`${baseUrl}/mcp`, {

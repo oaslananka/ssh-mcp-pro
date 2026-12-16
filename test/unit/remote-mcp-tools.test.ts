@@ -48,7 +48,12 @@ describe("remote MCP tool descriptors", () => {
       ["list_agents", { agents: [] }],
       [
         "create_enrollment_token",
-        { agent_id: "id", alias: "dev", commands: {}, enrollment_token: "one-time" },
+        {
+          alias: "dev",
+          dashboard_url: "https://example.org/dashboard#enroll=dev",
+          requires_confirmation: true,
+          next_step: "Confirm",
+        },
       ],
       [
         "get_agent_install_command",
@@ -68,7 +73,7 @@ describe("remote MCP tool descriptors", () => {
     const tools = listRemoteToolDescriptors(REMOTE_CAPABILITIES);
 
     expect(tools.map((tool) => tool.name)).toEqual(
-      REMOTE_TOOLS.filter((name) => !name.startsWith("docker_")),
+      REMOTE_TOOLS.filter((name) => !name.startsWith("docker_") && name !== "browser_screenshot"),
     );
     for (const tool of tools) {
       expect(tool.capability).toBe(TOOL_CAPABILITY_MAP[tool.name]);
@@ -144,7 +149,6 @@ describe("remote MCP tool descriptors", () => {
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
 
     for (const name of [
-      "create_enrollment_token",
       "run_shell",
       "run_shell_as_root",
       "update_agent_policy",
@@ -157,7 +161,7 @@ describe("remote MCP tool descriptors", () => {
         expect.objectContaining({
           readOnlyHint: false,
           destructiveHint: true,
-          openWorldHint: true,
+          openWorldHint: name === "run_shell" || name === "run_shell_as_root",
         }),
       );
     }
@@ -192,7 +196,7 @@ describe("remote MCP tool descriptors", () => {
     expect(REMOTE_TOOLS.map((name) => remoteToolAnnotations(name).title)).toEqual([
       "List Hosts",
       "List Devices",
-      "Create Enrollment Token",
+      "Prepare Device Enrollment",
       "Get Device Install Command",
       "Get System Status",
       "Read Recent Logs",
@@ -237,13 +241,16 @@ describe("remote MCP tool descriptors", () => {
     ]);
   });
 
-  test("uses accurate risk hints for external reads and explicit tool titles", () => {
+  test("uses accurate risk hints for account reads and explicit tool titles", () => {
     const tools = listRemoteToolDescriptors(REMOTE_CAPABILITIES);
     const ajv = new Ajv();
     for (const tool of tools) {
       expect(ajv.validateSchema(tool.inputSchema), tool.name).toBe(true);
       expect(ajv.validateSchema(tool.outputSchema), tool.name).toBe(true);
       expect(tool.annotations?.title, tool.name).toMatch(/\S/u);
+      expect(tool.securitySchemes).toEqual([{ type: "oauth2", scopes: expect.any(Array) }]);
+      expect(tool.securitySchemes[0]?.scopes.length).toBeGreaterThan(0);
+      expect(tool._meta?.securitySchemes).toEqual(tool.securitySchemes);
       expect(typeof tool.annotations?.idempotentHint, tool.name).toBe("boolean");
     }
     const byName = new Map(tools.map((tool) => [tool.name, tool]));
@@ -259,7 +266,7 @@ describe("remote MCP tool descriptors", () => {
       expect(byName.get(name)?.annotations, name).toMatchObject({
         readOnlyHint: true,
         destructiveHint: false,
-        openWorldHint: true,
+        openWorldHint: false,
       });
     }
     for (const name of [
@@ -267,6 +274,7 @@ describe("remote MCP tool descriptors", () => {
       "list_hosts",
       "get_audit_events",
       "get_agent_install_command",
+      "create_enrollment_token",
     ] as const) {
       expect(byName.get(name)?.annotations, name).toMatchObject({
         readOnlyHint: true,
@@ -279,7 +287,6 @@ describe("remote MCP tool descriptors", () => {
       "process_start",
       "process_input",
       "restart_service",
-      "create_enrollment_token",
       "update_agent_policy",
       "file_manage",
     ] as const) {

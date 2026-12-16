@@ -69,11 +69,13 @@ export const REMOTE_SCOPES = [
 export type RemoteScope = (typeof REMOTE_SCOPES)[number];
 
 export const REVIEWER_DEMO_USER_ID = "demo:openai-reviewer";
-export const REVIEWER_DEMO_SCOPES = [
+export const DEFAULT_INSPECTION_SCOPES = [
   "hosts:read",
   "agents:read",
   "status:read",
 ] as const satisfies readonly RemoteScope[];
+
+export const REVIEWER_DEMO_SCOPES = DEFAULT_INSPECTION_SCOPES;
 
 // Legacy docker grants remain accepted, but are not advertised.
 // Browser scopes are opt-in and never included in default read-only consent.

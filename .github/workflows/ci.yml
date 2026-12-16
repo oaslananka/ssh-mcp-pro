@@ -97,7 +97,7 @@ jobs:
 
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         with:
-          node-version: 26.3.0
+          node-version: 26.15.0
           package-manager-cache: false
 
       - name: Enable pnpm
@@ -122,9 +122,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - node: 24.15.0
+          - node: 24.24.0
             node_major: 24
-          - node: 26.3.0
+          - node: 26.15.0
             node_major: 26
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
@@ -174,7 +174,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Upload coverage artifact
-        if: ${{ !cancelled() && matrix.node == '26.3.0' }}
+        if: ${{ !cancelled() && matrix.node == '26.15.0' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: coverage
@@ -195,7 +195,7 @@ jobs:
 
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         with:
-          node-version: 22.22.2
+          node-version: 22.24.0
           package-manager-cache: false
 
       - name: Enable pnpm
@@ -228,7 +228,7 @@ jobs:
 
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         with:
-          node-version: 26.3.0
+          node-version: 26.15.0
           package-manager-cache: false
 
       - name: Enable pnpm
@@ -306,7 +306,7 @@ jobs:
 
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         with:
-          node-version: 26.3.0
+          node-version: 26.15.0
           package-manager-cache: false
 
       - name: Enable pnpm
@@ -357,7 +357,7 @@ jobs:
 
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         with:
-          node-version: 26.3.0
+          node-version: 26.15.0
           package-manager-cache: false
 
       - name: Enable pnpm
@@ -417,7 +417,7 @@ jobs:
 
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         with:
-          node-version: 26.3.0
+          node-version: 26.15.0
           package-manager-cache: false
 
       - name: Enable pnpm
@@ -476,7 +476,7 @@ jobs:
 
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         with:
-          node-version: 26.3.0
+          node-version: 26.15.0
           package-manager-cache: false
 
       - name: Enable pnpm
@@ -522,7 +522,7 @@ jobs:
 
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         with:
-          node-version: 26.3.0
+          node-version: 26.15.0
           package-manager-cache: false
 
       - name: Enable pnpm
@@ -572,7 +572,7 @@ jobs:
 
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         with:
-          node-version: 26.3.0
+          node-version: 26.15.0
           package-manager-cache: false
 
       - name: Enable pnpm

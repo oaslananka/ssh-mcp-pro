@@ -344,6 +344,7 @@ describe("remote-agent MCP real HTTP authorization boundary", () => {
       listed.body.result as { tools: Array<{ name: string; _meta?: Record<string, unknown> }> }
     ).tools.find((t) => t.name === "list_agents");
     expect(tool?._meta).toEqual({
+      securitySchemes: [{ type: "oauth2", scopes: ["agents:read"] }],
       ui: { resourceUri: DEVICE_OVERVIEW_RESOURCE_URI, visibility: ["model", "app"] },
       "openai/toolInvocation/invoking": expect.any(String),
       "openai/toolInvocation/invoked": expect.any(String),
@@ -436,6 +437,7 @@ describe("remote-agent MCP real HTTP authorization boundary", () => {
         const inventory = tools.tools.find((tool) => tool.name === "list_agents");
         if (canRead) {
           expect(inventory?._meta).toMatchObject({
+            securitySchemes: [{ type: "oauth2", scopes: ["agents:read"] }],
             ui: { resourceUri: DEVICE_OVERVIEW_RESOURCE_URI },
           });
         } else {
@@ -448,6 +450,7 @@ describe("remote-agent MCP real HTTP authorization boundary", () => {
         if (canRead) {
           const resource = await client.readResource({ uri: DEVICE_OVERVIEW_RESOURCE_URI });
           expect(resource.contents[0]).toMatchObject({
+            _meta: { ui: { domain: "http://127.0.0.1:3000" } },
             uri: DEVICE_OVERVIEW_RESOURCE_URI,
             mimeType: DEVICE_OVERVIEW_MIME,
           });

@@ -258,6 +258,12 @@ export function createDeviceOverviewAppResource(publicBaseUrl: string) {
     uri: DEVICE_OVERVIEW_RESOURCE_URI,
     mimeType: DEVICE_OVERVIEW_MIME,
     text: DEVICE_OVERVIEW_HTML.replace("__DASHBOARD_JSON__", safeJson),
-    _meta: { ui: { csp: { connectDomains: [], resourceDomains: [] }, prefersBorder: true } },
+    _meta: {
+      ui: {
+        domain: new URL(publicBaseUrl).origin,
+        csp: { connectDomains: [], resourceDomains: [] },
+        prefersBorder: true,
+      },
+    },
   };
 }

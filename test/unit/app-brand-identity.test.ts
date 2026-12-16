@@ -76,6 +76,9 @@ describe("Cross-platform MCP app identity", () => {
         "com.openai": {
           auth: {
             type: "oauth",
+            authorizationUrl: "https://ssh-mcp-pro.oaslananka.dev/oauth/authorize",
+            tokenUrl: "https://ssh-mcp-pro.oaslananka.dev/oauth/token",
+            registrationUrl: "https://ssh-mcp-pro.oaslananka.dev/oauth/register",
             client: { mode: "dcr" },
             defaultScopes: ["hosts:read", "agents:read", "status:read"],
           },

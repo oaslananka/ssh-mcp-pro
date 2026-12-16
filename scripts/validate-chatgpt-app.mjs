@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync, existsSync } from "node:fs";
+import { compareOpenAIInventory } from "./lib/openai-inventory.mjs";
 import { validateAppReadiness } from "./lib/validate-app-readiness.mjs";
 
 validateAppReadiness({
@@ -11,8 +12,33 @@ validateAppReadiness({
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 const bundle = JSON.parse(readFileSync("apps/chatgpt/plugin/plugin.json", "utf8"));
 const remote = JSON.parse(readFileSync("apps/chatgpt/plugin/mcp.json", "utf8"));
-const endpoint = "https://ssh-mcp-pro.oaslananka.dev/mcp";
+const origin = "https://ssh-mcp-pro.oaslananka.dev";
+const endpoint = origin + "/mcp";
 const server = remote.mcpServers?.["ssh-mcp-pro"];
+const auth = server?.extensions?.["com.openai"]?.auth;
+const allowedAuthFields = [
+  "type",
+  "client",
+  "defaultScopes",
+  "authorizationUrl",
+  "tokenUrl",
+  "registrationUrl",
+];
+if (
+  auth?.authorizationUrl !== origin + "/oauth/authorize" ||
+  auth.tokenUrl !== origin + "/oauth/token" ||
+  auth.registrationUrl !== origin + "/oauth/register" ||
+  auth.type !== "oauth" ||
+  auth.client?.mode !== "dcr" ||
+  Object.keys(auth.client).length !== 1 ||
+  Object.keys(auth).some((key) => !allowedAuthFields.includes(key)) ||
+  Object.keys(server.headers ?? {}).length !== 0 ||
+  Object.keys(remote.mcpServers).length !== 1
+) {
+  throw new Error(
+    "Expected one public MCP server with explicit HTTPS OAuth/DCR endpoints and no embedded credentials.",
+  );
+}
 const reviewDraft = JSON.parse(readFileSync("apps/chatgpt/review-test-cases.json", "utf8"));
 const reviewCases = bundle.extensions?.["com.openai"]?.review?.test_cases;
 const hostedReadTools = new Set(["list_hosts", "list_agents", "get_system_status"]);
@@ -59,9 +85,7 @@ if (
     "https://ssh-mcp-pro.oaslananka.dev/privacy" ||
   server?.url !== endpoint ||
   server?.type !== "streamable-http" ||
-  server?.extensions?.["com.openai"]?.auth?.client?.mode !== "dcr" ||
-  server?.extensions?.["com.openai"]?.auth?.type !== "oauth" ||
-  JSON.stringify(server?.extensions?.["com.openai"]?.auth?.defaultScopes) !==
+  JSON.stringify(auth.defaultScopes) !==
     JSON.stringify(["hosts:read", "agents:read", "status:read"]) ||
   !existsSync("apps/chatgpt/plugin/assets/icon-512.png")
 ) {
@@ -71,4 +95,18 @@ if (JSON.stringify(bundle).toLowerCase().includes("sshautomator")) {
   throw new Error("Portable plugin must not advertise the legacy brand.");
 }
 
-console.log("validate-chatgpt-app: readiness metadata is consistent.");
+const [flag, baseline, candidate, ...extra] = process.argv.slice(2);
+if (flag !== undefined) {
+  if (flag !== "--compare-tools" || !baseline || !candidate || extra.length) {
+    throw new Error(
+      "Usage: node scripts/validate-chatgpt-app.mjs --compare-tools installed.json candidate.json",
+    );
+  }
+  const readSnapshot = (path) => JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/u, ""));
+  const diff = compareOpenAIInventory(readSnapshot(baseline), readSnapshot(candidate));
+  console.log(JSON.stringify(diff, null, 2));
+  if (diff.missing.length || diff.added.length || diff.changed.length) {
+    throw new Error("Review the inventory differences before reconnecting the published listing.");
+  }
+}
+console.log("validate-chatgpt-app: package metadata is consistent. Live acceptance is separate.");

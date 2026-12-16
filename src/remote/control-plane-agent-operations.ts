@@ -154,7 +154,7 @@ export class RemoteAgentOperations {
       };
     }
     if (tool === "create_enrollment_token") {
-      return this.enrollment.createEnrollmentToken(principal, args);
+      return this.enrollment.prepareEnrollment(principal, args);
     }
     if (tool === "get_agent_install_command") {
       const agent = this.requireAgent(principal, args);
@@ -197,7 +197,22 @@ export class RemoteAgentOperations {
     }
     if (isDesktopTool(tool)) return this.callDesktopTool(principal, agent, tool, capability, args);
     const actionResult = await this.dispatchAction(principal, agent, tool, capability, args);
-    return { action: actionResult };
+    // The agent handler has verified the envelope. Keep replay and signature
+    // fields on the server, including for clients using the legacy transport.
+    return {
+      action: {
+        status: actionResult.status,
+        exit_code: actionResult.exit_code,
+        stdout: actionResult.stdout,
+        stderr: actionResult.stderr,
+        started_at: actionResult.started_at,
+        finished_at: actionResult.finished_at,
+        truncated: actionResult.truncated,
+        next_offset_bytes: actionResult.next_offset_bytes,
+        error_code: actionResult.error_code,
+        message: actionResult.message,
+      },
+    };
   }
 
   /**
@@ -258,8 +273,10 @@ export class RemoteAgentOperations {
       }
       throw safeError("INVALID_SCOPE", `Scope does not grant ${capability}`, 403);
     }
-    // Copying reads an existing file before writing the destination. Both permissions
-    // must belong to the OAuth client; agent-side policy checks alone are insufficient.
+    // Both operations read existing data before writing. Enforce both grants.
+    if (tool === "file_replace" && !hasCapability(principal.capabilities, "files.read")) {
+      throw safeError("INVALID_SCOPE", "Replace requires files.read and files.write", 403);
+    }
     if (
       tool === "file_manage" &&
       args.operation === "copy" &&

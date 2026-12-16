@@ -85,15 +85,19 @@ Reviewer requests are intercepted before production agent lookups and action dis
 
 Remove either reviewer environment variable and restart/redeploy the control plane to disable reviewer access. Existing reviewer authorization-code exchanges, refresh-token exchanges, and bearer-token requests then fail closed; the normal GitHub/Google login and production device flows remain independent.
 
-Before updating the saved OpenAI app draft, verify the deployed flow from a clean browser session:
+## Test the isolated inspection flow
+
+**Never use this three-tool sandbox to reconnect or rescan the existing 23-tool listing.** It cannot verify the remaining 20 operations. Keep it separate from the published connection. Use an isolated development connection and a clean browser session for these checks.
 
 1. Sign in using the dedicated reviewer credentials.
-2. Connect the saved MCP listing and confirm the consent screen grants only the three scopes above.
+2. Connect the isolated development client and confirm the consent screen grants only the three scopes above.
 3. Confirm the tool list contains exactly the three sample-inspection tools.
 4. Inspect both sample devices and retrieve status for the online device.
 5. Confirm the offline and unknown aliases return their expected errors.
 6. Confirm no write, shell, sudo, service, enrollment, policy, or administrative tool is available or callable.
 7. Disable reviewer configuration and confirm existing reviewer access and refresh fail closed.
 8. Confirm the owner's existing ChatGPT grant and production devices are unchanged.
+
+For the existing listing, use a separate test tenant with isolated test devices capable of exercising the intended operations. Compare its complete authenticated tool inventory with the saved one using the [package preflight](../apps/chatgpt/README.md#compare-the-existing-listing). Do not attach owner devices or widen the synthetic demo grant. Stop if any published operation is missing or a changed contract has not been reviewed. Complete this check before a production deployment because the host may rescan automatically.
 
 Keep the OpenAI app draft unsubmitted and unpublished until live reviewer acceptance and the genuine, accessible video walkthrough are complete. Do not fabricate a walkthrough or claim a portal acceptance result based only on local tests.

@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "ssh-mcp-pro",
   "version": "1.28.7",
-  "description": "Inspect and plan policy-controlled SSH infrastructure access through an authenticated MCP connection.",
+  "description": "List your enrolled computers, inspect SSH host aliases and check device health.",
   "author": {
     "name": "Osman Aslan",
     "url": "https://github.com/oaslananka"
@@ -21,11 +21,13 @@
       "interface": {
         "displayName": "SSH Device Inspector",
         "shortDescription": "Inspect SSH devices safely",
-        "longDescription": "Connect a managed computer, inspect its SSH state, and preview changes under explicit policy controls.",
+        "longDescription": "See which enrolled computers are online, list the SSH aliases you can access, and check uptime, load and disk usage. Inspection is read-only by default. File, service and command operations require additional permissions and device policy approval.",
         "developerName": "Osman Aslan",
         "category": "Developer Tools",
         "capabilities": [
-          "Read"
+          "List devices",
+          "Inspect SSH hosts",
+          "Check system health"
         ],
         "websiteURL": "https://ssh-mcp-pro.oaslananka.dev",
         "privacyPolicyURL": "https://ssh-mcp-pro.oaslananka.dev/privacy",
@@ -33,8 +35,8 @@
         "logo": "./assets/icon-512.png",
         "composerIcon": "./assets/icon-512.png",
         "defaultPrompt": [
-          "Show my connected devices with ssh-mcp-pro.",
-          "Explain the SSH policy before changing anything."
+          "Which of my enrolled devices are online?",
+          "Show uptime, load and disk usage for an online device."
         ],
         "supportURL": "https://ssh-mcp-pro.oaslananka.dev/support"
       },
@@ -91,7 +93,7 @@
         "commerce_description": "The plugin provides SSH device management and does not sell products or process payments."
       },
       "publication": {
-        "release_notes": "Align review cases with the hosted read-only SSH device MCP tools and account-scoped OAuth permissions."
+        "release_notes": "Updates OAuth registration, device overview and tool permissions. Default access covers device, host and system health inspection."
       }
     }
   }

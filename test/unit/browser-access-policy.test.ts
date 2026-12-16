@@ -76,12 +76,11 @@ describe("browser control draft security boundary", () => {
     ).toEqual([]);
     expect(listRemoteToolDescriptors(["browser.read"]).map((tool) => tool.name)).toEqual([
       "browser_list_tabs",
-      "browser_screenshot",
       "browser_read_page",
     ]);
     expect(
       listRemoteToolDescriptors(["browser.read", "browser.control"]).map((tool) => tool.name),
-    ).toEqual([...BROWSER_TOOLS]);
+    ).toEqual(BROWSER_TOOLS.filter((name) => name !== "browser_screenshot"));
     const ajv = new Ajv();
     for (const name of BROWSER_TOOLS) {
       expect(ajv.validateSchema(BROWSER_TOOL_DESCRIPTORS[name].inputSchema), name).toBe(true);

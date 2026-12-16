@@ -4,12 +4,11 @@
 
 | Requirement | Value | Source |
 | --- | --- | --- |
-| Minimum supported range | `>=22.22.2 \|\| >=24.15.0 \|\| >=26.3.0` | `package.json` `engines.node` |
-| CI matrix | Node 22, 24, 26 (`Unit Tests (Node 22/24/26)`) | `.github/workflows/ci.yml` |
-| Local development / release builds | Node 24.15.0 / 26.3.0 | `CONTRIBUTING.md`, `release.yml` |
+| Minimum engine version | `>=22.24.0` | `package.json` |
+| Tested LTS versions | 24.24.0 and 26.15.0, plus 22.24.0 in the compatibility job | `.github/workflows/ci.yml` |
+| Local development / release builds | Node 24.24.0 / 26.15.0 | `.node-version`, `release.yml` |
 
-Note the gap between 22.22.2 and 24.15.0: Node 23.x is not supported (it was never an
-LTS line). This is expected, not an oversight.
+Use a supported LTS line with current security patches.
 
 ## Package manager
 
