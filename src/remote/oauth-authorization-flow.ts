@@ -14,7 +14,10 @@ import type {
 } from "./types.js";
 import { REVIEWER_DEMO_USER_ID } from "./types.js";
 import { continueBrowserNavigation } from "./oauth-browser-navigation.js";
-import { clientIdentityNotice, consentProviderButtons } from "./oauth-authorization-consent-ui.js";
+import {
+  renderClientIdentityAsHtml,
+  renderConsentProviderButtonsAsHtml,
+} from "./oauth-authorization-consent-ui.js";
 import { OAuthClientValidator } from "./oauth-client-validator.js";
 import { ClientMetadataResolver, type MetadataFetcher } from "./oauth-client-metadata.js";
 import {
@@ -272,7 +275,7 @@ export class OAuthAuthorizationFlow {
     this.authorizeTransactions.set(transactionId, pending);
     const redirectHost = new URL(redirectUri).hostname;
     const hostname = escapeHtml(redirectHost);
-    const identity = clientIdentityNotice(pending.clientId, redirectHost, this.store);
+    const identityAsHtml = renderClientIdentityAsHtml(pending.clientId, redirectHost, this.store);
     const readOnlyScope = reviewerSession ? pending.scope : readOnlyConsentScope(scope);
     const permissions = this.consentPermissions(
       reviewerSession,
@@ -295,7 +298,7 @@ export class OAuthAuthorizationFlow {
       "Set-Cookie": this.transactionCookie(transactionId),
     });
 
-    const buttons = consentProviderButtons(
+    const buttonsAsHtml = renderConsentProviderButtonsAsHtml(
       url,
       reviewerSession,
       hasGoogle,
@@ -320,12 +323,12 @@ export class OAuthAuthorizationFlow {
         '<p>Allow client at <strong style="color:#f0f6fc;">',
         hostname,
         "</strong> to access your account:</p>",
-        identity,
+        identityAsHtml,
         '<form method="post" action="/oauth/approve"><input type="hidden" name="transaction" value="',
         escapeHtml(transactionId),
         '">',
         permissions,
-        buttons.join(""),
+        buttonsAsHtml,
         "</form>",
         '<div style="font-size:12px;color:#484f58;margin-top:20px;">Zero-Trust SSH Model Context Protocol Gateway</div>',
         "</div></body></html>",

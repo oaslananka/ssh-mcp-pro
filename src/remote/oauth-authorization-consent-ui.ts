@@ -1,10 +1,10 @@
-import { escape as encode } from "html-escaper";
+import { escape as toHtml } from "html-escaper";
 import type { RemoteStore } from "./store.js";
 import { isMetadataClientId } from "./oauth-client-metadata.js";
 
 /** Presentation-only OAuth consent HTML; never authorizes access itself. */
 /** Who published the client identity, and a warning when sign-in returns to this computer. */
-export function clientIdentityNotice(
+export function renderClientIdentityAsHtml(
   clientId: string,
   redirectHost: string,
   store: Pick<RemoteStore, "getClient">,
@@ -12,9 +12,9 @@ export function clientIdentityNotice(
   const identityAsHtml = isMetadataClientId(clientId)
     ? [
         '<p class="client-identity"><strong>',
-        encode(store.getClient(clientId)?.clientName ?? "Unnamed client"),
+        toHtml(store.getClient(clientId)?.clientName ?? "Unnamed client"),
         "</strong> · identity published by ",
-        encode(new URL(clientId).hostname),
+        toHtml(new URL(clientId).hostname),
         "</p>",
       ].join("")
     : "";
@@ -24,14 +24,14 @@ export function clientIdentityNotice(
   return identityAsHtml + localWarningAsHtml;
 }
 
-export function consentProviderButtons(
+export function renderConsentProviderButtonsAsHtml(
   url: URL,
   reviewerSession: boolean,
   hasGoogle: boolean,
   hasGitHub: boolean,
   reviewerEnabled: boolean,
   publicBaseUrl: string,
-): string[] {
+): string {
   const reviewerAsHtml = reviewerSession
     ? '<button type="submit" name="provider" value="reviewer_demo" style="display:flex;align-items:center;justify-content:center;width:100%;padding:12px;margin-bottom:10px;background:#3978d6;color:#ffffff;border:none;border-radius:8px;font-weight:600;font-size:15px;cursor:pointer;">Continue with reviewer sandbox</button>'
     : "";
@@ -55,9 +55,9 @@ export function consentProviderButtons(
     !reviewerSession && reviewerEnabled
       ? [
           '<p><a href="',
-          encode(reviewerLoginUrl.pathname + reviewerLoginUrl.search),
+          toHtml(reviewerLoginUrl.pathname + reviewerLoginUrl.search),
           '">Sign in to the OpenAI reviewer sandbox</a></p>',
         ].join("")
       : "";
-  return [reviewerAsHtml, googleAsHtml, githubAsHtml, reviewerLinkAsHtml].filter(Boolean);
+  return reviewerAsHtml + googleAsHtml + githubAsHtml + reviewerLinkAsHtml;
 }

@@ -1,8 +1,8 @@
 import { parseFragment } from "parse5";
 import { describe, expect, test } from "vitest";
 import {
-  clientIdentityNotice,
-  consentProviderButtons,
+  renderClientIdentityAsHtml,
+  renderConsentProviderButtonsAsHtml,
 } from "../../src/remote/oauth-authorization-consent-ui.js";
 import { RemoteStore } from "../../src/remote/store.js";
 
@@ -22,7 +22,7 @@ describe("OAuth consent output encoding", () => {
         tokenEndpointAuthMethod: "none",
         createdAt: new Date().toISOString(),
       });
-      const fragment = parseFragment(clientIdentityNotice(clientId, "localhost", store));
+      const fragment = parseFragment(renderClientIdentityAsHtml(clientId, "localhost", store));
       expect(fragment.childNodes).toHaveLength(2);
       const identity = fragment.childNodes[0];
       if (!identity || !("tagName" in identity)) throw new Error("Missing identity element");
@@ -45,10 +45,11 @@ describe("OAuth consent output encoding", () => {
     const base = "https://gateway.example";
     const target = new URL("/oauth/authorize", base);
     target.searchParams.set("state", 'a&b" <example>');
-    const result = consentProviderButtons(target, false, true, true, true, base);
-    expect(result).toHaveLength(3);
-    const fragment = parseFragment(result[2]!);
-    const paragraph = fragment.childNodes[0];
+    const fragment = parseFragment(
+      renderConsentProviderButtonsAsHtml(target, false, true, true, true, base),
+    );
+    expect(fragment.childNodes).toHaveLength(3);
+    const paragraph = fragment.childNodes[2];
     if (!paragraph || !("tagName" in paragraph)) throw new Error("Missing reviewer paragraph");
     const anchor = paragraph.childNodes[0];
     if (!anchor || !("tagName" in anchor)) throw new Error("Missing reviewer link");
@@ -59,7 +60,10 @@ describe("OAuth consent output encoding", () => {
     expect(destination.origin).toBe(base);
     expect(destination.pathname).toBe("/oauth/reviewer/login");
     expect(destination.searchParams.get("return_to")).toBe(target.pathname + target.search);
-    expect(consentProviderButtons(target, true, true, true, true, base)).toHaveLength(1);
-    expect(consentProviderButtons(target, false, false, false, false, base)).toEqual([]);
+    expect(
+      parseFragment(renderConsentProviderButtonsAsHtml(target, true, true, true, true, base))
+        .childNodes,
+    ).toHaveLength(1);
+    expect(renderConsentProviderButtonsAsHtml(target, false, false, false, false, base)).toBe("");
   });
 });
