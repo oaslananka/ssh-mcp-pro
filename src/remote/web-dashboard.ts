@@ -8,8 +8,7 @@ import { RemoteStore } from "./store.js";
 import type { AuditEvent, RemoteAgentRecord, RemoteConfig, RemotePrincipal } from "./types.js";
 import { jsonResponse } from "./util.js";
 import { renderDashboardHtml } from "./web-dashboard-html.js";
-import { serveLegalPage } from "./web-dashboard-legal.js";
-import { serveBrowserSetupPage } from "./web-dashboard-browser-setup.js";
+import { servePublicDiscovery } from "./web-dashboard-public-routes.js";
 import { serveDashboardBrandAsset } from "./web-dashboard-brand.js";
 import { serveAgentScript } from "./web-dashboard-static.js";
 import { createDashboardClientConfigs } from "./web-dashboard-client-config.js";
@@ -75,18 +74,13 @@ export class WebDashboardHandler {
   }
 
   private handleScriptRoutes(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
-    if (pathname === "/browser-setup" && req.method === "GET") {
-      serveBrowserSetupPage(res, this.deps.config.publicBaseUrl);
-      return true;
-    }
-    if (req.method === "GET" && serveDashboardBrandAsset(res, pathname)) {
-      return true;
-    }
     if (
-      (pathname === "/privacy" || pathname === "/terms" || pathname === "/support") &&
-      req.method === "GET"
-    ) {
-      serveLegalPage(res, pathname);
+      servePublicDiscovery(req, res, pathname, this.deps.config, () =>
+        Boolean(this.getPrincipalFromSession(req)),
+      )
+    )
+      return true;
+    if (req.method === "GET" && serveDashboardBrandAsset(res, pathname)) {
       return true;
     }
     if (pathname === "/.well-known/openai-apps-challenge" && req.method === "GET") {
@@ -267,7 +261,7 @@ export class WebDashboardHandler {
     pathname: string,
   ): boolean {
     // 4. HTML Dashboard & Landing
-    if ((pathname === "/" || pathname === "/dashboard") && req.method === "GET") {
+    if (pathname === "/dashboard" && req.method === "GET") {
       this.serveDashboardHtml(req, res);
       return true;
     }
@@ -570,6 +564,7 @@ export class WebDashboardHandler {
     res.writeHead(200, {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "no-store",
+      "X-Robots-Tag": "noindex, nofollow",
       // The signed-in dashboard sends a one-time enrollment token only to
       // its local 127.0.0.1 listener on an ephemeral port. Restrict this
       // exception to loopback IPv4 (not arbitrary LAN/HTTP origins).
