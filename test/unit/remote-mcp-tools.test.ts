@@ -66,6 +66,9 @@ describe("remote MCP tool descriptors", () => {
     ] as const) {
       const schema = tools.find((tool) => tool.name === name)?.outputSchema;
       expect(ajv.validate(schema, sample), name).toBe(true);
+      if (name === "create_enrollment_token") {
+        expect(ajv.validate(schema, { ...sample, token: "unexpected" })).toBe(false);
+      }
     }
   });
 
@@ -99,27 +102,16 @@ describe("remote MCP tool descriptors", () => {
       );
     }
     const ajv = new Ajv();
-    expect(
-      ajv.validate(tools.find((tool) => tool.name === "list_hosts")?.outputSchema, {
-        hosts: [],
-        sample_data: true,
-        source: "synthetic",
-      }),
-    ).toBe(true);
-    expect(
-      ajv.validate(tools.find((tool) => tool.name === "list_agents")?.outputSchema, {
-        agents: [],
-        sample_data: true,
-        source: "synthetic",
-      }),
-    ).toBe(true);
-    expect(
-      ajv.validate(tools.find((tool) => tool.name === "get_system_status")?.outputSchema, {
-        action: { status: "ok" },
-        sample_data: true,
-        source: "synthetic",
-      }),
-    ).toBe(true);
+    for (const [name, data] of [
+      ["list_hosts", { hosts: [] }],
+      ["list_agents", { agents: [] }],
+      ["get_system_status", { action: { status: "ok" } }],
+    ] as const) {
+      const schema = tools.find((tool) => tool.name === name)?.outputSchema;
+      expect(ajv.validate(schema, { ...data, sample_data: true, source: "synthetic" }), name).toBe(
+        true,
+      );
+    }
   });
 
   test("returns no descriptors when no capabilities are granted", () => {
@@ -247,6 +239,7 @@ describe("remote MCP tool descriptors", () => {
     for (const tool of tools) {
       expect(ajv.validateSchema(tool.inputSchema), tool.name).toBe(true);
       expect(ajv.validateSchema(tool.outputSchema), tool.name).toBe(true);
+      expect(tool.name.length, tool.name).toBeLessThanOrEqual(64);
       expect(tool.annotations?.title, tool.name).toMatch(/\S/u);
       expect(tool.securitySchemes).toEqual([{ type: "oauth2", scopes: expect.any(Array) }]);
       expect(tool.securitySchemes[0]?.scopes.length).toBeGreaterThan(0);
@@ -262,14 +255,6 @@ describe("remote MCP tool descriptors", () => {
       "file_read",
       "file_inspect",
       "process_read",
-    ] as const) {
-      expect(byName.get(name)?.annotations, name).toMatchObject({
-        readOnlyHint: true,
-        destructiveHint: false,
-        openWorldHint: false,
-      });
-    }
-    for (const name of [
       "list_agents",
       "list_hosts",
       "get_audit_events",

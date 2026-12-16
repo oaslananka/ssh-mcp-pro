@@ -46,9 +46,15 @@ describe("release scripts", () => {
       jsonpath: "$.version",
     });
 
+    expect(config.packages["."]["extra-files"]).toContainEqual({
+      type: "json",
+      path: "apps/claude/plugin/.claude-plugin/plugin.json",
+      jsonpath: "$.version",
+    });
     const syncScript = fs.readFileSync("scripts/sync-version.mjs", "utf8");
     expect(syncScript).toContain('["apps/google/gemini-app-readiness.json", ["mcp", "version"]]');
     expect(syncScript).toContain('["apps/claude/claude-plugin.json", ["version"]]');
+    expect(syncScript).toContain('["apps/claude/plugin/.claude-plugin/plugin.json", ["version"]]');
     expect(syncScript).toContain('["gemini-extension.json", ["version"]]');
   });
 

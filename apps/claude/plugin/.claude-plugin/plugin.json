@@ -1,0 +1,13 @@
+{
+  "name": "ssh-mcp-pro",
+  "displayName": "SSH Device Inspector",
+  "version": "1.28.7",
+  "description": "List enrolled computers, see which devices are online and check uptime, load and disk usage for a device you choose.",
+  "author": {
+    "name": "Osman Aslan",
+    "url": "https://github.com/oaslananka"
+  },
+  "homepage": "https://ssh-mcp-pro.oaslananka.dev",
+  "repository": "https://github.com/oaslananka/ssh-mcp-pro",
+  "license": "AGPL-3.0-only"
+}

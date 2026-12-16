@@ -12,6 +12,7 @@ const jsonTargets = [
   ["apps/chatgpt/app-readiness.json", ["mcp", "version"]],
   ["apps/claude/connector-readiness.json", ["mcp", "version"]],
   ["apps/claude/claude-plugin.json", ["version"]],
+  ["apps/claude/plugin/.claude-plugin/plugin.json", ["version"]],
   ["apps/google/gemini-app-readiness.json", ["mcp", "version"]],
   ["gemini-extension.json", ["version"]],
   ["apps/chatgpt/plugin/plugin.json", ["version"]],

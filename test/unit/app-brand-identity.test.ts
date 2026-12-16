@@ -87,6 +87,23 @@ describe("Cross-platform MCP app identity", () => {
     });
   });
 
+  test("Claude and ChatGPT connect to the same hosted inspection service", () => {
+    const claude = JSON.parse(readFileSync("apps/claude/plugin/.mcp.json", "utf8"));
+    const openai = JSON.parse(readFileSync("apps/chatgpt/plugin/mcp.json", "utf8"));
+    const hosted = openai.mcpServers["ssh-mcp-pro"];
+    expect(claude).toEqual({
+      mcpServers: { "ssh-mcp-pro": { type: "http", url: hosted.url } },
+    });
+    const skill = readFileSync("apps/claude/plugin/skills/device-status/SKILL.md", "utf8");
+    const scopes = hosted.extensions["com.openai"].auth.defaultScopes;
+    const tools = listRemoteToolDescriptors(capabilitiesFromScopes(scopes));
+    expect(tools).toHaveLength(3);
+    for (const tool of tools) {
+      expect(skill).toContain(tool.name);
+      expect(tool.annotations?.readOnlyHint).toBe(true);
+    }
+  });
+
   test("installs Gemini CLI extension without relying on unbuilt GitHub dist", () => {
     const fullPath = fileURLToPath(new URL("../../gemini-extension.json", import.meta.url));
     const ext = JSON.parse(readFileSync(fullPath, "utf8"));

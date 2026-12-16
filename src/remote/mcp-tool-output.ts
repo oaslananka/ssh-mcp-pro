@@ -16,6 +16,19 @@ const SYNTHETIC_OUTPUT_PROPERTIES = {
   source: { type: "string", enum: ["synthetic"] },
 };
 
+// Enrollment returns only the confirmation link and its display fields.
+const enrollmentHandoff = {
+  type: "object",
+  properties: {
+    alias: { type: "string" },
+    dashboard_url: { type: "string" },
+    next_step: { type: "string" },
+    requires_confirmation: { type: "boolean", const: true },
+  },
+  required: ["alias", "dashboard_url", "next_step", "requires_confirmation"],
+  additionalProperties: false,
+};
+
 export const REMOTE_OUTPUT_SCHEMAS: Partial<Record<RemoteToolName, Record<string, unknown>>> = {
   ...DESKTOP_OUTPUT_SCHEMAS,
   ...BROWSER_OUTPUT_SCHEMAS,
@@ -40,16 +53,7 @@ export const REMOTE_OUTPUT_SCHEMAS: Partial<Record<RemoteToolName, Record<string
     properties: { action: { type: "object" }, ...SYNTHETIC_OUTPUT_PROPERTIES },
     required: ["action"],
   },
-  create_enrollment_token: {
-    type: "object",
-    properties: {
-      alias: { type: "string" },
-      dashboard_url: { type: "string" },
-      next_step: { type: "string" },
-      requires_confirmation: { type: "boolean", const: true },
-    },
-    required: ["alias", "dashboard_url", "next_step", "requires_confirmation"],
-  },
+  ["create_enrollment_token"]: enrollmentHandoff,
   get_agent_install_command: {
     type: "object",
     properties: {

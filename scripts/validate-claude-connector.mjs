@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { isDeepStrictEqual } from "node:util";
 import { existsSync, readFileSync } from "node:fs";
 import { validateAppReadiness } from "./lib/validate-app-readiness.mjs";
 
@@ -15,6 +16,27 @@ if (!existsSync("apps/claude/claude-plugin.json")) {
 
 const plugin = JSON.parse(readFileSync("apps/claude/claude-plugin.json", "utf8"));
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+
+const hosted = JSON.parse(readFileSync("apps/claude/plugin/.claude-plugin/plugin.json", "utf8"));
+const remote = JSON.parse(readFileSync("apps/claude/plugin/.mcp.json", "utf8"));
+const readiness = JSON.parse(readFileSync("apps/claude/connector-readiness.json", "utf8"));
+const endpoint = "https://ssh-mcp-pro.oaslananka.dev/mcp";
+if (hosted.name !== pkg.name || hosted.version !== pkg.version || hosted.license !== pkg.license) {
+  throw new Error("Hosted Claude plugin identity, version and license must match package.json.");
+}
+if (
+  readiness.submission?.publicHttpsMcpEndpoint !== endpoint ||
+  !isDeepStrictEqual(remote, { mcpServers: { "ssh-mcp-pro": { type: "http", url: endpoint } } })
+) {
+  throw new Error("Claude requires one hosted MCP endpoint without embedded credentials.");
+}
+const readme = readFileSync("apps/claude/plugin/README.md", "utf8");
+if (
+  readme.trim().split(/\s+/u).length < 40 ||
+  !existsSync("apps/claude/plugin/skills/device-status/SKILL.md")
+) {
+  throw new Error("Include the hosted device-status skill and a README of at least 40 words.");
+}
 
 if (plugin.name !== pkg.name) {
   throw new Error(
@@ -42,4 +64,6 @@ if (
   throw new Error("Required Claude skill markdown files do not exist.");
 }
 
-console.log("validate-claude-connector: readiness metadata and claude-plugin are consistent.");
+console.log(
+  "validate-claude-connector: hosted and local metadata validated. Live OAuth requires a separate check.",
+);
