@@ -7,6 +7,7 @@ const deps = vi.hoisted(() => ({
   backup: vi.fn(),
   recover: vi.fn(),
   recoverWindows: vi.fn(),
+  recoverPrecutover: vi.fn(),
   migrateLinux: vi.fn(),
   migrateWindows: vi.fn(),
   inspectWindows: vi.fn(),
@@ -48,6 +49,7 @@ vi.mock("../../src/remote/agent-systemd-migration-native.js", () => ({
 vi.mock("../../src/remote/agent-windows-migration-native.js", () => ({
   inspectWindowsLegacyMigration: deps.inspectWindows,
   migrateWindowsLegacyTask: deps.migrateWindows,
+  recoverWindowsPrecutoverMigration: deps.recoverPrecutover,
 }));
 vi.mock("../../src/remote/agent-native-migration-record.js", () => ({
   readNativeMigrationRecord: deps.record,
@@ -389,4 +391,24 @@ test("Windows task preparation rechecks the exact staged artifact before setting
   } finally {
     Object.defineProperty(process, "platform", original);
   }
+});
+
+test("early Windows migration retry requires explicit maintenance and the original installed version", async () => {
+  deps.recoverPrecutover.mockResolvedValue({ migration: "migrated" });
+  await expect(
+    runAgentUpdateCommand(
+      ["update", "recover-windows-migration", "--maintenance", "1.20.1"],
+      "1.27.0",
+      config,
+    ),
+  ).resolves.toEqual({ migration: "migrated" });
+  expect(deps.recoverPrecutover).toHaveBeenCalledWith(config, "1.20.1");
+  for (const argv of [
+    ["update", "recover-windows-migration"],
+    ["update", "recover-windows-migration", "1.20.1"],
+    ["update", "recover-windows-migration", "--maintenance", "bad"],
+    ["update", "recover-windows-migration", "--maintenance", "1.20.1", "extra"],
+  ])
+    await expect(runAgentUpdateCommand(argv, "1.27.0", config)).rejects.toThrow(/usage/i);
+  expect(deps.recoverPrecutover).toHaveBeenCalledTimes(1);
 });

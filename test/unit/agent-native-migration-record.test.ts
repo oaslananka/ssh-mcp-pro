@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
 import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +12,7 @@ import {
 import {
   createNativeMigrationRecord,
   readNativeMigrationRecord,
+  resumeWindowsPrecutoverRecord,
 } from "../../src/remote/agent-native-migration-record.js";
 import { generateEd25519PemKeyPair, nowIso } from "../../src/remote/crypto.js";
 import { createAgentPolicy } from "../../src/remote/policy.js";
@@ -212,6 +214,79 @@ test("existing recovery record prevents initial migration preparation before net
       /existing.*migration/i,
     );
     expect(fetcher).not.toHaveBeenCalled();
+  } finally {
+    f.cleanup();
+  }
+}, 30_000);
+
+function windowsRetryFixture() {
+  const f = fixture();
+  const fallback = Buffer.from("verified fallback definition");
+  const input = {
+    ...f.input,
+    legacy: {
+      ...f.input.legacy,
+      platform: "windows-task" as const,
+      backupSha256: "c".repeat(64),
+      reconstructedFallback: {
+        definition: fallback.toString("base64"),
+        definitionSha256: createHash("sha256").update(fallback).digest("hex"),
+      },
+    },
+  };
+  return { ...f, input };
+}
+
+test("one Windows pre-cutover retry archives the exact original failure atomically", () => {
+  const f = windowsRetryFixture();
+  try {
+    const first = createNativeMigrationRecord(f.config, f.input);
+    first.advance("legacy_stopping");
+    first.advance("recovery_required");
+    first.close();
+    const previous = readNativeMigrationRecord(f.config);
+    const retry = resumeWindowsPrecutoverRecord(f.config, previous, f.input);
+    retry.advance("legacy_stopping");
+    retry.advance("recovery_required");
+    retry.close();
+    const after = readNativeMigrationRecord(f.config);
+    expect(after).toEqual(previous);
+    const db = new DatabaseSync(join(f.root, "migration", "recovery.db"), { readOnly: true });
+    try {
+      const archived = db
+        .prepare("SELECT previous_state FROM windows_precutover_retry WHERE id=1")
+        .get();
+      expect(JSON.parse(String(archived?.previous_state))).toEqual(previous);
+    } finally {
+      db.close();
+    }
+    expect(() => resumeWindowsPrecutoverRecord(f.config, after, f.input)).toThrow();
+    expect(readNativeMigrationRecord(f.config)).toEqual(previous);
+  } finally {
+    f.cleanup();
+  }
+}, 30_000);
+
+test("pre-cutover retry rejects changed source and any later-phase failure", () => {
+  const f = windowsRetryFixture();
+  try {
+    const first = createNativeMigrationRecord(f.config, f.input);
+    first.advance("legacy_stopping");
+    first.advance("legacy_stopped");
+    first.advance("recovery_required");
+    first.close();
+    const previous = readNativeMigrationRecord(f.config);
+    expect(() => resumeWindowsPrecutoverRecord(f.config, previous, f.input)).toThrow(
+      /no longer matches/,
+    );
+    expect(() =>
+      resumeWindowsPrecutoverRecord(
+        f.config,
+        { ...previous, recoveryFrom: "legacy_stopping" },
+        { ...f.input, baseline: { ...f.input.baseline, sha256: "d".repeat(64) } },
+      ),
+    ).toThrow();
+    expect(readNativeMigrationRecord(f.config)).toEqual(previous);
   } finally {
     f.cleanup();
   }

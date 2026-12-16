@@ -15,6 +15,8 @@ const native = vi.hoisted(() => ({
   trial: vi.fn(),
   fallback: vi.fn(),
   record: vi.fn(),
+  readRecord: vi.fn(),
+  resumeRecord: vi.fn(),
   readiness: vi.fn(),
   preference: vi.fn(),
 }));
@@ -46,6 +48,8 @@ vi.mock("../../src/remote/agent-windows-supervisor.js", () => ({
 }));
 vi.mock("../../src/remote/agent-native-migration-record.js", () => ({
   createNativeMigrationRecord: native.record,
+  readNativeMigrationRecord: native.readRecord,
+  resumeWindowsPrecutoverRecord: native.resumeRecord,
 }));
 vi.mock("../../src/remote/agent-auto-update-preference.js", () => ({
   setAutomaticUpdate: native.preference,
@@ -93,6 +97,7 @@ function fixture() {
   };
   const maintenance = {
     capture: vi.fn(() => ({ ...state })),
+    assertWriteAccess: vi.fn(),
     stop: vi.fn((_snapshot: unknown, _identity?: unknown) => {
       state = { ...state, enabled: false, state: "Disabled", enginePid: 0 };
     }),
@@ -133,6 +138,7 @@ function fixture() {
   native.trial.mockReturnValue(trial);
   native.fallback.mockReturnValue(fallback);
   native.record.mockReturnValue(record);
+  native.resumeRecord.mockReturnValue(record);
   native.readiness.mockResolvedValue(undefined);
   vi.stubEnv("SystemRoot", "C:\\Windows");
   const verify = vi.fn();
@@ -162,6 +168,16 @@ function fixture() {
       }),
   };
 }
+test("missing task write authority fails before preserving a recovery record or stopping a task", async () => {
+  const f = fixture();
+  f.maintenance.assertWriteAccess.mockImplementation(() => {
+    throw new Error("task maintenance rights");
+  });
+  await expect(f.run()).rejects.toThrow("task maintenance rights");
+  expect(native.record).not.toHaveBeenCalled();
+  expect(f.maintenance.stop).not.toHaveBeenCalled();
+});
+
 test("Windows native cutover preserves original selection and only enables automatic updates after verified readiness", async () => {
   const f = fixture();
   expect(await f.run()).toMatchObject({
@@ -252,4 +268,68 @@ test("ambiguous native stop leaves durable recovery evidence and never starts a 
   expect(f.maintenance.start).not.toHaveBeenCalled();
   expect(native.preference).not.toHaveBeenCalled();
   expect(f.record.close).toHaveBeenCalledTimes(1);
+});
+
+test("explicit recovery requires exact unchanged stopped task and verifies before recording retry", async () => {
+  const f = fixture();
+  const prior = {
+    deviceId: device,
+    baseline,
+    phase: "recovery_required",
+    recoveryFrom: "legacy_stopping",
+    legacy: {
+      platform: "windows-task",
+      enabled: true,
+      definition: "b2xk",
+      definitionSha256: "f".repeat(64),
+    },
+  };
+  native.readRecord.mockReturnValue(prior);
+  f.change({ state: "Ready", enginePid: 0 });
+  const scan = vi.fn();
+  await expect(
+    migrateWindowsLegacyTask(f.config, version, baseline, {
+      ...f.options,
+      recoverPrecutover: true,
+      scan,
+    }),
+  ).resolves.toMatchObject({ migration: "migrated" });
+  expect(native.record).not.toHaveBeenCalled();
+  expect(native.resumeRecord).toHaveBeenCalledWith(
+    f.config,
+    prior,
+    expect.objectContaining({ deviceId: device, baseline }),
+  );
+  expect(f.options.verifyFallbackAttestation).toHaveBeenCalledBefore(native.resumeRecord);
+  expect(scan).toHaveBeenCalledBefore(native.resumeRecord);
+  expect(native.resumeRecord).toHaveBeenCalledBefore(f.maintenance.stop);
+});
+
+test.each([
+  { state: "Running", enginePid: 123 },
+  { state: "Ready", enginePid: 0, definitionSha256: "9".repeat(64) },
+])("pre-cutover recovery refuses changed or active original task", async (changes) => {
+  const f = fixture();
+  native.readRecord.mockReturnValue({
+    deviceId: device,
+    baseline,
+    phase: "recovery_required",
+    recoveryFrom: "legacy_stopping",
+    legacy: {
+      platform: "windows-task",
+      enabled: true,
+      definition: "b2xk",
+      definitionSha256: "f".repeat(64),
+    },
+  });
+  f.change(changes);
+  await expect(
+    migrateWindowsLegacyTask(f.config, version, baseline, {
+      ...f.options,
+      recoverPrecutover: true,
+      scan: vi.fn(),
+    }),
+  ).rejects.toThrow(/exact unchanged/);
+  expect(native.resumeRecord).not.toHaveBeenCalled();
+  expect(f.maintenance.stop).not.toHaveBeenCalled();
 });
