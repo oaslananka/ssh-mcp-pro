@@ -5,10 +5,10 @@
     "en-US": "SSH MCP Pro Browser Sharing"
   },
   "summary": {
-    "en-US": "Share one browser tab with your authorized SSH MCP Pro AI client."
+    "en-US": "Share one browser tab with an authorized AI assistant through your local SSH MCP Pro agent."
   },
   "description": {
-    "en-US": "SSH MCP Pro Browser Sharing connects your browser to the locally installed SSH MCP Pro native messaging host. It does not request background access to every website. Sharing starts off. Open the toolbar popup and start sharing the current tab. Optionally choose read-only access. Browser actions remain subject to device and AI connection permissions and are limited to the shared tab. Pause, resume or stop sharing at any time; sharing ends on tab closure, origin changes, disconnection or revocation.\n\nWhen you share a tab, the extension can send its URL, title, page text and visible element labels to the SSH MCP Pro agent and the AI client you authorized. Password, one-time-code and payment-card fields are excluded from reading and typing. The extension does not access browsing history, cookies, saved passwords or autofill, and it does not include analytics or advertising.\n\nThe extension is a companion, not a standalone AI tool. To set up the SSH MCP Pro agent, connect ChatGPT, Claude or another compatible MCP client, and learn how browser sharing works, visit https://ssh-mcp-pro.oaslananka.dev/browser-setup . A locally installed SSH MCP Pro native host is required; browser sharing stays off until you start it."
+    "en-US": "SSH MCP Pro Browser Sharing is a free, open-source desktop companion to the SSH MCP Pro agent. Explicitly share one selected Firefox tab with an AI client you authorize; it is not a standalone AI service.\n\nSharing starts off. Choose a tab, use the sharing controls in your installed version, and pause or stop locally at any time. Browser actions require device and AI connection permissions and remain limited to the shared origin. In recent versions, choose optional Read only or start sharing with authorized control. Older versions use a read-only default, configured exact-site permissions and a session timer. Private browsing and screenshots are not supported.\n\nOnly during sharing, the selected tab URL, title, visible page text and permitted interaction results can be relayed via your local agent and hosted SSH MCP Pro service to the authorized AI client. Password, one-time-code and payment-card fields are excluded from reading and typing. The extension does not access browsing history, cookies, saved passwords or autofill, and has no advertising or analytics. Share only intended content.\n\nRequirements: desktop Firefox 140 or later, a compatible SSH MCP Pro native messaging host under the same operating-system user, an enrolled device and authorized browser scopes.\n\nSetup: https://ssh-mcp-pro.oaslananka.dev/browser-setup\nSource: https://github.com/oaslananka/ssh-mcp-pro\nSupport: https://ssh-mcp-pro.oaslananka.dev/support"
   },
   "homepage": {
     "en-US": "https://ssh-mcp-pro.oaslananka.dev/browser-setup"
@@ -22,7 +22,7 @@
   "requires_payment": false,
   "is_experimental": false,
   "developer_comments": {
-    "en-US": "This is the optional browser companion for SSH MCP Pro. First-time users can follow https://ssh-mcp-pro.oaslananka.dev/browser-setup to connect a device agent and their AI app. The extension enforces active-tab sharing in addition to device and AI client permissions. Technical source: https://github.com/oaslananka/ssh-mcp-pro ."
+    "en-US": "Desktop companion only. Install and enroll the SSH MCP Pro agent and register its native messaging host. Test with a disposable Firefox profile and synthetic page. See the exact version source and build instructions in the repository and the public setup guide at https://ssh-mcp-pro.oaslananka.dev/browser-setup . The installed extension version determines its sharing controls."
   },
   "license": "AGPL-3.0-only",
   "release_notes": {
