@@ -11,6 +11,7 @@ import {
   writeSync,
 } from "node:fs";
 import path from "node:path";
+import { preparePrivateWindowsDirectory } from "./agent-windows-private-directory.js";
 import type { ManagedBrowserTarget } from "./browser-native-manifest.js";
 
 const MAX_MANAGED_FILE_BYTES = 64 * 1024;
@@ -177,6 +178,14 @@ export function ensureManagedBaseDirs(
     platform === "win32"
       ? (localAppData ?? process.env.LOCALAPPDATA ?? path.win32.join(homeDir, "AppData", "Local"))
       : homeDir;
+  if (platform === "win32" && process.platform === "win32") {
+    // Windows does not apply POSIX mode 0700 to mkdir. Create each missing
+    // product directory with a private DACL; refuse unsafe existing paths.
+    const product = path.resolve(root, "ssh-mcp-pro");
+    preparePrivateWindowsDirectory(product, "browser host");
+    preparePrivateWindowsDirectory(path.join(product, "browser-host"), "browser host");
+    return;
+  }
   withDirectory(root, () => {
     if (platform === "win32") {
       mkdirSync("ssh-mcp-pro", { recursive: true, mode: 0o700 });

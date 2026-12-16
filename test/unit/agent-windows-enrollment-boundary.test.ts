@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -6,6 +14,7 @@ import {
   prepareAgentEnrollmentKey,
   assertWindowsEnrollmentStorage,
 } from "../../src/remote/agent-enrollment-storage.js";
+import { ensureManagedBaseDirs } from "../../src/remote/agent-browser-host-fs.js";
 import { assertPrivateSupervisorPaths } from "../../src/remote/agent-supervisor-permissions.js";
 
 const native = vi.hoisted(() => ({ exec: vi.fn() }));
@@ -134,6 +143,50 @@ test.skipIf(process.platform === "win32")(
     expect(() => assertPrivateSupervisorPaths([{ path: file, kind: "file" }])).toThrow(
       "Invalid Windows ACL path",
     );
+    expect(native.exec).not.toHaveBeenCalled();
+  },
+);
+
+test("Windows browser host creates only missing product directories with the shared private ACL helper", () => {
+  const product = join(root, "ssh-mcp-pro");
+  const host = join(product, "browser-host");
+  ensureManagedBaseDirs("win32", root, root);
+  expect(
+    native.exec.mock.calls.map((c) => c[2].env.SSH_MCP_ENROLLMENT_DIRECTORY).filter(Boolean),
+  ).toEqual([product, host]);
+  expect(existsSync(host)).toBe(true);
+  const create = native.exec.mock.calls[0]![1][4];
+  expect(create).toContain("SetAccessRuleProtection($true,$false)");
+  expect(create).toContain("Directory]::CreateDirectory($path,$acl)");
+  expect(create).not.toContain("SetAccessControl");
+  native.exec.mockClear();
+  ensureManagedBaseDirs("win32", root, root);
+  expect(native.exec).toHaveBeenCalledTimes(2);
+  expect(native.exec.mock.calls.every((c) => !c[2].env.SSH_MCP_ENROLLMENT_DIRECTORY)).toBe(true);
+});
+test("Windows browser host does not create a child if existing product root ACL fails", () => {
+  const product = join(root, "ssh-mcp-pro");
+  mkdirSync(product);
+  native.exec.mockImplementationOnce(() => {
+    throw new Error("private ACL failure");
+  });
+  expect(() => ensureManagedBaseDirs("win32", root, root)).toThrow(/private owner-controlled ACL/);
+  expect(existsSync(join(product, "browser-host"))).toBe(false);
+  expect(native.exec).toHaveBeenCalledTimes(1);
+  expect(native.exec.mock.calls[0]![2].env.SSH_MCP_ENROLLMENT_DIRECTORY).toBeUndefined();
+});
+
+test.skipIf(process.platform === "win32")(
+  "refuses a redirected Windows creation parent before any native process runs",
+  () => {
+    const real = join(root, "real");
+    const redirected = join(root, "redirected");
+    mkdirSync(real);
+    symlinkSync(real, redirected);
+    expect(() => ensureManagedBaseDirs("win32", redirected, redirected)).toThrow(
+      /non-redirected parent/,
+    );
+    expect(existsSync(join(real, "ssh-mcp-pro"))).toBe(false);
     expect(native.exec).not.toHaveBeenCalled();
   },
 );
