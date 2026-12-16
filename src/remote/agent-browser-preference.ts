@@ -1,4 +1,4 @@
-import { closeSync, lstatSync, openSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, lstatSync, openSync, unlinkSync, writeSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
 import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
@@ -10,6 +10,16 @@ function missing(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
 }
 
+function withDirectory<T>(dirPath: string, fn: () => T): T {
+  const previous = process.cwd();
+  process.chdir(dirPath);
+  try {
+    return fn();
+  } finally {
+    process.chdir(previous);
+  }
+}
+
 function identity(configPath: string) {
   const config = resolve(configPath);
   const parent = dirname(config);
@@ -19,6 +29,7 @@ function identity(configPath: string) {
   ]);
   const enrollment = readSupervisorEnrollment(config);
   return {
+    parent,
     path: join(parent, BROWSER_BRIDGE_OPT_IN_FILE),
     expected: JSON.stringify({
       schema: 1,
@@ -29,9 +40,9 @@ function identity(configPath: string) {
   };
 }
 
-function isEnabled(filePath: string, expected: string): boolean {
+function isEnabled(parent: string, filePath: string, expected: string): boolean {
   try {
-    lstatSync(filePath);
+    withDirectory(parent, () => lstatSync("browser-bridge-opt-in.json"));
   } catch (error) {
     if (missing(error)) return false;
     throw error;
@@ -45,8 +56,8 @@ function isEnabled(filePath: string, expected: string): boolean {
 
 /** Local device-owner opt-in for the browser bridge, bound to exact enrollment. */
 export function browserBridgeOptInEnabled(configPath: string): boolean {
-  const { path, expected } = identity(configPath);
-  return isEnabled(path, expected);
+  const { parent, path, expected } = identity(configPath);
+  return isEnabled(parent, path, expected);
 }
 
 /** Fail-closed runtime helper: any missing, tampered, or unsafe opt-in returns false. */
@@ -59,18 +70,26 @@ export function safeBrowserBridgeOptInEnabled(configPath: string): boolean {
 }
 
 export function setBrowserBridgeOptIn(configPath: string, value: boolean) {
-  const { path, expected } = identity(configPath);
-  const current = isEnabled(path, expected);
+  const { parent, path, expected } = identity(configPath);
+  const current = isEnabled(parent, path, expected);
   if (value && !current) {
-    const fd = openSync(path, "wx", 0o600);
-    try {
-      writeFileSync(fd, expected, { flush: true });
-    } finally {
-      closeSync(fd);
-    }
+    withDirectory(parent, () => {
+      const fd = openSync("browser-bridge-opt-in.json", "wx", 0o600);
+      try {
+        const bytes = Buffer.from(expected, "utf8");
+        let written = 0;
+        while (written < bytes.length) {
+          written += writeSync(fd, bytes, written, bytes.length - written);
+        }
+      } finally {
+        closeSync(fd);
+      }
+    });
     assertPrivateSupervisorPaths([{ path, kind: "file" }]);
   }
-  if (!value && current) unlinkSync(path);
+  if (!value && current) {
+    withDirectory(parent, () => unlinkSync("browser-bridge-opt-in.json"));
+  }
   return {
     browserBridge: value,
     activation: "restart_required" as const,
@@ -82,27 +101,20 @@ export function trySetBrowserBridgeOptIn(
   value: boolean,
 ): "enabled" | "disabled" | "not_enrolled" {
   try {
-    lstatSync(resolve(configPath));
+    setBrowserBridgeOptIn(configPath, value);
+    return value ? "enabled" : "disabled";
   } catch (error) {
     if (missing(error)) return "not_enrolled";
     throw error;
   }
-  setBrowserBridgeOptIn(configPath, value);
-  return value ? "enabled" : "disabled";
 }
 
 export function readBrowserBridgeOptInState(
   configPath: string,
 ): "enabled" | "disabled" | "not_enrolled" | "unsafe" {
   try {
-    lstatSync(resolve(configPath));
-  } catch (error) {
-    if (missing(error)) return "not_enrolled";
-    return "unsafe";
-  }
-  try {
     return browserBridgeOptInEnabled(configPath) ? "enabled" : "disabled";
-  } catch {
-    return "unsafe";
+  } catch (error) {
+    return missing(error) ? "not_enrolled" : "unsafe";
   }
 }

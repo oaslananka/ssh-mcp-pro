@@ -1,8 +1,12 @@
 import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { managedHostDirectory, readHostIdentity } from "./agent-browser-host-identity.js";
-import { BROWSER_BRIDGE_METADATA, browserBridgePermitted } from "./agent-browser-local-bridge.js";
+import { basename, dirname, resolve } from "node:path";
+import {
+  assertExistingTrustedHostDirectory,
+  managedHostDirectory,
+  readHostIdentity,
+} from "./agent-browser-host-identity.js";
+import { browserBridgePermitted } from "./agent-browser-local-bridge.js";
 import { readLegacyPrivateFile } from "./agent-legacy-package-backup.js";
 import { assertPrivateSupervisorPaths } from "./agent-supervisor-permissions.js";
 import { normalizeBrowserOrigins } from "./browser-origins.js";
@@ -25,6 +29,16 @@ export interface BrowserBridgeDiagnosticOptions {
 
 function isEnoent(error: unknown): boolean {
   return error instanceof Error && "code" in error && error.code === "ENOENT";
+}
+
+function withDirectory<T>(dirPath: string, fn: () => T): T {
+  const previous = process.cwd();
+  process.chdir(dirPath);
+  try {
+    return fn();
+  } finally {
+    process.chdir(previous);
+  }
 }
 
 function hasHostVersionMismatch(
@@ -81,11 +95,6 @@ export function diagnoseUnavailableBridge(
   const absolute = resolve(configFile);
   const directory = dirname(absolute);
   try {
-    lstatSync(absolute);
-  } catch (error) {
-    return isEnoent(error) ? "agent_not_enrolled" : "host_acl_unsafe";
-  }
-  try {
     assertPrivateSupervisorPaths(
       [
         { path: directory, kind: "directory" },
@@ -93,8 +102,8 @@ export function diagnoseUnavailableBridge(
       ],
       directory,
     );
-  } catch {
-    return "host_acl_unsafe";
+  } catch (error) {
+    return isEnoent(error) ? "agent_not_enrolled" : "host_acl_unsafe";
   }
   try {
     const raw = readLegacyPrivateFile(absolute, 1024 * 1024).toString("utf8");
@@ -117,10 +126,24 @@ export function diagnoseUnavailableBridge(
 
 export function isBrowserBridgeMetadataPresent(configFile: string): boolean {
   try {
-    lstatSync(join(dirname(resolve(configFile)), BROWSER_BRIDGE_METADATA));
+    withDirectory(dirname(resolve(configFile)), () => lstatSync("browser-bridge.json"));
     return true;
   } catch {
     return false;
+  }
+}
+
+function statManagedHostChild(
+  parentDir: string,
+  literal: "ssh-mcp-pro" | "browser-host",
+): "directory" | "missing" | "unsafe" {
+  try {
+    const entry = withDirectory(parentDir, () =>
+      literal === "ssh-mcp-pro" ? lstatSync("ssh-mcp-pro") : lstatSync("browser-host"),
+    );
+    return entry.isDirectory() ? "directory" : "unsafe";
+  } catch (error) {
+    return isEnoent(error) ? "missing" : "unsafe";
   }
 }
 
@@ -129,18 +152,29 @@ export function hasUnsafeWindowsHostDirectory(
   baseDir: string,
 ): boolean {
   if (platform !== "win32" || process.platform !== "win32") return false;
-  const existing: Array<{ path: string; kind: "directory" }> = [];
-  for (const dir of [dirname(baseDir), baseDir]) {
+  const productDir = dirname(baseDir);
+  if (basename(baseDir) !== "browser-host" || basename(productDir) !== "ssh-mcp-pro") {
     try {
-      if (!lstatSync(dir).isDirectory()) return true;
-      existing.push({ path: dir, kind: "directory" });
-    } catch (error) {
-      if (!isEnoent(error)) return true;
+      assertExistingTrustedHostDirectory(productDir);
+      assertExistingTrustedHostDirectory(baseDir);
+      return false;
+    } catch {
+      return true;
     }
   }
-  if (existing.length === 0) return false;
+  const existing: Array<{ path: string; kind: "directory" }> = [];
+  const productState = statManagedHostChild(dirname(productDir), "ssh-mcp-pro");
+  if (productState === "unsafe") return true;
+  if (productState === "directory") {
+    existing.push({ path: productDir, kind: "directory" });
+    const hostState = statManagedHostChild(productDir, "browser-host");
+    if (hostState === "unsafe") return true;
+    if (hostState === "directory") existing.push({ path: baseDir, kind: "directory" });
+  }
+  const deepest = existing.at(-1);
+  if (!deepest) return false;
   try {
-    assertPrivateSupervisorPaths(existing, existing.at(-1)!.path);
+    assertPrivateSupervisorPaths(existing, deepest.path);
     return false;
   } catch {
     return true;
