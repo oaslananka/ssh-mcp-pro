@@ -1,24 +1,8 @@
 import type { RemoteConfig } from "./types.js";
 import { publicLegalPages } from "./web-dashboard-public-legal.js";
 
-export interface PublicLink {
-  label: string;
-  href: string;
-}
-export interface PublicSection {
-  title: string;
-  paragraphs: readonly string[];
-  links?: readonly PublicLink[];
-}
-export interface PublicPage {
-  path: string;
-  title: string;
-  description: string;
-  sections: readonly PublicSection[];
-  modified?: string;
-  intro?: readonly string[];
-  sourceMarkdown?: string;
-}
+import type { PublicPage } from "./web-dashboard-public-types.js";
+export type { PublicPage, PublicSection, PublicLink } from "./web-dashboard-public-types.js";
 
 // Content revision, not the request timestamp.
 export const PUBLIC_CONTENT_MODIFIED = "2026-12-16";

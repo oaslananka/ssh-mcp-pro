@@ -1,22 +1,24 @@
 import { readFileSync } from "node:fs";
-import type { PublicPage, PublicSection } from "./web-dashboard-public-content.js";
+import type { PublicPage, PublicSection } from "./web-dashboard-public-types.js";
 
 const documents = [
   {
     path: "/privacy",
-    file: "privacy-policy.md",
+    read: () =>
+      readFileSync(new URL("../../docs/security/privacy-policy.md", import.meta.url), "utf8"),
     description: "Privacy and data handling for the hosted SSH MCP Pro service.",
     modified: "2026-12-16",
   },
   {
     path: "/terms",
-    file: "terms-of-service.md",
+    read: () =>
+      readFileSync(new URL("../../docs/security/terms-of-service.md", import.meta.url), "utf8"),
     description: "Terms for authorized use of SSH MCP Pro and its hosted control plane.",
     modified: "2026-11-17",
   },
   {
     path: "/support",
-    file: "support.md",
+    read: () => readFileSync(new URL("../../docs/security/support.md", import.meta.url), "utf8"),
     description:
       "Help connecting devices and AI clients, troubleshooting and private security reporting.",
     modified: "2026-11-17",
@@ -27,10 +29,7 @@ const documents = [
 let cached: readonly PublicPage[] | undefined;
 export function publicLegalPages(): readonly PublicPage[] {
   cached ??= documents.map((doc) => {
-    const sourceMarkdown = readFileSync(
-      new URL("../../docs/security/" + doc.file, import.meta.url),
-      "utf8",
-    );
+    const sourceMarkdown = doc.read();
     const lines = sourceMarkdown.trim().split(/\r?\n/u);
     const title = lines.shift()?.replace(/^# /u, "") ?? "";
     const intro: string[] = [];

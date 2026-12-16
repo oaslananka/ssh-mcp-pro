@@ -16,6 +16,16 @@ import { escape as escapeAsHtml } from "html-escaper";
 
 type Representation = "html" | "markdown" | undefined;
 
+function parseQuality(raw: string | undefined): number {
+  if (raw === undefined) return 1;
+  if (raw.length > 5) return 0;
+  const [whole, fraction = "", extra] = raw.split(".");
+  if (extra !== undefined || (whole !== "0" && whole !== "1")) return 0;
+  if (fraction.length > 3 || [...fraction].some((c) => c < "0" || c > "9")) return 0;
+  if (whole === "1" && [...fraction].some((c) => c !== "0")) return 0;
+  return Number(raw);
+}
+
 // Specific media types take precedence over wildcards; ties preserve the browser default.
 export function negotiatePublicPage(accept: string | undefined): Representation {
   if (!accept?.trim()) return "html";
@@ -23,14 +33,13 @@ export function negotiatePublicPage(accept: string | undefined): Representation 
     .toLowerCase()
     .split(",")
     .map((part) => {
-      const [type, ...params] = part.trim().split(";");
+      const [type = "", ...params] = part.trim().split(";");
       const raw = params
         .map((p) => p.trim())
         .find((p) => p.startsWith("q="))
         ?.slice(2);
-      const q =
-        raw === undefined ? 1 : /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/u.test(raw) ? Number(raw) : 0;
-      return { type: type?.trim(), q };
+      const q = parseQuality(raw);
+      return { type: type.trim(), q };
     });
   const quality = (type: string) => {
     for (const match of [type, "text/*", "*/*"]) {
@@ -120,13 +129,20 @@ function robots(config: RemoteConfig): string {
 }
 
 function xmlSitemap(pages: readonly PublicPage[], config: RemoteConfig): string {
-  const entries = pages
-    .map(
-      (p) =>
-        `<url><loc>${escapeAsHtml(publicUrl(config, p.path))}</loc><lastmod>${p.modified ?? PUBLIC_CONTENT_MODIFIED}</lastmod></url>`,
-    )
-    .join("");
-  return `<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries}</urlset>`;
+  let entriesAsHtml = "";
+  for (const p of pages) {
+    entriesAsHtml +=
+      "<url><loc>" +
+      escapeAsHtml(publicUrl(config, p.path)) +
+      "</loc><lastmod>" +
+      escapeAsHtml(p.modified ?? PUBLIC_CONTENT_MODIFIED) +
+      "</lastmod></url>";
+  }
+  return (
+    '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
+    entriesAsHtml +
+    "</urlset>"
+  );
 }
 
 function agentGuidance(config: RemoteConfig): string {
@@ -219,29 +235,50 @@ export function servePublicDiscovery(
       (p.path === "/" && pathname === "/.md"),
   );
   if (page) {
-    const representation =
-      pathname === page.path ? negotiatePublicPage(req.headers.accept) : "markdown";
-    const headers = {
-      Vary: pathname === "/" ? "Accept, Cookie" : "Accept",
-      Link: publicLinks(page, config),
-      ...(pathname === "/" ? { "Cache-Control": "private, no-store" } : {}),
-    };
-    if (!representation) {
-      res.writeHead(406, {
-        "Content-Type": "text/plain; charset=utf-8",
-        "Cache-Control": "no-store",
-        Vary: headers.Vary,
-      });
-      res.end(req.method === "HEAD" ? undefined : "Accept text/html or text/markdown");
-      return true;
-    }
-    if (representation === "markdown") {
-      send(req, res, "text/markdown", () => renderPageMarkdown(page, pages, config), headers);
-    } else {
-      send(req, res, "text/html", () => renderPublicPageAsHtml(page, config), headers);
-    }
+    servePage(req, res, pathname, config, pages, page);
     return true;
   }
+  return serveDiscoveryFile(req, res, pathname, config, pages);
+}
+
+function servePage(
+  req: IncomingMessage,
+  res: ServerResponse,
+  pathname: string,
+  config: RemoteConfig,
+  pages: readonly PublicPage[],
+  page: PublicPage,
+): void {
+  const representation =
+    pathname === page.path ? negotiatePublicPage(req.headers.accept) : "markdown";
+  const headers = {
+    Vary: pathname === "/" ? "Accept, Cookie" : "Accept",
+    Link: publicLinks(page, config),
+    ...(pathname === "/" ? { "Cache-Control": "private, no-store" } : {}),
+  };
+  if (!representation) {
+    res.writeHead(406, {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "no-store",
+      Vary: headers.Vary,
+    });
+    res.end(req.method === "HEAD" ? undefined : "Accept text/html or text/markdown");
+    return;
+  }
+  if (representation === "markdown") {
+    send(req, res, "text/markdown", () => renderPageMarkdown(page, pages, config), headers);
+  } else {
+    send(req, res, "text/html", () => renderPublicPageAsHtml(page, config), headers);
+  }
+}
+
+function serveDiscoveryFile(
+  req: IncomingMessage,
+  res: ServerResponse,
+  pathname: string,
+  config: RemoteConfig,
+  pages: readonly PublicPage[],
+): boolean {
   switch (pathname) {
     case "/llms.txt":
       send(req, res, "text/plain", () => llms(pages, config));

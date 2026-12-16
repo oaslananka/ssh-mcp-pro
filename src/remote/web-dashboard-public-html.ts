@@ -29,10 +29,12 @@ function publicInlineAsHtml(text: string): string {
   )) {
     const index = match.index;
     resultAsHtml += escapeAsHtml(plain.slice(cursor, index));
-    const rawHref = match[2] ?? match[3]!;
+    const linkedHref = match.at(2);
+    const rawHref = linkedHref ?? match.at(3);
+    if (!rawHref) continue;
     // Sentence punctuation is not part of a bare URL.
-    const href = match[2] ? rawHref : rawHref.replace(/[.,;:!?]+$/u, "");
-    const label = match[1] ?? href;
+    const href = linkedHref ? rawHref : rawHref.replace(/[.,;:!?]+$/u, "");
+    const label = match.at(1) ?? href;
     resultAsHtml +=
       '<a href="' +
       escapeAsHtml(href) +
@@ -112,25 +114,46 @@ export function renderPublicPageAsHtml(page: PublicPage, config: PublicConfig): 
   const descriptionAsHtml = escapeAsHtml(page.description);
   const canonicalAsHtml = escapeAsHtml(canonical);
   const markdownAsHtml = escapeAsHtml(markdownPath(page.path));
-  const schemaJson = serializeJsonLd(page, canonical);
+  const schemaAsHtml = serializeJsonLd(page, canonical);
   const actionsAsHtml =
     page.path === "/"
       ? signInAsHtml(config)
       : '<a class="action primary" href="/dashboard">Open workspace</a>';
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${titleAsHtml}</title><meta name="description" content="${descriptionAsHtml}">
-<link rel="canonical" href="${canonicalAsHtml}"><meta property="og:title" content="${titleAsHtml}">
-<meta property="og:description" content="${descriptionAsHtml}"><meta property="og:url" content="${canonicalAsHtml}">
-<meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">
-<link rel="alternate" type="text/markdown" href="${markdownAsHtml}"><link rel="describedby" href="/llms.txt">
-<link rel="icon" href="/favicon.ico?v=${DASHBOARD_BRAND_FINGERPRINT}"><link rel="stylesheet" href="/public-site.css">
-<script type="application/ld+json">${schemaJson}</script></head>
-<body><a class="skip" href="#main">Skip to content</a>
-<header><a class="brand" href="/"><img src="/brand/ssh-mcp-pro-icon.png?v=${DASHBOARD_BRAND_FINGERPRINT}" alt="" width="46" height="46"><span>ssh-mcp-pro</span></a><nav aria-label="Public navigation"><a href="/browser-setup">Browser sharing</a><a href="/glossary">Glossary</a><a href="/dashboard">Workspace</a></nav></header>
-<main id="main"><div class="hero"><p class="eyebrow">POLICY-CONTROLLED REMOTE ACCESS · MCP SERVER</p><h1>${titleAsHtml}</h1><p class="lead">${descriptionAsHtml}</p><div class="actions">${actionsAsHtml}</div></div>${introAsHtml}<div class="sections">${sectionsAsHtml}</div></main>
-<footer><span>ssh-mcp-pro · Open-source remote operations</span><nav aria-label="Documentation and legal"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a><a href="/openapi.json">API reference</a><a href="/sitemap.md">Documentation sitemap</a><a href="${markdownAsHtml}">Markdown</a></nav></footer>
-</body></html>`;
+  return (
+    '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">\n<title>' +
+    titleAsHtml +
+    '</title><meta name="description" content="' +
+    descriptionAsHtml +
+    '">\n<link rel="canonical" href="' +
+    canonicalAsHtml +
+    '"><meta property="og:title" content="' +
+    titleAsHtml +
+    '">\n<meta property="og:description" content="' +
+    descriptionAsHtml +
+    '"><meta property="og:url" content="' +
+    canonicalAsHtml +
+    '">\n<meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">\n<link rel="alternate" type="text/markdown" href="' +
+    markdownAsHtml +
+    '"><link rel="describedby" href="/llms.txt">\n<link rel="icon" href="/favicon.ico?v=' +
+    escapeAsHtml(DASHBOARD_BRAND_FINGERPRINT) +
+    '"><link rel="stylesheet" href="/public-site.css">\n<script type="application/ld+json">' +
+    schemaAsHtml +
+    '</script></head>\n<body><a class="skip" href="#main">Skip to content</a>\n<header><a class="brand" href="/"><img src="/brand/ssh-mcp-pro-icon.png?v=' +
+    escapeAsHtml(DASHBOARD_BRAND_FINGERPRINT) +
+    '" alt="" width="46" height="46"><span>ssh-mcp-pro</span></a><nav aria-label="Public navigation"><a href="/browser-setup">Browser sharing</a><a href="/glossary">Glossary</a><a href="/dashboard">Workspace</a></nav></header>\n<main id="main"><div class="hero"><p class="eyebrow">POLICY-CONTROLLED REMOTE ACCESS · MCP SERVER</p><h1>' +
+    titleAsHtml +
+    '</h1><p class="lead">' +
+    descriptionAsHtml +
+    '</p><div class="actions">' +
+    actionsAsHtml +
+    "</div></div>" +
+    introAsHtml +
+    '<div class="sections">' +
+    sectionsAsHtml +
+    '</div></main>\n<footer><span>ssh-mcp-pro · Open-source remote operations</span><nav aria-label="Documentation and legal"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a><a href="/openapi.json">API reference</a><a href="/sitemap.md">Documentation sitemap</a><a href="' +
+    markdownAsHtml +
+    '">Markdown</a></nav></footer>\n</body></html>'
+  );
 }
 
 export const PUBLIC_SITE_CSS = `
