@@ -69,6 +69,7 @@ const DEVICE_OVERVIEW_HTML = `<!doctype html>
       const updated = document.getElementById("updated");
       const pending = new Map();
       let nextId = 1, canRefresh = false, canOpen = false, refreshing = false, opening = false;
+      let displayedRevision = 0;
       const requestTimeoutMs = 15000;
       refreshButton.disabled = true;
       dashboardButton.disabled = true;
@@ -132,6 +133,7 @@ const DEVICE_OVERVIEW_HTML = `<!doctype html>
           showUnavailable("Device data is unavailable. Try refreshing or use the text device list.");
           return;
         }
+        displayedRevision += 1;
         list.replaceChildren();
         for (const item of data.agents) {
           if (!item || typeof item !== "object") continue;
@@ -175,6 +177,7 @@ const DEVICE_OVERVIEW_HTML = `<!doctype html>
       }
       async function refresh() {
         if (!canRefresh || refreshing) return;
+        const revisionBefore = displayedRevision;
         setRefreshPending(true);
         setStatus("Refreshing device status…");
         try {
@@ -182,7 +185,11 @@ const DEVICE_OVERVIEW_HTML = `<!doctype html>
           if (result?.isError) throw new Error("Device read was denied");
           render(result);
         } catch {
-          showUnavailable("Unable to refresh. Try again or verify this connection has device-read access.");
+          // An initial tool-result notification can arrive during a refresh.
+          // Do not overwrite newer authorized data because an older read failed.
+          if (displayedRevision === revisionBefore) {
+            showUnavailable("Unable to refresh. Try again or verify this connection has device-read access.");
+          }
         } finally {
           setRefreshPending(false);
         }
@@ -227,8 +234,13 @@ const DEVICE_OVERVIEW_HTML = `<!doctype html>
         setRefreshPending(false);
         dashboardButton.disabled = !canOpen;
         notify("ui/notifications/initialized");
-        if (!updated.textContent) setStatus("Waiting for device data…");
+        if (!updated.textContent) setStatus(canRefresh ? "Loading granted devices…" : "Waiting for device data…");
         sizeChanged();
+        // Some hosts never deliver the originating tool-result notification.
+        // Give the host a short chance to deliver it before one read-only fallback.
+        if (canRefresh) setTimeout(() => {
+          if (displayedRevision === 0) void refresh();
+        }, 400);
       }).catch(() => showUnavailable("Unable to connect to the AI host. Use the text device list."));
     })();
   </script>

@@ -130,6 +130,50 @@ describe("production popup selection", () => {
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
+  test("redacts unknown background errors instead of exposing local paths or credentials", async () => {
+    sendMessage.mockResolvedValueOnce({
+      ok: false,
+      error: "Access denied at C:\\private\\secret-token.txt with bearer=test-secret",
+    });
+    pressShare();
+    await vi.waitFor(() =>
+      expect(elements.get("feedback").textContent).toContain("Could not update sharing"),
+    );
+    expect(elements.get("feedback").textContent).not.toContain("secret-token");
+    expect(elements.get("feedback").textContent).not.toContain("bearer");
+  });
+
+  test("does not overlap slow status polls or replace a newer sharing action", async () => {
+    let finishPoll;
+    sendMessage.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishPoll = resolve;
+        }),
+    );
+    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(
+      sendMessage.mock.calls.filter(([message]) => message.type === "session.status"),
+    ).toHaveLength(1);
+
+    sendMessage.mockResolvedValueOnce({
+      ok: true,
+      agentConnected: true,
+      active: true,
+      paused: false,
+      session: { title: "Synthetic tab", origin: "https://fixture.example", mode: "control" },
+    });
+    pressShare();
+    await vi.waitFor(() =>
+      expect(elements.get("shareState").textContent).toBe("Sharing (Read & Control)"),
+    );
+    finishPoll({ ok: true, agentConnected: false, active: false });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(elements.get("shareState").textContent).toBe("Sharing (Read & Control)");
+    expect(elements.get("agentPill").textContent).toBe("Agent connected");
+  });
+
   test("reports messaging failure without exposing the rejection", async () => {
     sendMessage.mockRejectedValueOnce(new Error("private fixture detail"));
     pressShare();

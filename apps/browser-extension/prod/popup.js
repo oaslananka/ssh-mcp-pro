@@ -17,6 +17,8 @@ const feedback = document.getElementById("feedback");
 const monitorBtn = document.getElementById("monitorBtn");
 
 let currentState = null;
+let stateRevision = 0;
+let refreshPending = false;
 
 function showFeedback(text) {
   feedback.textContent = text;
@@ -45,6 +47,7 @@ function connectionHint(reason) {
 }
 
 function render(state) {
+  stateRevision += 1;
   currentState = state;
   if (feedback.textContent === "Background worker unavailable") showFeedback("");
   agentPill.textContent = state.agentConnected
@@ -85,11 +88,22 @@ function render(state) {
   }
 }
 
+function commandFailureMessage(error) {
+  // The background bridge can forward browser/runtime exceptions. Do not
+  // print arbitrary exception strings, tab contents or local host paths.
+  const known = new Set([
+    "Connect SSH MCP Pro first",
+    "No eligible active tab to share",
+    "Selected tab changed or is unavailable; share it again",
+  ]);
+  return known.has(error) ? error : "Could not update sharing. Check the agent and retry.";
+}
+
 function sendCommand(payload) {
   return api.runtime.sendMessage(payload).then(
     (response) => {
       if (!response?.ok) {
-        showFeedback(response?.error || "Could not update sharing state");
+        showFeedback(commandFailureMessage(response?.error));
         return;
       }
       showFeedback("");
@@ -162,6 +176,7 @@ denyBtn.addEventListener("click", (event) => {
 });
 
 function markUnavailable() {
+  stateRevision += 1;
   agentPill.textContent = "Status unavailable";
   agentPill.className = "pill pill-muted";
   shareBtn.disabled = true;
@@ -175,16 +190,21 @@ function markUnavailable() {
   showFeedback("Background worker unavailable");
 }
 
-function refresh() {
-  return api.runtime.sendMessage({ type: "session.status" }).then(
-    (response) => {
-      if (response?.ok) render(response);
-      else markUnavailable();
-    },
-    () => {
-      markUnavailable();
-    },
-  );
+async function refresh() {
+  if (refreshPending) return;
+  refreshPending = true;
+  const revisionBefore = stateRevision;
+  try {
+    const response = await api.runtime.sendMessage({ type: "session.status" });
+    // A newer user action must not be undone by a delayed poll response.
+    if (revisionBefore !== stateRevision) return;
+    if (response?.ok) render(response);
+    else markUnavailable();
+  } catch {
+    if (revisionBefore === stateRevision) markUnavailable();
+  } finally {
+    refreshPending = false;
+  }
 }
 
 monitorBtn.addEventListener("click", (event) => {

@@ -115,6 +115,44 @@ describe("device overview host bridge behavior", () => {
     expect(view.devices.children).toHaveLength(1);
   });
 
+  test("automatically reads granted devices if the host omits the initial tool-result", async () => {
+    const view = mountView();
+    view.respond("ui/initialize", host);
+    await vi.advanceTimersByTimeAsync(399);
+    expect(view.requests.filter((item) => item.method === "tools/call")).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(view.requests.filter((item) => item.method === "tools/call")).toHaveLength(1);
+    expect(view.message.textContent).toContain("Refreshing");
+    view.respond("tools/call", sample);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(view.devices.children).toHaveLength(1);
+    expect(view.refresh.disabled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(view.requests.filter((item) => item.method === "tools/call")).toHaveLength(1);
+  });
+
+  test("avoids a second host call when the original device result arrives", async () => {
+    const view = mountView();
+    view.respond("ui/initialize", host);
+    await vi.advanceTimersByTimeAsync(0);
+    view.deliver({ method: "ui/notifications/tool-result", params: sample });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(view.devices.children).toHaveLength(1);
+    expect(view.requests.filter((item) => item.method === "tools/call")).toHaveLength(0);
+  });
+
+  test("does not erase newer device evidence if an older refresh fails", async () => {
+    const view = mountView();
+    view.respond("ui/initialize", host);
+    await vi.advanceTimersByTimeAsync(400);
+    view.deliver({ method: "ui/notifications/tool-result", params: sample });
+    view.respond("tools/call", { isError: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(view.devices.children).toHaveLength(1);
+    expect(view.message.textContent).toContain("1 devices visible");
+    expect(view.refresh.disabled).toBe(false);
+  });
+
   test("does not enable unsupported host actions", async () => {
     const view = mountView();
     view.respond("ui/initialize", { protocolVersion: "2026-01-26", hostCapabilities: {} });

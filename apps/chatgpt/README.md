@@ -7,7 +7,7 @@ OpenAI has unified developer tooling around the **Model Context Protocol (MCP)**
 ## Architecture & Integration Paths
 
 - **MCP Server Connection**: ChatGPT connects to `ssh-mcp-pro` using the Streamable HTTP transport at `https://<public-host>/mcp` or via local stdio runners (see [OpenAI MCP Server Guide](https://developers.openai.com/plugins/build/mcp-server) and [Quickstart](https://developers.openai.com/plugins/quickstart)).
-- **ChatGPT UI / MCP Apps**: This repository currently provides MCP tools and an independent web dashboard, not an embedded MCP Apps iframe. Embedded interactive widgets are optional future UX work, not a prerequisite for an MCP-only connector.
+- **ChatGPT UI / MCP Apps**: Compatible hosts that negotiate MCP Apps can render sandboxed read-only views for granted device lists (`list_agents`) and desktop screenshots (`desktop_screenshot`). Other clients still receive the ordinary structured/text tool result; an embedded view is not required to connect.
 - **Authentication**: Production deployment requires OAuth 2.0 with JWKS verification; local development supports bearer token authentication.
 - **Tool Profile**: The default ChatGPT connector profile (`chatgpt`) exposes read-only inspection (`ssh_hosts_list`, `ssh_host_inspect`, `connector_status`) and safe planning (`ssh_policy_explain`, `ssh_mutation_plan`). Mutation and interactive shell tools remain hidden unless explicitly allowed by operator policy.
 
@@ -25,7 +25,7 @@ For a direct connection in ChatGPT Plugins, select **Add custom MCP server** and
 
 The OpenAI host may request broader scopes discovered from the remote OAuth server even when the plugin manifest defaults to read-only. During authorization, the SSH MCP Pro gateway offers an explicit **Read-only inspection (recommended)** option that restricts the token to the intersection of requested scopes and `hosts:read`, `agents:read`, `status:read`. Only selecting **All requested permissions** grants wider access. Existing grants are not automatically downgraded. To change an already-authorized client's scopes, revoke that account's grant from Cloud **AI clients** and reconnect. Existing full-capability clients continue to work when their requested scope is explicitly granted.
 
-This is an MCP-only plugin; an embedded MCP Apps iframe is **not yet implemented**. Do not claim an interactive inline app or an approved directory listing. A portable package does not replace testing an actual registered MCP connection.
+The hosted MCP server offers optional MCP Apps UI resources (`ui://ssh-mcp-pro/device-overview.html` and a desktop viewer). A host may not enable them, and a portable package does not prove that an **already published OpenAI listing** has been rescanned or upgraded. Verify authenticated connection, real host rendering, and the live tool inventory separately.
 
 ## Security Defaults
 
@@ -56,12 +56,11 @@ The [OpenAI review cases](review-test-cases.json) contain five positive and thre
 
 ## Deployment & Submission
 
-Before submitting for ChatGPT plugin review:
+Before submitting an **update to the existing** ChatGPT plugin listing:
 
 1. Deploy the Streamable HTTP server behind HTTPS with a verified public domain per [Plugin Packaging](https://developers.openai.com/plugins/build/plugins).
 2. Configure dedicated HTTPS Privacy Policy and Terms of Service endpoints.
 3. Review submission checklist and compliance with [OpenAI Plugin Review Guidelines](https://developers.openai.com/plugins/deploy/app-review) and [Plugin Guidelines](https://developers.openai.com/plugins/plugin-guidelines).
 4. Update `app-readiness.json` with domain verification proof and set `publishReady` to `true`.
 
-
-**Publication status (November 17, 2026):** Connector and OAuth metadata validate locally, but publisher verification, public domain ownership attestation, client-side acceptance, review screenshots, privacy review, and platform review are not independently confirmed. The manifest intentionally keeps `publishReady: false`. The server provides the challenge endpoint only when `SSH_MCP_OPENAI_DOMAIN_CHALLENGE` is set to the exact portal-provided value. Do not claim approval or enable public enrollment merely to pass review.
+**Review status (December 16, 2026):** An earlier SSH Device Inspector listing is already published in OpenAI Platform; this repository's v1.28.x portable package and hosted production connection are separate from that approved revision. A stale tool scan is not evidence of the latest production tool inventory. `publishReady: false` concerns **this updated package**, not whether the earlier listing exists. Do not change the saved listing, claim platform acceptance of new capabilities, or widen device scopes before validating the [isolated synthetic reviewer flow](../../docs/openai-reviewer-sandbox.md), current hosted release, OAuth reconnect and actual authorized MCP tool list. The domain challenge endpoint is enabled only with the exact portal-provided `SSH_MCP_OPENAI_DOMAIN_CHALLENGE` value.

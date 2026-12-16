@@ -1,14 +1,19 @@
 export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards() {
       // Sort labels for discovery, but never equate self-reported names with identity.
-      const active = aiConnectionsList.filter(connection => connection.status === 'active')
+      const renewable = aiConnectionsList.filter(connection =>
+        connection.status === 'active' && Number(connection.renewableGrants) > 0)
         .sort((a, b) => a.clientName.localeCompare(b.clientName));
+      const needsAttention = aiConnectionsList.filter(connection =>
+        connection.status === 'active' && !(Number(connection.renewableGrants) > 0));
       const disconnected = aiConnectionsList.filter(connection => connection.status === 'revoked');
-      const cards = active.length
+      const cards = renewable.length
         ? '<section aria-label="Active AI connections" class="ai-provider-list">' +
-          renderAiProviderGroups(active) + '</section>'
-        : '<section class="card ai-clients-empty"><h3>No active AI connections</h3>' +
-          '<p>Authorize an AI app first, then choose which devices it may access.</p></section>';
-      return cards + (disconnected.length ? renderDisconnectedAiConnections(disconnected) : '');
+          renderAiProviderGroups(renewable) + '</section>'
+        : '<section class="card ai-clients-empty"><h3>No renewable AI connections</h3>' +
+          '<p>Finish authorization in your AI app or reconnect an existing integration. ' +
+          'Previously issued short-lived access tokens may remain valid until expiry.</p></section>';
+      return cards + (needsAttention.length ? renderAiConnectionsNeedingAttention(needsAttention) : '') +
+        (disconnected.length ? renderDisconnectedAiConnections(disconnected) : '');
     }
 
     function renderAiProviderGroups(connections) {
@@ -68,7 +73,7 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
 
     async function saveProviderDevices(provider) {
       if (!['chatgpt', 'claude', 'google'].includes(provider) || devicesError) return;
-      const connections = aiConnectionsList.filter(c => c.status === 'active' && c.providerGroup === provider);
+      const connections = aiConnectionsList.filter(c => c.status === 'active' && Number(c.renewableGrants) > 0 && c.providerGroup === provider);
       if (connections.length < 2 || connections.some(c => c.profileId)) return;
       const all = document.querySelector('[data-group-all="' + provider + '"]')?.checked === true;
       const deviceIds = [...document.querySelectorAll('[data-group-device="' + provider + '"]:checked')].map(input => input.value);
@@ -89,6 +94,26 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
       await loadAiClients();
     }
 
+    function renderAiConnectionsNeedingAttention(connections) {
+      return '<details class="card ai-connection-history" id="aiConnectionAttention"><summary>' +
+        'Connections needing attention (' + connections.length + ')</summary>' +
+        '<p>Authorization may still be pending or an earlier grant may need renewal. ' +
+        'These entries are not counted as renewable connections. Short-lived access tokens ' +
+        'may remain valid until expiry. Disconnect an entry only if you no longer use it.</p>' +
+        connections.map(connection => {
+          const i = aiConnectionsList.indexOf(connection);
+          const pending = Number(connection.pendingAuthorizations) > 0;
+          const state = pending ? 'Authorization not yet completed' :
+            connection.lastTokenAt ? 'Reconnect needed' : 'Setup never completed';
+          return '<article class="ai-disconnected-row"><div class="ai-disconnected-info"><h3>' +
+            escapeHtml(connection.clientName) + '</h3>' + renderAiHosts(connection) +
+            '<small>' + escapeHtml(state) + ' · Connection ' +
+            escapeHtml(connection.id.slice(-8)) + '</small></div>' +
+            '<button type="button" class="btn btn-outline btn-sm" onclick="disconnectAiConnection(' +
+            i + ')">Disconnect this entry</button></article>';
+        }).join('') + '</details>';
+    }
+
     function renderAiHosts(connection) {
       const hosts = connection.redirectHosts || [];
       if (!hosts.length) return '<small>Unverified client</small>';
@@ -104,7 +129,7 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
       const allDevices = connection.allDevices === true;
       const sameRegistration = typeof connection.clientId === 'string' && connection.clientId.length > 0
         ? aiConnectionsList.filter(other => other.status === 'active' &&
-          other.clientId === connection.clientId).length : 0;
+          Number(other.renewableGrants) > 0 && other.clientId === connection.clientId).length : 0;
       const allChoiceId = 'ai-connection-' + i + '-all';
       const allChoice = devicesError ? '' : '<label class="ai-device-choice ai-device-all" for="' + allChoiceId + '">' +
         '<input id="' + allChoiceId + '" type="checkbox" data-ai-all="' + i + '" ' + (allDevices ? 'checked ' : '') +
@@ -198,7 +223,11 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
     async function disconnectAiConnection(i) {
       const connection = aiConnectionsList[i];
       if (!connection || connection.status !== 'active') return;
-      if (!window.confirm('Disconnect this AI? Its new requests will be denied; devices stay connected.')) return;
+      const incomplete = !(Number(connection.renewableGrants) > 0);
+      const question = incomplete
+        ? 'Disconnect this unfinished or non-renewable entry? Pending authorization will be cancelled. Previously issued access tokens may remain valid until expiry. Your devices stay connected.'
+        : 'Disconnect this AI? Its new requests will be denied; devices stay connected.';
+      if (!window.confirm(question)) return;
       try {
         const response = await fetch('/api/dashboard/ai-connections/' +
           encodeURIComponent(connection.id) + '/disconnect', {
