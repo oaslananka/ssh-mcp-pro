@@ -1,4 +1,4 @@
-import { escape as toHtml } from "html-escaper";
+import { escape as escapeAsHtml } from "html-escaper";
 import type { RemoteStore } from "./store.js";
 import { isMetadataClientId } from "./oauth-client-metadata.js";
 
@@ -12,9 +12,9 @@ export function renderClientIdentityAsHtml(
   const identityAsHtml = isMetadataClientId(clientId)
     ? [
         '<p class="client-identity"><strong>',
-        toHtml(store.getClient(clientId)?.clientName ?? "Unnamed client"),
+        escapeAsHtml(store.getClient(clientId)?.clientName ?? "Unnamed client"),
         "</strong> · identity published by ",
-        toHtml(new URL(clientId).hostname),
+        escapeAsHtml(new URL(clientId).hostname),
         "</p>",
       ].join("")
     : "";
@@ -55,7 +55,7 @@ export function renderConsentProviderButtonsAsHtml(
     !reviewerSession && reviewerEnabled
       ? [
           '<p><a href="',
-          toHtml(reviewerLoginUrl.pathname + reviewerLoginUrl.search),
+          escapeAsHtml(reviewerLoginUrl.pathname + reviewerLoginUrl.search),
           '">Sign in to the OpenAI reviewer sandbox</a></p>',
         ].join("")
       : "";
