@@ -106,7 +106,7 @@ try {
       }
     } catch (error) {
       // Details stay in this local test log; the response carries only a status and a fixed body.
-      console.error(`test-extension-e2e: ${pathname} failed:`, error?.message ?? error);
+      console.error("test-extension-e2e: request failed:", pathname, error?.message ?? error);
       const status = Number.isInteger(error?.status) ? error.status : 500;
       if (!res.headersSent) res.writeHead(status, { "Content-Type": "application/json" });
       if (!res.writableEnded) res.end('{"error":"request failed"}');

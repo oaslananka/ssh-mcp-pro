@@ -67,9 +67,9 @@ const authorUrl = typeof plugin.author === "object" ? plugin.author?.url : undef
 if (!plugin.author || (authorUrl !== undefined && !authorUrl.startsWith("https://"))) {
   fail("author is required and author.url must be https.");
 }
-for (const field of ["homepage", "repository"]) {
-  if (!String(plugin[field] ?? "").startsWith("https://")) fail(`${field} must be an https URL.`);
-}
+if (!String(plugin.homepage ?? "").startsWith("https://")) fail("homepage must be an https URL.");
+if (!String(plugin.repository ?? "").startsWith("https://"))
+  fail("repository must be an https URL.");
 if (!/\.(svg|png|jpe?g|webp)$/iu.test(plugin.logo ?? "") || !existsSync(join(root, plugin.logo))) {
   fail("logo must reference a bundled svg/png/jpg/webp file.");
 }
