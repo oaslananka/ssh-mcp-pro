@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.33.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.32.0...ssh-mcp-pro-v1.33.0) (2026-12-17)
+
+
+### Features
+
+* **dashboard:** add owner Admin panel, simplify home page and install flow ([#562](https://github.com/oaslananka/ssh-mcp-pro/issues/562)) ([2151fc4](https://github.com/oaslananka/ssh-mcp-pro/commit/2151fc4598bbdac02df750871d1ee8606c5d77ca))
+
 ## [1.32.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.31.1...ssh-mcp-pro-v1.32.0) (2026-12-17)
 
 
