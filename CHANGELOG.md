@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.31.1](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.31.0...ssh-mcp-pro-v1.31.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **extension:** keep the toolbar popup at full width and make store releases diagnosable ([#555](https://github.com/oaslananka/ssh-mcp-pro/issues/555)) ([4b4094b](https://github.com/oaslananka/ssh-mcp-pro/commit/4b4094b8d220b7741f3e4be5a7ce8a53b5946821))
+
 ## [1.31.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.30.1...ssh-mcp-pro-v1.31.0) (2026-12-17)
 
 
