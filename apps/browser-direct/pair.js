@@ -18,6 +18,58 @@ function detectBrowser(api) {
     return "Chromium";
   return agent.includes("Chrome/") ? "Chrome" : "Chromium";
 }
+function offerDefault(modal, connections, computer, app, family) {
+  const label = document.createElement("label");
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  const caption = document.createElement("span");
+  label.append(checkbox, caption);
+  modal.append(label);
+  function reset() {
+    checkbox.checked = false;
+    const selected = connections.find((c) => c.id === app.value);
+    label.hidden = !computer.value || !selected?.deviceIds?.includes(computer.value);
+    if (!label.hidden) {
+      caption.textContent = ` Use as the default ${family.selectedOptions[0].textContent} profile on ${computer.selectedOptions[0].textContent} for ${selected.clientName}. This replaces the previous default.`;
+    }
+  }
+  for (const field of [computer, app, family]) field.addEventListener("change", reset);
+  reset();
+  return checkbox;
+}
+
+async function updateProfile(args) {
+  try {
+    const response = await fetch("/api/dashboard/browser-profile", {
+      method: "PUT",
+      redirect: "error",
+      headers: { "Content-Type": "application/json", "X-SSH-MCP-Dashboard": "1" },
+      body: JSON.stringify(args),
+    });
+    if (!response.ok) return false;
+    const result = await response.json();
+    return (
+      result.browserId === args.browserId &&
+      (args.action === "share"
+        ? result.shared === true
+        : result.computerId === args.computerId && result.family === args.family)
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function shareProfile(browserId, selection) {
+  const { connectionId, computerId, family, preferred } = selection;
+  if (!(await updateProfile({ action: "share", browserId, connectionId })))
+    return "Paired. App sharing was not confirmed. Check Connected AI Apps.";
+  if (!preferred)
+    return "Paired and shared. Approve sites in the extension. Browser scopes are required.";
+  if (!(await updateProfile({ action: "default", browserId, connectionId, computerId, family })))
+    return "Paired and shared. Check the default profile in Devices. The change was not confirmed.";
+  return "Paired and shared. Default profile saved. Approve sites in the extension. Browser scopes are required.";
+}
+
 // Isolated content script on the signed-in first-party dashboard only.
 (async () => {
   const api = globalThis.browser ?? globalThis.chrome;
@@ -90,6 +142,7 @@ function detectBrowser(api) {
   field.maxLength = 64;
   field.style.cssText =
     "box-sizing:border-box;width:100%;padding:10px;border-radius:8px;border:1px solid #abc";
+  const preferred = offerDefault(modal, apps.connections, computer, app, familyChoice);
   const feedback = element(
     "p",
     "You choose which AI apps can use this browser in Connected AI Apps.",
@@ -103,7 +156,8 @@ function detectBrowser(api) {
   const setBusy = (busy) => {
     confirm.disabled = busy;
     cancel.disabled = busy;
-    field.disabled =
+    preferred.disabled =
+      field.disabled =
       computer.disabled =
       app.disabled =
       familyChoice.disabled =
@@ -121,6 +175,12 @@ function detectBrowser(api) {
       else location.reload();
       return;
     }
+    const selection = {
+      family: familyChoice.value || family,
+      computerId: computer.value,
+      connectionId: app.value,
+      preferred: preferred.checked,
+    };
     setBusy(true);
     try {
       const publicKey = await send("identity");
@@ -131,8 +191,8 @@ function detectBrowser(api) {
         headers: { "Content-Type": "application/json", "X-SSH-MCP-Dashboard": "1" },
         body: JSON.stringify({
           alias: field.value,
-          family: familyChoice.value || family,
-          computerId: computer.value,
+          family: selection.family,
+          computerId: selection.computerId,
           owner: me.user.id,
           publicKey,
         }),
@@ -152,21 +212,8 @@ function detectBrowser(api) {
       confirm.textContent = "Manage AI access";
       cancel.textContent = "Done";
 
-      if (app.value) {
-        const shared = await fetch("/api/dashboard/browser-profile", {
-          method: "PUT",
-          redirect: "error",
-          headers: { "Content-Type": "application/json", "X-SSH-MCP-Dashboard": "1" },
-          body: JSON.stringify({
-            action: "share",
-            browserId: paired.agentId,
-            connectionId: app.value,
-          }),
-        }).catch(() => null);
-        feedback.textContent = shared?.ok
-          ? "Paired and shared. Approve sites in the extension. Browser scopes are required."
-          : "Paired. App sharing was not confirmed. Check Connected AI Apps.";
-      }
+      if (selection.connectionId)
+        feedback.textContent = await shareProfile(paired.agentId, selection);
     } catch (error) {
       await send("failed");
       feedback.textContent = error.message;
