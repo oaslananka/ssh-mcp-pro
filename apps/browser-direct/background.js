@@ -240,24 +240,28 @@ async function disconnectProfile() {
 }
 
 async function handlePopupMessage(message) {
-  switch (message.type) {
-    case "siteRequest":
-      return active?.review.current();
-    case "siteRequestDetail":
-      return active?.review.detail();
-    case "diagnostics":
-      return buildDiagnostics();
-    case "siteResponse":
-      return active?.review.respond(message.id, message.granted === true);
-    case "pair":
-      return startPairing();
-    case "disconnect":
-      return disconnectProfile();
-    case "refresh":
-      stop();
-      return connect();
-    default:
-      return undefined;
+  try {
+    switch (message.type) {
+      case "siteRequest":
+        return active?.review.current();
+      case "siteRequestDetail":
+        return active?.review.detail();
+      case "diagnostics":
+        return await buildDiagnostics();
+      case "siteResponse":
+        return active?.review.respond(message.id, message.granted === true);
+      case "pair":
+        return await startPairing();
+      case "disconnect":
+        return await disconnectProfile();
+      case "refresh":
+        stop();
+        return await connect();
+      default:
+        return undefined;
+    }
+  } catch {
+    return null;
   }
 }
 
@@ -278,26 +282,30 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
 api.tabs.onRemoved.addListener((id) => active?.workspace.forget(id));
 api.tabs.onUpdated.addListener((id, change, tab) => active?.workspace.changed(id, change, tab));
 api.permissions.onRemoved.addListener(async () => {
-  stop();
-  const stored = await api.storage.local.get([
-    "sites",
-    "permissionsVersion",
-    "appPermissions",
-    "legacySites",
-  ]);
-  const normalized = normalizePermissionState(stored);
-  const pruned = await pruneRevokedBrowserPermissions(
-    normalized,
-    (origin) => api.permissions.contains({ origins: [origin + "/*"] }),
-    () => api.permissions.contains({ origins: ["https://*/*"] }),
-  );
-  await api.storage.local.set({
-    permissionsVersion: PERMISSIONS_SCHEMA_VERSION,
-    appPermissions: pruned.appPermissions,
-    legacySites: pruned.legacySites,
-    sites: [],
-  });
-  await connect();
+  try {
+    stop();
+    const stored = await api.storage.local.get([
+      "sites",
+      "permissionsVersion",
+      "appPermissions",
+      "legacySites",
+    ]);
+    const normalized = normalizePermissionState(stored);
+    const pruned = await pruneRevokedBrowserPermissions(
+      normalized,
+      (origin) => api.permissions.contains({ origins: [origin + "/*"] }),
+      () => api.permissions.contains({ origins: ["https://*/*"] }),
+    );
+    await api.storage.local.set({
+      permissionsVersion: PERMISSIONS_SCHEMA_VERSION,
+      appPermissions: pruned.appPermissions,
+      legacySites: pruned.legacySites,
+      sites: [],
+    });
+    await connect();
+  } catch {
+    void show("Reconnecting");
+  }
 });
 api.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === "connection" && !active) void connect();

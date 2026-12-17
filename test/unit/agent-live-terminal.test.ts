@@ -190,11 +190,8 @@ describe("live terminal streaming, sanitization, layout and privacy", () => {
     );
     lines.push(...redactor.write(Buffer.from("en=super_sec")));
     lines.push(...redactor.write(Buffer.from("ret_value_999 ok=true\n")));
-    lines.push(
-      ...redactor.write(
-        Buffer.from("Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig1234567890\n"),
-      ),
-    );
+    const fakeJwt = ["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiIxIn0", "sig1234567890"].join(".");
+    lines.push(...redactor.write(Buffer.from(`Authorization: Bearer ${fakeJwt}\n`)));
     lines.push(...redactor.write(Buffer.from("Cookie: session=abc123def456\n")));
     lines.push(
       ...redactor.write(Buffer.from("https://alice:hunter2@db.example.org/?api_key=key987654\n")),

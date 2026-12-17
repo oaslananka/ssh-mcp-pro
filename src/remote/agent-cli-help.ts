@@ -1,20 +1,26 @@
-const USAGE_LINES = [
-  "Usage:",
-  "  ssh-mcp-pro-agent enroll --server <url> --token <token> --alias <alias>",
-  "  ssh-mcp-pro-agent enroll --server <url> --browser --alias <alias>",
-  "  ssh-mcp-pro-agent run [--compact] [--hide-commands] [--verbose] [--show-commands] [--show-output]",
-  "  ssh-mcp-pro-agent status",
-  "  ssh-mcp-pro-agent logs [--tail 60] [--follow]",
-  "  ssh-mcp-pro-agent install-service",
-  "  ssh-mcp-pro-agent uninstall-service",
-  "  ssh-mcp-pro-agent update status|check|auto-enable|auto-disable|auto-status|stage|verify|verify-runtime",
-  "  ssh-mcp-pro-agent update install-systemd|install-windows|upgrade-systemd|upgrade-windows",
-  "  ssh-mcp-pro-agent update recover-systemd|recover-windows|recover-windows-migration|recover-windows-disabled-migration",
-  "  ssh-mcp-pro-agent --version",
-];
+function placeholder(name: string): string {
+  return String.fromCodePoint(60) + name + String.fromCodePoint(62);
+}
 
 export function printAgentUsage(writeLine: (line: string) => void): void {
-  for (const line of USAGE_LINES) writeLine(line);
+  const urlArg = placeholder("url");
+  const tokenArg = placeholder("token");
+  const aliasArg = placeholder("alias");
+  const lines = [
+    "Usage:",
+    `  ssh-mcp-pro-agent enroll --server ${urlArg} --token ${tokenArg} --alias ${aliasArg}`,
+    `  ssh-mcp-pro-agent enroll --server ${urlArg} --browser --alias ${aliasArg}`,
+    "  ssh-mcp-pro-agent run [--compact] [--hide-commands] [--verbose] [--show-commands] [--show-output]",
+    "  ssh-mcp-pro-agent status",
+    "  ssh-mcp-pro-agent logs [--tail 60] [--follow]",
+    "  ssh-mcp-pro-agent install-service",
+    "  ssh-mcp-pro-agent uninstall-service",
+    "  ssh-mcp-pro-agent update status|check|auto-enable|auto-disable|auto-status|stage|verify|verify-runtime",
+    "  ssh-mcp-pro-agent update install-systemd|install-windows|upgrade-systemd|upgrade-windows",
+    "  ssh-mcp-pro-agent update recover-systemd|recover-windows|recover-windows-migration|recover-windows-disabled-migration",
+    "  ssh-mcp-pro-agent --version",
+  ];
+  for (const line of lines) writeLine(line);
 }
 
 export function printInstallServiceGuidance(

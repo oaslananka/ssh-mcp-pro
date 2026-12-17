@@ -5,60 +5,96 @@ const PEM_FOOTER = /-----END [A-Z0-9 ]{0,24}PRIVATE KEY-----/iu;
 
 const URL_CREDENTIALS = /(\b[a-z][a-z0-9+.-]{0,15}:\/\/[^/\s:@]{1,64}):([^/\s@]{1,128})@/giu;
 const QUERY_SECRET =
-  /([?&](?:token|access_token|refresh_token|api_?key|password|passwd|pwd|secret|client_secret|auth|sig|signature|session_?id|session|key)=)([^&\s#"']{1,256})/giu;
+  /([?&](?:token|access_token|refresh_token|apikey|api_key|password|passwd|pwd|secret|auth|cookie|session|key)=)([^&\s#"']{1,256})/giu;
 const AUTH_HEADER = /(\bAuthorization\s*:\s*(?:Bearer|Basic|Token)\s+)([^\s"']{1,256})/giu;
 const BEARER_TOKEN = /(\b(?:Bearer|Basic)\s+)([A-Za-z0-9._~+/=-]{8,256})/giu;
 const COOKIE_HEADER = /(\b(?:Set-)?Cookie\s*:\s*)([^\r\n]{1,512})/giu;
-const CLI_FLAG_NAMES =
-  "(?:token|password|passwd|secret|api[-_]?key|private[-_]?key|auth|cookie|credential)";
-const CLI_SECRET_FLAG = new RegExp(
-  `((?:--?|\\/)\\w{0,16}${CLI_FLAG_NAMES}[\\w-]{0,16}[=:])("[^"\\r\\n]{0,256}"|'[^'\\r\\n]{0,256}'|[^\\s]{1,256})`,
-  "giu",
-);
-const CLI_SPACE_FLAG = new RegExp(
-  `((?:--?|\\/)\\w{0,16}${CLI_FLAG_NAMES}[\\w-]{0,16}\\s+)("[^"\\r\\n]{0,256}"|'[^'\\r\\n]{0,256}'|[^\\s]{1,256})`,
-  "giu",
-);
-const KV_SECRET = new RegExp(
-  `(\\b[\\w.-]{0,24}${CLI_FLAG_NAMES}\\s*[:=]\\s*)("[^"\\r\\n]{0,256}"|'[^'\\r\\n]{0,256}'|[^\\s,;&|]{1,256})`,
-  "giu",
-);
+const CLI_FLAG_PREFIX =
+  /(?:--|[-/])[\w-]{0,16}(?:token|password|passwd|secret|apikey|api_key|api-key|auth|cookie|credential)(?:[=:]|\s+)/giu;
+const KV_SECRET_PREFIX =
+  /\b[\w.-]{0,24}(?:token|password|passwd|secret|apikey|api_key|privatekey|private_key|cookie|credential)\s*[:=]\s*/giu;
 const GH_TOKEN = /\b(?:gh[pousr]_\w{16,256}|github_pat_\w{20,256})\b/gu;
 const API_KEY_TOKEN = /\b(?:sk-[\w-]{16,256}|AIza[\w-]{20,256}|xox[baprs]-[\w-]{10,256})\b/gu;
 const JWT_TOKEN = /\beyJ[\w-]{10,128}\.eyJ[\w-]{10,256}\.[\w-]{10,256}\b/gu;
 
+const MAX_SECRET_VALUE_CHARS = 256;
 const MAX_PENDING_LINE_CHARS = 4096;
 const OVERLAP_TAIL_CHARS = 256;
 
-function skipEscapeSequence(value: string, start: number): number {
+function findSecretValueEnd(text: string, start: number, stopChars: string): number {
+  if (start >= text.length) return start;
+  const quote = text.charAt(start);
+  if (quote === '"' || quote === "'") {
+    const limit = Math.min(text.length, start + 1 + MAX_SECRET_VALUE_CHARS);
+    for (let i = start + 1; i < limit; i += 1) {
+      const ch = text.charAt(i);
+      if (ch === "\r" || ch === "\n") return start;
+      if (ch === quote) return i + 1;
+    }
+    return start;
+  }
+  const limit = Math.min(text.length, start + MAX_SECRET_VALUE_CHARS);
+  let i = start;
+  while (i < limit) {
+    const ch = text.charAt(i);
+    if (ch <= " " || stopChars.includes(ch)) break;
+    i += 1;
+  }
+  return i;
+}
+
+function redactAfterPrefix(text: string, prefixPattern: RegExp, stopChars: string): string {
+  prefixPattern.lastIndex = 0;
+  let out = "";
+  let cursor = 0;
+  let match = prefixPattern.exec(text);
+  while (match !== null) {
+    const valueStart = match.index + match[0].length;
+    const valueEnd = findSecretValueEnd(text, valueStart, stopChars);
+    if (valueEnd > valueStart) {
+      out += text.slice(cursor, valueStart) + "[REDACTED]";
+      cursor = valueEnd;
+      prefixPattern.lastIndex = valueEnd;
+    }
+    match = prefixPattern.exec(text);
+  }
+  return cursor === 0 ? text : out + text.slice(cursor);
+}
+
+function skipCsiSequence(value: string, start: number): number {
+  let i = start;
   const len = value.length;
+  while (i < len) {
+    const c = value.charCodeAt(i);
+    i += 1;
+    if (c >= 0x40 && c <= 0x7e) break;
+  }
+  return i;
+}
+
+function skipStringSequence(value: string, start: number): number {
+  let i = start;
+  const len = value.length;
+  while (i < len) {
+    const c = value.charCodeAt(i);
+    if (c === 0x07) return i + 1;
+    if (c === 0x1b && i + 1 < len && value.charCodeAt(i + 1) === 0x5c) return i + 2;
+    i += 1;
+  }
+  return len;
+}
+
+function isStringIntroducer(code: number): boolean {
+  return code === 0x5d || code === 0x50 || code === 0x58 || code === 0x5e || code === 0x5f;
+}
+
+function skipEscapeSequence(value: string, start: number): number {
   const next = start + 1;
-  if (next >= len) return len;
+  if (next >= value.length) return value.length;
   const code = value.charCodeAt(next);
-  // CSI: ESC [ ... final byte 0x40..0x7e
-  if (code === 0x5b) {
-    let i = next + 1;
-    while (i < len) {
-      const c = value.charCodeAt(i);
-      i += 1;
-      if (c >= 0x40 && c <= 0x7e) break;
-    }
-    return i;
-  }
-  // OSC (]) or DCS/SOS/PM/APC (P, X, ^, _): terminated by BEL (0x07) or ST (ESC \)
-  if (code === 0x5d || code === 0x50 || code === 0x58 || code === 0x5e || code === 0x5f) {
-    let i = next + 1;
-    while (i < len) {
-      const c = value.charCodeAt(i);
-      if (c === 0x07) return i + 1;
-      if (c === 0x1b && i + 1 < len && value.charCodeAt(i + 1) === 0x5c) return i + 2;
-      i += 1;
-    }
-    return len;
-  }
-  // Standard 2-byte escape sequence (e.g. ESC 7, ESC 8, ESC c, ESC M)
-  if (code >= 0x30 && code <= 0x7e) return next + 1;
-  return next;
+  if (code === 0x5b) return skipCsiSequence(value, next + 1);
+  if (isStringIntroducer(code)) return skipStringSequence(value, next + 1);
+  return code >= 0x30 && code <= 0x7e ? next + 1 : next;
 }
 
 /** Remove untrusted ANSI/OSC/CSI/control sequences without control-char regexes. */
@@ -111,14 +147,14 @@ function maskPemInline(value: string): string {
 
 /** Mask credentials, tokens, cookies, private keys, and secret flags while preserving normal text. */
 export function maskTerminalSecrets(value: string): string {
-  return maskPemInline(value)
+  const afterBasic = maskPemInline(value)
     .replaceAll(URL_CREDENTIALS, "$1:[REDACTED]@")
     .replaceAll(QUERY_SECRET, "$1[REDACTED]")
     .replaceAll(AUTH_HEADER, "$1[REDACTED]")
-    .replaceAll(COOKIE_HEADER, "$1[REDACTED]")
-    .replaceAll(CLI_SECRET_FLAG, "$1[REDACTED]")
-    .replaceAll(CLI_SPACE_FLAG, "$1[REDACTED]")
-    .replaceAll(KV_SECRET, "$1[REDACTED]")
+    .replaceAll(COOKIE_HEADER, "$1[REDACTED]");
+  const afterCli = redactAfterPrefix(afterBasic, CLI_FLAG_PREFIX, "");
+  const afterKv = redactAfterPrefix(afterCli, KV_SECRET_PREFIX, ",;&|");
+  return afterKv
     .replaceAll(BEARER_TOKEN, "$1[REDACTED]")
     .replaceAll(GH_TOKEN, "[REDACTED]")
     .replaceAll(API_KEY_TOKEN, "[REDACTED]")

@@ -1,3 +1,6 @@
+const DASHBOARD_ME_URL = "https://ssh-mcp-pro.oaslananka.dev/api/dashboard/me";
+const DASHBOARD_AI_CLIENTS_URL = "https://ssh-mcp-pro.oaslananka.dev/api/dashboard/ai-clients";
+
 function describeExtensionChecks(diag) {
   const pairedTag = diag?.paired ? "OK" : "Action needed";
   const pairedMsg = diag?.paired
@@ -19,9 +22,9 @@ function describeExtensionChecks(diag) {
   ];
 }
 
-async function probeDashboardSession(dashboardOrigin, techLines) {
+async function probeDashboardSession(techLines) {
   try {
-    const meRes = await fetch(`${dashboardOrigin}/api/dashboard/me`, { cache: "no-store" });
+    const meRes = await fetch(DASHBOARD_ME_URL, { cache: "no-store" });
     techLines.push(`GET /api/dashboard/me -> HTTP ${meRes.status}`);
     if (meRes.status === 401 || meRes.status === 403) {
       return {
@@ -67,14 +70,12 @@ async function probeDashboardSession(dashboardOrigin, techLines) {
   }
 }
 
-async function probeAiBrowserScopes(dashboardOrigin, techLines) {
+async function probeAiBrowserScopes(techLines) {
   try {
-    const appsRes = await fetch(`${dashboardOrigin}/api/dashboard/ai-clients`, {
-      cache: "no-store",
-    });
+    const appsRes = await fetch(DASHBOARD_AI_CLIENTS_URL, { cache: "no-store" });
     techLines.push(`GET /api/dashboard/ai-clients -> HTTP ${appsRes.status}`);
     if (!appsRes.ok) return { browserReadyApps: 0, check: null };
-    const appsData = await appsRes.json();
+    const appsData = await appsRes.json().catch(() => ({}));
     const activeApps = (appsData.connections ?? []).filter((c) => c.status === "active");
     let browserReadyApps = 0;
     let readOnlyApps = 0;
@@ -143,22 +144,31 @@ function summarizeNextStep(diag, serverDiagnosis, browserReadyApps) {
   ];
 }
 
-export async function collectConnectionDiagnostics(send, dashboardOrigin) {
-  const diag = await send("diagnostics").catch(() => null);
-  const techLines = [
-    `extension_version=${diag?.version ?? "unknown"} ws=${Boolean(diag?.wsConnected)} paused=${Boolean(diag?.paused)}`,
-  ];
-  const checks = describeExtensionChecks(diag);
-  const session = await probeDashboardSession(dashboardOrigin, techLines);
-  checks.push(session.check);
+export async function collectConnectionDiagnostics(send) {
+  try {
+    const diag = await send("diagnostics").catch(() => null);
+    const techLines = [
+      `extension_version=${diag?.version ?? "unknown"} ws=${Boolean(diag?.wsConnected)} paused=${Boolean(diag?.paused)}`,
+    ];
+    const checks = describeExtensionChecks(diag);
+    const session = await probeDashboardSession(techLines);
+    checks.push(session.check);
 
-  let browserReadyApps = 0;
-  if (session.me?.authenticated) {
-    const scopeProbe = await probeAiBrowserScopes(dashboardOrigin, techLines);
-    browserReadyApps = scopeProbe.browserReadyApps;
-    if (scopeProbe.check) checks.push(scopeProbe.check);
+    let browserReadyApps = 0;
+    if (session.me?.authenticated) {
+      const scopeProbe = await probeAiBrowserScopes(techLines);
+      browserReadyApps = scopeProbe.browserReadyApps;
+      if (scopeProbe.check) checks.push(scopeProbe.check);
+    }
+
+    const [headline, nextStep] = summarizeNextStep(diag, session.diagnosis, browserReadyApps);
+    return { headline, nextStep, checks, tech: techLines.join("\n") };
+  } catch {
+    return {
+      headline: "Diagnostics unavailable",
+      nextStep: "Reopen the extension and try Check my connection again.",
+      checks: [["Error", "Could not run connection diagnostics"]],
+      tech: "diagnostics_error",
+    };
   }
-
-  const [headline, nextStep] = summarizeNextStep(diag, session.diagnosis, browserReadyApps);
-  return { headline, nextStep, checks, tech: techLines.join("\n") };
 }
