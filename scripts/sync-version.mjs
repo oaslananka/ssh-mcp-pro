@@ -16,6 +16,7 @@ const jsonTargets = [
   ["apps/google/gemini-app-readiness.json", ["mcp", "version"]],
   ["gemini-extension.json", ["version"]],
   ["apps/chatgpt/plugin/plugin.json", ["version"]],
+  ["apps/antigravity/plugin/plugin.json", ["version"]],
 ];
 
 const textTargets = [{ file: "src/mcp.ts", pattern: /export const SERVER_VERSION = "([^"]+)";/u }];

@@ -2,8 +2,9 @@
 
 The **Browser Extension Stores** workflow (`.github/workflows/browser-extension-publish.yml`) builds deterministic Manifest V3 extension packages (`pnpm run build:browser-extension --with-direct`), uploads versioned ZIP archives and `SHA256SUMS.txt` artifacts, and runs guarded store lifecycle actions for Chrome Web Store (API v2) and Firefox Add-ons / AMO (API v5).
 
-- **Manual dispatch:** builds packages without store credentials by default. Dispatch on a published stable release tag to build that exact version. There are no workflow inputs.
-- **Release lifecycle:** after verified npm publication, the Release workflow dispatches this workflow with the exact release tag. The event commit must match the published tag and version and be an ancestor of main. Store jobs are optional: enable repository variable BROWSER_STORE_AUTOMATION_ENABLED only after credential provisioning and acceptance. Submission additionally requires BROWSER_STORE_AUTO_SUBMIT=enabled in the protected browser-stores environment. For credential checks keep BROWSER_STORE_AUTO_SUBMIT=disabled; main dispatches never access the stores.
+- **Fully automatic after a release:** once the Release workflow has published npm, it dispatches this workflow with the exact release tag. The package job builds both stores' ZIPs; if the extension sources changed since the previous release, the store job checks and **submits** them to Chrome Web Store and Firefox AMO for review. Nothing needs to be clicked in a dashboard; the stores' own review is the only wait. Releases that did not touch the extension are skipped, so reviewers are not asked to re-review identical code.
+- **One switch:** the repository/environment variable `BROWSER_STORE_PUBLISH` is `auto` when unset (check, then submit), `check` (validate credentials and packages only) or `off` (skip store jobs). The former `BROWSER_STORE_AUTOMATION_ENABLED`, `BROWSER_STORE_AUTO_SUBMIT` and per-store `BROWSER_DIRECT_*_SUBMIT` variables are no longer read and can be deleted.
+- **Manual run:** dispatch the workflow on a stable release tag. Set the `force` input to submit even when the extension did not change. Dispatching on `main` only builds preview packages and never touches the stores.
 - **Arbitrary commits and pull requests** never trigger store submission.
 - **Microsoft Edge:** Edge natively installs extensions from the Chrome Web Store using the same deterministic Chromium MV3 package (`artifacts/browser-extension/chromium`). Dedicated Microsoft Partner Center API automation is optional and only needed if an independent Edge Add-ons listing is created later.
 
@@ -12,9 +13,9 @@ The **Browser Extension Stores** workflow (`.github/workflows/browser-extension-
 The workflow builds the combined package twice from the same verified source. It keeps the native host, the Chrome store item and the Firefox ID `browser-control@ssh-mcp-pro`. Check the existing item ID, published version and store status first. Use a higher version. The combined package targets Chrome 137+ and Firefox 153+. Test an upgrade from the listed version in a disposable profile for permission warnings before submitting.
 
 1. Deploy the matching service and verify both setup paths, privacy disclosures, authenticated pairing and revocation. Review the Chrome listing and privacy questionnaire for direct transfer before submission. The previous local-only disclosure is insufficient.
-2. Use protected check mode first. Keep `BROWSER_STORE_AUTO_SUBMIT` disabled. A successful package job alone does not mean a store received a submission.
-3. For each approved store set its own environment switch to `enabled` (`BROWSER_DIRECT_CHROME_SUBMIT` or `BROWSER_DIRECT_FIREFOX_SUBMIT`) in addition to both existing automation and submission switches. Anything else runs that store in check mode. Check mode can still send an archive to Mozilla for validation.
-4. Chrome defaults to `STAGED_PUBLISH`. Confirm approval, explicitly publish the staged update and verify the publicly installed version. Test the [AI connection matrix](browser-app-acceptance.md). Keep the Firefox switch off until runtime validation and listing review are complete.
+2. Run `pnpm run verify:local` (add `-- --stores` to also check the Doppler `ci` store credentials). It builds both packages, loads the extension into real Chrome and Edge, runs every plugin contract and the browser acceptance suite.
+3. Release as usual. The pipeline submits to both stores automatically. Set `BROWSER_STORE_PUBLISH=check` to rehearse without submitting.
+4. Chrome publishes automatically after approval (`DEFAULT_PUBLISH`); set the optional `CWS_PUBLISH_TYPE=STAGED_PUBLISH` variable if you prefer to press Publish yourself. Firefox stays "Awaiting Review" until Mozilla's reviewers approve the version; that wait cannot be automated or skipped.
 
 The combined package adds storage for pairing and remembered sites, alarms for reconnection, access to the hosted dashboard for the user-started pairing dialog and optional HTTPS site permissions requested individually. Chromium also uses the side panel. Logic is bundled. Do not accept remote scripts or arbitrary action programs.
 
@@ -28,20 +29,25 @@ The combined package adds storage for pairing and remembered sites, alarms for r
 
 ## Reviewer demo and permission justification
 
-The native sharing path relies on four core permissions:
+Install-time permissions carry no browser warning beyond access to the hosted dashboard:
 
 - `activeTab`: lets the user explicitly share the currently focused tab from the popup.
-- `scripting`: injects isolated-world read/interaction helpers on demand only into the user-shared tab.
-- `tabs`: reads tab title/URL to enforce exact origin checks and stops sharing immediately on navigation or close.
-- `nativeMessaging`: connects to the local `io.github.oaslananka.ssh_mcp_pro` native host over same-user OS IPC.
+- `scripting`: injects isolated-world read/interaction helpers on demand only into tabs the user shared or the AI opened on an approved site.
+- `storage`, `alarms`: keep the browser pairing, remembered site choices and reconnection timer locally.
+- `sidePanel` (Chromium only): shows the activity monitor; it grants no site access.
 
-It never requests `<all_urls>`, `cookies`, `history`, `webRequest`, `debugger`, or background storage of page contents.
+Two permissions are **optional** and requested at runtime, only when the user presses **Enable local sharing** to share an existing tab through the local agent:
+
+- `nativeMessaging`: connects to the local `io.github.oaslananka.ssh_mcp_pro` native host over same-user OS IPC.
+- `tabs`: reads the shared tab's title/URL to enforce exact origin checks and stop sharing on navigation or close.
+
+Site access for Agent tabs uses optional HTTPS host permissions, requested per site. The extension never requests `<all_urls>` at install time, `cookies`, `history`, `webRequest`, `debugger`, or background storage of page contents.
 
 Reviewer verification steps:
 
 1. Run `pnpm run build:browser-extension` and inspect `artifacts/browser-extension/chromium/manifest.json` and `artifacts/browser-extension/firefox/manifest.json`.
 2. Run `node scripts/test-browser-e2e-acceptance.mjs` to execute the isolated loopback synthetic-page acceptance suite (sensitive password/OTP masking, consequential submit confirmation, stale element ref rejection, cross-origin stop, and native host IPC revocation).
-3. Load the unpacked package in a test profile, open the popup on a test page, verify **Not sharing** is the initial state, see the **New here? Setup guide** link, click **Start sharing**, verify the toolbar badge (`CTRL`, or `READ` with optional Read only), and click **Stop sharing** to confirm immediate termination.
+3. Load the unpacked package in a test profile, open the popup on a test page, verify **Not sharing** is the initial state, see the **New here? Setup guide** link, click **Enable local sharing** (grants the two optional permissions) then **Start sharing**, verify the toolbar badge (`CTRL`, or `READ` with optional Read only), and click **Stop sharing** to confirm immediate termination.
 
 ## One-time manual steps
 
@@ -98,15 +104,11 @@ secret if compromised. Limit the environment to the verified `main`
 and `ssh-mcp-pro-v*` refs and restrict Google Workload Identity
 Federation to the repository and environment identity.
 
-Keep repository flag `BROWSER_STORE_AUTOMATION_ENABLED` and environment
-flag `BROWSER_STORE_AUTO_SUBMIT` disabled until the first Chrome
-listing is manually published, Firefox review is complete, credentials are
-verified and the public
-`https://ssh-mcp-pro.oaslananka.dev/browser-setup` guide returns 200.
-The workflow additionally checks this public guide in submit mode; it will
-not advertise an unserved installation page. Once enabled, the existing
-release workflow automatically dispatches immutable-tag store jobs after
-verified npm publication. No extra server or recurring timer is required.
+The workflow additionally checks the public
+`https://ssh-mcp-pro.oaslananka.dev/browser-setup` guide before submitting; it
+will not advertise an unserved installation page. The existing release
+workflow dispatches the immutable-tag store jobs after verified npm
+publication. No extra server or recurring timer is required.
 
 | Name | Kind | Source |
 | --- | --- | --- |
@@ -116,7 +118,8 @@ verified npm publication. No extra server or recurring timer is required.
 | `CWS_SERVICE_ACCOUNT_KEY` | Doppler `ci`, only if keyless sign-in is impossible | Service account JSON, prefer keyless |
 | `CWS_WIF_PROVIDER` | GitHub environment variable | Keyless Workload Identity Federation provider |
 | `CWS_SERVICE_ACCOUNT` | GitHub environment variable | Service account email added to Chrome publisher |
-| `CWS_PUBLISH_TYPE` | GitHub environment variable, optional | `STAGED_PUBLISH` (default) or `DEFAULT_PUBLISH` |
+| `CWS_PUBLISH_TYPE` | GitHub environment variable, optional | `DEFAULT_PUBLISH` (default, publishes after approval) or `STAGED_PUBLISH` |
+| `BROWSER_STORE_PUBLISH` | GitHub variable, optional | `auto` (default), `check` or `off` |
 | `AMO_JWT_ISSUER` | Doppler `ci` | AMO API key (JWT issuer) |
 | `AMO_JWT_SECRET` | Doppler `ci` | AMO API secret |
 | `AMO_ADDON_ID` | Doppler `ci`, optional | Existing add-on slug or ID, matching the manifest GUID |
@@ -137,15 +140,11 @@ a new HS256 token that expires after one minute.
 
 ## Running
 
-Once the initial Chrome listing is manually published and provider
-credentials exist, verify them in **check mode**: set repository
-`BROWSER_STORE_AUTOMATION_ENABLED=enabled`, keep environment
-`BROWSER_STORE_AUTO_SUBMIT=disabled` and manually dispatch
-**Browser Extension Stores** at the latest eligible stable release tag.
-The Firefox check uploads to AMO's validator but does not create a version.
-After both credential checks succeed and the hosted guide is live, enable
-`BROWSER_STORE_AUTO_SUBMIT=enabled`. Future eligible release tags submit only for stores with their individual switches enabled. A main dispatch builds preview packages only; do not
-dispatch older tags that predate this contract.
+Run `pnpm run verify:local -- --stores` locally to validate credentials through
+Doppler before a release, or dispatch **Browser Extension Stores** on a release
+tag with `BROWSER_STORE_PUBLISH=check`. The Firefox check uploads to AMO's
+validator but does not create a version. A main dispatch builds preview
+packages only; do not dispatch older tags that predate this contract.
 The fixed Chrome check reads the item status. The independent Firefox check
 signs in and uploads the package to AMO's validator without creating a
 version; this does send the package to Mozilla. Neither job submits an

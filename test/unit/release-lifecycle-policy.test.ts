@@ -166,8 +166,9 @@ describe("gated release lifecycle", () => {
     expect(stores).toContain('gh release view "$RELEASE_TAG"');
     expect(stores).toContain("git merge-base --is-ancestor");
     expect(stores).toContain("ref: ${{ needs.package.outputs.source_sha }}");
-    expect(stores).toContain("vars.BROWSER_STORE_AUTOMATION_ENABLED == 'enabled'");
-    expect(stores).not.toContain("inputs:");
+    expect(stores).toContain("vars.BROWSER_STORE_PUBLISH != 'off'");
+    expect(stores).toContain("needs.package.outputs.extension_changed == 'true'");
+    expect(stores).not.toContain("BROWSER_STORE_AUTOMATION_ENABLED");
     expect(stores).toContain("refs/remotes/origin/main");
     expect(stores).toContain("GITHUB_SHA");
     expect(stores).toContain("environment: browser-stores");
