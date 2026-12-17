@@ -1,10 +1,11 @@
+import { checkedLink } from "./browser-profiles.js";
 import { createPublicKey } from "node:crypto";
 import { id, nowIso } from "./crypto.js";
 import { safeError } from "./http-util.js";
 import { createAgentPolicy, normalizeCapabilityPolicy } from "./policy.js";
 import { SHARED_BROWSER_TABS_SCOPE } from "./browser-origins.js";
 import type { AgentPolicy, RemoteAgentRecord, RemotePrincipal } from "./types.js";
-import type { WebDashboardDependencies } from "./web-dashboard.js";
+import type { BrowserManagementDependencies } from "./browser-management-dependencies.js";
 
 export function browserOnlyPolicy(policy: AgentPolicy): AgentPolicy {
   const read = policy.capabilities["browser.read"] === true;
@@ -42,7 +43,7 @@ function browserKey(raw: unknown): string {
 /** The authenticated dashboard binds an extension-generated key to its owner.
  * No enrollment secret, machine permissions or automatic AI grants are issued. */
 export function pairBrowser(
-  deps: Pick<WebDashboardDependencies, "config" | "store" | "audit" | "browserSigningKey">,
+  deps: Pick<BrowserManagementDependencies, "config" | "store" | "audit" | "browserSigningKey">,
   principal: RemotePrincipal | undefined,
   body: Record<string, unknown>,
 ) {
@@ -88,8 +89,10 @@ export function pairBrowser(
     createdAt: now,
     updatedAt: now,
   };
+  const link = checkedLink(deps.store, principal.userId, body.computerId, body.family ?? "Browser");
   if (!existing) {
     deps.store.insertAgent(agent);
+    deps.store.browserProfiles.save(agent.id, link);
     deps.audit({
       userId: principal.userId,
       agentId: agent.id,

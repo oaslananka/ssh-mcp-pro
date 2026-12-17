@@ -1,3 +1,4 @@
+import { resolvePairedBrowser, paired } from "./browser-profiles.js";
 import { browserOnlyPolicy } from "./browser-pairing.js";
 import { id, nowIso, randomToken, signEnvelope, type PemKeyPair } from "./crypto.js";
 import { asString, isRecord, safeError } from "./http-util.js";
@@ -6,7 +7,7 @@ import { REVIEWER_DEMO_TOOL_NAMES } from "./mcp-tools.js";
 import { reviewerDemoToolResult } from "./reviewer-demo-fixtures.js";
 import { mergeCustomPolicy } from "./policy.js";
 import { safeStoredActionArgs, safeStoredActionResult } from "./action-record-sanitize.js";
-import { agentSupportsDesktop } from "./desktop-support.js";
+import { callDesktopTool } from "./control-plane-desktop.js";
 import { callAuthorizedBrowserTool } from "./control-plane-browser.js";
 import { hasCapability, isAccountGatedCapability, scopesGrantCapability } from "./scopes.js";
 import type { RemoteStore } from "./store.js";
@@ -19,7 +20,6 @@ import type {
   ActionResultEnvelope,
   AuditEvent,
   RemoteAgentRecord,
-  RemoteCapability,
   RemoteConfig,
   RemoteErrorCode,
   RemotePrincipal,
@@ -107,7 +107,12 @@ export class RemoteAgentOperations {
 
     const capability = this.requireToolCapability(principal, tool, args);
     if (isBrowserTool(tool)) {
-      const agent = this.requireAgent(principal, args);
+      const target = this.requireAgent(principal, args);
+      const selector = asString(args.browser) ?? "";
+      const agent = selector.startsWith("paired:")
+        ? resolvePairedBrowser(this.store, principal, target, selector)
+        : target;
+      this.requireVisibleAgent(principal, agent);
       return callAuthorizedBrowserTool(
         {
           store: this.store,
@@ -119,7 +124,7 @@ export class RemoteAgentOperations {
         agent,
         tool,
         capability,
-        args,
+        agent === target ? args : { ...args, agent_id_or_alias: agent.id, browser: "default" },
       );
     }
 
@@ -134,10 +139,30 @@ export class RemoteAgentOperations {
       };
     }
     if (tool === "list_agents") {
+      const visible = this.visibleAgents(principal);
       return {
-        agents: this.visibleAgents(principal).map((agent) =>
-          this.agentHandler.describeAgent(agent),
-        ),
+        agents: visible.map((agent) => {
+          const description = this.agentHandler.describeAgent(agent);
+          if (!paired(agent.id)) return description;
+          const { family, computerId } = this.store.browserProfiles.get(principal.userId, agent.id);
+          const computer = visible.find((item) => item.id === computerId);
+          return {
+            ...description,
+            browser_family: family,
+            ...(computer
+              ? {
+                  linked_computer: computer.alias,
+                  default_for_connection:
+                    !!principal.connectionId &&
+                    this.store.browserProfiles.preferred(
+                      principal.connectionId,
+                      computer.id,
+                      family,
+                    ) === agent.id,
+                }
+              : {}),
+          };
+        }),
       };
     }
     if (tool === "create_enrollment_token") {
@@ -185,7 +210,15 @@ export class RemoteAgentOperations {
       });
       throw safeError("CAPABILITY_DENIED", `Agent policy does not allow ${capability}`, 403);
     }
-    if (isDesktopTool(tool)) return this.callDesktopTool(principal, agent, tool, capability, args);
+    if (isDesktopTool(tool))
+      return callDesktopTool(
+        this.dispatchAction.bind(this),
+        principal,
+        agent,
+        tool,
+        capability,
+        args,
+      );
     const actionResult = await this.dispatchAction(principal, agent, tool, capability, args);
     // The agent handler has verified the envelope. Keep replay and signature
     // fields on the server, including for clients using the legacy transport.
@@ -203,45 +236,6 @@ export class RemoteAgentOperations {
         message: actionResult.message,
       },
     };
-  }
-
-  /**
-   * Desktop results are shaped for MCP: geometry stays structured, and the
-   * screen image is returned separately so the MCP layer can emit an image
-   * content block instead of embedding base64 in structured JSON.
-   */
-  private async callDesktopTool(
-    principal: RemotePrincipal,
-    agent: RemoteAgentRecord,
-    tool: RemoteToolName,
-    capability: RemoteCapability,
-    args: Record<string, unknown>,
-  ): Promise<Record<string, unknown>> {
-    if (!agentSupportsDesktop(agent.hostMetadata?.agentVersion)) {
-      throw safeError(
-        "UNSUPPORTED_PLATFORM",
-        "This device's agent is too old for desktop control. Update the agent on the device, then retry.",
-        409,
-      );
-    }
-    const result = await this.dispatchAction(principal, agent, tool, capability, args);
-    if (result.status !== "ok") {
-      throw safeError(
-        result.error_code ?? "INTERNAL_ERROR",
-        result.message ?? "The desktop action did not complete",
-        422,
-      );
-    }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(result.stdout ?? "{}");
-    } catch {
-      throw safeError("INTERNAL_ERROR", "The device returned an unreadable desktop result", 502);
-    }
-    if (!isRecord(parsed)) {
-      throw safeError("INTERNAL_ERROR", "The device returned an unreadable desktop result", 502);
-    }
-    return { device: agent.alias, ...parsed };
   }
 
   private requireToolCapability(

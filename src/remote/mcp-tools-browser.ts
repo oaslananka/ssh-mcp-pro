@@ -7,7 +7,13 @@ type BrowserDescriptor = {
 };
 
 const device = { type: "string", minLength: 1, maxLength: 128 };
-const browser = { type: "string", minLength: 1, maxLength: 128 };
+const browser = {
+  description:
+    "Use default with a paired browser ID. For a computer shared alongside its browser use paired:Chrome, paired:Edge, paired:Firefox or paired:Chromium. Specify the profile directly if ambiguous.",
+  type: "string",
+  minLength: 1,
+  maxLength: 128,
+};
 const tab = { type: "integer", minimum: 0, maximum: 2147483647 };
 const ref = { type: "string", minLength: 1, maxLength: 128 };
 const base = { agent_id_or_alias: device, browser };

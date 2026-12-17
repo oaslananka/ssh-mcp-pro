@@ -54,6 +54,26 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
       forget(tabId);
     }
   }
+  async function listTabs(grant, current, policy) {
+    const tabs = [];
+    for (const [id, item] of owned) {
+      if (item.grant !== grant) continue;
+      try {
+        const { entry, tab } = await current(id);
+        tabs.push({
+          tab_id: id,
+          title: (tab.title ?? "").slice(0, 160),
+          origin: entry.site,
+          url: entry.site,
+          active: !!tab.active,
+          mode: policy.capabilities["browser.control"] ? "control" : "read",
+        });
+      } catch {
+        // Skip closed or loading tabs.
+      }
+    }
+    return { tabs };
+  }
   async function execute(request, policy) {
     const { tool, args, connection_id: connection, grant_revision: revision } = request;
     const read = reads.has(tool);
@@ -63,7 +83,7 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
       (read || controls.has(tool)) &&
         request.capability === capability &&
         policy.capabilities["browser.read"] &&
-        policy.capabilities[capability],
+        (read || policy.capabilities["browser.control"]),
     );
     function active() {
       requireAccess(!stopped && Date.parse(request.deadline) > Date.now());
@@ -97,26 +117,7 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
       return { entry, tab };
     }
     active();
-    if (tool === "browser_list_tabs") {
-      const tabs = [];
-      for (const [id, item] of owned) {
-        if (item.grant !== grant) continue;
-        try {
-          const { entry, tab } = await current(id);
-          tabs.push({
-            tab_id: id,
-            title: (tab.title ?? "").slice(0, 160),
-            origin: entry.site,
-            url: entry.site,
-            active: !!tab.active,
-            mode: policy.capabilities["browser.control"] ? "control" : "read",
-          });
-        } catch {
-          /* Never expose a loading, closed or unapproved page. */
-        }
-      }
-      return { tabs };
-    }
+    if (tool === "browser_list_tabs") return listTabs(grant, current, policy);
     const id = args.tab_id;
     requireAccess(Number.isSafeInteger(id) && id >= 0);
     if (tool === "browser_navigate") {
@@ -141,6 +142,9 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
       await api.tabs.update(id, { active: true });
       return { tab_id: id, activated: true, origin: entry.site };
     }
+    return documentAction(id, entry, current, tool, args);
+  }
+  async function documentAction(id, entry, current, tool, args) {
     // Bind every script including the final mutation to the same top document.
     const [probe] = await api.scripting.executeScript({
       target: { tabId: id, frameIds: [0] },
@@ -169,7 +173,9 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
       entry.token = token;
       return { ...snapshot, url: entry.site };
     }
-    const token = entry.token;
+    return interact(tool, args, run, entry.token);
+  }
+  async function interact(tool, args, run, token) {
     requireAccess(token);
     if (tool === "browser_click") {
       const preview = await run(page.inspectOrClickElement, args.ref, token, false, null);

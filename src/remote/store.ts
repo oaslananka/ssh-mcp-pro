@@ -1,3 +1,4 @@
+import { BrowserProfiles } from "./store-browser-profiles.js";
 import { createRequire } from "node:module";
 import { migrateRemoteStoreSchema } from "./store-schema.js";
 import { prepareRemoteStoreFile } from "./store-file-permissions.js";
@@ -70,6 +71,7 @@ export class RemoteStore {
   private readonly db: InstanceType<DatabaseSyncConstructor>;
   private readonly accounts: RemoteAccountStore;
   private readonly oauth: RemoteOAuthStore;
+  readonly browserProfiles: BrowserProfiles;
   readonly oauthProfiles: RemoteOAuthProfileStore;
 
   constructor(databaseUrl: string, options: RemoteStoreOptions = {}) {
@@ -79,6 +81,7 @@ export class RemoteStore {
     this.db = new DatabaseSync(filePath);
     this.db.exec("PRAGMA foreign_keys = ON");
     migrateRemoteStoreSchema(this.db);
+    this.browserProfiles = new BrowserProfiles(this.db);
     this.accounts = new RemoteAccountStore(this.db);
     this.oauth = new RemoteOAuthStore(this.db);
     this.oauthProfiles = new RemoteOAuthProfileStore(this.db);

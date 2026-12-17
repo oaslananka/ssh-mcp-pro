@@ -8,8 +8,9 @@ function database() {
   });
 }
 export async function profile(next) {
-  const db = await database();
+  let db;
   try {
+    db = await database();
     return await new Promise((resolve, reject) => {
       const tx = db.transaction("profile", next === undefined ? "readonly" : "readwrite");
       const store = tx.objectStore("profile");
@@ -22,7 +23,9 @@ export async function profile(next) {
       tx.oncomplete = () => resolve(request.result);
       tx.onabort = () => reject(tx.error);
     });
+  } catch {
+    throw Error("Profile storage unavailable. Reopen this browser profile.");
   } finally {
-    db.close();
+    db?.close();
   }
 }

@@ -203,6 +203,39 @@ test("dashboard pairing to signed WebSocket and grant-bound server dispatch", as
         .map(([name]) => name)
         .sort(),
     ).toEqual(["browser.control", "browser.read"]);
+    const computer = { ...agent, id: "agt_home", alias: "AMD2700X", status: "offline" };
+    cp.store.insertAgent(computer);
+    const update = async (data) => {
+      const path = "/api/dashboard/browser-profile";
+      const res = captureResponse();
+      await cp.handleHttp(
+        jsonRequest("PUT", path, { browserId: agent.id, ...data }, headers),
+        res,
+        path,
+      );
+      expect(res.statusCode).toBe(200);
+      return JSON.parse(res.body);
+    };
+    const placement = { action: "link", family: "Chrome", computerId: computer.id };
+    await expect(update({ ...placement, computerId: agent.id })).rejects.toMatchObject({
+      status: 404,
+    });
+    cp.store.upsertUser({ internalId: "github:88", id: "88", login: "other", now });
+    cp.store.insertAgent({ ...computer, userId: "github:88", id: "agt_other" });
+    await expect(update({ ...placement, computerId: "agt_other" })).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(await update(placement)).toMatchObject({ computerId: computer.id, family: "Chrome" });
+    const personal = await pair({
+      ...body,
+      alias: "Personal",
+      publicKey: second.publicKey,
+      computerId: computer.id,
+      family: "Chrome",
+    });
+    await expect(
+      update({ action: "revoke-group", computerId: computer.id, browsers: [agent.id] }),
+    ).rejects.toMatchObject({ status: 409 });
     http.on("upgrade", (req, peer, head) => cp.handleUpgrade(req, peer, head, req.url));
     http.listen(0, "127.0.0.1");
     await once(http, "listening");
@@ -245,12 +278,39 @@ test("dashboard pairing to signed WebSocket and grant-bound server dispatch", as
     const args = { agent_id_or_alias: info.agentId, browser: "default", url, tab_id: 0 };
     const navigate = () => cp.callRemoteTool(principal, "browser_navigate", args);
     await expect(navigate()).rejects.toThrow();
-    cp.store.setOAuthConnectionDevices(owner, connectionId, [info.agentId], now);
+    const byComputer = () =>
+      cp.callRemoteTool(principal, "browser_navigate", {
+        ...args,
+        agent_id_or_alias: computer.id,
+        browser: "paired:Chrome",
+      });
+    const preference = { ...placement, action: "default", connectionId };
+    await expect(update(preference)).rejects.toMatchObject({ status: 403 });
+    cp.store.setOAuthConnectionDevices(owner, connectionId, [computer.id, personal.agentId], now);
+    await expect(byComputer()).rejects.toThrow();
+    await update({ action: "share", connectionId });
+    await expect(byComputer()).rejects.toMatchObject({ status: 409 });
+    await update(preference);
+    expect(cp.store.listGrantedDevices(owner, connectionId)).toEqual(
+      expect.arrayContaining([computer.id, personal.agentId, agent.id]),
+    );
+    const other = cp.store.createOAuthConnection(owner, clientId, now, true);
+    await expect(
+      cp.callRemoteTool({ ...principal, connectionId: other }, "browser_navigate", {
+        ...args,
+        agent_id_or_alias: computer.id,
+        browser: "paired:Chrome",
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    await update({ ...placement, computerId: null });
+    await expect(byComputer()).rejects.toThrow();
+    await update(placement);
+    await update(preference);
     await expect(
       cp.callRemoteTool(principal, "get_system_status", { agent_id_or_alias: info.agentId }),
     ).rejects.toThrow();
     const next = once(socket, "message");
-    const result = navigate();
+    const result = byComputer();
     const action = JSON.parse((await next)[0].data);
     await expect(
       channel.handle({ ...action, args: { ...args, url: "https://other.test" } }),
@@ -261,7 +321,16 @@ test("dashboard pairing to signed WebSocket and grant-bound server dispatch", as
     await expect(result).resolves.toMatchObject({ tab_id: 17, device: body.alias });
     cp.store.setOAuthConnectionDevices(owner, connectionId, [], now);
     await expect(navigate()).rejects.toThrow();
+    await expect(byComputer()).rejects.toThrow();
     expect(tabs.create).toHaveBeenCalledOnce();
+    await update({
+      action: "revoke-group",
+      computerId: computer.id,
+      browsers: [agent.id, personal.agentId],
+    });
+    for (const id of [computer.id, agent.id, personal.agentId])
+      expect(cp.store.getAgent(id).status).toBe("revoked");
+    expect(cp.store.getAgent("agt_other").status).toBe("offline");
   } finally {
     socket?.close();
     http.close();

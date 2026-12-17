@@ -66,64 +66,39 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
     function isPairedBrowser(dev) {
       return typeof dev.id === 'string' && dev.id.startsWith('agt_browser_');
     }
-    function renderDeviceRecovery(dev) {
-      if (dev.isLiveConnected || dev.status !== 'offline') return '';
-      if (isPairedBrowser(dev)) return '<p class="device-offline-tip">Open this browser profile and resume access in the extension. If you disconnected the profile, remove this record and pair again.</p>';
-      const platform = dev.host_metadata?.platform;
-      const commands = platform === 'win32'
-        ? [['Windows Scheduled Task (PowerShell)', 'Start-ScheduledTask -TaskName ssh-mcp-pro-agent']]
-        : platform === 'linux'
-          ? [['Linux user service', 'systemctl --user start ssh-mcp-pro-agent.service'],
-             ['Linux system service (only if installed system-wide)', 'sudo systemctl start ssh-mcp-pro-agent.service']]
-          : platform === 'darwin'
-            ? [['macOS LaunchAgent (Terminal)', 'launchctl kickstart gui/$(id -u)/io.github.oaslananka.ssh-mcp-pro-agent']]
-            : [];
-      commands.push(['Check local agent configuration', 'ssh-mcp-pro-agent status'],
-        ['Read recent agent diagnostics', 'ssh-mcp-pro-agent logs --tail 80']);
-      const snippets = commands.map(([label, command], index) => {
-        const id = escapeHtml('recovery-' + dev.id + '-' + index);
-        return '<p>' + escapeHtml(label) + '</p><div class="code-box">' +
-          '<button type="button" class="copy-btn" aria-live="polite" aria-label="Copy recovery command: ' +
-          escapeHtml(label) + '" data-snippet-id="' + id + '" onclick="copySnippet(this.dataset.snippetId)">Copy</button>' +
-          '<code id="' + id + '">' + escapeHtml(command) + '</code></div>';
-      }).join('');
-      return '<details class="device-offline-tip"><summary>Recover connection</summary>' +
-        '<p>An offline agent cannot receive commands from this dashboard. Make sure the computer is awake and online. Run the command on that computer using the existing operating-system account that installed the agent.</p>' +
-        (platform === 'linux' ? '<p>Choose only the service type you originally installed.</p>' : '') +
-        (!['win32', 'linux', 'darwin'].includes(platform) ? '<p>Platform not reported. Use the diagnostics below and follow the installation guide for your system.</p>' : '') +
-        snippets + '<p>These commands do not re-enroll your device. After starting the existing agent, select Refresh to check the live connection. If the service is missing or a command fails, see <a href="https://github.com/oaslananka/ssh-mcp-pro/blob/main/docs/adding-a-device.md" target="_blank" rel="noopener noreferrer">connection help</a>.</p>' +
-        '<button type="button" class="btn btn-outline btn-sm" onclick="loadDevices()">Refresh device status</button></details>';
+    function renderBrowserProfile(dev) {
+      const link=dev.browserProfile || {};
+      const disabled=dev.status==='revoked'?'disabled':'';
+      const options=devicesList.filter(d=>!isPairedBrowser(d) && ['online','offline'].includes(d.status))
+        .map(d=>\`<option value="\${escapeHtml(d.id)}" \${d.id===link.computerId?'selected':''}>\${escapeHtml(d.alias)}</option>\`).join('');
+      const defaults=(dev.aiConnections||[]).filter(c=>typeof c.defaultBrowser==='boolean').map(c=>
+        \`<button class="btn btn-outline btn-sm" type="button" data-id="\${escapeHtml(dev.id)}" data-connection="\${escapeHtml(c.id)}" onclick="saveBrowserProfile(this)" \${c.defaultBrowser?'disabled':disabled}>\${c.defaultBrowser?'Default for ':'Use as default for '}\${escapeHtml(c.name)}</button>\`).join('');
+      return \`<h3>Agent tabs</h3>
+        <p>Group this profile with a computer you own. This label does not verify its location or change AI access. Manage sites in the extension.</p>
+        <label>Computer<select class="btn btn-outline btn-sm" data-id="\${escapeHtml(dev.id)}" onchange="saveBrowserProfile(this)" \${disabled}>
+        <option value="">Independent browser</option>\${options}</select></label>
+        \${defaults}<button type="button" class="btn btn-outline btn-sm" onclick="switchTab('ai-clients')">Manage AI access</button>\`;
     }
-    function renderTabContent() {
-      if (activeTab === 'usage') return renderUsagePanel();
-
-      if (activeTab === 'devices') {
-        if (!devicesLoaded) {
-          return '<div class="card device-loading" role="status">Loading your connected devices…</div>';
-        }
-        if (devicesError) {
-          return '<div class="card feedback-error" role="alert"><h2>Could not load your devices</h2><p>Check your internet connection and try again. Your existing devices and permissions have not been changed.</p><button type="button" class="btn btn-primary" onclick="retryDevices()">Try again</button></div>';
-        }
-        if (devicesList.length === 0) {
-          return \`<div class="card empty-box onboarding-empty">
-            <div class="empty-art" aria-hidden="true"><span>▣</span><span class="empty-plus">+</span></div>
-            <h2>Let's connect your first computer.</h2>
-            <p>Add your own desktop, laptop or server. You decide what your AI assistant can do.</p>
-            <button class="btn btn-primary" type="button" onclick="switchTab('add-device')">Connect a device <span aria-hidden="true">→</span></button>
-            <div class="empty-next-step">Next: <strong>Connect an AI app</strong> after the device is online.</div>
-          </div>\`;
-        }
-        return \`<section class="device-list-card card" aria-label="Your enrolled devices">
-          <div class="device-list-heading"><div><h2>Your devices</h2><p>\${devicesList.length} enrolled · \${devicesList.filter(d => d.isLiveConnected).length} online</p></div><div class="device-list-tools"><button class="btn btn-outline btn-sm" type="button" onclick="switchTab('audit')">Open activity</button> <button class="btn btn-outline btn-sm" type="button" onclick="loadDevices()">Refresh</button></div></div>
-          <div class="device-list-body">
-          \${devicesList.map(dev => \`
-            <article class="device-entry">
+    function renderLinkedBrowsers(computer) {
+      const children=devicesList.filter(dev=>{
+        if(!isPairedBrowser(dev))return false;
+        const parent=dev.browserProfile?.computerId;
+        return computer ? parent===computer.id : !parent || !devicesList.some(d=>!isPairedBrowser(d) && d.id===parent);
+      });
+      if(!children.length && !computer)return '';
+      return \`<section class="linked-browsers" style="padding:10px 16px 12px 32px">
+        <strong>\${computer?'Browser profiles':'Independent browsers'}</strong> · <a href="/browser-setup" target="_blank" rel="noopener">Add browser</a>
+        \${computer && children.length && computer.status!=='revoked' ? \`<button type="button" class="btn btn-outline btn-sm" data-id="\${escapeHtml(computer.id)}" onclick="revokeComputerGroup(this)">Revoke computer and browsers</button>\`:''}
+        \${children.map(renderDeviceEntry).join('')}</section>\`;
+    }
+    function renderDeviceEntry(dev) {
+      return \`<article class="device-entry">
               <details class="device-controls"><summary class="device-row">
                 <span class="device-info">
                   <span class="device-icon" aria-hidden="true">\${dev.host_metadata?.platform === 'win32' ? '⊞' : dev.host_metadata?.platform === 'darwin' ? '⌘' : '⌁'}</span>
                   <span class="device-ident"><span class="device-name">\${escapeHtml(dev.alias)}</span>
                   <span class="device-chips">
-                    <span class="device-chip">\${escapeHtml(isPairedBrowser(dev) ? 'Paired browser' : ({ win32: 'Windows', darwin: 'macOS', linux: 'Linux', freebsd: 'FreeBSD' })[dev.host_metadata?.platform] || dev.host_metadata?.os || 'Computer')}</span>
+                    <span class="device-chip">\${escapeHtml(isPairedBrowser(dev) ? (dev.browserProfile?.family || 'Paired browser') : ({ win32: 'Windows', darwin: 'macOS', linux: 'Linux', freebsd: 'FreeBSD' })[dev.host_metadata?.platform] || dev.host_metadata?.os || 'Computer')}</span>
                     <span class="device-chip">\${escapeHtml(dev.profile === 'full-admin' ? 'Full admin' : dev.profile === 'operations' ? 'Operations' : dev.profile === 'read-only' ? 'Read only' : dev.profile)}</span>
                     \${dev.desktop?.control ? '<span class="device-chip chip-accent">Desktop control</span>' : dev.desktop?.view ? '<span class="device-chip chip-accent">Desktop view</span>' : ''}
                     \${dev.browser?.control ? '<span class="device-chip chip-accent">Browser control</span>' : dev.browser?.read ? '<span class="device-chip chip-accent">Browser read</span>' : ''}
@@ -137,7 +112,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 </span>
               </summary>
                     <div class="device-control-panel">
-                      \${isPairedBrowser(dev) ? '<h3>Agent tabs</h3><p>Manage persistent site permissions in the extension. Choose which apps can use this browser in Connected AI Apps.</p>' : \`
+                      \${isPairedBrowser(dev) ? renderBrowserProfile(dev) : \`
                       <h3>Advanced device controls</h3>
                       <p><a href="https://github.com/oaslananka/ssh-mcp-pro/releases/latest" target="_blank" rel="noopener noreferrer">Check agent releases</a></p>
                       <p>Permission changes affect what this device can do. You can revoke or remove it at any time.</p>
@@ -191,8 +166,62 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                     </div>
               </details>
               \${renderDeviceRecovery(dev)}
+              \${isPairedBrowser(dev) ? '' : renderLinkedBrowsers(dev)}
             </article>
-          \`).join('')}
+\`;
+    }
+    function renderDeviceRecovery(dev) {
+      if (dev.isLiveConnected || dev.status !== 'offline') return '';
+      if (isPairedBrowser(dev)) return '<p class="device-offline-tip">Open this browser profile and resume access in the extension. If you disconnected the profile, remove this record and pair again.</p>';
+      const platform = dev.host_metadata?.platform;
+      const commands = platform === 'win32'
+        ? [['Windows Scheduled Task (PowerShell)', 'Start-ScheduledTask -TaskName ssh-mcp-pro-agent']]
+        : platform === 'linux'
+          ? [['Linux user service', 'systemctl --user start ssh-mcp-pro-agent.service'],
+             ['Linux system service (only if installed system-wide)', 'sudo systemctl start ssh-mcp-pro-agent.service']]
+          : platform === 'darwin'
+            ? [['macOS LaunchAgent (Terminal)', 'launchctl kickstart gui/$(id -u)/io.github.oaslananka.ssh-mcp-pro-agent']]
+            : [];
+      commands.push(['Check local agent configuration', 'ssh-mcp-pro-agent status'],
+        ['Read recent agent diagnostics', 'ssh-mcp-pro-agent logs --tail 80']);
+      const snippets = commands.map(([label, command], index) => {
+        const id = escapeHtml('recovery-' + dev.id + '-' + index);
+        return '<p>' + escapeHtml(label) + '</p><div class="code-box">' +
+          '<button type="button" class="copy-btn" aria-live="polite" aria-label="Copy recovery command: ' +
+          escapeHtml(label) + '" data-snippet-id="' + id + '" onclick="copySnippet(this.dataset.snippetId)">Copy</button>' +
+          '<code id="' + id + '">' + escapeHtml(command) + '</code></div>';
+      }).join('');
+      return '<details class="device-offline-tip"><summary>Recover connection</summary>' +
+        '<p>An offline agent cannot receive commands from this dashboard. Make sure the computer is awake and online. Run the command on that computer using the existing operating-system account that installed the agent.</p>' +
+        (platform === 'linux' ? '<p>Choose only the service type you originally installed.</p>' : '') +
+        (!['win32', 'linux', 'darwin'].includes(platform) ? '<p>Platform not reported. Use the diagnostics below and follow the installation guide for your system.</p>' : '') +
+        snippets + '<p>These commands do not re-enroll your device. After starting the existing agent, select Refresh to check the live connection. If the service is missing or a command fails, see <a href="https://github.com/oaslananka/ssh-mcp-pro/blob/main/docs/adding-a-device.md" target="_blank" rel="noopener noreferrer">connection help</a>.</p>' +
+        '<button type="button" class="btn btn-outline btn-sm" onclick="loadDevices()">Refresh device status</button></details>';
+    }
+    function renderTabContent() {
+      if (activeTab === 'usage') return renderUsagePanel();
+
+      if (activeTab === 'devices') {
+        if (!devicesLoaded) {
+          return '<div class="card device-loading" role="status">Loading your connected devices…</div>';
+        }
+        if (devicesError) {
+          return '<div class="card feedback-error" role="alert"><h2>Could not load your devices</h2><p>Check your internet connection and try again. Your existing devices and permissions have not been changed.</p><button type="button" class="btn btn-primary" onclick="retryDevices()">Try again</button></div>';
+        }
+        if (devicesList.length === 0) {
+          return \`<div class="card empty-box onboarding-empty">
+            <div class="empty-art" aria-hidden="true"><span>▣</span><span class="empty-plus">+</span></div>
+            <h2>Let's connect your first computer.</h2>
+            <p>Add your own desktop, laptop or server. You decide what your AI assistant can do.</p>
+            <button class="btn btn-primary" type="button" onclick="switchTab('add-device')">Connect a device <span aria-hidden="true">→</span></button>
+            <p><a href="/browser-setup">Connect just a browser</a></p><div class="empty-next-step">Next: <strong>Connect an AI app</strong> after the device is online.</div>
+          </div>\`;
+        }
+        return \`<section class="device-list-card card" aria-label="Your enrolled devices">
+          <div class="device-list-heading"><div><h2>Your devices</h2><p>\${devicesList.length} enrolled · \${devicesList.filter(d => d.isLiveConnected).length} online</p></div><div class="device-list-tools"><button class="btn btn-outline btn-sm" type="button" onclick="switchTab('audit')">Open activity</button> <button class="btn btn-outline btn-sm" type="button" onclick="loadDevices()">Refresh</button></div></div>
+          <div class="device-list-body">
+          \${devicesList.filter(dev=>!isPairedBrowser(dev)).map(renderDeviceEntry).join('')}
+          \${renderLinkedBrowsers(null)}
           </div>
         </section>
         \`;
@@ -419,7 +448,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
           <div class="platform-grid" aria-label="AI app connection instructions">
             <article class="platform-card"><span class="platform-symbol chatgpt" aria-hidden="true">✳</span><h3>ChatGPT</h3><p>In a supported workspace, open Plugins and add a custom MCP server. Paste the URL above and authorize access.</p><small>ChatGPT Work · OAuth connection</small></article>
             <article class="platform-card"><span class="platform-symbol claude" aria-hidden="true">✴</span><h3>Claude</h3><p>Open Customize → Connectors → Add custom connector. Paste the URL and sign in.</p><small>Claude Web · Custom connector</small></article>
-            <article class="platform-card"><span class="platform-symbol gemini" aria-hidden="true">✦</span><h3>Gemini</h3><p>Eligible Developer Mode users can add the MCP server. Google registration and review are separate.</p><small>Gemini Web · Developer Mode</small></article>
+            <article class="platform-card"><span class="platform-symbol gemini" aria-hidden="true">✦</span><h3>Gemini</h3><p>Eligible personal accounts can add the MCP URL under Connected Apps on the Gemini website. Availability varies by region. Google registration and review are separate.</p><small>Gemini Web · Developer Mode</small></article>
           </div>
           <div class="integration-next"><span class="live-indicator" aria-hidden="true"></span><p>Choose an online device in your AI chat after connecting. Available tools depend on your account and its permissions.</p></div>
           <details class="advanced-integrations">

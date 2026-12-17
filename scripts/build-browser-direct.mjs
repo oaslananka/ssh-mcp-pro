@@ -1,10 +1,9 @@
-import { cpSync, mkdirSync, readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { storePackage, readPackageDirectory } from "./lib/browser-store.mjs";
 
-const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 const origin = "https://ssh-mcp-pro.oaslananka.dev";
 export function directManifest(target) {
   const firefox = target === "firefox";
@@ -44,30 +43,37 @@ export function directManifest(target) {
         }),
   };
 }
+const project = (path) => fileURLToPath(new URL("../" + path, import.meta.url));
+export function directFiles() {
+  const source = readFileSync(project("src/remote/browser-origins.ts"), "utf8");
+  return [
+    ...readPackageDirectory(project("apps/browser-direct")),
+    { name: "origins.js", data: Buffer.from(stripTypeScriptTypes(source)) },
+    {
+      name: "page-bridge.js",
+      data: readFileSync(project("apps/browser-extension/prod/page-bridge.js")),
+    },
+    ...readPackageDirectory(project("apps/browser-extension/icons")).map((file) => ({
+      ...file,
+      name: "icons/" + file.name,
+    })),
+  ];
+}
 export function buildDirectBrowser() {
-  const root = mkdtempSync(join(tmpdir(), "ssh-browser-direct-"));
-  try {
-    cpSync("apps/browser-direct", root, { recursive: true });
-    cpSync("apps/browser-extension/prod/page-bridge.js", join(root, "page-bridge.js"));
-    const source = readFileSync("src/remote/browser-origins.ts", "utf8");
-    writeFileSync(join(root, "origins.js"), stripTypeScriptTypes(source));
-    cpSync("apps/browser-extension/icons", join(root, "icons"), { recursive: true });
-    mkdirSync("artifacts/browser-direct", { recursive: true });
-    for (const target of ["chromium", "firefox"]) {
-      writeFileSync(
-        join(root, "manifest.json"),
-        JSON.stringify(directManifest(target), null, 2) + "\n",
-      );
-      const { archive } = storePackage(
-        readPackageDirectory(root),
-        target === "chromium" ? "chrome" : "firefox",
-      );
-      if (target === "chromium")
-        writeFileSync("artifacts/browser-direct/ssh-mcp-pro-direct-chromium.zip", archive);
-      else writeFileSync("artifacts/browser-direct/ssh-mcp-pro-direct-firefox.zip", archive);
-    }
-  } finally {
-    rmSync(root, { recursive: true, force: true });
+  const files = directFiles();
+  mkdirSync("artifacts/browser-direct", { recursive: true });
+  for (const target of ["chromium", "firefox"]) {
+    const manifest = {
+      name: "manifest.json",
+      data: Buffer.from(JSON.stringify(directManifest(target), null, 2) + "\n"),
+    };
+    const { archive } = storePackage(
+      [...files, manifest],
+      target === "chromium" ? "chrome" : "firefox",
+    );
+    if (target === "chromium")
+      writeFileSync("artifacts/browser-direct/ssh-mcp-pro-direct-chromium.zip", archive);
+    else writeFileSync("artifacts/browser-direct/ssh-mcp-pro-direct-firefox.zip", archive);
   }
 }
 if (import.meta.main) buildDirectBrowser();

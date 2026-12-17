@@ -1,11 +1,22 @@
 # Browser extension store automation
 
-The **Browser Extension Stores** workflow (`.github/workflows/browser-extension-publish.yml`) builds deterministic Manifest V3 extension packages (`pnpm run build:browser-extension`), uploads versioned ZIP archives and `SHA256SUMS.txt` artifacts, and runs guarded store lifecycle actions for Chrome Web Store (API v2) and Firefox Add-ons / AMO (API v5).
+The **Browser Extension Stores** workflow (`.github/workflows/browser-extension-publish.yml`) builds deterministic Manifest V3 extension packages (`pnpm run build:browser-extension --with-direct`), uploads versioned ZIP archives and `SHA256SUMS.txt` artifacts, and runs guarded store lifecycle actions for Chrome Web Store (API v2) and Firefox Add-ons / AMO (API v5).
 
 - **Manual dispatch:** builds packages without store credentials by default. Dispatch on a published stable release tag to build that exact version. There are no workflow inputs.
 - **Release lifecycle:** after verified npm publication, the Release workflow dispatches this workflow with the exact release tag. The event commit must match the published tag and version and be an ancestor of main. Store jobs are optional: enable repository variable BROWSER_STORE_AUTOMATION_ENABLED only after credential provisioning and acceptance. Submission additionally requires BROWSER_STORE_AUTO_SUBMIT=enabled in the protected browser-stores environment. For credential checks keep BROWSER_STORE_AUTO_SUBMIT=disabled; main dispatches never access the stores.
 - **Arbitrary commits and pull requests** never trigger store submission.
 - **Microsoft Edge:** Edge natively installs extensions from the Chrome Web Store using the same deterministic Chromium MV3 package (`artifacts/browser-extension/chromium`). Dedicated Microsoft Partner Center API automation is optional and only needed if an independent Edge Add-ons listing is created later.
+
+## Combined store release
+
+The workflow builds the combined package twice from the same verified source. It keeps the native host, the Chrome store item and the Firefox ID `browser-control@ssh-mcp-pro`. Check the existing item ID, published version and store status first. Use a higher version. The combined package targets Chrome 137+ and Firefox 153+. Test an upgrade from the listed version in a disposable profile for permission warnings before submitting.
+
+1. Deploy the matching service and verify both setup paths, privacy disclosures, authenticated pairing and revocation. Review the Chrome listing and privacy questionnaire for direct transfer before submission. The previous local-only disclosure is insufficient.
+2. Use protected check mode first. Keep `BROWSER_STORE_AUTO_SUBMIT` disabled. A successful package job alone does not mean a store received a submission.
+3. For each approved store set its own environment switch to `enabled` (`BROWSER_DIRECT_CHROME_SUBMIT` or `BROWSER_DIRECT_FIREFOX_SUBMIT`) in addition to both existing automation and submission switches. Anything else runs that store in check mode. Check mode can still send an archive to Mozilla for validation.
+4. Chrome defaults to `STAGED_PUBLISH`. Confirm approval, explicitly publish the staged update and verify the publicly installed version. Test the [AI connection matrix](browser-app-acceptance.md). Keep the Firefox switch off until runtime validation and listing review are complete.
+
+The combined package adds storage for pairing and remembered sites, alarms for reconnection, access to the hosted dashboard for the user-started pairing dialog and optional HTTPS site permissions requested individually. Chromium also uses the side panel. Logic is bundled. Do not accept remote scripts or arbitrary action programs.
 
 ## Security and release controls
 
@@ -17,7 +28,7 @@ The **Browser Extension Stores** workflow (`.github/workflows/browser-extension-
 
 ## Reviewer demo and permission justification
 
-The production extension declares only four minimal MV3 permissions:
+The native sharing path relies on four core permissions:
 
 - `activeTab`: lets the user explicitly share the currently focused tab from the popup.
 - `scripting`: injects isolated-world read/interaction helpers on demand only into the user-shared tab.
@@ -133,8 +144,7 @@ credentials exist, verify them in **check mode**: set repository
 **Browser Extension Stores** at the latest eligible stable release tag.
 The Firefox check uploads to AMO's validator but does not create a version.
 After both credential checks succeed and the hosted guide is live, enable
-`BROWSER_STORE_AUTO_SUBMIT=enabled`. Future eligible release tags
-submit automatically. A main dispatch builds preview packages only; do not
+`BROWSER_STORE_AUTO_SUBMIT=enabled`. Future eligible release tags submit only for stores with their individual switches enabled. A main dispatch builds preview packages only; do not
 dispatch older tags that predate this contract.
 The fixed Chrome check reads the item status. The independent Firefox check
 signs in and uploads the package to AMO's validator without creating a

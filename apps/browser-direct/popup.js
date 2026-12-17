@@ -9,8 +9,12 @@ el("controls").hidden = !alias;
 el("forget").hidden = !alias;
 el("alias").textContent = alias || "Browser workspace";
 async function status() {
-  const data = await api.storage.session.get("status");
-  el("status").textContent = paused ? "Paused" : (data.status ?? "Not paired");
+  try {
+    const data = await api.storage.session.get("status");
+    el("status").textContent = paused ? "Paused" : (data.status ?? "Not paired");
+  } catch {
+    el("status").textContent = "Unavailable";
+  }
 }
 api.storage.onChanged.addListener(() => void status());
 await status();
@@ -33,10 +37,14 @@ el("forget").onclick = async () => {
   location.reload();
 };
 async function change(origin, enable) {
-  const list = enable ? [...new Set([...sites, origin])] : sites.filter((s) => s !== origin);
-  await api.storage.local.set({ sites: list });
-  if (!enable) await api.permissions.remove(perm(origin));
-  location.reload();
+  try {
+    const list = enable ? [...new Set([...sites, origin])] : sites.filter((s) => s !== origin);
+    await api.storage.local.set({ sites: list });
+    if (!enable) await api.permissions.remove(perm(origin));
+    location.reload();
+  } catch {
+    el("feedback").textContent = "Review site access in browser settings.";
+  }
 }
 for (const origin of sites) {
   const li = document.createElement("li");
@@ -54,7 +62,7 @@ async function allow(origin) {
       return;
     }
     await api.storage.session.remove("requested");
-    await api.action.setBadgeText({ text: "" });
+    await send("updateBadge");
     await change(origin, true);
   } catch {
     el("feedback").textContent = "Could not grant access. Check browser site settings.";
@@ -69,7 +77,7 @@ if (alias) {
     el("requested").onclick = () => allow(origin);
     el("dismiss").onclick = async () => {
       await api.storage.session.remove("requested");
-      await api.action.setBadgeText({ text: "" });
+      await send("updateBadge");
       location.reload();
     };
   }

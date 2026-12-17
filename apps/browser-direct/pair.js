@@ -6,9 +6,16 @@
     return;
   const me = await (await fetch("/api/dashboard/me", { cache: "no-store" })).json();
   if (!me.authenticated) return;
+  const [devices, apps] = await Promise.all(
+    ["devices", "ai-clients"].map(async (name) => {
+      const response = await fetch("/api/dashboard/" + name, { cache: "no-store" });
+      if (!response.ok) throw Error("Sign in again to choose devices");
+      return response.json();
+    }),
+  );
   const modal = document.createElement("dialog");
   modal.style.cssText =
-    "border:1px solid #cedbd9;border-radius:18px;padding:24px;width:min(380px,80vw);background:white;color:#152b38;font:15px/1.5 system-ui";
+    "border:1px solid #cedbd9;border-radius:18px;padding:24px;width:min(410px,80vw);max-height:85vh;overflow:auto;background:white;color:#152b38;font:15px/1.5 system-ui";
   function element(tag, text) {
     const el = document.createElement(tag);
     el.textContent = text;
@@ -22,12 +29,46 @@
       (me.user.displayName || me.user.email) +
       ". Your AI can use signed-in accounts in new tabs on sites you approve. Use a separate browser profile to isolate accounts. You can pause access at any time.",
   );
+  const family = api.runtime.getURL("").startsWith("moz-extension:")
+    ? "Firefox"
+    : navigator.userAgent.includes("Edg/")
+      ? "Edge"
+      : navigator.userAgent.includes("Chrome/")
+        ? "Chrome"
+        : "Chromium";
+  function choose(label, first) {
+    const caption = element("label", label);
+    const select = element("select", "");
+    select.id = "ssh-" + label.replaceAll(" ", "-");
+    caption.htmlFor = select.id;
+    select.style.cssText = "display:block;width:100%;padding:8px;margin:4px 0 10px";
+    select.add(new Option(first, ""));
+    return select;
+  }
+  const computer = choose("Group with computer", "Independent browser");
+  for (const device of devices.devices) {
+    if (!device.id.startsWith("agt_browser_") && ["online", "offline"].includes(device.status))
+      computer.add(new Option(device.alias, device.id));
+  }
+  element(
+    "small",
+    "Grouping is a label you choose. It does not verify the computer or grant access.",
+  );
+  const app = choose("Share with AI connection", "No additional access");
+  const inherited = [];
+  for (const c of apps.connections.filter((c) => c.status === "active")) {
+    if (c.allDevices) inherited.push(c.clientName);
+    else if (!c.profileId) app.add(new Option(c.clientName + " · " + c.id.slice(-6), c.id));
+  }
+  if (inherited.length)
+    element("p", "Existing all-device grants include this profile: " + inherited.join(", "));
+  element(
+    "p",
+    "Approved page text, links and actions can be sent directly through SSH MCP Pro to authorized AI apps. Each app needs browser access. Manage shared AI profiles in Connected AI Apps.",
+  );
   const field = element("input", "");
   field.setAttribute("aria-label", "Browser name");
-  field.value =
-    (api.runtime.getURL("").startsWith("moz-extension:") ? "Firefox" : "Chromium") +
-    " " +
-    crypto.randomUUID().slice(0, 5);
+  field.value = family + " " + crypto.randomUUID().slice(0, 5);
   field.maxLength = 64;
   field.style.cssText =
     "box-sizing:border-box;width:100%;padding:10px;border-radius:8px;border:1px solid #abc";
@@ -58,7 +99,13 @@
         method: "POST",
         redirect: "error",
         headers: { "Content-Type": "application/json", "X-SSH-MCP-Dashboard": "1" },
-        body: JSON.stringify({ alias: field.value, owner: me.user.id, publicKey }),
+        body: JSON.stringify({
+          alias: field.value,
+          family,
+          computerId: computer.value,
+          owner: me.user.id,
+          publicKey,
+        }),
       });
       if (!response.ok)
         throw Error(
@@ -66,14 +113,30 @@
             ? "Choose another name."
             : "Pairing unavailable. Check your sign-in and server version.",
         );
-      if (!(await send("finish", await response.json())))
+      const paired = await response.json();
+      if (!(await send("finish", paired)))
         throw Error("Pairing expired. Open the extension again.");
       feedback.textContent =
         "Paired. Grant this browser to your AI app, then use the extension on a site to allow it once.";
       confirm.dataset.done = "yes";
       confirm.textContent = "Manage AI access";
       cancel.textContent = "Done";
-      field.disabled = true;
+      field.disabled = computer.disabled = app.disabled = true;
+      if (app.value) {
+        const shared = await fetch("/api/dashboard/browser-profile", {
+          method: "PUT",
+          redirect: "error",
+          headers: { "Content-Type": "application/json", "X-SSH-MCP-Dashboard": "1" },
+          body: JSON.stringify({
+            action: "share",
+            browserId: paired.agentId,
+            connectionId: app.value,
+          }),
+        }).catch(() => null);
+        feedback.textContent = shared?.ok
+          ? "Paired and shared. Approve sites in the extension. Browser scopes are required."
+          : "Paired. App sharing was not confirmed. Check Connected AI Apps.";
+      }
     } catch (error) {
       await send("failed");
       feedback.textContent = error.message;

@@ -1,3 +1,5 @@
+import { saveConnectionDevices } from "./dashboard-connection-devices.js";
+import { manageBrowser, paired } from "./browser-profiles.js";
 import { pairBrowser } from "./browser-pairing.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { dashboardPolicyInput } from "./desktop-support.js";
@@ -137,6 +139,15 @@ export class WebDashboardHandler {
       jsonResponse(res, 201, paired, addNoStore());
       return true;
     }
+    if (pathname === "/api/dashboard/browser-profile" && req.method === "PUT") {
+      const result = manageBrowser(
+        this.deps,
+        this.getPrincipalFromSession(req),
+        await readJson(req),
+      );
+      jsonResponse(res, 200, result, addNoStore());
+      return true;
+    }
     // 3. Web Dashboard REST APIs
     if (pathname === "/api/dashboard/me" && req.method === "GET") {
       this.auth.handleApiMe(req, res);
@@ -193,7 +204,13 @@ export class WebDashboardHandler {
         return true;
       }
       if (req.method === "PUT" && pathname.endsWith("/devices")) {
-        await this.handleApiSaveAiConnectionDevices(req, res, pathname);
+        await saveConnectionDevices(
+          this.deps,
+          this.getPrincipalFromSession(req),
+          req,
+          res,
+          pathname,
+        );
         return true;
       }
       if (req.method === "PUT" && pathname.endsWith("/profile")) {
@@ -296,70 +313,6 @@ export class WebDashboardHandler {
     );
   }
 
-  private async handleApiSaveAiConnectionDevices(
-    req: IncomingMessage,
-    res: ServerResponse,
-    pathname: string,
-  ): Promise<void> {
-    const principal = this.getPrincipalFromSession(req);
-    if (!principal) {
-      jsonResponse(res, 401, { error: "Authentication required" }, addNoStore());
-      return;
-    }
-    const connectionId = pathname.slice(
-      "/api/dashboard/ai-connections/".length,
-      -"/devices".length,
-    );
-    if (
-      !/^con_[a-f0-9]{32}$/.test(connectionId) ||
-      !this.deps.store.getOAuthConnection(principal.userId, connectionId)
-    ) {
-      jsonResponse(res, 404, { error: "AI connection not found" }, addNoStore());
-      return;
-    }
-    const body = await readJson(req);
-    // Either {"allDevices": true} (current and future devices) or {"deviceIds": [...]}.
-    let selection: string[] | "all" | undefined;
-    if (body.allDevices === true && body.deviceIds === undefined) {
-      selection = "all";
-    } else if (
-      body.allDevices === undefined &&
-      Array.isArray(body.deviceIds) &&
-      body.deviceIds.length <= 100 &&
-      body.deviceIds.every((id) => typeof id === "string")
-    ) {
-      selection = body.deviceIds;
-    }
-    if (!selection) throw safeError("FORBIDDEN", "Select all devices or at most 100 devices", 400);
-    try {
-      this.deps.store.setOAuthConnectionDevices(
-        principal.userId,
-        connectionId,
-        selection,
-        new Date().toISOString(),
-      );
-    } catch {
-      throw safeError("FORBIDDEN", "Device selection is invalid or no longer available", 400);
-    }
-    const deviceIds = this.deps.store.listGrantedDevices(principal.userId, connectionId);
-    this.deps.audit({
-      userId: principal.userId,
-      eventType: "ai_connection_devices_updated",
-      severity: "warn",
-      metadata: {
-        connection_id: connectionId,
-        all_devices: selection === "all",
-        device_count: deviceIds.length,
-      },
-    });
-    jsonResponse(
-      res,
-      200,
-      { connectionId, allDevices: selection === "all", deviceIds },
-      addNoStore(),
-    );
-  }
-
   private handleApiUsage(req: IncomingMessage, res: ServerResponse): void {
     const principal = this.getPrincipalFromSession(req);
     if (!principal) {
@@ -392,16 +345,33 @@ export class WebDashboardHandler {
     const connections = this.deps.store.listUserOAuthConnections(principal.userId);
     const enriched = agents.map((agent) => {
       const sanitized = this.deps.agentHandler.describeAgent(agent);
+      const profile = paired(agent.id)
+        ? this.deps.store.browserProfiles.get(principal.userId, agent.id)
+        : undefined;
       const isOnline = this.deps.agentHandler.isAgentOnline(agent.id);
       return {
         ...sanitized,
+        ...(profile ? { browserProfile: profile } : {}),
         isLiveConnected: isOnline,
         aiConnections: connections
           .filter(
             (connection) =>
               connection.status === "active" && connection.deviceIds.includes(agent.id),
           )
-          .map((connection) => ({ id: connection.id, name: connection.clientName })),
+          .map((connection) => ({
+            id: connection.id,
+            name: connection.clientName,
+            ...(profile?.computerId && connection.deviceIds.includes(profile.computerId)
+              ? {
+                  defaultBrowser:
+                    this.deps.store.browserProfiles.preferred(
+                      connection.id,
+                      profile.computerId,
+                      profile.family,
+                    ) === agent.id,
+                }
+              : {}),
+          })),
         status: isOnline ? "online" : sanitized.status,
       };
     });

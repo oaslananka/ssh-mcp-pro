@@ -4,12 +4,18 @@ The direct extension lets an AI app open its own tabs on HTTPS sites you approve
 
 ## Set up once
 
-1. Use a server with the browser pairing endpoint. Build the preview from the repository with `pnpm run build:browser-direct`. The two unsigned ZIPs go to `artifacts/browser-direct/`. Extract the Chromium ZIP and use **Load unpacked** in the extensions page. The Firefox build is experimental and needs a compatible Firefox with document targeting and a signed package for regular installation.
-2. Open **SSH MCP Pro · Browser**, select **Sign in and connect**, sign in to the dashboard and confirm the account and browser name. The extension registers a separate device. The computer's scheduled task and native messaging host are not involved.
-3. Choose **Manage AI access** and select this browser in **Connected AI Apps**. The AI client needs both `browser:read` and `browser:control` to open a tab. Check existing grants that cover all devices. If needed, reconnect the client with browser access and refresh its tool list. A read-only inspection connector cannot start a browser session.
+1. In a release that offers **Agent tabs**, open the extension and choose **Agent tabs → Sign in and connect**. A local agent is optional. The server must support browser pairing. If you only see **Start sharing**, use [local sharing](browser-control.md) until the combined release is available.
+2. Confirm the account, browser name and optional computer. This grouping is a user-selected label. It does not attest where the browser runs. An independent profile can be moved under a computer later in **Devices**. Repeat once per browser profile.
+3. Select one individual AI connection now or use **Connected AI Apps** later. Check existing grants covering future devices. Shared AI profiles must be edited in Connected AI Apps. The AI client needs both `browser:read` and `browser:control` to open a tab. Renew authorization with the desired scopes if necessary. Read-only inspection cannot start a browser session. A first explicit device selection can require older unbound clients to sign in again.
 4. Ask the assistant to open a site. On first use, open the extension marked **?**, review the exact hostname, choose **Always allow**, confirm the browser prompt and retry the request. You can also allow the current HTTPS site proactively. The profile remembers each site until you remove access. Each authorized AI app uses that same site list.
 
 To open a tab, call `browser_navigate` with the browser device name or ID, `browser: "default"`, `tab_id: 0` and an approved HTTPS URL. Wait for the page to finish loading, then call `browser_read_page` with the returned tab ID. Use fresh references for clicks and typing. You can also activate a tab, use supported navigation keys and scroll. Open another agent tab for a different site. Use the [native extension](browser-control.md) if you need to share a particular existing tab.
+
+## Choosing a profile
+
+A connection with access to both records can address a computer with `browser: "paired:Chrome"`, `"paired:Edge"`, `"paired:Chromium"` or `"paired:Firefox"`. The browser can work while the computer agent is offline. For two profiles of the same family, select a default per AI connection under Devices or address a profile directly. An unavailable selected profile never causes a switch to another browser, the native bridge or desktop input.
+
+Removing or revoking just the computer leaves profiles independent. For a lost computer, use **Revoke computer and browsers** and review the displayed list. A changed membership requires a refresh. Check the result for every profile. Each revocation requires a new enrollment.
 
 ## What stays under your control
 
@@ -21,4 +27,4 @@ To open a tab, call `browser_navigate` with the browser device name or ID, `brow
 
 ## Release checks
 
-Deploy the matching server before distributing the direct extension. The build targets `https://ssh-mcp-pro.oaslananka.dev`. The existing native store packages and publishing workflow are separate. Test with a temporary profile and a non-sensitive HTTPS site before release. Verify the browser permission prompt, restart, removal, revocation and a second AI connection. The extension cannot repair a computer's unrelated SSH or desktop service.
+Deploy the matching server before distributing the direct extension. The build targets `https://ssh-mcp-pro.oaslananka.dev`. Build the combined package with `pnpm run build:browser-extension --with-direct`. The direct-only development ZIPs from `pnpm run build:browser-direct` have a different identity and must never replace the store package. See [publication checks](browser-extension-stores.md) and [AI compatibility](browser-app-acceptance.md). Test with a temporary profile and a non-sensitive HTTPS site before release. Verify the browser permission prompt, restart, removal, revocation and a second AI connection. The extension cannot repair a computer's unrelated SSH or desktop service.

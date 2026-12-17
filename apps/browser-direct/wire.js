@@ -44,15 +44,19 @@ export async function serverKey(pem) {
   );
 }
 async function verify(message, key) {
-  const { signature, ...data } = message;
-  const age = Date.now() - Date.parse(data.issued_at);
-  if (
-    !Number.isFinite(age) ||
-    age < -30000 ||
-    age > 300000 ||
-    !(await crypto.subtle.verify("Ed25519", key, bytes(signature), enc.encode(canonical(data))))
-  )
-    throw Error("Invalid signature");
+  try {
+    const { signature, ...data } = message;
+    const age = Date.now() - Date.parse(data.issued_at);
+    if (
+      !Number.isFinite(age) ||
+      age < -30000 ||
+      age > 300000 ||
+      !(await crypto.subtle.verify("Ed25519", key, bytes(signature), enc.encode(canonical(data))))
+    )
+      throw Error("Invalid signature");
+  } catch {
+    throw Error("Message verification failed");
+  }
 }
 export async function createChannel(pair, version, workspace, seen) {
   const key = await serverKey(pair.serverKey);
@@ -99,6 +103,10 @@ export async function createChannel(pair, version, workspace, seen) {
       if (!policy) return;
       throw Error("Policy changed");
     }
+    acceptRequest(message);
+    return runRequest(message);
+  }
+  function acceptRequest(message) {
     if (
       !policy ||
       message.type !== "action.request" ||
@@ -114,6 +122,8 @@ export async function createChannel(pair, version, workspace, seen) {
     for (const [id, deadline] of seen) if (deadline <= Date.now()) seen.delete(id);
     if (seen.has(message.nonce) || seen.size >= 1000) throw Error("Repeated request");
     seen.set(message.nonce, Date.parse(message.deadline));
+  }
+  async function runRequest(message) {
     const result = {
       type: "action.result",
       action_id: message.action_id,

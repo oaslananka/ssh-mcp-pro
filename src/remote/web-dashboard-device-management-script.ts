@@ -27,6 +27,36 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
       }
     }
 
+    async function saveBrowserProfile(control){
+      if(control.disabled)return;
+      const dev=devicesList.find(d=>d.id===control.dataset.id);
+      const connectionId=control.dataset.connection;
+      control.disabled=true;
+      try {
+        const res=await fetch('/api/dashboard/browser-profile',{
+          method:'PUT',headers:{'X-SSH-MCP-Dashboard':'1','Content-Type':'application/json'},
+          body:JSON.stringify({browserId:dev.id,action:connectionId?'default':'link',connectionId,
+            computerId:connectionId?dev.browserProfile.computerId:control.value})
+        });
+        if(!res.ok || (await res.json()).browserId!==dev.id)throw Error('Save failed');
+      } catch { window.alert('Could not save this browser. Check your account and AI access.'); }
+      finally { await loadDevices(); }
+    }
+    async function revokeComputerGroup(control){
+      const computer=devicesList.find(d=>d.id===control.dataset.id);
+      if(!computer||control.disabled)return;
+      const profiles=devicesList.filter(d=>d.browserProfile?.computerId===computer.id && d.status!=='revoked');
+      if(!window.confirm('Revoke access to '+computer.alias+' and '+profiles.map(d=>d.alias).join(', ')+'? Each will require a new enrollment.'))return;
+      control.disabled=true;
+      try {
+        const res=await fetch('/api/dashboard/browser-profile',{
+          method:'PUT',headers:{'X-SSH-MCP-Dashboard':'1','Content-Type':'application/json'},
+          body:JSON.stringify({action:'revoke-group',computerId:computer.id,browsers:profiles.map(d=>d.id)})
+        });
+        if(!res.ok || !(await res.json()).revoked)throw Error('Failed');
+      } catch { window.alert('Group revocation could not be confirmed. Review the current device list.'); }
+      finally { await loadDevices(); }
+    }
     function openDeviceAction(id, kind) {
       if (deviceActionPending) return;
       const device = devicesList.find(item => item.id === id);
@@ -38,6 +68,9 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
       document.getElementById('deviceActionDescription').textContent = kind === 'remove'
         ? 'This disconnects the agent, removes the device and its AI access grants, and retains audit history. To use it again, enroll it again. Files on the computer are not deleted.'
         : 'This disconnects the agent and blocks AI access. The device stays in your list until you remove it.';
+      if(devicesList.some(d=>d.browserProfile?.computerId===id)){
+        document.getElementById('deviceActionDescription').textContent+=' Linked browsers will stay connected as independent profiles.';
+      }
       const feedback = document.getElementById('deviceActionFeedback');
       feedback.hidden = true;
       feedback.textContent = '';

@@ -49,7 +49,7 @@ export function publicPages(
         {
           title: "Browser sharing",
           paragraphs: [
-            "The browser companion works with your local device agent. Share a single tab explicitly, with browser access enabled in your device policy. Updated agents support shared-tab access without a second mandatory list of websites; advanced exact-site restrictions are optional. Pause, resume or stop sharing from the extension. Closing the tab, leaving its origin or disconnecting ends sharing.",
+            "In supported releases, Agent tabs connects a browser profile directly to your account. Choose which sites and AI apps may use new tabs. To share one existing tab instead, use the local device agent. Each mode has separate pause and stop controls.",
           ],
           links: [{ label: "Browser sharing setup guide", href: "/browser-setup" }],
         },
@@ -85,12 +85,20 @@ export function publicPages(
     {
       path: "/browser-setup",
       title: "Set up browser sharing — SSH MCP Pro",
-      description: "Connect the browser companion, device agent and compatible AI assistant.",
+      description: "Choose how to connect your browser to an authorized AI assistant.",
       sections: [
         {
-          title: "Connect your computer",
+          title: "Connect this browser",
           paragraphs: [
-            "Installing the extension is only the first step. It works together with the SSH MCP Pro device agent and an authorized MCP connection.",
+            "Installing the extension is only the first step. In versions with Agent tabs, choose Sign in and connect. Confirm the account and optional computer label. Select a connection or use Connected AI Apps later. Existing all-device grants include new profiles.",
+            "Agent tabs can use your signed-in accounts. Approved page text, URLs and actions pass through the hosted service to authorized AI apps. Choose a dedicated profile to separate accounts. Allow sites in the extension and pause access there at any time.",
+            "If you only see Start sharing, your version supports the local workflow below.",
+          ],
+          links: [{ label: "Privacy and data use", href: "/privacy" }],
+        },
+        {
+          title: "Optional local sharing",
+          paragraphs: [
             "Sign in, add your computer and follow its agent installation instructions. The native browser host is installed on that computer as part of browser setup.",
           ],
           links: [{ label: "Open SSH MCP Pro dashboard", href: "/dashboard" }],
@@ -105,7 +113,7 @@ export function publicPages(
           ],
         },
         {
-          title: "Share a tab",
+          title: "Share an existing tab through the computer agent",
           paragraphs: [
             "Enable browser access in the device policy. Updated agents do not require individual website entries; advanced restrictions remain optional. Open the tab, click the extension icon and select Start sharing. Use Pause, Resume or Stop sharing at any time. Read only is optional.",
             "The extension operates only on the tab you share within device policy and AI connection permissions. Closing the tab, leaving its origin or disconnecting ends sharing.",

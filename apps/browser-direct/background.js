@@ -4,6 +4,7 @@ import { createWorkspace, dashboard } from "./workspace.js";
 import * as page from "./page-bridge.js";
 import { browserUrlAllowed } from "./origins.js";
 const api = globalThis.browser ?? globalThis.chrome;
+const popupUrl = new URL("popup.html", import.meta.url).href;
 const version = api.runtime.getManifest().version;
 const seen = new Map();
 const dashboardUrl = dashboard + "/dashboard";
@@ -14,6 +15,7 @@ let active,
 
 async function show(status) {
   await api.storage.session.set({ status });
+  if (globalThis.sshNativeSharing?.()) return;
   await api.action.setBadgeText({
     text: status === "Connected" ? "ON" : status === "Paused" ? "II" : "",
   });
@@ -51,7 +53,7 @@ async function connect() {
     const workspace = createWorkspace(api, page, browserUrlAllowed, async (origin) => {
       if (epoch !== generation) return;
       await api.storage.session.set({ requested: origin });
-      await api.action.setBadgeText({ text: "?" });
+      if (!globalThis.sshNativeSharing?.()) await api.action.setBadgeText({ text: "?" });
     });
     const channel = await createChannel(pair, version, workspace, seen);
     if (epoch !== generation) return;
@@ -159,14 +161,16 @@ async function finish(message, sender) {
 }
 async function handle(message, sender) {
   if (sender.id !== api.runtime.id) return;
-  if (sender.url === api.runtime.getURL("popup.html")) {
+  if (sender.url === popupUrl) {
+    if (message.type === "updateBadge")
+      return show((await api.storage.session.get("status")).status ?? "Not paired");
     if (message.type === "pair") return startPairing();
     if (message.type === "disconnect") {
       stop();
       await profile(null);
       seen.clear();
-      await api.storage.local.clear();
-      await api.storage.session.clear();
+      await api.storage.local.remove(["alias", "paused", "sites"]);
+      await api.storage.session.remove(["status", "pairing", "requested"]);
       return show("Not paired");
     }
     if (message.type === "refresh") {
@@ -180,6 +184,7 @@ async function handle(message, sender) {
   return acceptPairing(message, sender);
 }
 api.runtime.onMessage.addListener((message, sender, respond) => {
+  if (sender.url !== popupUrl && sender.url?.split(/[?#]/u)[0] !== dashboardUrl) return false;
   handle(message, sender).then(
     (value) => respond(value ?? null),
     () => respond(null),
