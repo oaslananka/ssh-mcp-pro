@@ -20,6 +20,7 @@ import {
   removeSiteForApp,
   resolveLegacySites,
   revokeAppPermissions,
+  setAccessDefault,
   setAppMode,
   toggleExcludedSite,
 } from "./permissions.js";
@@ -68,6 +69,7 @@ async function savePermState(nextState) {
     permissionsVersion: PERMISSIONS_SCHEMA_VERSION,
     appPermissions: nextState.appPermissions,
     legacySites: nextState.legacySites,
+    ...(nextState.accessDefault ? { accessDefault: nextState.accessDefault } : {}),
     sites: [],
   });
 }
@@ -269,8 +271,31 @@ async function runConnectionDiagnostics() {
   }
 }
 
+function renderAccessCard() {
+  el("accessCard").hidden = !alias || Boolean(permState.accessDefault);
+}
+
+async function chooseAccessDefault(mode) {
+  if (mode === "auto") {
+    // The browser asks once, and only a click in this popup may trigger it.
+    const granted = await api.permissions.request(WIDE_PERM);
+    if (!granted) {
+      setFeedback("Browser did not allow broad HTTPS access. Sites will ask first.");
+      mode = "selected";
+    }
+  }
+  await savePermState(setAccessDefault(permState, mode));
+  setFeedback(
+    mode === "auto"
+      ? "Automatic access is on. Your AI can open public sites without asking each time."
+      : "Your AI will ask before opening a new site.",
+  );
+  await renderControls();
+}
+
 async function renderControls() {
   try {
+    renderAccessCard();
     selectedScopeKey = renderAppSelectorView(el, permState, selectedScopeKey);
     renderLegacyReviewView(el, permState, selectedScopeKey);
     renderSiteListsView(el, currentAppEntry(), paused, {
@@ -294,6 +319,7 @@ async function loadInitial() {
       "permissionsVersion",
       "appPermissions",
       "legacySites",
+      "accessDefault",
       "lastVerifiedTest",
     ]);
     alias = stored.alias || "";
@@ -324,6 +350,8 @@ function bindClick(id, fn) {
 }
 
 bindClick("connect", () => send("pair"));
+bindClick("accessAutoBtn", () => chooseAccessDefault("auto"));
+bindClick("accessAskBtn", () => chooseAccessDefault("selected"));
 bindClick("checkWelcomeBtn", runConnectionDiagnostics);
 bindClick("checkBtn", runConnectionDiagnostics);
 bindClick("diagCloseBtn", () => {

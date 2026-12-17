@@ -17,7 +17,9 @@ export function permissionScopeKey(request) {
 
 function uniqueOrigins(list) {
   if (!Array.isArray(list)) return [];
-  return [...new Set(list.filter((item) => typeof item === "string" && item.startsWith("https://")))];
+  return [
+    ...new Set(list.filter((item) => typeof item === "string" && item.startsWith("https://"))),
+  ];
 }
 
 function normalizeAppEntry(entry) {
@@ -62,9 +64,7 @@ function omitAppEntry(appPermissions, scopeKey) {
  */
 export function normalizePermissionState(stored = {}) {
   const rawApps =
-    stored.appPermissions && typeof stored.appPermissions === "object"
-      ? stored.appPermissions
-      : {};
+    stored.appPermissions && typeof stored.appPermissions === "object" ? stored.appPermissions : {};
   const map = new Map();
   for (const [key, entry] of Object.entries(rawApps)) {
     if (key && entry && typeof entry === "object") {
@@ -86,6 +86,11 @@ export function normalizePermissionState(stored = {}) {
     permissionsVersion: PERMISSIONS_SCHEMA_VERSION,
     appPermissions: Object.fromEntries(map),
     legacySites,
+    // "auto" and "selected" are the user's explicit choice; "" means not asked yet.
+    accessDefault:
+      stored.accessDefault === "auto" || stored.accessDefault === "selected"
+        ? stored.accessDefault
+        : "",
     migrated,
   };
 }
@@ -97,7 +102,10 @@ export function isOriginAllowedByAppPolicy(state, request, origin) {
   }
   const entry = getAppPermissionEntry(state, scopeKey);
   if (!entry) {
-    return { allowed: false, requiresWidePermission: false, mode: "none", scopeKey };
+    // A new AI app inherits the choice made once for this profile.
+    return state?.accessDefault === "auto"
+      ? { allowed: true, requiresWidePermission: true, mode: "auto", scopeKey }
+      : { allowed: false, requiresWidePermission: false, mode: "none", scopeKey };
   }
   if (entry.mode === "auto") {
     const excluded = entry.excludedSites.includes(origin);
@@ -122,7 +130,7 @@ function ensureAppEntry(state, scope) {
     connectionId: scope.connectionId || existing?.connectionId || "",
     userId: scope.userId || existing?.userId || "",
     clientName: (scope.clientName || existing?.clientName || "AI app").trim(),
-    mode: existing?.mode === "auto" ? "auto" : "selected",
+    mode: (existing?.mode ?? state?.accessDefault) === "auto" ? "auto" : "selected",
     sites: existing ? [...existing.sites] : [],
     excludedSites: existing ? [...existing.excludedSites] : [],
     updatedAt: Date.now(),
@@ -237,7 +245,11 @@ export function parseBulkSiteInput(text, siteFn) {
   return { valid: [...new Set(valid)], invalid };
 }
 
-export async function pruneRevokedBrowserPermissions(state, hasOriginPermission, hasWidePermission) {
+export async function pruneRevokedBrowserPermissions(
+  state,
+  hasOriginPermission,
+  hasWidePermission,
+) {
   const wideGranted = await hasWidePermission();
   const map = new Map();
   for (const [key, entry] of Object.entries(state.appPermissions ?? {})) {
@@ -253,6 +265,24 @@ export async function pruneRevokedBrowserPermissions(state, hasOriginPermission,
   }
   return {
     ...state,
+    accessDefault:
+      state.accessDefault === "auto" && !wideGranted ? "selected" : state.accessDefault,
     appPermissions: Object.fromEntries(map),
   };
+}
+
+/**
+ * Applies the one-time profile choice. Choosing automatic access also moves the
+ * AI apps already known to this profile, which is what the user meant by it.
+ */
+export function setAccessDefault(state, mode) {
+  const accessDefault = mode === "auto" ? "auto" : "selected";
+  const map = new Map();
+  for (const [key, entry] of Object.entries(state.appPermissions ?? {})) {
+    map.set(
+      key,
+      accessDefault === "auto" ? { ...entry, mode: "auto", updatedAt: Date.now() } : entry,
+    );
+  }
+  return { ...state, accessDefault, appPermissions: Object.fromEntries(map) };
 }

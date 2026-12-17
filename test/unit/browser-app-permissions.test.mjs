@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import {
   addSitesForApp,
+  isOriginAllowedByAppPolicy,
   normalizePermissionState,
   parseBulkSiteInput,
   PERMISSIONS_SCHEMA_VERSION,
@@ -11,6 +12,7 @@ import {
   pruneRevokedBrowserPermissions,
   removeSiteForApp,
   resolveLegacySites,
+  setAccessDefault,
   setAppMode,
   toggleExcludedSite,
 } from "../../apps/browser-direct/permissions.js";
@@ -259,5 +261,108 @@ describe("app-scoped browser site permissions and unified extension popup", () =
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("one-time automatic site access", () => {
+  const scope = { scopeKey: "github:100:con_a", connectionId: "con_a", userId: "github:100" };
+  const request = makeReq({ connection_id: "con_a" });
+
+  test("asks nothing until the user chooses, then covers apps that appear later", () => {
+    const fresh = normalizePermissionState({});
+    expect(fresh.accessDefault).toBe("");
+    expect(isOriginAllowedByAppPolicy(fresh, request, "https://example.com").allowed).toBe(false);
+
+    const auto = setAccessDefault(fresh, "auto");
+    const decision = isOriginAllowedByAppPolicy(auto, request, "https://example.com");
+    expect(decision).toMatchObject({ allowed: true, requiresWidePermission: true, mode: "auto" });
+  });
+
+  test("keeps an explicit per-app exclusion stronger than the profile default", () => {
+    let state = setAccessDefault(normalizePermissionState({}), "auto");
+    state = setAppMode(state, scope, "auto");
+    state = toggleExcludedSite(state, scope.scopeKey, "https://bank.example.com", true);
+    expect(isOriginAllowedByAppPolicy(state, request, "https://bank.example.com").allowed).toBe(
+      false,
+    );
+    expect(isOriginAllowedByAppPolicy(state, request, "https://example.com").allowed).toBe(true);
+  });
+
+  test("choosing automatic access also moves apps that already asked", () => {
+    const before = addSitesForApp(normalizePermissionState({}), scope, ["https://example.com"]);
+    expect(before.appPermissions[scope.scopeKey].mode).toBe("selected");
+    const after = setAccessDefault(before, "auto");
+    expect(after.appPermissions[scope.scopeKey].mode).toBe("auto");
+    // Choosing to be asked leaves explicit choices alone.
+    expect(setAccessDefault(after, "selected").appPermissions[scope.scopeKey].mode).toBe("auto");
+  });
+
+  test("'ask me' and an unrecognised stored value never allow a new site", () => {
+    expect(
+      isOriginAllowedByAppPolicy(
+        setAccessDefault(normalizePermissionState({}), "selected"),
+        request,
+        "https://example.com",
+      ).allowed,
+    ).toBe(false);
+    expect(normalizePermissionState({ accessDefault: "everything" }).accessDefault).toBe("");
+  });
+
+  test("opens any public site for a new AI app with no prompt and lists the app for exclusions", async () => {
+    const storage = {
+      ...setAccessDefault(normalizePermissionState({}), "auto"),
+      paused: false,
+    };
+    let nextTabId = 30;
+    const api = {
+      storage: {
+        local: {
+          get: async () => storage,
+          set: async (values) => Object.assign(storage, values),
+        },
+      },
+      // Only the broad grant exists; no per-site grant was ever made.
+      permissions: {
+        contains: vi.fn(async ({ origins }) => origins[0] === "https://*/*"),
+      },
+      tabs: {
+        create: vi.fn(async (args) => ({ id: nextTabId++, ...args })),
+        get: vi.fn(),
+        update: vi.fn(),
+      },
+    };
+    const prompt = vi.fn(async () => false);
+    const workspace = createWorkspace(api, {}, browserUrlAllowed, prompt);
+    const open = (url) =>
+      workspace.execute(
+        makeReq({ connection_id: "con_new", site_client: "ChatGPT", args: { url, tab_id: 0 } }),
+        policy,
+      );
+
+    await expect(open("https://example.com/")).resolves.toMatchObject({
+      origin: "https://example.com",
+    });
+    await expect(open("https://news.ycombinator.com/")).resolves.toMatchObject({
+      origin: "https://news.ycombinator.com",
+    });
+    expect(prompt).not.toHaveBeenCalled();
+    expect(storage.appPermissions).toMatchObject({
+      "github:100:con_new": { mode: "auto", clientName: "ChatGPT" },
+    });
+
+    // The server-side origin policy and local-network blocking still apply.
+    await expect(open("http://192.168.1.1/")).rejects.toThrow();
+    await expect(open("https://localhost/")).rejects.toThrow();
+  });
+
+  test("falls back to asking when the browser revokes broad access", async () => {
+    const auto = setAccessDefault(normalizePermissionState({}), "auto");
+    const pruned = await pruneRevokedBrowserPermissions(
+      auto,
+      async () => false,
+      async () => false,
+    );
+    expect(pruned.accessDefault).toBe("selected");
+    expect(isOriginAllowedByAppPolicy(pruned, request, "https://example.com").allowed).toBe(false);
   });
 });

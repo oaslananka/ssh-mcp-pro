@@ -71,6 +71,19 @@
           </div>
         </section>
 
+        <section id="accessCard" class="banner info-banner" hidden aria-live="polite">
+          <strong>Let your AI work without asking each time</strong>
+          <p>
+            One click, once. Your AI opens only new tabs on public HTTPS sites. Your other tabs,
+            private windows and local networks stay off limits, and you can exclude sites or turn
+            this off anytime.
+          </p>
+          <div class="btn-row">
+            <button id="accessAutoBtn" type="button">Turn on automatic access</button>
+            <button id="accessAskBtn" type="button" class="secondary">Ask me for each site</button>
+          </div>
+        </section>
+
         <section id="legacyReview" class="banner info-banner" hidden aria-live="polite">
           <strong>Review previous site permissions</strong>
           <p>
@@ -145,15 +158,15 @@
             </button>
           </div>
 
-            <div class="field-row spaced">
-              <input
-                id="bulkSitesInput"
-                type="text"
-                placeholder="Add domains (e.g. example.com, docs.example.org)"
-                aria-label="Add domains"
-              />
-              <button id="bulkAddBtn" type="button" class="secondary compact-btn">Add</button>
-            </div>
+          <div class="field-row spaced">
+            <input
+              id="bulkSitesInput"
+              type="text"
+              placeholder="Add domains (e.g. example.com, docs.example.org)"
+              aria-label="Add domains"
+            />
+            <button id="bulkAddBtn" type="button" class="secondary compact-btn">Add</button>
+          </div>
         </details>
 
         <output id="feedback" aria-live="polite"></output>

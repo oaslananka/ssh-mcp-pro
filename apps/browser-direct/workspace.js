@@ -1,4 +1,9 @@
-import { isOriginAllowedByAppPolicy, normalizePermissionState } from "./permissions.js";
+import {
+  getAppPermissionEntry,
+  isOriginAllowedByAppPolicy,
+  normalizePermissionState,
+  setAppMode,
+} from "./permissions.js";
 
 export const dashboard = "https://ssh-mcp-pro.oaslananka.dev";
 export function site(raw) {
@@ -97,6 +102,7 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
         "permissionsVersion",
         "appPermissions",
         "legacySites",
+        "accessDefault",
       ]);
       active();
       requireAccess(!settings.paused && allowed(raw, policy.allowBrowserOrigins ?? []));
@@ -106,7 +112,22 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
       const hasOrigin = await api.permissions.contains({ origins: [origin + "/*"] });
       if (hasOrigin) return true;
       if (decision.requiresWidePermission) {
-        return api.permissions.contains({ origins: ["https://*/*"] });
+        const wide = await api.permissions.contains({ origins: ["https://*/*"] });
+        // Make a new app visible in the popup so its sites can be excluded.
+        if (wide && !getAppPermissionEntry(normalized, decision.scopeKey)) {
+          const next = setAppMode(
+            normalized,
+            {
+              scopeKey: decision.scopeKey,
+              connectionId: request.connection_id ?? "",
+              userId: request.user_id ?? "",
+              clientName: request.site_client ?? "",
+            },
+            "auto",
+          );
+          await api.storage.local.set({ appPermissions: next.appPermissions });
+        }
+        return wide;
       }
       return false;
     }
