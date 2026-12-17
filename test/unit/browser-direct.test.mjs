@@ -7,6 +7,10 @@ import { describe, expect, test, vi } from "vitest";
 import { createWorkspace, site } from "../../apps/browser-direct/workspace.js";
 import { createSiteReview } from "../../apps/browser-direct/site-review.js";
 import { createChannel, identity } from "../../apps/browser-direct/wire.js";
+import {
+  PERMISSIONS_SCHEMA_VERSION,
+  permissionScopeKey,
+} from "../../apps/browser-direct/permissions.js";
 import { browserUrlAllowed } from "../../src/remote/browser-origins.js";
 import { RemoteControlPlane } from "../../src/remote/control-plane.js";
 import { capabilitiesFromScopes } from "../../src/remote/scopes.js";
@@ -16,8 +20,36 @@ import { directManifest } from "../../scripts/build-browser-direct.mjs";
 
 const url = "https://example.test";
 const owner = "github:42";
-function fixture() {
-  const local = { sites: [url], paused: false };
+function fixture(scope = { connection_id: "one" }) {
+  const scopeKey = permissionScopeKey(scope);
+  const local = {
+    permissionsVersion: PERMISSIONS_SCHEMA_VERSION,
+    appPermissions: {
+      [scopeKey]: {
+        connectionId: scope.connection_id,
+        userId: scope.user_id ?? "",
+        clientName: "Test AI",
+        mode: "selected",
+        sites: [url],
+        excludedSites: [],
+        updatedAt: Date.now(),
+      },
+    },
+    legacySites: [],
+    paused: false,
+  };
+  const setAppSites = (sites, targetScope = scope) => {
+    const key = permissionScopeKey(targetScope);
+    local.appPermissions[key] = {
+      connectionId: targetScope.connection_id,
+      userId: targetScope.user_id ?? "",
+      clientName: "Test AI",
+      mode: "selected",
+      sites,
+      excludedSites: [],
+      updatedAt: Date.now(),
+    };
+  };
   const tabs = {
     create: vi.fn(async (args) => ({ id: 17, ...args })),
     get: vi.fn(async (id) => ({ id, url, status: "complete", title: "Example" })),
@@ -26,7 +58,7 @@ function fixture() {
   const permissions = { contains: vi.fn(async () => true) };
   const api = { storage: { local: { get: async () => local } }, permissions, tabs };
   const workspace = createWorkspace(api, {}, browserUrlAllowed);
-  return { workspace, local, tabs, permissions, api };
+  return { workspace, local, setAppSites, tabs, permissions, api };
 }
 const policy = {
   capabilities: { "browser.read": true, "browser.control": true },
@@ -84,15 +116,15 @@ describe("paired browser workspace", () => {
     await expect(run(open)).rejects.toThrow();
   });
   test("one local decision survives reconnects while old tabs stay private", async () => {
-    const { api, local, tabs } = fixture();
-    local.sites = [];
+    const { api, setAppSites, tabs } = fixture();
+    setAppSites([]);
     const prompt = vi.fn();
     const start = () => createWorkspace(api, {}, browserUrlAllowed, prompt);
     const first = start();
     await expect(first.execute(open, policy)).rejects.toThrow();
     expect(prompt).toHaveBeenCalledWith(url, open);
     expect(tabs.create).not.toHaveBeenCalled();
-    local.sites = [url];
+    setAppSites([url]);
     await first.execute(open, policy);
     first.stop();
     const next = start();
@@ -105,10 +137,10 @@ describe("paired browser workspace", () => {
   test.each(["paused", "stopped", "removed", "no browser permission"])(
     "checks access after site approval (%s)",
     async (reason) => {
-      const { api, local, tabs, permissions } = fixture();
-      local.sites = [];
+      const { api, local, setAppSites, tabs, permissions } = fixture();
+      setAppSites([]);
       const workspace = createWorkspace(api, {}, browserUrlAllowed, async () => {
-        if (reason !== "removed") local.sites = [url];
+        if (reason !== "removed") setAppSites([url]);
         if (reason === "paused") local.paused = true;
         if (reason === "stopped") workspace.stop();
         if (reason === "no browser permission") permissions.contains.mockResolvedValue(false);
@@ -119,11 +151,11 @@ describe("paired browser workspace", () => {
     },
   );
   test("never waits on or replays existing-tab operations", async () => {
-    const { api, local, tabs } = fixture();
+    const { api, setAppSites, tabs } = fixture();
     const prompt = vi.fn();
     const workspace = createWorkspace(api, {}, browserUrlAllowed, prompt);
     await workspace.execute(open, policy);
-    local.sites = [];
+    setAppSites([]);
     for (const tool of [
       "browser_navigate",
       "browser_click",
@@ -174,7 +206,7 @@ describe("paired browser workspace", () => {
     expect(page.inspectOrClickElement).toHaveBeenCalledTimes(1);
   });
   test("requires both grants on every operation", async () => {
-    const { workspace, local, tabs, permissions } = fixture();
+    const { workspace, setAppSites, tabs, permissions } = fixture();
     await expect(workspace.execute(open, { ...policy, allowBrowserOrigins: [] })).rejects.toThrow();
     await expect(
       workspace.execute({ ...open, capability: "browser.read" }, policy),
@@ -182,7 +214,7 @@ describe("paired browser workspace", () => {
     await expect(workspace.execute(request("shell_exec"), policy)).rejects.toThrow();
     permissions.contains.mockResolvedValueOnce(false);
     await expect(workspace.execute(open, policy)).rejects.toThrow();
-    local.sites = [];
+    setAppSites([]);
     await expect(workspace.execute(open, policy)).rejects.toThrow();
     expect(tabs.create).not.toHaveBeenCalled();
   });
@@ -274,7 +306,7 @@ test("dashboard pairing to signed WebSocket and grant-bound server dispatch", as
     http.on("upgrade", (req, peer, head) => cp.handleUpgrade(req, peer, head, req.url));
     http.listen(0, "127.0.0.1");
     await once(http, "listening");
-    const { api, local, tabs } = fixture();
+    const { api, setAppSites, tabs } = fixture();
     const review = createSiteReview(
       async () => {},
       (msg) => socket.send(JSON.stringify(msg)),
@@ -362,11 +394,11 @@ test("dashboard pairing to signed WebSocket and grant-bound server dispatch", as
       channel.handle({ ...action, args: { ...args, url: "https://other.test" } }),
     ).rejects.toThrow();
     expect(action.site_client).toBe("Test AI");
-    local.sites = [];
+    setAppSites([], { user_id: owner, connection_id: connectionId });
     const waiting = channel.handle(action);
     await vi.waitFor(() => expect(review.current()?.origin).toBe(url));
     expect(tabs.create).not.toHaveBeenCalled();
-    local.sites = [url];
+    setAppSites([url], { user_id: owner, connection_id: connectionId });
     const check = once(socket, "message");
     expect(review.respond(action.action_id, true)).toBe(true);
     expect(review.respond(action.action_id, true)).toBe(false);
@@ -380,14 +412,14 @@ test("dashboard pairing to signed WebSocket and grant-bound server dispatch", as
     await expect(result).resolves.toMatchObject({ tab_id: 17, device: body.alias });
     // A default change or a revoked grant while the confirmation is open cancels this tab.
     async function deniedDuringReview(changeAccess) {
-      local.sites = [];
+      setAppSites([], { user_id: owner, connection_id: connectionId });
       const nextAction = once(socket, "message");
       const denied = expect(byComputer()).rejects.toMatchObject({ code: "POLICY_DENIED" });
       const pending = JSON.parse((await nextAction)[0].data);
       const response = channel.handle(pending);
       await vi.waitFor(() => expect(review.current()?.id).toBe(pending.action_id));
       await changeAccess();
-      local.sites = [url];
+      setAppSites([url], { user_id: owner, connection_id: connectionId });
       const received = once(socket, "message");
       review.respond(pending.action_id, true);
       const verdict = JSON.parse((await received)[0].data);

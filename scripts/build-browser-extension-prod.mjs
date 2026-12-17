@@ -141,6 +141,8 @@ function includeAgentTabs(manifest, target) {
   const direct = directManifest(target);
   manifest.description =
     "Use dedicated AI tabs on sites you approve, or share one selected tab through your local SSH MCP Pro agent.";
+  manifest.action.default_popup = "direct/popup.html";
+  manifest.action.default_title = "SSH MCP Pro";
   manifest.permissions = [...new Set([...manifest.permissions, ...direct.permissions])];
   manifest.host_permissions = direct.host_permissions;
   manifest.optional_host_permissions = direct.optional_host_permissions;

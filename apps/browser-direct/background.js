@@ -2,6 +2,11 @@ import { createSiteReview } from "./site-review.js";
 import { profile } from "./store.js";
 import { createChannel, identity } from "./wire.js";
 import { createWorkspace, dashboard } from "./workspace.js";
+import {
+  normalizePermissionState,
+  PERMISSIONS_SCHEMA_VERSION,
+  pruneRevokedBrowserPermissions,
+} from "./permissions.js";
 import * as page from "./page-bridge.js";
 import { browserUrlAllowed } from "./origins.js";
 const api = globalThis.browser ?? globalThis.chrome;
@@ -41,10 +46,29 @@ function reconnect() {
   retry = setTimeout(() => void connect(), delay);
   delay = Math.min(delay * 2, 30000);
 }
+async function ensureMigratedPermissions() {
+  const stored = await api.storage.local.get([
+    "sites",
+    "permissionsVersion",
+    "appPermissions",
+    "legacySites",
+  ]);
+  const normalized = normalizePermissionState(stored);
+  if (stored.permissionsVersion !== PERMISSIONS_SCHEMA_VERSION || normalized.migrated) {
+    await api.storage.local.set({
+      permissionsVersion: PERMISSIONS_SCHEMA_VERSION,
+      appPermissions: normalized.appPermissions,
+      legacySites: normalized.legacySites,
+      sites: [],
+    });
+  }
+}
+
 async function connect() {
   if (active) return;
   const epoch = ++generation;
   try {
+    await ensureMigratedPermissions();
     const pair = await profile();
     const { paused } = await api.storage.local.get("paused");
     if (epoch !== generation) return;
@@ -55,8 +79,13 @@ async function connect() {
     url.protocol = "wss:";
     const review = createSiteReview(
       async (visible) => {
-        if (epoch !== generation || globalThis.sshNativeSharing?.()) return;
-        await api.action.setBadgeText({ text: visible ? "?" : "ON" });
+        if (epoch !== generation) return;
+        await api.storage.session.set({
+          pendingSiteRequest: visible ? (review.detail() ?? null) : null,
+        });
+        if (globalThis.sshNativeSharing?.()) return;
+        await api.action.setBadgeText({ text: visible ? "REQ" : "ON" });
+        await api.action.setBadgeBackgroundColor({ color: visible ? "#b45309" : "#08755e" });
       },
       (msg) => socket.send(JSON.stringify(msg)),
     );
@@ -160,32 +189,81 @@ async function finish(message, sender) {
   )
     throw Error("Invalid pairing");
   await profile({ privateKey: pending.privateKey, agentId, alias, serverKey, wsPath });
-  await api.storage.session.remove("pairing");
-  await api.storage.local.set({ alias, paused: false, sites: [] });
+  await api.storage.session.remove(["pairing", "pendingSiteRequest"]);
+  await api.storage.local.set({
+    alias,
+    paused: false,
+    sites: [],
+    permissionsVersion: PERMISSIONS_SCHEMA_VERSION,
+    appPermissions: {},
+    legacySites: [],
+  });
   await connect();
   return true;
 }
-async function handle(message, sender) {
-  if (sender.id !== api.runtime.id) return;
-  if (sender.url === popupUrl) {
-    if (message.type === "siteRequest") return active?.review.current();
-    if (message.type === "siteResponse")
+async function buildDiagnostics() {
+  const pair = await profile();
+  const { paused } = await api.storage.local.get("paused");
+  const { status } = await api.storage.session.get("status");
+  const paired = Boolean(pair && !pair.pending);
+  let resolvedStatus = "Not paired";
+  if (paused) resolvedStatus = "Paused";
+  else if (status) resolvedStatus = status;
+  else if (paired) resolvedStatus = "Offline";
+  return {
+    paired,
+    alias: pair?.alias ?? null,
+    agentId: pair?.agentId ?? null,
+    paused: Boolean(paused),
+    status: resolvedStatus,
+    wsConnected: Boolean(active?.ready),
+    pendingReview: Boolean(active?.review.current()),
+    version,
+  };
+}
+
+async function disconnectProfile() {
+  stop();
+  await profile(null);
+  seen.clear();
+  await api.storage.local.remove([
+    "alias",
+    "paused",
+    "sites",
+    "permissionsVersion",
+    "appPermissions",
+    "legacySites",
+    "lastVerifiedTest",
+  ]);
+  await api.storage.session.remove(["status", "pairing", "requested", "pendingSiteRequest"]);
+  return show("Not paired");
+}
+
+async function handlePopupMessage(message) {
+  switch (message.type) {
+    case "siteRequest":
+      return active?.review.current();
+    case "siteRequestDetail":
+      return active?.review.detail();
+    case "diagnostics":
+      return buildDiagnostics();
+    case "siteResponse":
       return active?.review.respond(message.id, message.granted === true);
-    if (message.type === "pair") return startPairing();
-    if (message.type === "disconnect") {
-      stop();
-      await profile(null);
-      seen.clear();
-      await api.storage.local.remove(["alias", "paused", "sites"]);
-      await api.storage.session.remove(["status", "pairing", "requested"]);
-      return show("Not paired");
-    }
-    if (message.type === "refresh") {
+    case "pair":
+      return startPairing();
+    case "disconnect":
+      return disconnectProfile();
+    case "refresh":
       stop();
       return connect();
-    }
-    return;
+    default:
+      return undefined;
   }
+}
+
+async function handle(message, sender) {
+  if (sender.id !== api.runtime.id) return;
+  if (sender.url === popupUrl) return handlePopupMessage(message);
   if (["finish", "failed"].includes(message.type)) return finish(message, sender);
   return acceptPairing(message, sender);
 }
@@ -201,11 +279,24 @@ api.tabs.onRemoved.addListener((id) => active?.workspace.forget(id));
 api.tabs.onUpdated.addListener((id, change, tab) => active?.workspace.changed(id, change, tab));
 api.permissions.onRemoved.addListener(async () => {
   stop();
-  const { sites = [] } = await api.storage.local.get("sites");
-  const retained = [];
-  for (const site of sites)
-    if (await api.permissions.contains({ origins: [site + "/*"] })) retained.push(site);
-  await api.storage.local.set({ sites: retained });
+  const stored = await api.storage.local.get([
+    "sites",
+    "permissionsVersion",
+    "appPermissions",
+    "legacySites",
+  ]);
+  const normalized = normalizePermissionState(stored);
+  const pruned = await pruneRevokedBrowserPermissions(
+    normalized,
+    (origin) => api.permissions.contains({ origins: [origin + "/*"] }),
+    () => api.permissions.contains({ origins: ["https://*/*"] }),
+  );
+  await api.storage.local.set({
+    permissionsVersion: PERMISSIONS_SCHEMA_VERSION,
+    appPermissions: pruned.appPermissions,
+    legacySites: pruned.legacySites,
+    sites: [],
+  });
   await connect();
 });
 api.alarms.onAlarm.addListener((alarm) => {

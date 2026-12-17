@@ -92,9 +92,14 @@ export async function callAuthorizedBrowserTool(
     );
   }
   if (result.status !== "ok") {
+    const rawMessage = result.message ?? "Browser action was denied or could not complete";
+    const sitePromptMessage =
+      agent.id.startsWith("agt_browser_") && rawMessage.startsWith("Site permission required for ")
+        ? `${rawMessage}. Approve or dismiss the request in the SSH MCP Pro browser extension.`
+        : rawMessage;
     throw safeError(
       result.error_code ?? "POLICY_DENIED",
-      result.message ?? "Browser action was denied or could not complete",
+      sitePromptMessage,
       result.error_code === "UNSUPPORTED_PLATFORM" ? 409 : 422,
     );
   }

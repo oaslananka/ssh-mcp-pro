@@ -159,6 +159,22 @@ function sendCommand(payload) {
   );
 }
 
+function isProtectedBrowserPage(url) {
+  if (typeof url !== "string") return true;
+  if (!/^https?:\/\//iu.test(url)) return true;
+  try {
+    const host = new URL(url).hostname;
+    return [
+      "chromewebstore.google.com",
+      "addons.mozilla.org",
+      "microsoftedge.microsoft.com",
+      "chrome.google.com",
+    ].includes(host);
+  } catch {
+    return true;
+  }
+}
+
 function shareSelectedTab(mode) {
   return Promise.resolve()
     .then(() => api.tabs.query({ active: true, currentWindow: true }))
@@ -172,6 +188,12 @@ function shareSelectedTab(mode) {
         typeof tab.url !== "string"
       ) {
         showFeedback("No eligible active tab to share");
+        return;
+      }
+      if (isProtectedBrowserPage(tab.url)) {
+        showFeedback(
+          "This browser page is protected and cannot be shared. Open a regular website or use Agent tabs.",
+        );
         return;
       }
       return sendCommand({
