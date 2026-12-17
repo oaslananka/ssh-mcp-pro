@@ -447,6 +447,29 @@ describe("native host installer lifecycle and conflict safety", () => {
 });
 
 describe("production extension deterministic packaging", () => {
+  test("combined store packages retain native sharing and add opt-in agent tabs", () => {
+    const a = makeTempDir("paired-build-");
+    const b = makeTempDir("paired-rebuild-");
+    const first = buildProductionBrowserExtensions(a, true);
+    const next = buildProductionBrowserExtensions(b, true);
+    for (const target of ["chromium", "firefox"] as const) {
+      expect(first.packages[target].sha256).toBe(next.packages[target].sha256);
+      const read = (name: string) => readFileSync(join(a, target, name), "utf8");
+      const manifest = JSON.parse(read("manifest.json"));
+      expect(manifest.permissions).toEqual(
+        expect.arrayContaining(["nativeMessaging", "storage", "alarms"]),
+      );
+      expect(manifest.host_permissions).toEqual(["https://ssh-mcp-pro.oaslananka.dev/*"]);
+      expect(manifest.optional_host_permissions).toEqual(["https://*/*"]);
+      expect(manifest.content_scripts[0].js).toEqual(["direct/pair.js"]);
+      expect(read("background.js")).toContain("./direct/background.js");
+      expect(read("direct/origins.js")).toContain("browserUrlAllowed");
+      expect(read("popup.html")).toContain("direct/popup.html");
+      expect(read("direct/popup.html")).toContain("../popup.html");
+      if (target === "firefox")
+        expect(manifest.browser_specific_settings.gecko.id).toBe("browser-control@ssh-mcp-pro");
+    }
+  });
   test("toolbar popup has an intrinsic width independent of viewport sizing", () => {
     const out = makeTempDir("ssh-popup-size-");
     buildProductionBrowserExtensions(out);

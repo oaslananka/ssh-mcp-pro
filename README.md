@@ -191,14 +191,8 @@ application's own CLI through the generic shell instead.
   and Linux. Desktop access is off by default and is enabled per device in the
   dashboard (**View screen** or **View and control**), separately from the
   permission profile. See [Desktop control](docs/desktop-control.md).
-- **Share selected browser tabs:** `browser_list_tabs`, `browser_read_page`,
-  `browser_screenshot`, `browser_navigate`, `browser_click`, `browser_type`,
-  `browser_press_keys`, and `browser_scroll` operate only on explicitly shared
-  tabs through the minimal-permission MV3 extension and local native host
-  (`ssh-mcp-pro-agent browser install`). Browser access is off by default (even
-  for `full-admin`), managed independently from desktop access, and gated on
-  exact allowed sites plus local tab consent. Store listings are subject to
-  external store review. See [Browser control](docs/browser-control.md).
+- **Connect a browser profile.** With a compatible release, [Agent tabs](docs/browser-direct.md) lets a browser connect directly to the hosted service. Approve HTTPS sites and choose AI connections. Group profiles with a computer or keep them independent. New tabs may use that profile's signed-in accounts. The [platform checklist](docs/browser-app-acceptance.md) covers ChatGPT, Claude and Gemini.
+- **Share an existing tab.** The local native host and device agent support explicit single-tab sharing. Browser control requires separate consent even with full administrative device access. See [Browser control](docs/browser-control.md).
 
 ## Configuration
 

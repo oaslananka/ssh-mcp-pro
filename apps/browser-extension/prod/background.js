@@ -50,6 +50,8 @@ function syncSharingState() {
   return state;
 }
 
+// The shared tab takes badge priority while it is active.
+globalThis.sshNativeSharing = () => controller.getState().active;
 function renderBadge(state) {
   if (!api.action?.setBadgeText) return;
   if (state.pendingApproval) {
@@ -58,7 +60,16 @@ function renderBadge(state) {
     return;
   }
   if (!state.active) {
-    api.action.setBadgeText({ text: "" });
+    if (api.storage?.session) {
+      void api.storage.session.get(["status"]).then(({ status }) => {
+        const requested = globalThis.sshSiteReview?.();
+        if (!controller.getState().active)
+          api.action.setBadgeText({
+            text:
+              status === "Connected" ? (requested ? "?" : "ON") : status === "Paused" ? "II" : "",
+          });
+      });
+    } else api.action.setBadgeText({ text: "" });
     return;
   }
   if (state.paused) {
@@ -92,11 +103,15 @@ function sendStatusToAgent(state) {
 }
 
 function scheduleReconnect() {
+  const unavailable = connectionStatus === "host_missing" || connectionStatus === "host_forbidden";
   if (reconnectTimer) return;
-  reconnectTimer = setTimeout(() => {
-    reconnectTimer = null;
-    connectNative();
-  }, 3_000);
+  reconnectTimer = setTimeout(
+    () => {
+      reconnectTimer = null;
+      connectNative();
+    },
+    unavailable ? 60_000 : 3_000,
+  );
 }
 
 function nativeFailure(message) {

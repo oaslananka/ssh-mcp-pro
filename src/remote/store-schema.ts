@@ -147,6 +147,19 @@ export function migrateRemoteStoreSchema(db: DatabaseSync): void {
       ) STRICT;
       CREATE INDEX IF NOT EXISTS idx_oauth_connections_owner ON oauth_connections(user_id, client_id);
 
+      CREATE TABLE IF NOT EXISTS browser_profiles (
+        browser_id TEXT PRIMARY KEY REFERENCES agents(id) ON DELETE CASCADE,
+        family TEXT NOT NULL,
+        computer_id TEXT REFERENCES agents(id) ON DELETE SET NULL
+      ) STRICT;
+      CREATE TABLE IF NOT EXISTS browser_preferences (
+        connection_id TEXT NOT NULL REFERENCES oauth_connections(id) ON DELETE CASCADE,
+        computer_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+        family TEXT NOT NULL,
+        browser_id TEXT REFERENCES agents(id) ON DELETE SET NULL,
+        PRIMARY KEY(connection_id,computer_id,family)
+      ) STRICT;
+
       CREATE TABLE IF NOT EXISTS oauth_connection_devices (
         connection_id TEXT NOT NULL REFERENCES oauth_connections(id) ON DELETE CASCADE,
         agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,

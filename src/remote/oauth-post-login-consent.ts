@@ -36,8 +36,8 @@ function formatAttrs(attrs: Record<string, string | boolean>): string {
   return parts.join("");
 }
 
-/** Structured element builder: escapes all text nodes and attribute values by default. */
-function el(
+/** Escapes attribute values. Children must be static markup or escaped text. */
+export function el(
   tag: string,
   attrs: Record<string, string | boolean> = {},
   children: readonly string[] = [],
@@ -100,7 +100,7 @@ export function renderConsentDeviceOptions(): string {
     ),
     el("p", { class: "empty-note" }, [
       el("strong", {}, ["Browser control (optional)"]),
-      " — Enable browser access for a compatible device in your workspace and share a tab in the browser extension. Installing an extension alone does not grant access.",
+      " — Pair a browser profile and approve sites, or enable local access and share a tab in the browser extension. Installing an extension alone does not grant access.",
     ]),
   ]);
 }

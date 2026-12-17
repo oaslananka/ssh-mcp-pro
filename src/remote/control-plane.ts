@@ -102,6 +102,7 @@ export class RemoteControlPlane {
       (principal, tool, args) => this.callRemoteTool(principal, tool, args),
     );
     this.dashboard = new WebDashboardHandler({
+      browserSigningKey: this.controlPlaneKeyPair.publicKeyPem,
       config: this.config,
       store: this.store,
       oauth: this.oauth,

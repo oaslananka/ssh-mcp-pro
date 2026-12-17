@@ -1,5 +1,17 @@
 const api = globalThis.browser ?? globalThis.chrome;
 
+// Firefox expands manifest script paths to extension URLs.
+const pairScript = "direct/pair.js";
+const directLink = document.getElementById("directLink");
+if (
+  directLink &&
+  api.runtime
+    .getManifest?.()
+    .content_scripts?.some(
+      ({ js }) => js?.includes(pairScript) || js?.includes(api.runtime.getURL(pairScript)),
+    )
+)
+  directLink.hidden = false;
 const agentPill = document.getElementById("agentPill");
 const shareState = document.getElementById("shareState");
 const tabDetail = document.getElementById("tabDetail");

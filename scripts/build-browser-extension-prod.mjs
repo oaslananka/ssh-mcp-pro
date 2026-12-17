@@ -10,6 +10,8 @@
  *   ssh-mcp-pro-browser-firefox.zip
  *   SHA256SUMS.txt
  */
+import { directManifest } from "./build-browser-direct.mjs";
+import { stripTypeScriptTypes } from "node:module";
 import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -135,7 +137,32 @@ function assertNoForbiddenContent(files) {
   }
 }
 
-function buildSingleTarget(target, version, outputRoot) {
+function includeAgentTabs(manifest, target) {
+  const direct = directManifest(target);
+  manifest.description =
+    "Use dedicated AI tabs on sites you approve, or share one selected tab through your local SSH MCP Pro agent.";
+  manifest.permissions = [...new Set([...manifest.permissions, ...direct.permissions])];
+  manifest.host_permissions = direct.host_permissions;
+  manifest.optional_host_permissions = direct.optional_host_permissions;
+  manifest.content_security_policy = direct.content_security_policy;
+  manifest.content_scripts = [
+    { matches: direct.content_scripts[0].matches, js: ["direct/pair.js"] },
+  ];
+  if (target === "chromium") manifest.minimum_chrome_version = direct.minimum_chrome_version;
+  else
+    manifest.browser_specific_settings.gecko.strict_min_version =
+      direct.browser_specific_settings.gecko.strict_min_version;
+  cpSync(join(PROJECT_ROOT, "apps/browser-direct"), "direct", { recursive: true });
+  cpSync("page-bridge.js", "direct/page-bridge.js");
+  cpSync("icons", "direct/icons", { recursive: true });
+  const source = readFileSync(join(PROJECT_ROOT, "src/remote/browser-origins.ts"), "utf8");
+  writeFileSync("direct/origins.js", stripTypeScriptTypes(source));
+  writeFileSync(
+    "background.js",
+    'import "./direct/background.js";\n' + readFileSync("background.js", "utf8"),
+  );
+}
+function buildSingleTarget(target, version, outputRoot, withDirect) {
   const isChromium = target === "chromium";
   const previous = process.cwd();
   process.chdir(outputRoot);
@@ -152,6 +179,7 @@ function buildSingleTarget(target, version, outputRoot) {
       cpSync(join(ICON_SOURCE_DIR, file), join("icons", file));
     }
     const manifest = buildManifest(target, version);
+    if (withDirect) includeAgentTabs(manifest, target);
     writeFileSync("manifest.json", JSON.stringify(manifest, null, 2) + "\n", "utf8");
     const files = readPackageDirectory(dir);
     assertNoForbiddenContent(files);
@@ -178,7 +206,7 @@ function buildSingleTarget(target, version, outputRoot) {
   }
 }
 
-export function buildProductionBrowserExtensions(outputRoot = OUTPUT_ROOT) {
+export function buildProductionBrowserExtensions(outputRoot = OUTPUT_ROOT, withDirect = false) {
   const version = packageVersion();
   const previous = process.cwd();
   try {
@@ -190,8 +218,8 @@ export function buildProductionBrowserExtensions(outputRoot = OUTPUT_ROOT) {
       rmSync(join(outputRoot, "chromium"), { recursive: true, force: true });
       rmSync(join(outputRoot, "firefox"), { recursive: true, force: true });
     }
-    const chromium = buildSingleTarget("chromium", version, outputRoot);
-    const firefox = buildSingleTarget("firefox", version, outputRoot);
+    const chromium = buildSingleTarget("chromium", version, outputRoot, withDirect);
+    const firefox = buildSingleTarget("firefox", version, outputRoot, withDirect);
     process.chdir(outputRoot);
     writeFileSync("SHA256SUMS.txt", `${chromium.checksumLine}\n${firefox.checksumLine}\n`, "utf8");
     return {
@@ -204,6 +232,9 @@ export function buildProductionBrowserExtensions(outputRoot = OUTPUT_ROOT) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const result = buildProductionBrowserExtensions();
+  const result = buildProductionBrowserExtensions(
+    OUTPUT_ROOT,
+    process.argv.includes("--with-direct"),
+  );
   console.log(JSON.stringify(result, null, 2));
 }

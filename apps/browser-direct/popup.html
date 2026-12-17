@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>SSH MCP Pro · Browser</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <img src="icons/icon-48.png" alt="" width="34" height="34" />
+      <div><b>SSH MCP Pro</b><small id="alias">Browser workspace</small></div>
+      <span id="status">Checking</span>
+    </header>
+    <main>
+      <a id="nativeLink" href="../popup.html" hidden>Share an existing tab</a>
+      <section id="welcome">
+        <h1>Connect this browser</h1>
+        <p>
+          Optional direct connection. Authorized AI apps can receive page content and act in new
+          tabs using your signed-in accounts on approved sites. No desktop agent required.
+        </p>
+        <p>
+          <a href="https://ssh-mcp-pro.oaslananka.dev/privacy" target="_blank" rel="noopener"
+            >Privacy and data use</a
+          >
+        </p>
+        <button id="connect">Sign in and connect</button>
+      </section>
+      <section id="controls" hidden>
+        <h1>Agent tabs</h1>
+        <p>
+          Your AI can use new tabs on allowed sites, including your signed-in accounts. Other tabs
+          stay private.
+        </p>
+        <div id="request" hidden>
+          <strong id="requester" dir="auto"></strong>
+          <p>
+            Approve to continue this new tab request. All authorized apps can use this site until
+            you remove access.
+          </p>
+          <button id="requested"></button>
+          <button id="dismiss" class="secondary">Dismiss</button>
+        </div>
+        <button id="allow">Allow this site</button>
+        <p id="feedback" role="status"></p>
+        <ul id="sites"></ul>
+        <button class="secondary" id="pause">Pause access</button>
+      </section>
+    </main>
+    <footer>
+      <a href="https://ssh-mcp-pro.oaslananka.dev/dashboard" target="_blank" rel="noopener"
+        >Manage access</a
+      ><button id="forget" hidden>Disconnect</button>
+    </footer>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

@@ -10,7 +10,24 @@ import type {
   RemoteToolName,
 } from "./types.js";
 
+export interface BrowserBinding {
+  siteClient?: string;
+  connectionId: string;
+  grantRevision: number;
+  checkSite?: () => boolean;
+}
+
+export function signedBrowserFields(binding?: BrowserBinding) {
+  if (!binding) return {};
+  return {
+    connection_id: binding.connectionId,
+    grant_revision: binding.grantRevision,
+    ...(binding.siteClient ? { site_client: binding.siteClient } : {}),
+  };
+}
+
 export interface BrowserDispatchDeps {
+  stillSelected?: () => boolean;
   store: RemoteStore;
   audit: (event: Omit<AuditEvent, "id" | "createdAt">) => void;
   dispatchAction: (
@@ -19,7 +36,7 @@ export interface BrowserDispatchDeps {
     tool: RemoteToolName,
     capability: RemoteCapability,
     args: Record<string, unknown>,
-    browserAuthority: { connectionId: string; grantRevision: number },
+    browserAuthority: BrowserBinding,
   ) => Promise<ActionResultEnvelope>;
 }
 
@@ -47,10 +64,18 @@ export async function callAuthorizedBrowserTool(
     });
     throw safeError("POLICY_DENIED", "Browser sharing is not authorized for this connection", 403);
   }
-  const result = await deps.dispatchAction(principal, agent, tool, capability, args, {
+  const binding: BrowserBinding = {
     connectionId: authority.connectionId,
     grantRevision: authority.grantRevision,
-  });
+  };
+  if (agent.id.startsWith("agt_browser_") && tool === "browser_navigate" && args.tab_id === 0) {
+    const name = deps.store.getClient(authority.clientId)?.clientName.trim();
+    binding.siteClient = name ? name.slice(0, 100) : "AI app";
+    binding.checkSite = () =>
+      browserAuthorityCurrent(deps.store, principal, authority, tool) &&
+      deps.stillSelected?.() === true;
+  }
+  const result = await deps.dispatchAction(principal, agent, tool, capability, args, binding);
   // Fail closed if grant revision, connection, device or policy changed in flight.
   if (!browserAuthorityCurrent(deps.store, principal, authority, tool)) {
     deps.audit({

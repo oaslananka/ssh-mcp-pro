@@ -2,6 +2,7 @@ import { expect, test, vi } from "vitest";
 import {
   assertNoExternalWindowsAgents,
   classifyWindowsAgentProcess,
+  isOpsDesktopRuntime,
   type WindowsProcessEvidence,
 } from "../../src/remote/agent-windows-process-scan.js";
 
@@ -77,4 +78,24 @@ test("rejects malformed or incomplete scan results and changed native identity",
     .mockReturnValueOnce(f.identity)
     .mockReturnValueOnce({ ...f.identity, jobName: "Local\\ssh-mcp-pro-" + "b".repeat(32) });
   expect(() => assertNoExternalWindowsAgents(f.evidence)).toThrow(/identity changed/i);
+});
+
+test("only recognizes the exact separate Ops desktop runtime for the same user", () => {
+  const local = String.raw`C:\Users\Test User\AppData\Local`;
+  const executablePath = local + String.raw`\ops-node\runtime\v26.13.0\node.exe`;
+  const commandLine = '"' + executablePath + '" "' + local + String.raw`\ops-node\agent.mjs" run`;
+  const row = { owner: "same", name: "node.exe", commandLine, executablePath };
+  expect(isOpsDesktopRuntime(row, local)).toBe(true);
+  for (const invalid of [
+    { owner: "unknown" },
+    { executablePath: null },
+    { executablePath: "node.exe" },
+    { commandLine: null },
+    { commandLine: commandLine + " --offline" },
+    { commandLine: commandLine.replace("agent.mjs", "agent-bin.js") },
+  ]) {
+    expect(isOpsDesktopRuntime({ ...row, ...invalid }, local)).toBe(false);
+  }
+  expect(isOpsDesktopRuntime(row, local + "2")).toBe(false);
+  expect(classifyWindowsAgentProcess("node.exe", commandLine)).toBe("ambiguous");
 });

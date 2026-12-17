@@ -285,7 +285,9 @@ describe("release-coupled store workflow", () => {
     expect(workflow).toContain("github.ref == 'refs/heads/main'");
     expect(workflow).toContain("needs.package.outputs.is_release == 'true'");
     expect(workflow).toContain("store: [chrome, firefox]");
-    expect(workflow).toContain("pnpm run build:browser-extension");
+    expect(workflow.match(/pnpm run build:browser-extension --with-direct/gu)).toHaveLength(2);
+    expect(workflow).toContain("vars.BROWSER_DIRECT_CHROME_SUBMIT");
+    expect(workflow).toContain("vars.BROWSER_DIRECT_FIREFOX_SUBMIT");
     expect(workflow).toContain("EXPECTED_EXTENSION_VERSION:");
     expect(workflow).toContain('SUBMIT_FLAG="disabled"');
     expect(workflow).toContain("dopplerhq/cli-action@014df23b1329b615816a38eb5f473bb9000700b1");

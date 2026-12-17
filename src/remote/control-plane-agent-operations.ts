@@ -1,3 +1,6 @@
+import { describeGrantedAgents } from "./browser-device-list.js";
+import { resolvePairedBrowser } from "./browser-profiles.js";
+import { browserOnlyPolicy } from "./browser-pairing.js";
 import { id, nowIso, randomToken, signEnvelope, type PemKeyPair } from "./crypto.js";
 import { asString, isRecord, safeError } from "./http-util.js";
 import { requireKnownToolCapability } from "./mcp-tool-auth.js";
@@ -5,8 +8,12 @@ import { REVIEWER_DEMO_TOOL_NAMES } from "./mcp-tools.js";
 import { reviewerDemoToolResult } from "./reviewer-demo-fixtures.js";
 import { mergeCustomPolicy } from "./policy.js";
 import { safeStoredActionArgs, safeStoredActionResult } from "./action-record-sanitize.js";
-import { agentSupportsDesktop } from "./desktop-support.js";
-import { callAuthorizedBrowserTool } from "./control-plane-browser.js";
+import { callDesktopTool } from "./control-plane-desktop.js";
+import {
+  callAuthorizedBrowserTool,
+  signedBrowserFields,
+  type BrowserBinding,
+} from "./control-plane-browser.js";
 import { hasCapability, isAccountGatedCapability, scopesGrantCapability } from "./scopes.js";
 import type { RemoteStore } from "./store.js";
 import type { OAuthHandler } from "./oauth-handler.js";
@@ -18,7 +25,6 @@ import type {
   ActionResultEnvelope,
   AuditEvent,
   RemoteAgentRecord,
-  RemoteCapability,
   RemoteConfig,
   RemoteErrorCode,
   RemotePrincipal,
@@ -106,11 +112,24 @@ export class RemoteAgentOperations {
 
     const capability = this.requireToolCapability(principal, tool, args);
     if (isBrowserTool(tool)) {
-      const agent = this.requireAgent(principal, args);
+      const target = this.requireAgent(principal, args);
+      const selector = asString(args.browser) ?? "";
+      const agent = selector.startsWith("paired:")
+        ? resolvePairedBrowser(this.store, principal, target, selector)
+        : target;
+      this.requireVisibleAgent(principal, agent);
       return callAuthorizedBrowserTool(
         {
           store: this.store,
           audit: this.audit,
+          stillSelected: () => {
+            const current = this.requireAgent(principal, args);
+            if (current.id !== target.id) return false;
+            return (
+              agent === target ||
+              resolvePairedBrowser(this.store, principal, current, selector).id === agent.id
+            );
+          },
           dispatchAction: (p, a, t, c, actionArgs, browserAuthority) =>
             this.dispatchAction(p, a, t, c, actionArgs, browserAuthority),
         },
@@ -118,7 +137,7 @@ export class RemoteAgentOperations {
         agent,
         tool,
         capability,
-        args,
+        agent === target ? args : { ...args, agent_id_or_alias: agent.id, browser: "default" },
       );
     }
 
@@ -133,17 +152,17 @@ export class RemoteAgentOperations {
       };
     }
     if (tool === "list_agents") {
-      return {
-        agents: this.visibleAgents(principal).map((agent) =>
-          this.agentHandler.describeAgent(agent),
-        ),
-      };
+      const visible = this.visibleAgents(principal);
+      return describeGrantedAgents(this.store, this.agentHandler, principal, visible);
     }
     if (tool === "create_enrollment_token") {
       return this.enrollment.prepareEnrollment(principal, args);
     }
     if (tool === "get_agent_install_command") {
       const agent = this.requireAgent(principal, args);
+      if (agent.id.startsWith("agt_browser_")) {
+        throw safeError("UNSUPPORTED_PLATFORM", "Manage this browser in the extension", 409);
+      }
       return this.enrollment.installCommand(agent, undefined);
     }
     if (tool === "update_agent_policy") {
@@ -181,7 +200,15 @@ export class RemoteAgentOperations {
       });
       throw safeError("CAPABILITY_DENIED", `Agent policy does not allow ${capability}`, 403);
     }
-    if (isDesktopTool(tool)) return this.callDesktopTool(principal, agent, tool, capability, args);
+    if (isDesktopTool(tool))
+      return callDesktopTool(
+        this.dispatchAction.bind(this),
+        principal,
+        agent,
+        tool,
+        capability,
+        args,
+      );
     const actionResult = await this.dispatchAction(principal, agent, tool, capability, args);
     // The agent handler has verified the envelope. Keep replay and signature
     // fields on the server, including for clients using the legacy transport.
@@ -199,45 +226,6 @@ export class RemoteAgentOperations {
         message: actionResult.message,
       },
     };
-  }
-
-  /**
-   * Desktop results are shaped for MCP: geometry stays structured, and the
-   * screen image is returned separately so the MCP layer can emit an image
-   * content block instead of embedding base64 in structured JSON.
-   */
-  private async callDesktopTool(
-    principal: RemotePrincipal,
-    agent: RemoteAgentRecord,
-    tool: RemoteToolName,
-    capability: RemoteCapability,
-    args: Record<string, unknown>,
-  ): Promise<Record<string, unknown>> {
-    if (!agentSupportsDesktop(agent.hostMetadata?.agentVersion)) {
-      throw safeError(
-        "UNSUPPORTED_PLATFORM",
-        "This device's agent is too old for desktop control. Update the agent on the device, then retry.",
-        409,
-      );
-    }
-    const result = await this.dispatchAction(principal, agent, tool, capability, args);
-    if (result.status !== "ok") {
-      throw safeError(
-        result.error_code ?? "INTERNAL_ERROR",
-        result.message ?? "The desktop action did not complete",
-        422,
-      );
-    }
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(result.stdout ?? "{}");
-    } catch {
-      throw safeError("INTERNAL_ERROR", "The device returned an unreadable desktop result", 502);
-    }
-    if (!isRecord(parsed)) {
-      throw safeError("INTERNAL_ERROR", "The device returned an unreadable desktop result", 502);
-    }
-    return { device: agent.alias, ...parsed };
   }
 
   private requireToolCapability(
@@ -282,7 +270,8 @@ export class RemoteAgentOperations {
       throw safeError("INVALID_SCOPE", "agents:admin scope is required", 403);
     }
     const nextVersion = agent.policyVersion + 1;
-    const merged = mergeCustomPolicy(isRecord(value) ? value : {});
+    const requested = mergeCustomPolicy(isRecord(value) ? value : {});
+    const merged = agent.id.startsWith("agt_browser_") ? browserOnlyPolicy(requested) : requested;
     const policy = {
       ...merged,
       maxActionTimeoutSeconds: Math.min(
@@ -340,19 +329,14 @@ export class RemoteAgentOperations {
     args: Record<string, unknown>;
     issuedAt: string;
     deadline: string;
-    browserAuthority?: { connectionId: string; grantRevision: number } | undefined;
+    browserAuthority?: BrowserBinding | undefined;
   }): ActionRequestEnvelope {
     const envelope: ActionRequestEnvelope = {
       type: "action.request",
       action_id: input.actionId,
       agent_id: input.agent.id,
       user_id: input.principal.userId,
-      ...(input.browserAuthority
-        ? {
-            connection_id: input.browserAuthority.connectionId,
-            grant_revision: input.browserAuthority.grantRevision,
-          }
-        : {}),
+      ...signedBrowserFields(input.browserAuthority),
       tool: input.tool,
       capability: input.capability,
       args: input.args,
@@ -375,10 +359,13 @@ export class RemoteAgentOperations {
     tool: RemoteToolName,
     capability: ActionRecord["capability"],
     args: Record<string, unknown>,
-    browserAuthority?: { connectionId: string; grantRevision: number },
+    browserAuthority?: BrowserBinding,
   ): Promise<ActionResultEnvelope> {
     if (agent.status === "revoked") {
       throw safeError("AGENT_REVOKED", "Agent is revoked", 410);
+    }
+    if (agent.id.startsWith("agt_browser_") && !isBrowserTool(tool)) {
+      throw safeError("CAPABILITY_DENIED", "Browser profiles accept browser actions only", 403);
     }
     const live = this.agentConnections.get(agent.id);
     if (!live) {
@@ -444,6 +431,9 @@ export class RemoteAgentOperations {
         this.pendingActions.set(actionId, {
           action,
           connection: live.connection,
+          ...(browserAuthority?.checkSite
+            ? { siteCheck: { nonce: envelope.nonce, current: browserAuthority.checkSite } }
+            : {}),
           resolve,
           reject,
           timeout,

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, win32 } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import { createWindowsContainment } from "./agent-windows-containment.js";
@@ -38,6 +38,38 @@ export function classifyWindowsAgentProcess(
   return "none";
 }
 
+/** Only the separate desktop Ops installation, with a matching native image and
+ * its own script under this user's LocalAppData. Unknown owners remain ambiguous. */
+export function isOpsDesktopRuntime(
+  row: {
+    owner: string;
+    name: string;
+    commandLine: string | null;
+    executablePath?: string | null | undefined;
+  },
+  local: string | undefined,
+) {
+  if (
+    row.owner !== "same" ||
+    row.name.toLowerCase() !== "node.exe" ||
+    !local ||
+    !win32.isAbsolute(local) ||
+    !row.executablePath ||
+    !row.commandLine
+  )
+    return false;
+  const app = win32.join(local, "ops-node");
+  const node = row.executablePath;
+  if (
+    win32.dirname(win32.dirname(node)).toLowerCase() !== win32.join(app, "runtime").toLowerCase() ||
+    win32.basename(node).toLowerCase() !== "node.exe" ||
+    !/^v[0-9]+\.[0-9]+\.[0-9]+$/u.test(win32.basename(win32.dirname(node)))
+  )
+    return false;
+  const expected = '"' + node + '" "' + win32.join(app, "agent.mjs") + '" run';
+  return row.commandLine.toLowerCase() === expected.toLowerCase();
+}
+
 const candidateSchema = z.strictObject({
   pid: z.number().int().positive().max(0xffffffff),
   kind: z.enum(["known", "ambiguous"]),
@@ -47,6 +79,7 @@ const scanSchema = z.array(candidateSchema).max(8192);
 const nativeRowSchema = z.strictObject({
   pid: candidateSchema.shape.pid,
   name: z.string().min(1).max(1024),
+  executablePath: z.string().max(32767).nullable().optional(),
   commandLine: z.string().max(32767).nullable(),
   owner: candidateSchema.shape.owner,
 });
@@ -76,7 +109,7 @@ foreach($p in @(Get-CimInstance -ClassName Win32_Process)){
   $result=Invoke-CimMethod -InputObject $p -MethodName GetOwnerSid
   if($result.ReturnValue -eq 0 -and $result.Sid){$owner=if($result.Sid -ceq $sid){'same'}else{'other'}}
  }catch{}
- $rows.Add(@{pid=[long]$p.ProcessId;name=[string]$p.Name;commandLine=$line;owner=$owner})
+ $rows.Add(@{pid=[long]$p.ProcessId;name=[string]$p.Name;commandLine=$line;executablePath=[string]$p.ExecutablePath;owner=$owner})
  if($rows.Count -gt 8192){throw 'Process scan exceeds bound'}
 }
 ConvertTo-Json -InputObject @($rows.ToArray()) -Depth 3 -Compress
@@ -109,8 +142,10 @@ function scanWindowsAgentProcesses(userSid: string | null, hostPid: number) {
       },
     );
     const rows = z.array(nativeRowSchema).max(8192).parse(JSON.parse(output));
-    return rows.flatMap(({ pid, name, commandLine, owner }) => {
+    return rows.flatMap((row) => {
+      const { pid, name, commandLine, owner } = row;
       const kind = classifyWindowsAgentProcess(name, commandLine);
+      if (kind === "ambiguous" && isOpsDesktopRuntime(row, process.env.LOCALAPPDATA)) return [];
       return kind === "none" ? [] : [{ pid, kind, owner }];
     });
   } catch {

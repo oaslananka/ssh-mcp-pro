@@ -1,8 +1,10 @@
 # Browser control
 
-> **Distribution status:** Consent-based browser sharing, user-scoped Windows/Linux native host installation, deterministic Manifest V3 packages, and release-coupled store automation are implemented. Automated evidence covers isolated Chrome and Edge DOM operations, installed production Chromium read-only and control sharing on Windows, and installed production Firefox native messaging with sharing off on Windows. Physical local consent, real authorized-client acceptance, and Firefox browser operations remain to be verified. Official store listings still require initial listing creation, credential provisioning, and external review.
+For automatic new tabs on approved sites, see [pair a browser profile](browser-direct.md). The combined store build includes an optional direct connection and the original local sharing mode. This page documents local sharing.
 
-Browser control lets an AI connection read and use explicitly shared web pages in a connected computer's own browser (Google Chrome, Chromium, Microsoft Edge, or Mozilla Firefox) through a minimal-permission Manifest V3 extension. Everything travels through the outbound device agent over private local OS IPC (Windows named pipe or Linux private Unix socket), so no inbound port or remote-debugging port is ever opened.
+> **Distribution status:** Consent-based browser sharing, user-scoped Windows/Linux native host installation, deterministic Manifest V3 packages, and release-coupled store automation are implemented. Automated evidence covers isolated Chrome and Edge DOM operations, installed production Chromium read-only and control sharing on Windows, and installed production Firefox native messaging with sharing off on Windows. Physical local consent, real authorized-client acceptance, and Firefox browser operations remain to be verified. Confirm the published item ID and version in each store before rollout.
+
+Local browser sharing lets an AI connection read and use explicitly shared web pages in a connected computer's own browser (Google Chrome, Chromium, Microsoft Edge, or Mozilla Firefox) through a minimal-permission Manifest V3 extension. Everything travels through the outbound device agent over private local OS IPC (Windows named pipe or Linux private Unix socket), so no inbound port or remote-debugging port is ever opened.
 
 Browser access is **off by default** for every device and every permission profile, including `full-admin`, and is managed independently from desktop screen access.
 

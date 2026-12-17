@@ -18,7 +18,7 @@ beforeEach(async () => {
     getElementById(id) {
       const element = {
         textContent: "",
-        hidden: false,
+        hidden: id === "directLink",
         checked: false,
         addEventListener(type, callback) {
           if (type === "click") listeners.set(id, callback);
@@ -44,6 +44,18 @@ function pressShare(isTrusted = true) {
 }
 
 describe("production popup selection", () => {
+  test.each([
+    ["direct/pair.js", false],
+    ["moz-extension://fixture/direct/pair.js", false],
+    ["moz-extension://other/direct/pair.js", true],
+  ])("detects the bundled agent tabs link for %s", async (path, hidden) => {
+    expect(elements.get("directLink").hidden).toBe(true);
+    vi.resetModules();
+    globalThis.browser.runtime.getManifest = () => ({ content_scripts: [{ js: [path] }] });
+    globalThis.browser.runtime.getURL = (file) => "moz-extension://fixture/" + file;
+    await import("../../apps/browser-extension/prod/popup.js");
+    expect(elements.get("directLink").hidden).toBe(hidden);
+  });
   test("explains the companion and links to public setup without extra permissions", () => {
     const html = readFileSync("apps/browser-extension/prod/popup.html", "utf8");
     expect(html).toContain(

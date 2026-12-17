@@ -68,7 +68,7 @@ jobs:
       - name: Build deterministic production extension packages
         run: |
           set -euo pipefail
-          pnpm run build:browser-extension
+          pnpm run build:browser-extension --with-direct
       - name: Record package version
         id: meta
         run: |
@@ -118,18 +118,19 @@ jobs:
       - name: Build deterministic extension packages
         run: |
           set -euo pipefail
-          pnpm run build:browser-extension
+          pnpm run build:browser-extension --with-direct
       - name: Install pinned Doppler CLI
         uses: dopplerhq/cli-action@014df23b1329b615816a38eb5f473bb9000700b1 # v3
       - name: Resolve store mode
         id: mode
         env:
           AUTO_SUBMIT: ${{ vars.BROWSER_STORE_AUTO_SUBMIT }}
+          APPROVED_STORE: ${{ matrix.store == 'chrome' && vars.BROWSER_DIRECT_CHROME_SUBMIT == 'enabled' || matrix.store == 'firefox' && vars.BROWSER_DIRECT_FIREFOX_SUBMIT == 'enabled' }}
         run: |
           set -euo pipefail
           MODE="check"
           SUBMIT_FLAG="disabled"
-          if [[ "${AUTO_SUBMIT}" == "enabled" ]]; then
+          if [[ "${AUTO_SUBMIT}" == "enabled" && "${APPROVED_STORE}" == "true" ]]; then
             MODE="submit"
             SUBMIT_FLAG="enabled"
           fi
@@ -140,6 +141,7 @@ jobs:
         run: |
           set -euo pipefail
           PAGE="$(curl --fail --silent --show-error --max-time 20 --max-redirs 0 https://ssh-mcp-pro.oaslananka.dev/browser-setup)"
+          grep -Fq 'Sign in and connect' <<< "${PAGE}"
           grep -Fq 'Start sharing' <<< "${PAGE}"
           grep -Fq 'https://ssh-mcp-pro.oaslananka.dev/mcp' <<< "${PAGE}"
           echo "Verified public browser setup guide and MCP endpoint."
