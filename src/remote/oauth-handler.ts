@@ -253,6 +253,9 @@ export class OAuthHandler {
       throw safeError("FORBIDDEN", "Google user is not allowed");
     }
     const existing = this.store.getUserByGoogleId(googleUser.id);
+    if (existing && this.store.isUserSuspended(existing.id)) {
+      throw safeError("FORBIDDEN", "This account has been suspended");
+    }
     const internalId = existing?.id ?? `google:${googleUser.id}`;
     this.store.upsertGoogleUser({ ...googleUser, internalId, now: nowIso() });
     this.audit({
@@ -297,6 +300,9 @@ export class OAuthHandler {
       throw safeError("FORBIDDEN", "GitHub user is not allowed");
     }
     const existing = this.store.getUserByGitHubId(githubUser.id);
+    if (existing && this.store.isUserSuspended(existing.id)) {
+      throw safeError("FORBIDDEN", "This account has been suspended");
+    }
     const internalId = existing?.id ?? `github:${githubUser.id}`;
     this.store.upsertUser({ ...githubUser, internalId, now: nowIso() });
     this.audit({
@@ -447,7 +453,7 @@ export class OAuthHandler {
       return;
     }
     const now = nowIso();
-    if (old.expiresAt <= now || old.revokedAt) {
+    if (old.expiresAt <= now || old.revokedAt || this.store.isUserSuspended(old.userId)) {
       invalidGrant();
       return;
     }

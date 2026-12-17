@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { migrateRemoteStoreSchema } from "./store-schema.js";
 import { prepareRemoteStoreFile } from "./store-file-permissions.js";
 import { RemoteAccountStore } from "./store-accounts.js";
+import { RemoteAdminStore } from "./store-admin.js";
 import { agentFromRow } from "./store-agent-row.js";
 import {
   RemoteOAuthStore,
@@ -74,6 +75,7 @@ export class RemoteStore {
   private readonly oauth: RemoteOAuthStore;
   readonly browserProfiles: BrowserProfiles;
   readonly oauthProfiles: RemoteOAuthProfileStore;
+  readonly admin: RemoteAdminStore;
 
   constructor(databaseUrl: string, options: RemoteStoreOptions = {}) {
     const filePath = dbPathFromUrl(databaseUrl);
@@ -86,6 +88,12 @@ export class RemoteStore {
     this.accounts = new RemoteAccountStore(this.db);
     this.oauth = new RemoteOAuthStore(this.db);
     this.oauthProfiles = new RemoteOAuthProfileStore(this.db);
+    this.admin = new RemoteAdminStore(this.db);
+  }
+
+  /** True when a service owner has blocked this account. */
+  isUserSuspended(userId: string): boolean {
+    return this.admin.isUserSuspended(userId);
   }
 
   close(): void {

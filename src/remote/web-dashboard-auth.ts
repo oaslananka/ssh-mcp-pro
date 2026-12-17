@@ -22,6 +22,19 @@ export class DashboardAuthHandler {
 
   /** Service-wide metrics are opt-in; an ordinary tenant must never see others' accounts. */
   isUsageOwner(principal: RemotePrincipal): boolean {
+    return this.isOwnerIdentity({
+      provider: principal.provider,
+      githubLogin: principal.githubLogin,
+      email: principal.email,
+    });
+  }
+
+  /** True when an account matches the configured service-owner allowlists. */
+  isOwnerIdentity(identity: {
+    provider?: string | undefined;
+    githubLogin?: string | undefined;
+    email?: string | undefined;
+  }): boolean {
     const githubLogins = new Set(
       (process.env.SSH_MCP_DASHBOARD_OWNER_GITHUB_LOGINS ?? "")
         .split(",")
@@ -35,10 +48,12 @@ export class DashboardAuthHandler {
         .filter(Boolean),
     );
     return (
-      (principal.provider === "github" && githubLogins.has(principal.githubLogin.toLowerCase())) ||
-      (principal.provider === "google" &&
-        !!principal.email &&
-        googleEmails.has(principal.email.toLowerCase()))
+      (identity.provider === "github" &&
+        !!identity.githubLogin &&
+        githubLogins.has(identity.githubLogin.toLowerCase())) ||
+      (identity.provider === "google" &&
+        !!identity.email &&
+        googleEmails.has(identity.email.toLowerCase()))
     );
   }
 
@@ -98,7 +113,9 @@ export class DashboardAuthHandler {
     const session = this.deps.store.getDashboardSession(tokenHash, new Date().toISOString());
     if (!session) return undefined;
     const user = this.deps.store.getUserById(session.userId);
-    if (!user || user.provider === "demo") return undefined;
+    if (!user || user.provider === "demo" || this.deps.store.isUserSuspended(user.id)) {
+      return undefined;
+    }
     const scopes = [...PUBLIC_REMOTE_SCOPES];
     return {
       userId: user.id,

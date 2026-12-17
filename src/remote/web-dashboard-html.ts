@@ -1,6 +1,7 @@
 import { DASHBOARD_DEVICE_MANAGEMENT_SCRIPT } from "./web-dashboard-device-management-script.js";
 import { DASHBOARD_DEVICE_HEALTH_SCRIPT } from "./web-dashboard-device-health-script.js";
 import { DASHBOARD_PAGE_RENDER_SCRIPT } from "./web-dashboard-page-render-script.js";
+import { DASHBOARD_ADMIN_SCRIPT } from "./web-dashboard-admin-script.js";
 import { DASHBOARD_AI_REMOVAL_SCRIPT } from "./web-dashboard-ai-removal-script.js";
 import { DASHBOARD_AI_CLIENT_SCRIPT } from "./web-dashboard-ai-client-script.js";
 import { DASHBOARD_AI_PROFILE_SCRIPT } from "./web-dashboard-ai-profile-script.js";
@@ -139,7 +140,8 @@ ${AI_CLIENT_STYLES}</style>
         clients: { title: 'AI Setup', description: 'Connect ChatGPT, Claude or another compatible AI app to your MCP endpoint.' },
         'ai-clients': { title: 'Connected AI Apps', description: 'Manage existing AI connections and their device access.' },
         audit: { title: 'Open activity', description: 'Review actions requested through your connected devices.' },
-        usage: { title: currentUser.serviceOwner ? 'Usage & Users' : 'Usage', description: 'Tool calls, quota limits, and execution metrics for your account.' },
+        usage: { title: 'Usage', description: 'Tool calls, quota limits, and execution metrics for your account.' },
+        admin: { title: 'Admin', description: 'Accounts, usage and access controls for the whole service. Visible to service owners only.' },
       }[activeTab] || { title: 'Your devices', description: '' };
       const navSvg = paths => '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths + '</svg>';
       const navIcons = {
@@ -149,6 +151,7 @@ ${AI_CLIENT_STYLES}</style>
         'ai-clients': navSvg('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/>'),
         audit: navSvg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
         usage: navSvg('<path d="M4 20V9m5 11V5m5 15v-8m5 8V3"/>'),
+        admin: navSvg('<path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6l8-3Z"/><path d="m9 12 2 2 4-4"/>'),
       };
       const navItem = (tab, title) => \`
         <button type="button" data-dashboard-tab="\${tab}" aria-current="\${activeTab === tab ? 'page' : 'false'}"
@@ -160,7 +163,7 @@ ${AI_CLIENT_STYLES}</style>
           callsThisMonth: 0,
           limit: 10000,
           percentUsed: 0,
-          resetDate: '1 Ara'
+          resetDate: 'next month'
         };
         const n = value => new Intl.NumberFormat('en-US').format(Number(value || 0));
         return \`
@@ -192,11 +195,12 @@ ${AI_CLIENT_STYLES}</style>
             <p class="sidebar-label">WORKSPACE</p>
             <nav class="workspace-nav" aria-label="Workspace navigation">
               \${navItem('devices', 'Devices')}
-              \${currentUser.serviceOwner ? navItem('usage', 'Usage & Users') : navItem('usage', 'Usage')}
+              \${navItem('usage', 'Usage')}
               \${navItem('add-device', 'Add a device')}
               \${navItem('clients', 'AI Setup')}
               \${navItem('ai-clients', 'Connected AI Apps')}
               \${navItem('audit', 'Activity')}
+              \${currentUser.serviceOwner ? '<p class="sidebar-label" style="margin-top:18px">SERVICE OWNER</p>' + navItem('admin', 'Admin') : ''}
             </nav>
             <div class="sidebar-bottom">
               \${renderSidebarUsageWidget()}
@@ -214,8 +218,8 @@ ${AI_CLIENT_STYLES}</style>
               <div class="workspace-top-status"><span class="live-indicator" aria-hidden="true"></span> Signed in with \${escapeHtml(currentUser.provider === 'github' ? 'GitHub' : 'Google')}</div>
             </div>
             <div class="workspace-page-heading">
-              <div><p class="eyebrow">\${activeTab === 'ai-clients' ? 'AI ACCESS · YOUR CONTROL' : 'YOUR DEVICES · YOUR CONTROL'}</p><h1>\${escapeHtml(pageMeta.title)}</h1><p>\${escapeHtml(pageMeta.description)}</p></div>
-              \${activeTab === 'ai-clients' ? '' : activeTab !== 'add-device' ? '<button class="btn btn-primary" type="button" onclick="switchTab(\\'add-device\\')"><span aria-hidden="true">+</span> Add a device</button>' : '<button class="btn btn-outline" type="button" onclick="switchTab(\\'devices\\')">Back to devices</button>'}
+              <div><p class="eyebrow">\${activeTab === 'ai-clients' ? 'AI ACCESS · YOUR CONTROL' : activeTab === 'admin' ? 'SERVICE OWNER' : 'YOUR DEVICES · YOUR CONTROL'}</p><h1>\${escapeHtml(pageMeta.title)}</h1><p>\${escapeHtml(pageMeta.description)}</p></div>
+              \${activeTab === 'ai-clients' || activeTab === 'admin' ? '' : activeTab !== 'add-device' ? '<button class="btn btn-primary" type="button" onclick="switchTab(\\'add-device\\')"><span aria-hidden="true">+</span> Add a device</button>' : '<button class="btn btn-outline" type="button" onclick="switchTab(\\'devices\\')">Back to devices</button>'}
             </div>
             \${activeTab === 'devices' && !(devicesLoaded && !devicesError && total === 0) ? \`
               <section class="connection-summary" aria-label="Connection overview">
@@ -237,6 +241,7 @@ ${AI_CLIENT_STYLES}</style>
       if (activeTab === 'ai-clients') loadAiClients();
       if (activeTab === 'audit') loadAudit();
       if (activeTab === 'usage') loadUsage();
+      if (activeTab === 'admin') loadAdmin();
     }
 
     function chooseInstallOS(os) {
@@ -271,15 +276,10 @@ ${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOV
       const remaining = Math.max(0, limit - callsThisMonth);
       const percentUsed = u.percentUsed ?? Math.min(100, Math.round((callsThisMonth / limit) * 100));
       const dailyAvg = u.dailyAverage ?? 0;
-      const resetDate = u.resetDate || '1 Ara';
+      const resetDate = u.resetDate || 'next month';
       const daysRemaining = u.daysRemaining ?? 10;
       const history = (u.callsOverTime && u.callsOverTime.length) ? u.callsOverTime : [
-        { month: 'Haz', count: 0 },
-        { month: 'Tem', count: 0 },
-        { month: 'Ağu', count: 0 },
-        { month: 'Eyl', count: 0 },
-        { month: 'Eki', count: 0 },
-        { month: 'Kas', count: callsThisMonth }
+        { month: 'This month', count: callsThisMonth }
       ];
       const maxHistory = Math.max(10000, ...history.map(h => h.count));
 
@@ -302,7 +302,7 @@ ${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOV
             <div class="usage-progress-bar">
               <div class="usage-progress-fill" style="width:\${percentUsed}%;"></div>
             </div>
-            <div class="usage-card-footer">\${percentUsed}% used · Resets on \${escapeHtml(resetDate)}, in \${daysRemaining} days</div>
+            <div class="usage-card-footer">\${percentUsed}% used · Resets \${escapeHtml(resetDate)} (in \${daysRemaining} days)</div>
           </div>
           <div class="usage-card">
             <div class="usage-card-label">Daily average</div>
@@ -340,20 +340,6 @@ ${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOV
         </div>
       \`;
 
-      if (currentUser.serviceOwner && usageData.serviceUsage) {
-        const su = usageData.serviceUsage;
-        const metrics = [
-          ['Registered accounts', su.registeredUsers, 'Accounts are not unique people'],
-          ['Enrolled devices', su.registeredAgents, 'Online and offline agents'],
-          ['Tool calls · 7 days', su.actionsLast7Days, 'Recorded agent actions'],
-          ['Tool calls · all time', su.totalActions, 'Not OAuth clients or login events']
-        ];
-        html += '<section class="usage-head" style="margin-top:28px;"><div><div class="eyebrow">Owner workspace</div><h2>Service overview</h2><p>Live, read-only service statistics for all registered tenants.</p></div><button class="btn btn-outline btn-sm" onclick="loadUsage()">Refresh statistics</button></section>' +
-          '<div class="usage-grid">' + metrics.map(item => '<div class="usage-stat"><div class="stat-label">' + escapeHtml(item[0]) + '</div><strong>' + n(item[1]) + '</strong><small>' + escapeHtml(item[2]) + '</small></div>').join('') + '</div>' +
-          '<section class="card" style="margin-top:16px;"><h3>Registered accounts</h3><p class="device-scope-note">Visible only to explicitly configured service owners. AI providers and OAuth clients are not additional users.</p><div class="usage-table-wrap"><table class="usage-table"><thead><tr><th>Account</th><th>Provider</th><th>Devices</th><th>Tool calls</th><th>Last action</th></tr></thead><tbody>' +
-          (su.accounts || []).map(a => '<tr><td>' + escapeHtml(a.label || 'Account') + '</td><td>' + escapeHtml(a.provider) + '</td><td>' + n(a.agents) + '</td><td>' + n(a.actions) + '</td><td>' + escapeHtml(a.lastActionAt ? new Date(a.lastActionAt).toLocaleString() : 'No actions') + '</td></tr>').join('') +
-          '</tbody></table></div></section>';
-      }
       return html;
     }
 
@@ -364,16 +350,6 @@ ${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOV
         if (!userRes.ok) throw new Error('User usage data unavailable');
         const userUsage = await userRes.json();
         usageData = { ...(usageData || {}), userUsage };
-        if (currentUser && currentUser.serviceOwner) {
-          try {
-            const ownerRes = await fetch('/api/dashboard/usage', { cache: 'no-store' });
-            if (ownerRes.ok) {
-              usageData.serviceUsage = await ownerRes.json();
-            }
-          } catch (e) {
-            console.error('Service usage unavailable', e);
-          }
-        }
         if (activeTab === 'usage' && target) target.innerHTML = renderUsagePanel();
       } catch (error) {
         if (activeTab === 'usage' && target) {
@@ -391,6 +367,7 @@ ${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOV
     ${DASHBOARD_DEVICE_MANAGEMENT_SCRIPT}
 ${DASHBOARD_DEVICE_HEALTH_SCRIPT}
 ${DASHBOARD_AI_PROFILE_SCRIPT}
+${DASHBOARD_ADMIN_SCRIPT}
 
     async function loadAudit() {
       auditLoaded = false;

@@ -19,6 +19,7 @@ import { serveAgentScript } from "./web-dashboard-static.js";
 import { createDashboardClientConfigs } from "./web-dashboard-client-config.js";
 import { buildDashboardEnrollmentCommands } from "./dashboard-enrollment-commands.js";
 import { DashboardAuthHandler } from "./web-dashboard-auth.js";
+import { handleAdminRoute } from "./web-dashboard-admin-routes.js";
 import {
   handleAiClientMutation,
   handleAiConnectionMutation,
@@ -180,6 +181,18 @@ export class WebDashboardHandler {
         await readJson(req),
       );
       jsonResponse(res, 200, result, addNoStore());
+      return true;
+    }
+    if (
+      await handleAdminRoute(
+        this.deps,
+        this.auth,
+        this.getPrincipalFromSession(req),
+        req,
+        res,
+        pathname,
+      )
+    ) {
       return true;
     }
     // 3. Web Dashboard REST APIs

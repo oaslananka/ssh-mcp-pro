@@ -1,7 +1,7 @@
 # How to configure the SSH policy
 
 This guide walks through the most common policy adjustments. Every setting here is one
-row in the [environment variable reference](../../README.md#configuration) — this guide
+row in the [environment variable reference](../reference/configuration.md) — this guide
 just groups them by task.
 
 ## Loosen host-key checking for a lab environment

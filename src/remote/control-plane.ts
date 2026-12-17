@@ -415,6 +415,9 @@ export class RemoteControlPlane {
         throw safeError("UNAUTHORIZED", "Missing or invalid bearer token", 401);
       }
       if (principal.provider !== "demo") {
+        if (this.store.isUserSuspended(principal.userId)) {
+          throw safeError("UNAUTHORIZED", "Account is suspended", 401);
+        }
         const connection = principal.connectionId
           ? this.store.getOAuthConnection(principal.userId, principal.connectionId)
           : undefined;

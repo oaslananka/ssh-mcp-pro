@@ -64,4 +64,4 @@ Remote mutations remain subject to policy. Review [secure defaults](https://gith
 
 The **left sidebar** lists API modules and symbols. **Search** in the top bar finds named members; the **right sidebar** (on wide screens) lists headings on the current page. Use the visible moon/sun control to switch appearance, or select OS/Light/Dark under Settings.
 
-For environment variables, tool profiles, examples and troubleshooting, see the [main README](https://github.com/oaslananka/ssh-mcp-pro#configuration) and [repository documentation](https://github.com/oaslananka/ssh-mcp-pro/tree/main/docs).
+For environment variables, tool profiles, examples and troubleshooting, see the [main README](https://github.com/oaslananka/ssh-mcp-pro/blob/main/docs/reference/configuration.md) and [repository documentation](https://github.com/oaslananka/ssh-mcp-pro/tree/main/docs).
