@@ -34,7 +34,7 @@ defaults:
 
 env:
   NODE_VERSION: 26.15.0
-  PNPM_VERSION: 11.29.0
+  PNPM_VERSION: 11.29.1
 
 jobs:
   validate:
