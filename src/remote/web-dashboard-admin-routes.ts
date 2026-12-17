@@ -35,6 +35,39 @@ function reasonFrom(body: Record<string, unknown>): string | null {
   return reason || null;
 }
 
+function sendUserList(
+  deps: AdminRouteDependencies,
+  req: IncomingMessage,
+  res: ServerResponse,
+  pathname: string,
+): void {
+  const url = new URL(req.url ?? pathname, "http://localhost");
+  jsonResponse(
+    res,
+    200,
+    deps.store.admin.listUsers({
+      query: url.searchParams.get("query") ?? undefined,
+      limit: Number(url.searchParams.get("limit") ?? 25) || 25,
+      offset: Number(url.searchParams.get("offset") ?? 0) || 0,
+    }),
+    addNoStore(),
+  );
+}
+
+/** Returns undefined for anything that is not a well-formed account route. */
+function parseUserRoute(route: string): { userId: string; action: string | undefined } | undefined {
+  const match = /^users\/([^/]+)(?:\/(suspend|unsuspend|delete))?$/u.exec(route);
+  if (!match) return undefined;
+  let userId: string;
+  try {
+    userId = decodeURIComponent(match.at(1) ?? "");
+  } catch {
+    return undefined;
+  }
+  if (!USER_ID_PATTERN.test(userId)) return undefined;
+  return { userId, action: match.at(2) };
+}
+
 /**
  * Service-owner account administration. The dashboard router has already
  * validated browser mutation headers; every route re-checks owner access on
@@ -59,35 +92,15 @@ export async function handleAdminRoute(
   }
   const route = pathname.slice(ADMIN_PREFIX.length);
   if (route === "users" && req.method === "GET") {
-    const url = new URL(req.url ?? pathname, "http://localhost");
-    jsonResponse(
-      res,
-      200,
-      deps.store.admin.listUsers({
-        query: url.searchParams.get("query") ?? undefined,
-        limit: Number(url.searchParams.get("limit") ?? 25) || 25,
-        offset: Number(url.searchParams.get("offset") ?? 0) || 0,
-      }),
-      addNoStore(),
-    );
+    sendUserList(deps, req, res, pathname);
     return true;
   }
-  const match = /^users\/([^/]+)(?:\/(suspend|unsuspend|delete))?$/u.exec(route);
-  if (!match) {
-    jsonResponse(res, 404, { error: "Not found" }, addNoStore());
-    return true;
-  }
-  let userId: string;
-  try {
-    userId = decodeURIComponent(match[1] ?? "");
-  } catch {
-    userId = "";
-  }
-  if (!USER_ID_PATTERN.test(userId)) {
+  const parsed = parseUserRoute(route);
+  if (!parsed) {
     jsonResponse(res, 404, { error: "Account not found" }, addNoStore());
     return true;
   }
-  const action = match[2];
+  const { userId, action } = parsed;
   if (!action) {
     if (req.method !== "GET") {
       jsonResponse(res, 405, { error: "Method not allowed" }, addNoStore());
@@ -137,8 +150,9 @@ async function mutateAccount(
   }
   const body = await readJson(req);
   const now = new Date().toISOString();
-  const audit = (eventType: string, metadata: Record<string, unknown>) =>
+  const audit = (eventType: string, metadata: Record<string, unknown>): void => {
     deps.audit({ userId: principal.userId, eventType, severity: "warn", metadata });
+  };
 
   if (action === "suspend") {
     const reason = reasonFrom(body);

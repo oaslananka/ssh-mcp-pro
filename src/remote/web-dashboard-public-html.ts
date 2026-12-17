@@ -97,24 +97,30 @@ const HOME_LEAD =
   "Let ChatGPT, Claude or Gemini work on your own computers and servers, but only as far as you allow.";
 
 /** Plain-language summary shown above the detailed sections on the home page. */
+const HOME_STEPS: readonly (readonly [string, string, string])[] = [
+  ["1", "Sign in", "With Google or GitHub. There is no password to create."],
+  ["2", "Add your computer", "Run one command on it and approve the request."],
+  ["3", "Connect your AI app", "Paste one link into ChatGPT, Claude or Gemini."],
+];
+
 function homeIntroAsHtml(): string {
-  const step = (number: string, title: string, text: string): string =>
-    '<li><span class="step-no" aria-hidden="true">' +
-    number +
-    "</span><span><strong>" +
-    escapeAsHtml(title) +
-    "</strong>" +
-    escapeAsHtml(text) +
-    "</span></li>";
+  const steps = HOME_STEPS.map(
+    ([number, title, text]) =>
+      '<li><span class="step-no" aria-hidden="true">' +
+      escapeAsHtml(number) +
+      "</span><span><strong>" +
+      escapeAsHtml(title) +
+      "</strong>" +
+      escapeAsHtml(text) +
+      "</span></li>",
+  ).join("");
   return (
     '<ul class="points">' +
     "<li>You choose what each device allows, and every action is logged.</li>" +
     "<li>Start free with 10,000 tool calls per month.</li>" +
     "</ul>" +
     '<ol class="steps" aria-label="How to get started">' +
-    step("1", "Sign in", "With Google or GitHub. There is no password to create.") +
-    step("2", "Add your computer", "Run one command on it and approve the request.") +
-    step("3", "Connect your AI app", "Paste one link into ChatGPT, Claude or Gemini.") +
+    steps +
     "</ol>"
   );
 }
