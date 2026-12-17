@@ -5,7 +5,6 @@ afterEach(() => vi.unstubAllGlobals());
 async function pairing(failure) {
   vi.resetModules();
   const fields = [];
-  const changes = [];
   const updates = [];
   const modal = { append: vi.fn(), showModal: vi.fn(), style: {} };
   function createElement(tag) {
@@ -22,7 +21,7 @@ async function pairing(failure) {
         if (!this.selectedOptions.length) this.selectedOptions.push(option);
       },
       addEventListener(type, listener) {
-        if (type === "change") changes.push(listener);
+        if (type === "change") this.change = listener;
       },
     };
     fields.push(field);
@@ -62,6 +61,7 @@ async function pairing(failure) {
     if (name !== "browser-profile") return { ok: true, json: async () => routes[name] };
     const update = JSON.parse(options.body);
     updates.push(update);
+    if (failure === "network") throw new Error("offline");
     return { ok: failure !== update.action, json: async () => ({ ...update, shared: true }) };
   });
   await import("../../apps/browser-direct/pair.js");
@@ -74,7 +74,7 @@ async function pairing(failure) {
   const submit = () => button.onclick({ isTrusted: true });
   function choose(field, value) {
     field.value = value;
-    changes[[computer, app, family].indexOf(field)]();
+    field.change();
   }
   return { choose, computer, app, family, submit, updates, label, checkbox, feedback };
 }
@@ -104,6 +104,7 @@ test("pairing only offers a default for a shared computer and resets it when the
 });
 
 test.each([
+  ["network", ["share"], "sharing was not confirmed"],
   ["share", ["share"], "sharing was not confirmed"],
   ["default", ["share", "default"], "Check the default profile"],
   [undefined, ["share", "default"], "Default profile saved"],

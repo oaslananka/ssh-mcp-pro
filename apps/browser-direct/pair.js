@@ -39,24 +39,17 @@ function offerDefault(modal, connections, computer, app, family) {
 }
 
 async function updateProfile(args) {
-  try {
-    const response = await fetch("/api/dashboard/browser-profile", {
-      method: "PUT",
-      redirect: "error",
-      headers: { "Content-Type": "application/json", "X-SSH-MCP-Dashboard": "1" },
-      body: JSON.stringify(args),
-    });
-    if (!response.ok) return false;
-    const result = await response.json();
-    return (
-      result.browserId === args.browserId &&
-      (args.action === "share"
-        ? result.shared === true
-        : result.computerId === args.computerId && result.family === args.family)
-    );
-  } catch {
-    return false;
-  }
+  const response = await fetch("/api/dashboard/browser-profile", {
+    method: "PUT",
+    redirect: "error",
+    headers: { "Content-Type": "application/json", "X-SSH-MCP-Dashboard": "1" },
+    body: JSON.stringify(args),
+  }).catch(() => null);
+  if (!response?.ok) return false;
+  const result = await response.json().catch(() => null);
+  if (result?.browserId !== args.browserId) return false;
+  if (args.action === "share") return result.shared === true;
+  return result.computerId === args.computerId && result.family === args.family;
 }
 
 async function shareProfile(browserId, selection) {
