@@ -12,6 +12,9 @@ export function safeStoredActionArgs(
   if (tool === "file_content_search") return { ...args, query: "[redacted]" };
   if (tool === "file_write" && "content" in args) return { ...args, content: "[redacted]" };
   if (tool === "desktop_type_text" && "text" in args) return { ...args, text: "[redacted]" };
+  if (tool === "desktop_clipboard" && "text" in args) return { ...args, text: "[redacted]" };
+  // The launched program stays visible for audit; its arguments may carry secrets.
+  if (tool === "desktop_launch_app" && "args" in args) return { ...args, args: "[redacted]" };
   return args;
 }
 
@@ -31,6 +34,8 @@ export function safeStoredActionResult(
   try {
     const parsed = JSON.parse(result.stdout) as Record<string, unknown>;
     delete parsed.image;
+    // Clipboard contents never enter durable action records.
+    if (tool === "desktop_clipboard") delete parsed.text;
     summary = JSON.stringify(parsed);
   } catch {
     // Keep the generic placeholder.

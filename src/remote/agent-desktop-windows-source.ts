@@ -52,6 +52,8 @@ public static class SshMcpDesktop {
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hWnd);
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hWnd, int command);
   [DllImport("user32.dll")] static extern bool BringWindowToTop(IntPtr hWnd);
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hWnd, uint message, IntPtr wParam, IntPtr lParam);
+  [DllImport("user32.dll")] static extern bool MoveWindow(IntPtr hWnd, int x, int y, int width, int height, bool repaint);
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr hWnd, int index);
   [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hWnd, uint command);
   [DllImport("user32.dll")] static extern bool AttachThreadInput(uint attach, uint attachTo, bool doAttach);
@@ -106,7 +108,9 @@ public static class SshMcpDesktop {
       case "type": TypeText((string)r["text"]); return true;
       case "keys": Keys(Vks(r["mods"]), r.ContainsKey("vk") ? (ushort)Int(r, "vk") : (ushort)0, r.ContainsKey("char") ? (string)r["char"] : null, Int(r, "repeat")); return true;
       case "windows": return Windows();
-      case "focus": return Focus((string)r["id"]);
+      case "focus": return Focus((string)r["window"]);
+      case "mousebutton": MouseButtonOp((string)r["action"], r.ContainsKey("x") ? (int?)Int(r, "x") : null, r.ContainsKey("y") ? (int?)Int(r, "y") : null, (string)r["button"]); return true;
+      case "winctl": return WindowControl((string)r["window"], (string)r["action"], r);
     }
     throw new SshMcpDesktopError("failed", "Unknown desktop operation");
   }
@@ -297,6 +301,30 @@ public static class SshMcpDesktop {
       return list.Count < 200;
     }, IntPtr.Zero);
     return list;
+  }
+
+  static void MouseButtonOp(string action, int? x, int? y, string button) {
+    if (x.HasValue && y.HasValue) MoveTo(x.Value, y.Value);
+    var flags = ButtonFlags(button);
+    Send(Mouse(action == "down" ? flags[0] : flags[1], 0, 0, 0));
+  }
+
+  static bool WindowControl(string id, string action, Dictionary<string, object> r) {
+    long handle;
+    if (!long.TryParse(id, out handle)) throw new SshMcpDesktopError("failed", "Invalid window id");
+    IntPtr h = new IntPtr(handle);
+    if (!IsWindow(h)) throw new SshMcpDesktopError("failed", "The window no longer exists");
+    switch (action) {
+      case "minimize": return ShowWindow(h, 6) || IsIconic(h);
+      case "maximize": ShowWindow(h, 3); return true;
+      case "restore": ShowWindow(h, 9); return true;
+      // WM_CLOSE asks the application to close, exactly like the title bar's close button.
+      case "close": return PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero);
+      case "set_bounds":
+        if (IsIconic(h)) ShowWindow(h, 9);
+        return MoveWindow(h, Int(r, "x"), Int(r, "y"), Int(r, "width"), Int(r, "height"), true);
+    }
+    throw new SshMcpDesktopError("failed", "Unknown window action");
   }
 
   static bool Focus(string id) {

@@ -10,6 +10,7 @@ import {
   type DesktopWindow,
   type ImageFormat,
   type MouseButton,
+  type WindowOperation,
   fromHelperWindow,
   type HelperWindow,
 } from "./agent-desktop.js";
@@ -88,6 +89,31 @@ function handle(r) {
         delay(0.025);
       }
       return true;
+    }
+    case 'mousebutton': {
+      const m = MOUSE[r.button];
+      if (r.x !== undefined) post(5, r.x, r.y, 0, 0);
+      const p = $.NSEvent.mouseLocation;
+      post(r.action === 'down' ? m[0] : m[1], r.x !== undefined ? r.x : Math.round(p.x), r.y !== undefined ? r.y : Math.round(mainHeight() - p.y), m[3], 1);
+      return true;
+    }
+    case 'winctl': {
+      const w = windows().find(item => item.id === r.id);
+      if (!w) return false;
+      const proc = se().processes.whose({ unixId: w.pid })[0];
+      const wins = proc.windows();
+      let target = null;
+      for (let i = 0; i < wins.length; i++) {
+        const pos = wins[i].position(), size = wins[i].size();
+        if (Math.abs(pos[0] - w.x) <= 2 && Math.abs(pos[1] - w.y) <= 2 && Math.abs(size[0] - w.width) <= 2) { target = wins[i]; break; }
+      }
+      if (!target) return false;
+      if (r.action === 'close') { target.buttons.whose({ subrole: 'AXCloseButton' })[0].click(); return true; }
+      if (r.action === 'minimize') { target.attributes.byName('AXMinimized').value = true; return true; }
+      if (r.action === 'restore') { target.attributes.byName('AXMinimized').value = false; return true; }
+      if (r.action === 'maximize') { target.buttons.whose({ subrole: 'AXZoomButton' })[0].click(); return true; }
+      if (r.action === 'set_bounds') { target.position = [r.x, r.y]; target.size = [r.width, r.height]; return true; }
+      return false;
     }
     case 'windows': return windows();
     case 'focus': {
@@ -264,6 +290,18 @@ export class MacDesktopBackend implements DesktopBackend {
 
   focusWindow(id: string): Promise<boolean> {
     return this.jxa({ op: "focus", id });
+  }
+
+  async mouseButton(
+    action: "down" | "up",
+    at: { x: number; y: number } | undefined,
+    button: MouseButton,
+  ) {
+    await this.jxa({ op: "mousebutton", action, button, ...at });
+  }
+
+  windowAction(id: string, operation: WindowOperation, bounds?: Rect): Promise<boolean> {
+    return this.jxa({ op: "winctl", id, action: operation, ...bounds });
   }
 
   dispose(): void {

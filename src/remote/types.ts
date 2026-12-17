@@ -291,6 +291,10 @@ export const REMOTE_TOOLS = [
   "desktop_scroll",
   "desktop_type_text",
   "desktop_press_keys",
+  "desktop_mouse_button",
+  "desktop_window_control",
+  "desktop_clipboard",
+  "desktop_launch_app",
   "browser_list_tabs",
   "browser_screenshot",
   "browser_read_page",
@@ -315,6 +319,10 @@ export const DESKTOP_TOOLS = [
   "desktop_scroll",
   "desktop_type_text",
   "desktop_press_keys",
+  "desktop_mouse_button",
+  "desktop_window_control",
+  "desktop_clipboard",
+  "desktop_launch_app",
 ] as const;
 
 export type DesktopToolName = (typeof DESKTOP_TOOLS)[number];
@@ -374,6 +382,10 @@ export const TOOL_CAPABILITY_MAP: Record<RemoteToolName, RemoteCapability> = {
   desktop_scroll: "desktop.control",
   desktop_type_text: "desktop.control",
   desktop_press_keys: "desktop.control",
+  desktop_mouse_button: "desktop.control",
+  desktop_window_control: "desktop.control",
+  desktop_clipboard: "desktop.control",
+  desktop_launch_app: "desktop.control",
   browser_list_tabs: "browser.read",
   browser_screenshot: "browser.read",
   browser_read_page: "browser.read",

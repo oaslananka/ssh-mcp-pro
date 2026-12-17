@@ -45,6 +45,10 @@ working; the dashboard disables the setting for them.
 | `desktop_scroll` | control | Scrolls vertically or horizontally at a point. |
 | `desktop_type_text` | control | Types Unicode text into the focused control. |
 | `desktop_press_keys` | control | Presses a key or chord such as `ctrl+c`, `alt+tab` or `enter`. |
+| `desktop_mouse_button` | control | Presses or releases one mouse button, for gestures `desktop_drag` cannot express. |
+| `desktop_window_control` | control | Minimizes, maximizes, restores, closes, moves or resizes a window. |
+| `desktop_clipboard` | control | Reads or replaces the clipboard text. |
+| `desktop_launch_app` | control | Starts a program, opens a document or opens a URL with separate arguments, never through a shell. |
 
 Coordinates are pixels of the **latest screenshot** of that display. The agent
 maps them to real screen pixels, so DPI scaling and image downsizing do not
@@ -77,6 +81,9 @@ from `PATH`.
   workstation is locked or on the secure desktop (UAC prompts).
 - **Elevated windows**: Windows blocks input from a normal process into an
   elevated (administrator) window.
+- **Window control on Linux**: maximize and close need `wmctrl`; Wayland does
+  not let programs control other windows. Clipboard needs `xclip` or `xsel` on
+  X11 and `wl-clipboard` on Wayland.
 - **macOS permissions**: the first call fails with a permission message until
   both privacy permissions are granted.
 
@@ -84,8 +91,10 @@ from `PATH`.
 
 - Screenshots are returned to the AI client only. They are not written to the
   action history; the stored record keeps size and display metadata.
-- Text sent with `desktop_type_text` is stored as `[redacted]` in the action
-  history.
+- Text sent with `desktop_type_text` or written with `desktop_clipboard` is
+  stored as `[redacted]` in the action history, and clipboard text read back to
+  you is dropped from the stored result. The program named in
+  `desktop_launch_app` is recorded for audit; its arguments are redacted.
 - Every call is still recorded with tool name, device, time and outcome.
 - All input tools are annotated as non-read-only, and click, drag, typing and
   key presses as destructive, so AI clients ask for confirmation according to

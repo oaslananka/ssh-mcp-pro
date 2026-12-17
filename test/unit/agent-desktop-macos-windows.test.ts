@@ -139,6 +139,19 @@ describe("macOS desktop backend", () => {
     backend.dispose();
   });
 
+  test("sends mouse button and window operations to JXA", async () => {
+    const backend = new MacDesktopBackend();
+    helperReply = () => "true";
+    await backend.mouseButton("down", { x: 1, y: 2 }, "middle");
+    await backend.windowAction("9", "maximize");
+    await backend.windowAction("9", "set_bounds", { x: 1, y: 2, width: 3, height: 4 });
+    expect(jxaRequests()).toEqual([
+      { op: "mousebutton", action: "down", button: "middle", x: 1, y: 2 },
+      { op: "winctl", id: "9", action: "maximize" },
+      { op: "winctl", id: "9", action: "set_bounds", x: 1, y: 2, width: 3, height: 4 },
+    ]);
+  });
+
   test("explains missing privacy permissions", async () => {
     helperReply = () => {
       throw new Error("not authorized");
@@ -249,6 +262,32 @@ describe("Windows desktop backend", () => {
     );
     backend.dispose();
     expect(children[0]?.exitCode).toBe(1);
+  });
+
+  test("sends mouse buttons and window operations; the window id never reuses the request id", async () => {
+    hostReply = (request) => ({ id: request.id, ok: true, result: true });
+    const backend = new WindowsDesktopBackend();
+    await backend.mouseButton("down", { x: 5, y: 6 }, "right");
+    await backend.mouseButton("up", undefined, "left");
+    await backend.windowAction("42", "close");
+    await backend.windowAction("42", "set_bounds", { x: 1, y: 2, width: 300, height: 200 });
+    await backend.focusWindow("42");
+    expect(hostRequests).toEqual([
+      expect.objectContaining({ op: "mousebutton", action: "down", button: "right", x: 5, y: 6 }),
+      expect.objectContaining({ op: "mousebutton", action: "up", button: "left" }),
+      expect.objectContaining({ op: "winctl", window: "42", action: "close" }),
+      expect.objectContaining({
+        op: "winctl",
+        window: "42",
+        action: "set_bounds",
+        x: 1,
+        y: 2,
+        width: 300,
+        height: 200,
+      }),
+      expect.objectContaining({ op: "focus", window: "42" }),
+    ]);
+    backend.dispose();
   });
 
   test("turns helper errors into desktop errors and policy denials", async () => {

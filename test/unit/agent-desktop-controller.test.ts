@@ -7,7 +7,9 @@ import {
   type DesktopBackend,
   type ImageFormat,
   type MouseButton,
+  type WindowOperation,
 } from "../../src/remote/agent-desktop.js";
+import type { DesktopSystem } from "../../src/remote/agent-desktop-system.js";
 import {
   createDesktopBackend,
   isDesktopDisabledLocally,
@@ -94,8 +96,37 @@ class FakeBackend implements DesktopBackend {
     this.calls.push(["focus", id]);
     return Promise.resolve(id === "w1");
   }
+  mouseButton(
+    action: "down" | "up",
+    at: { x: number; y: number } | undefined,
+    button: MouseButton,
+  ) {
+    this.calls.push(["mouseButton", action, at, button]);
+    return Promise.resolve();
+  }
+  windowResult = true;
+  windowAction(id: string, operation: WindowOperation, bounds?: Rect) {
+    this.calls.push(["windowAction", id, operation, bounds]);
+    return Promise.resolve(this.windowResult);
+  }
   dispose() {
     this.disposed = true;
+  }
+}
+
+class FakeSystem implements DesktopSystem {
+  clipboard = "from the device";
+  readonly launched: Array<[string, string[]]> = [];
+  readClipboard() {
+    return Promise.resolve(this.clipboard);
+  }
+  writeClipboard(text: string) {
+    this.clipboard = text;
+    return Promise.resolve();
+  }
+  launch(target: string, args: string[]) {
+    this.launched.push([target, args]);
+    return Promise.resolve();
   }
 }
 
@@ -283,6 +314,154 @@ describe("desktop backend selection", () => {
   test("refuses unsupported platforms with a stable code", () => {
     expect(() => createDesktopBackend("aix")).toThrow(
       expect.objectContaining({ code: "UNSUPPORTED_PLATFORM_OR_PRIVILEGE" }),
+    );
+  });
+});
+
+describe("desktop controller: window, mouse button, clipboard and launch", () => {
+  test("presses and releases a mouse button at a mapped point", async () => {
+    const backend = new FakeBackend();
+    const controller = new DesktopController(backend);
+    await controller.execute("desktop_screenshot", {});
+    const down = await controller.execute("desktop_mouse_button", {
+      action: "down",
+      button: "right",
+      x: 640,
+      y: 360,
+    });
+    await controller.execute("desktop_mouse_button", { action: "up", button: "right" });
+    expect(down.performed).toBe("mouse_button");
+    expect(backend.calls).toContainEqual(["mouseButton", "down", { x: 960, y: 540 }, "right"]);
+    expect(backend.calls).toContainEqual(["mouseButton", "up", undefined, "right"]);
+    await denied(controller.execute("desktop_mouse_button", { action: "hold" }), /down or up/u);
+  });
+
+  test("minimizes, maximizes and closes windows by id", async () => {
+    const backend = new FakeBackend();
+    const controller = new DesktopController(backend);
+    for (const action of ["minimize", "maximize", "restore", "close"]) {
+      await controller.execute("desktop_window_control", { window_id: "w1", action });
+    }
+    expect(backend.calls.filter((call) => call[0] === "windowAction")).toEqual([
+      ["windowAction", "w1", "minimize", undefined],
+      ["windowAction", "w1", "maximize", undefined],
+      ["windowAction", "w1", "restore", undefined],
+      ["windowAction", "w1", "close", undefined],
+    ]);
+  });
+
+  test("moves and resizes using screenshot pixels and keeps the other dimension", async () => {
+    const backend = new FakeBackend();
+    const controller = new DesktopController(backend);
+    await controller.execute("desktop_screenshot", {});
+    await controller.execute("desktop_window_control", {
+      window_id: "w1",
+      action: "move",
+      x: 100,
+      y: 80,
+    });
+    await controller.execute("desktop_window_control", {
+      window_id: "w1",
+      action: "resize",
+      width: 640,
+      height: 360,
+    });
+    await controller.execute("desktop_window_control", {
+      window_id: "w1",
+      action: "set_bounds",
+      x: 0,
+      y: 0,
+      width: 1280,
+      height: 720,
+    });
+    const calls = backend.calls.filter((call) => call[0] === "windowAction");
+    expect(calls[0]).toEqual([
+      "windowAction",
+      "w1",
+      "set_bounds",
+      { x: 150, y: 120, width: 960, height: 540 },
+    ]);
+    expect(calls[1]).toEqual([
+      "windowAction",
+      "w1",
+      "set_bounds",
+      { x: 0, y: 0, width: 960, height: 540 },
+    ]);
+    expect(calls[2]).toEqual([
+      "windowAction",
+      "w1",
+      "set_bounds",
+      { x: 0, y: 0, width: 1920, height: 1080 },
+    ]);
+  });
+
+  test("rejects unknown windows, actions and missing bounds, and reports an OS refusal", async () => {
+    const backend = new FakeBackend();
+    const controller = new DesktopController(backend);
+    await denied(controller.execute("desktop_window_control", { action: "close" }), /window_id/u);
+    await denied(
+      controller.execute("desktop_window_control", { window_id: "w1", action: "explode" }),
+      /action must be/u,
+    );
+    await denied(
+      controller.execute("desktop_window_control", { window_id: "w9", action: "move", x: 1, y: 1 }),
+      /No visible window/u,
+    );
+    await denied(
+      controller.execute("desktop_window_control", { window_id: "w1", action: "move" }),
+      /x must be/u,
+    );
+    backend.windowResult = false;
+    await expect(
+      controller.execute("desktop_window_control", { window_id: "w1", action: "close" }),
+    ).rejects.toMatchObject({
+      code: "UNSUPPORTED_PLATFORM_OR_PRIVILEGE",
+    });
+  });
+
+  test("reads and writes the clipboard and reports only the length of what was written", async () => {
+    const system = new FakeSystem();
+    const controller = new DesktopController(new FakeBackend(), system);
+    expect(await controller.execute("desktop_clipboard", { action: "read" })).toMatchObject({
+      performed: "clipboard_read",
+      text: "from the device",
+    });
+    const written = await controller.execute("desktop_clipboard", {
+      action: "write",
+      text: "secret ✓",
+    });
+    expect(written).toEqual({ performed: "clipboard_write", detail: { characters: 8 } });
+    expect(system.clipboard).toBe("secret ✓");
+    await denied(controller.execute("desktop_clipboard", { action: "write" }), /text must be/u);
+    await denied(controller.execute("desktop_clipboard", { action: "paste" }), /read or write/u);
+  });
+
+  test("launches applications with separate arguments and validates them", async () => {
+    const system = new FakeSystem();
+    const controller = new DesktopController(new FakeBackend(), system);
+    const result = await controller.execute("desktop_launch_app", {
+      target: "notepad.exe",
+      args: ["C:\\notes.txt", "--flag value"],
+    });
+    expect(result).toEqual({ performed: "launch_app", detail: { target: "notepad.exe", args: 2 } });
+    expect(system.launched).toEqual([["notepad.exe", ["C:\\notes.txt", "--flag value"]]]);
+    await denied(controller.execute("desktop_launch_app", { target: "" }), /target must/u);
+    await denied(
+      controller.execute("desktop_launch_app", { target: "x", args: [1] }),
+      /args must/u,
+    );
+    await denied(
+      controller.execute("desktop_launch_app", { target: "x", args: "a b" }),
+      /args must/u,
+    );
+  });
+
+  test("clipboard and launch are unavailable without a system integration", async () => {
+    const controller = new DesktopController(new FakeBackend());
+    await expect(controller.execute("desktop_clipboard", { action: "read" })).rejects.toMatchObject(
+      {
+        code: "UNSUPPORTED_PLATFORM_OR_PRIVILEGE",
+      },
     );
   });
 });

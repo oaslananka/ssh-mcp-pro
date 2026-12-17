@@ -12,6 +12,7 @@ import {
   type DesktopWindow,
   type ImageFormat,
   type MouseButton,
+  type WindowOperation,
 } from "./agent-desktop.js";
 import { findTrustedExecutable, requireExecutable, runHelper } from "./agent-desktop-process.js";
 import {
@@ -56,7 +57,7 @@ function xAuthorityFile(runtime: string | undefined): string | undefined {
   return candidates.find((candidate) => existsSync(candidate));
 }
 
-function sessionEnvironment(): { env: NodeJS.ProcessEnv; wayland: boolean } {
+export function sessionEnvironment(): { env: NodeJS.ProcessEnv; wayland: boolean } {
   const env = { ...process.env };
   const runtime = runtimeDirectory(env);
   if (runtime) env.XDG_RUNTIME_DIR = runtime;
@@ -453,6 +454,73 @@ export class LinuxDesktopBackend implements DesktopBackend {
     if (!/^\d{1,12}$/u.test(id)) return false;
     await this.x(["windowactivate", "--sync", id], 5000);
     return (await this.x(["getactivewindow"])).trim() === id;
+  }
+
+  async mouseButton(
+    action: "down" | "up",
+    at: { x: number; y: number } | undefined,
+    button: MouseButton,
+  ) {
+    if (at) await this.move(at.x, at.y);
+    if (this.session().wayland) {
+      await this.y([
+        "click",
+        `0x${((action === "down" ? 0x40 : 0x80) | yButton(button)).toString(16)}`,
+      ]);
+      return;
+    }
+    await this.x([action === "down" ? "mousedown" : "mouseup", xButton(button)]);
+  }
+
+  async windowAction(id: string, operation: WindowOperation, bounds?: Rect): Promise<boolean> {
+    if (!/^\d{1,12}$/u.test(id)) return false;
+    if (this.session().wayland) {
+      throw desktopUnavailable("Wayland does not let other programs control windows.");
+    }
+    const { env } = this.session();
+    const wmctrl = findTrustedExecutable("wmctrl");
+    switch (operation) {
+      case "minimize":
+        await this.x(["windowminimize", id]);
+        return true;
+      case "restore":
+        await this.x(["windowmap", id]);
+        if (wmctrl)
+          await runHelper(wmctrl, ["-ir", id, "-b", "remove,maximized_vert,maximized_horz"], {
+            env,
+          });
+        return true;
+      case "maximize":
+        await runHelper(
+          requireExecutable(
+            "wmctrl",
+            "Install wmctrl (sudo apt install wmctrl) to maximize windows.",
+          ),
+          ["-ir", id, "-b", "add,maximized_vert,maximized_horz"],
+          { env },
+        );
+        return true;
+      case "close":
+        await runHelper(
+          requireExecutable("wmctrl", "Install wmctrl (sudo apt install wmctrl) to close windows."),
+          ["-ic", id],
+          { env },
+        );
+        return true;
+      case "set_bounds":
+        if (!bounds) return false;
+        await this.x([
+          "windowsize",
+          id,
+          String(bounds.width),
+          String(bounds.height),
+          "windowmove",
+          id,
+          String(bounds.x),
+          String(bounds.y),
+        ]);
+        return true;
+    }
   }
 
   dispose(): void {
