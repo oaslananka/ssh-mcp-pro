@@ -64,18 +64,27 @@ async function shareProfile(browserId, selection) {
 }
 
 function pairingFailure(status) {
-  const reasons = {
-    400: "Check the browser name and computer selection. If they look correct, restart pairing from the extension.",
-    401: "Sign in to SSH MCP Pro again, then restart pairing from the extension.",
-    403: "Pairing was denied. Check your signed-in account and device management permissions.",
-    404: "Pairing is missing on this server. Ask your admin to check the server version and deployment.",
-    405: "This server does not accept pairing requests. Check the server version and routing.",
-    409: "This name is already in use. Choose another browser name.",
-    429: "Too many requests. Wait a moment before trying again.",
-    503: "The pairing service is unavailable. Try again later or ask the administrator to check the service configuration.",
-  };
+  const reasons = new Map([
+    [
+      400,
+      "Check the browser name and computer selection. If they look correct, restart pairing from the extension.",
+    ],
+    [401, "Sign in to SSH MCP Pro again, then restart pairing from the extension."],
+    [403, "Pairing was denied. Check your signed-in account and device management permissions."],
+    [
+      404,
+      "Pairing is missing on this server. Ask your admin to check the server version and deployment.",
+    ],
+    [405, "This server does not accept pairing requests. Check the server version and routing."],
+    [409, "This name is already in use. Choose another browser name."],
+    [429, "Too many requests. Wait a moment before trying again."],
+    [
+      503,
+      "The pairing service is unavailable. Try again later or ask the administrator to check the service configuration.",
+    ],
+  ]);
   return (
-    (reasons[status] || "The server could not pair this browser. Try again later.") +
+    (reasons.get(status) || "The server could not pair this browser. Try again later.") +
     " (HTTP " +
     status +
     ")"
