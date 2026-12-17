@@ -103,6 +103,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                     \${dev.desktop?.control ? '<span class="device-chip chip-accent">Desktop control</span>' : dev.desktop?.view ? '<span class="device-chip chip-accent">Desktop view</span>' : ''}
                     \${dev.browser?.control ? '<span class="device-chip chip-accent">Browser control</span>' : dev.browser?.read ? '<span class="device-chip chip-accent">Browser read</span>' : ''}
                     \${!isPairedBrowser(dev) && dev.agent_update_status === 'older_than_server' ? '<span class="device-chip chip-warn">Update recommended</span>' : ''}
+                    \${!isPairedBrowser(dev) && dev.runtime_health?.repairRequired ? '<span class="device-chip chip-warn">Startup repair needed</span>' : ''}
                     \${dev.policy_application_state === 'pending' ? '<span class="device-chip chip-warn">Policy not yet applied</span>' : ''}
                   </span>
                   <span class="device-meta">\${escapeHtml(dev.host_metadata?.hostname || 'Device')} · AI access: \${Array.isArray(dev.aiConnections) && dev.aiConnections.length ? escapeHtml(dev.aiConnections.map(c => c.name).join(', ')) : 'No explicitly shared AI connections'}\${strictVisibilityEnabled ? '' : ' · Legacy connections may still have access'}</span></span>
@@ -114,6 +115,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                     <div class="device-control-panel">
                       \${isPairedBrowser(dev) ? renderBrowserProfile(dev) : \`
                       <h3>Advanced device controls</h3>
+                      \${typeof renderDeviceHealthGrid === 'function' ? renderDeviceHealthGrid(dev) : ''}
                       <p><a href="https://github.com/oaslananka/ssh-mcp-pro/releases/latest" target="_blank" rel="noopener noreferrer">Check agent releases</a></p>
                       <p>Permission changes affect what this device can do. You can revoke or remove it at any time.</p>
                       \${!isPairedBrowser(dev) && dev.agent_update_status === 'older_than_server' ? \`
@@ -212,9 +214,13 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
           return \`<div class="card empty-box onboarding-empty">
             <div class="empty-art" aria-hidden="true"><span>▣</span><span class="empty-plus">+</span></div>
             <h2>Let's connect your first computer.</h2>
-            <p>Add your own desktop, laptop or server. You decide what your AI assistant can do.</p>
-            <button class="btn btn-primary" type="button" onclick="switchTab('add-device')">Connect a device <span aria-hidden="true">→</span></button>
-            <p><a href="/browser-setup">Connect just a browser</a></p><div class="empty-next-step">Next: <strong>Connect an AI app</strong> after the device is online.</div>
+            <p>Choose what you want to do first. You can add the other option later without starting over.</p>
+            <div class="onboarding-choices" role="group" aria-label="First setup choices" style="display:grid;gap:10px;max-width:460px;margin:16px auto;text-align:left">
+              <div class="card" style="padding:12px"><strong>Use AI in my browser</strong><p style="margin:4px 0 8px">Let your AI open new tabs on sites you approve. Extension only — no computer app required.</p><a class="btn btn-primary btn-sm" href="/browser-setup">Connect just a browser</a> <button class="btn btn-outline btn-sm" type="button" onclick="loadDevices()">I finished installing</button></div>
+              <div class="card" style="padding:12px"><strong>Connect my computer</strong><p style="margin:4px 0 8px">See device status. Enable files, shell, or desktop access separately when needed.</p><button class="btn btn-primary" type="button" onclick="switchTab('add-device')">Connect a device <span aria-hidden="true">→</span></button></div>
+              <div style="text-align:center"><button class="btn btn-outline btn-sm" type="button" onclick="switchTab('ai-clients')">Already set up · Check my connection</button></div>
+            </div>
+            <div class="empty-next-step">Next: <strong>Connect an AI app</strong> after your browser or device is online.</div>
           </div>\`;
         }
         return \`<section class="device-list-card card" aria-label="Your enrolled devices">
@@ -257,6 +263,8 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
             </div>
 
             <p class="wizard-note">Choose the target computer's operating system. Run one command on that computer, then open its approval URL in a browser on the same device. For another device without a local browser, use Custom enrollment below.</p>
+            <details class="card" style="margin-bottom:14px;padding:10px 14px"><summary style="cursor:pointer;font-weight:600">What gets installed &amp; how to remove it</summary><p style="margin:8px 0 4px">Installs the lightweight SSH MCP Pro background agent under your user account. Desktop control and browser sharing start off by default. Copying the command does not mark the device connected — this page checks for the live agent automatically.</p><p style="margin:4px 0 0">Stop or uninstall anytime with <code>ssh-mcp-pro-agent uninstall-service</code>.</p></details>
+            <p id="setupWatchStatus" role="status" aria-live="polite" style="font-size:13px;color:var(--text-muted);margin-bottom:10px" hidden></p>
 
             <!-- Windows methods -->
             <div data-os-section="windows" \${selectedInstallOs === 'windows' ? '' : 'hidden'}>
@@ -264,7 +272,8 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 <div class="wizard-method-header">
                   <div class="wizard-method-title">Automatic stable updates <span class="badge-recommended">Recommended</span></div>
                 </div>
-                <p class="wizard-method-desc">Install a verified self-updating Windows agent. Requires trusted GitHub CLI on PATH.</p>
+                <label style="display:flex;align-items:center;gap:8px;margin:6px 0 8px;font-size:13px"><input id="autoUpdateToggleWin" type="checkbox" checked onchange="toggleSetupAutoUpdate('windows', this.checked)"> Automatically install stable updates</label>
+                <p class="wizard-method-desc">Install a verified self-updating Windows agent. Requires trusted GitHub CLI on PATH. Uncheck to install with manual updates instead.</p>
                 <div class="code-box">
                   <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy Windows automatic update setup" onclick="copySnippet('cmdWinAuto')">Copy</button>
                   <span id="cmdWinAuto">\${escapeHtml(BROWSER_SETUP_COMMANDS.windowsAuto)}</span>
@@ -328,7 +337,8 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 <div class="wizard-method-header">
                   <div class="wizard-method-title">Automatic stable updates <span class="badge-recommended">Recommended</span></div>
                 </div>
-                <p class="wizard-method-desc">Install a verified self-updating Linux agent. Requires a user systemd session and GitHub CLI at /usr/bin/gh.</p>
+                <label style="display:flex;align-items:center;gap:8px;margin:6px 0 8px;font-size:13px"><input id="autoUpdateToggleLinux" type="checkbox" checked onchange="toggleSetupAutoUpdate('linux', this.checked)"> Automatically install stable updates</label>
+                <p class="wizard-method-desc">Install a verified self-updating Linux agent. Requires a user systemd session and GitHub CLI at /usr/bin/gh. Uncheck to install with manual updates instead.</p>
                 <div class="code-box">
                   <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy Linux automatic update setup" onclick="copySnippet('cmdLinuxAuto')">Copy</button>
                   <span id="cmdLinuxAuto">\${escapeHtml(BROWSER_SETUP_COMMANDS.linuxAuto)}</span>

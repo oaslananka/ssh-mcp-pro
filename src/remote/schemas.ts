@@ -17,12 +17,28 @@ const capabilitySchema = z.enum(REMOTE_CAPABILITIES);
 const toolSchema = z.enum(REMOTE_TOOLS);
 const errorCodeSchema = z.enum(REMOTE_ERROR_CODES);
 
+const agentRuntimeHealthSchema = z
+  .object({
+    automaticUpdates: z.boolean().optional(),
+    updateChannel: z.literal("stable").optional(),
+    startupState: z
+      .enum(["verified", "configured_unverified", "disabled", "recovery_required", "unknown"])
+      .optional(),
+    migrationPhase: z.string().min(1).max(64).optional(),
+    recoveryFrom: z.string().min(1).max(64).optional(),
+    nextAction: z.string().min(1).max(64).optional(),
+    windowsTaskEnabled: z.boolean().optional(),
+    updatePendingReason: z.enum(["busy_deferred", "check_pending"]).optional(),
+  })
+  .strict();
+
 export const agentHostMetadataSchema = z
   .object({
     hostname: z.string().min(1).max(255),
     os: z.string().min(1).max(128),
     arch: z.string().min(1).max(64),
     platform: z.string().min(1).max(128),
+    runtime_health: agentRuntimeHealthSchema.optional(),
   })
   .strict();
 

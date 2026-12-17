@@ -24,7 +24,13 @@ import {
 } from "./agent-enrollment-storage.js";
 import { installedPackageVersion } from "./package-version.js";
 import { runAgentUpdateCommand } from "./agent-update-release.js";
-import { acknowledgePolicyChallenge } from "./agent-policy-evidence.js";
+import { collectLocalAgentRuntimeHealth } from "./agent-runtime-health.js";
+import {
+  printAgentUsage,
+  printInstallServiceGuidance,
+  printUninstallServiceGuidance,
+} from "./agent-cli-help.js";
+import { acknowledgePolicyChallenge, policyDigest } from "./agent-policy-evidence.js";
 import { AgentReadyTracker, handleAgentControlMessage } from "./agent-ready-proof.js";
 import {
   rememberAcceptedPolicyUpdate,
@@ -223,6 +229,18 @@ function applyAgentPolicyUpdate(
 ): void {
   const validation = validatePolicyUpdate(update, config.policy.version, seenPolicyUpdateNonces);
   if (!validation.accepted) {
+    if (
+      validation.reason === "not_newer" &&
+      update.policy_version === config.policy.version &&
+      policyDigest(update.policy) === policyDigest(config.policy)
+    ) {
+      activity.event(
+        "info",
+        "policy_current",
+        "Policy v" + config.policy.version + " already up to date.",
+      );
+      return;
+    }
     recordPolicyUpdateRejection(validation.reason);
     activity.event("warn", "policy_rejected", "Policy update rejected: " + validation.reason);
     return;
@@ -231,6 +249,7 @@ function applyAgentPolicyUpdate(
   rememberAcceptedPolicyUpdate(seenPolicyUpdateNonces, update.nonce);
   executor.updatePolicy(update.policy);
   config.policy = update.policy;
+  activity.updatePolicyBanner(update.policy.profile, update.policy.version);
   afterAccepted?.();
   activity.event(
     "ok",
@@ -239,21 +258,37 @@ function applyAgentPolicyUpdate(
   );
 }
 
+function resolveActivityDetail(flags: string[]): "compact" | "verbose" | undefined {
+  if (flags.includes("--verbose")) return "verbose";
+  if (flags.includes("--compact")) return "compact";
+  return undefined;
+}
+
 async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promise<void> {
   const config = requireConfig();
   const WebSocketCtor = runtimeWebSocket();
-  const activity = new AgentActivityLog(configPath(), {
-    detail: flags.includes("--verbose") ? "verbose" : undefined,
-    showCommands: flags.includes("--show-commands") ? true : undefined,
-    showOutput: flags.includes("--show-output") ? true : undefined,
-  });
+  const activity =
+    state?.activity ??
+    new AgentActivityLog(configPath(), {
+      version: installedPackageVersion(),
+      detail: resolveActivityDetail(flags),
+      showCommands: flags.includes("--show-commands") ? true : undefined,
+      showOutput: flags.includes("--show-output") ? true : undefined,
+      hideCommands: flags.includes("--hide-commands") ? true : undefined,
+    });
+  if (state) state.activity = activity;
   activity.banner(config.alias, config.policy.profile, config.policy.version);
   activity.event("info", "agent_starting", "Agent starting. Preparing outbound connection.");
   const seenActions = state?.seenActions ?? new Map<string, number>();
   const seenPolicyUpdateNonces = state?.seenPolicyUpdateNonces ?? new Map<string, number>();
   const browserRuntime = new AgentBrowserRuntime(configPath(), () => config.policy, activity);
-  const executor = new AgentExecutor(config.policy, config.privateKeyPem, (action, timeoutMs) =>
-    browserRuntime.dispatch(action, timeoutMs),
+  const executor = new AgentExecutor(
+    config.policy,
+    config.privateKeyPem,
+    (action, timeoutMs) => browserRuntime.dispatch(action, timeoutMs),
+    (action, stream, chunk) => {
+      activity.actionOutputChunk(action, stream, chunk);
+    },
   );
 
   await new Promise<void>((resolve, reject) => {
@@ -269,6 +304,7 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
       () => executor.hasManagedWork(),
     );
     ws.onopen = () => {
+      const runtimeHealth = collectLocalAgentRuntimeHealth(configPath(), installedPackageVersion());
       const hello: AgentHelloEnvelope = {
         type: "agent.hello",
         agent_id: config.agentId,
@@ -278,7 +314,10 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
           .filter(([, enabled]) => enabled)
           .map(([capability]) => capability as AgentHelloEnvelope["capabilities"][number]),
         agent_version: installedPackageVersion(),
-        host: defaultHostMetadata(),
+        host: {
+          ...defaultHostMetadata(),
+          ...(runtimeHealth ? { runtime_health: runtimeHealth } : {}),
+        },
         signature: "",
       };
       hello.signature = signEnvelope(
@@ -421,75 +460,11 @@ function status(): void {
 
 function installService(): void {
   const config = existsSync(configPath()) ? loadConfig() : undefined;
-  const command = `ssh-mcp-pro-agent run`;
-  if (process.platform === "win32") {
-    output("Windows service installation requires an elevated PowerShell session.");
-    output(`Use a service manager such as NSSM or PowerShell Scheduled Task to run: ${command}`);
-    output(`Agent config: ${configPath()}`);
-    return;
-  }
-  if (process.platform === "darwin") {
-    output("Create a launchd plist that runs:");
-    output(command);
-    output(`Agent config: ${configPath()}`);
-    return;
-  }
-  output("Create a systemd service with ExecStart:");
-  output(command);
-  output(`User=${process.env.USER ?? "sshautomator"}`);
-  output(`Agent=${config?.agentId ?? "not-enrolled"}`);
+  printInstallServiceGuidance(output, configPath(), config?.agentId);
 }
 
 function uninstallService(): void {
-  if (process.platform === "win32") {
-    output("Remove the Windows service or scheduled task that runs ssh-mcp-pro-agent run.");
-    return;
-  }
-  if (process.platform === "darwin") {
-    output("Unload and remove the launchd plist that runs ssh-mcp-pro-agent run.");
-    return;
-  }
-  output("Disable and remove the systemd service that runs ssh-mcp-pro-agent run.");
-}
-
-function printAgentUsage(): void {
-  output("Usage:");
-  output("  ssh-mcp-pro-agent enroll --server <url> --token <token> --alias <alias>");
-  output("  ssh-mcp-pro-agent enroll --server <url> --browser --alias <alias>");
-  output("  ssh-mcp-pro-agent run [--verbose] [--show-commands] [--show-output]");
-  output("    Command/output previews are console-only and require trusted local use.");
-  output("  ssh-mcp-pro-agent status");
-  output("  ssh-mcp-pro-agent logs [--tail 60] [--follow]");
-  output("  ssh-mcp-pro-agent install-service");
-  output("  ssh-mcp-pro-agent uninstall-service");
-  output("  ssh-mcp-pro-agent update status (read-only local update state)");
-  output("  ssh-mcp-pro-agent update recover-systemd --maintenance LEASE_ID");
-  output("  ssh-mcp-pro-agent update recover-windows --maintenance LEASE_ID");
-  output("  ssh-mcp-pro-agent update recover-windows-migration --maintenance INSTALLED_VERSION");
-  output(
-    "  ssh-mcp-pro-agent update recover-windows-disabled-migration --maintenance INSTALLED_VERSION",
-  );
-  output("  ssh-mcp-pro-agent update check");
-  output("  ssh-mcp-pro-agent update auto-enable|auto-disable|auto-status (local owner)");
-  output("  ssh-mcp-pro-agent update install-systemd (enrolled Linux device without a service)");
-  output("  ssh-mcp-pro-agent update install-windows (enrolled Windows device without a task)");
-  output(
-    "  ssh-mcp-pro-agent update upgrade-systemd|upgrade-windows --maintenance INSTALLED_VERSION",
-  );
-  output("  ssh-mcp-pro-agent update verify (requires trusted GitHub CLI; does not install)");
-  output("  ssh-mcp-pro-agent update verify-runtime (no install)");
-  output("  ssh-mcp-pro-agent update verify-legacy VERSION (no install)");
-  output("  ssh-mcp-pro-agent update reconstruct-legacy VERSION (Linux, no activation)");
-  output("  ssh-mcp-pro-agent update reconstruction-status (verify retained integrity)");
-  output("  ssh-mcp-pro-agent update stage (no activation)");
-  output("  ssh-mcp-pro-agent update prepare-migration (no service changes)");
-  output("  ssh-mcp-pro-agent update migration-status (read-only recovery record)");
-  output("  ssh-mcp-pro-agent update inspect-systemd (read-only Linux user service)");
-  output("  ssh-mcp-pro-agent update backup-systemd (preserve Linux legacy package)");
-  output(
-    "  ssh-mcp-pro-agent update migrate-systemd --maintenance DEVICE VERSION SHA256 SOURCE_SHA",
-  );
-  output("  ssh-mcp-pro-agent --version");
+  printUninstallServiceGuidance(output);
 }
 
 function printAgentVersion(): void {
@@ -543,7 +518,7 @@ export async function runAgentCli(argv: string[], state?: AgentRuntimeState): Pr
     case "help":
     case "--help":
     case "-h":
-      printAgentUsage();
+      printAgentUsage(output);
       break;
     case "--version":
     case "-v":
@@ -564,6 +539,9 @@ export function runAgentCliWithReconnect(
   const state: AgentRuntimeState = {
     seenActions: new Map<string, number>(),
     seenPolicyUpdateNonces: new Map<string, number>(),
+    onVerifiedReady: () => {
+      delayMs = 1_000;
+    },
   };
   // Schedule each attempt independently so long-lived agents do not retain retry stacks.
   return new Promise<void>((resolve, reject) => {
@@ -577,9 +555,13 @@ export function runAgentCliWithReconnect(
       }
       const currentDelayMs = delayMs;
       delayMs = Math.min(delayMs * 2, 30_000);
-      process.stderr.write(
-        `Agent connection lost; retrying in ${currentDelayMs / 1_000} seconds.\n`,
-      );
+      if (state.activity?.isLiveTty) {
+        state.activity.reconnectScheduled(currentDelayMs);
+      } else {
+        process.stderr.write(
+          `Agent connection lost; retrying in ${currentDelayMs / 1_000} seconds.\n`,
+        );
+      }
       void Promise.resolve()
         .then(() => pause(currentDelayMs))
         .then(attempt, reject);

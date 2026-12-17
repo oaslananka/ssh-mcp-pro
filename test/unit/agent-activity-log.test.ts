@@ -37,15 +37,15 @@ describe("outbound agent activity diagnostics", () => {
   test("renders a bounded, useful terminal panel and saves structured events", () => {
     const config = testConfigPath();
     const stdout = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
-    const activity = new AgentActivityLog(config);
+    const activity = new AgentActivityLog(config, { detail: "verbose" });
     activity.banner("test-agent", "read-only", 3);
     activity.event("info", "transport_open", "Transport open. Validating agent identity.");
     activity.event("ok", "agent_ready", "Identity confirmed. Agent ready for requests.");
     activity.event("warn", "action_expired", "Expired action ignored.");
     expect(stdout).toHaveBeenCalled();
     const output = stdout.mock.calls.map((call) => String(call[0])).join("");
-    expect(output).toContain("OUTBOUND AGENT ACTIVITY");
-    expect(output).toContain("STATUS   CONNECTING");
+    expect(output).toContain("SSH MCP Pro");
+    expect(output).toContain("CONNECTING");
     expect(output).toContain("Policy v3");
     expect(output).toContain("logs --follow");
     expect(output).toContain("Agent ready for requests");
@@ -352,15 +352,18 @@ describe("outbound agent activity diagnostics", () => {
     expect(readFileSync(agentActivityLogPath(config), "utf8")).not.toContain("private-contents");
   });
 
-  test("keeps the startup terminal panel consistently aligned", () => {
+  test("prints a single slim header once across reconnects", () => {
     const config = testConfigPath();
     const writes = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     const activity = new AgentActivityLog(config);
     activity.banner("test-device", "operations", 3);
+    activity.banner("test-device", "operations", 3);
+    activity.banner("test-device", "operations", 3);
     const text = writes.mock.calls.map((call) => String(call[0])).join("");
-    const rows = text.split("\n").filter((line) => line.startsWith("│"));
-    expect(rows).toHaveLength(5);
-    expect(rows.every((line) => [...line].length === 59)).toBe(true);
+    const headerLines = text.split("\n").filter((line) => line.includes("SSH MCP Pro"));
+    expect(headerLines).toHaveLength(1);
+    expect(headerLines[0]).toContain("test-device");
+    expect(headerLines[0]).toContain("Policy v3");
   });
 
   test("rotates large event files without growing unbounded or losing recent events", () => {

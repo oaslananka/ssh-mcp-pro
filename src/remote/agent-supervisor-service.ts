@@ -24,6 +24,7 @@ type ServiceState = "connecting" | "ready" | "retrying" | "draining" | "stopped"
 export interface AutomaticUpdateCycle {
   intervalMs: number;
   check(signal: AbortSignal): Promise<void>;
+  requestEarlyCheck?: (() => void) | undefined;
 }
 
 /** Stable per-device spacing reduces synchronized requests; consecutive
@@ -38,11 +39,16 @@ export function createAutomaticUpdateCycle(
     900_000 + (createHash("sha256").update(deviceId).digest().readUInt32BE(0) % 300_000);
   const cap = intervalMs === undefined ? 3_600_000 : base * 4;
   let delayMs = base;
+  let earlyRequested = false;
   return {
     get intervalMs() {
-      return delayMs;
+      return earlyRequested ? Math.min(delayMs, 5_000) : delayMs;
+    },
+    requestEarlyCheck() {
+      earlyRequested = true;
     },
     async check(signal) {
+      earlyRequested = false;
       if (signal.aborted) return;
       const outcome = await check(signal);
       if (signal.aborted) return;
@@ -147,7 +153,11 @@ export async function checkAutomaticUpdate(
   report("Applying verified update " + candidate.version);
   try {
     const outcome = await supervisor.update(candidate);
-    report("Update " + outcome + " " + candidate.version);
+    report(
+      outcome === "deferred"
+        ? `Update deferred while busy (${candidate.version}); running work untouched`
+        : "Update " + outcome + " " + candidate.version,
+    );
     return "normal";
   } catch (error) {
     if (!(error instanceof RuntimePreparationError)) throw error;

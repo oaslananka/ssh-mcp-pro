@@ -33,78 +33,19 @@ import type {
   RemoteErrorCode,
 } from "./types.js";
 import { nowIso, randomToken, signEnvelope } from "./crypto.js";
+import {
+  assertSafeIdentifier,
+  isLogFileTarget,
+  managedResult,
+  platformShell,
+  posixSingleQuote,
+  powerShell,
+  requireByteCount,
+  scalarActionArgument,
+  type OutputChunkHandler,
+} from "./agent-executor-helpers.js";
 
-const SAFE_IDENTIFIER_PATTERN = /^[A-Za-z0-9_.@:-]{1,128}$/u;
-
-function scalarActionArgument(value: unknown): string {
-  if (value === null || value === undefined) {
-    return "";
-  }
-  if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
-    return String(value);
-  }
-  throw Object.assign(new Error("Action arguments must be scalar values"), {
-    code: "POLICY_DENIED" as const,
-  });
-}
-
-function requireByteCount(value: unknown, label: string, minimum: number, maximum: number): number {
-  if (
-    typeof value !== "number" ||
-    !Number.isSafeInteger(value) ||
-    value < minimum ||
-    value > maximum
-  ) {
-    throw Object.assign(
-      new Error(`${label} must be an integer between ${minimum} and ${maximum}`),
-      {
-        code: "POLICY_DENIED" as const,
-      },
-    );
-  }
-  return value;
-}
-
-function platformShell(command: string): { command: "powershell.exe" | "/bin/sh"; args: string[] } {
-  if (process.platform === "win32") {
-    return {
-      command: "powershell.exe",
-      args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command],
-    };
-  }
-  return { command: "/bin/sh", args: ["-lc", command] };
-}
-
-function powerShell(
-  command: string,
-  args: string[] = [],
-): { command: "powershell.exe"; args: string[] } {
-  return {
-    command: "powershell.exe",
-    args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command, ...args],
-  };
-}
-
-function posixSingleQuote(value: string): string {
-  const escaped = value.replaceAll("'", String.raw`'\''`);
-  return `'${escaped}'`;
-}
-
-function assertSafeIdentifier(value: string, label: string): void {
-  if (!SAFE_IDENTIFIER_PATTERN.test(value)) {
-    throw Object.assign(new Error(`${label} contains unsupported characters`), {
-      code: "POLICY_DENIED" as const,
-    });
-  }
-}
-
-function isLogFileTarget(target: string): boolean {
-  return target.includes("/") || target.includes("\\") || /^[A-Za-z]:[\\/]/u.test(target);
-}
-
-function managedResult(value: unknown): ExecResult {
-  return { exitCode: 0, stdout: JSON.stringify(value), stderr: "", truncated: false };
-}
+export { defaultHostMetadata } from "./agent-executor-helpers.js";
 
 /** Desktop results carry one image; stay below the 1 MiB agent WebSocket frame. */
 const MAX_DESKTOP_RESULT_BYTES = 950_000;
@@ -120,6 +61,11 @@ export class AgentExecutor {
       action: ActionRequestEnvelope,
       timeoutMs: number,
     ) => Promise<BrowserDispatchOutcome>,
+    private readonly onOutputChunk?: (
+      action: ActionRequestEnvelope,
+      stream: "stdout" | "stderr",
+      chunk: Buffer,
+    ) => void,
   ) {}
 
   get appliedPolicy(): AgentPolicy {
@@ -230,28 +176,43 @@ export class AgentExecutor {
       this.policy.maxActionTimeoutSeconds,
     );
 
+    const streamChunk = this.onOutputChunk
+      ? (stream: "stdout" | "stderr", chunk: Buffer) => this.onOutputChunk?.(action, stream, chunk)
+      : undefined;
+
     switch (action.tool) {
       case "get_system_status":
         return this.getSystemStatus(timeoutSeconds);
       case "tail_logs":
-        return this.tailLogs(scalarActionArgument(action.args.unit_or_file), timeoutSeconds);
+        return this.tailLogs(
+          scalarActionArgument(action.args.unit_or_file),
+          timeoutSeconds,
+          streamChunk,
+        );
       case "restart_service":
-        return this.restartService(scalarActionArgument(action.args.service ?? ""), timeoutSeconds);
+        return this.restartService(
+          scalarActionArgument(action.args.service ?? ""),
+          timeoutSeconds,
+          streamChunk,
+        );
       case "docker_ps":
         return runCommand("docker", ["ps", "--format", "json"], {
           timeoutSeconds,
           maxOutputBytes: this.policy.maxOutputBytes,
+          onChunk: streamChunk,
         });
       case "docker_logs":
         return this.dockerLogs(
           scalarActionArgument(action.args.container ?? ""),
           Number(action.args.lines ?? 100),
           timeoutSeconds,
+          streamChunk,
         );
       case "docker_restart":
         return this.dockerRestart(
           scalarActionArgument(action.args.container ?? ""),
           timeoutSeconds,
+          streamChunk,
         );
       case "file_search":
         return this.fileSearch(action.args);
@@ -299,6 +260,7 @@ export class AgentExecutor {
             action.agent_id,
             action.args,
             () => this.policy.capabilities["shell.exec"],
+            streamChunk,
           ),
         );
       case "process_read":
@@ -314,12 +276,14 @@ export class AgentExecutor {
           scalarActionArgument(action.args.command ?? ""),
           action.args.cwd ? scalarActionArgument(action.args.cwd) : undefined,
           timeoutSeconds,
+          streamChunk,
         );
       case "run_shell_as_root":
         return this.runShellAsRoot(
           scalarActionArgument(action.args.command ?? ""),
           action.args.cwd ? scalarActionArgument(action.args.cwd) : undefined,
           timeoutSeconds,
+          streamChunk,
         );
       default:
         throw Object.assign(new Error(`Unsupported action ${action.tool}`), {
@@ -361,7 +325,11 @@ export class AgentExecutor {
     });
   }
 
-  private async tailLogs(target: string, timeoutSeconds: number): Promise<ExecResult> {
+  private async tailLogs(
+    target: string,
+    timeoutSeconds: number,
+    onChunk?: OutputChunkHandler,
+  ): Promise<ExecResult> {
     if (!target) {
       throw Object.assign(new Error("unit_or_file is required"), {
         code: "POLICY_DENIED" as const,
@@ -397,20 +365,22 @@ export class AgentExecutor {
           "-Command",
           `Get-EventLog -LogName '${escapedTarget}' -Newest 100 | ConvertTo-Json -Compress`,
         ],
-        {
-          timeoutSeconds,
-          maxOutputBytes: this.policy.maxOutputBytes,
-        },
+        { timeoutSeconds, maxOutputBytes: this.policy.maxOutputBytes, onChunk },
       );
     }
     assertSafeIdentifier(target, "Systemd unit");
     return runCommand("journalctl", ["-u", target, "-n", "100", "--no-pager"], {
       timeoutSeconds,
       maxOutputBytes: this.policy.maxOutputBytes,
+      onChunk,
     });
   }
 
-  private restartService(service: string, timeoutSeconds: number): Promise<ExecResult> {
+  private restartService(
+    service: string,
+    timeoutSeconds: number,
+    onChunk?: OutputChunkHandler,
+  ): Promise<ExecResult> {
     if (!service || !isServiceAllowed(this.policy, service)) {
       throw Object.assign(new Error("Service is not allowed by local policy"), {
         code: "POLICY_DENIED" as const,
@@ -424,6 +394,7 @@ export class AgentExecutor {
     return runCommand(shell.command, shell.args, {
       timeoutSeconds,
       maxOutputBytes: this.policy.maxOutputBytes,
+      onChunk,
     });
   }
 
@@ -431,6 +402,7 @@ export class AgentExecutor {
     container: string,
     lines: number,
     timeoutSeconds: number,
+    onChunk?: OutputChunkHandler,
   ): Promise<ExecResult> {
     if (!container || !isContainerAllowed(this.policy, container)) {
       throw Object.assign(new Error("Container is not allowed by local policy"), {
@@ -441,10 +413,15 @@ export class AgentExecutor {
     return runCommand("docker", ["logs", "--tail", String(Math.min(lines, 500)), container], {
       timeoutSeconds,
       maxOutputBytes: this.policy.maxOutputBytes,
+      onChunk,
     });
   }
 
-  private dockerRestart(container: string, timeoutSeconds: number): Promise<ExecResult> {
+  private dockerRestart(
+    container: string,
+    timeoutSeconds: number,
+    onChunk?: OutputChunkHandler,
+  ): Promise<ExecResult> {
     if (!container || !isContainerAllowed(this.policy, container)) {
       throw Object.assign(new Error("Container is not allowed by local policy"), {
         code: "POLICY_DENIED" as const,
@@ -454,6 +431,7 @@ export class AgentExecutor {
     return runCommand("docker", ["restart", container], {
       timeoutSeconds,
       maxOutputBytes: this.policy.maxOutputBytes,
+      onChunk,
     });
   }
 
@@ -547,15 +525,15 @@ export class AgentExecutor {
     command: string,
     cwd: string | undefined,
     timeoutSeconds: number,
+    onChunk?: OutputChunkHandler,
   ): Promise<ExecResult> {
-    if (cwd) {
-      await access(cwd);
-    }
+    if (cwd) await access(cwd);
     const shell = platformShell(command);
     return runCommand(shell.command, shell.args, {
       cwd,
       timeoutSeconds,
       maxOutputBytes: this.policy.maxOutputBytes,
+      onChunk,
     });
   }
 
@@ -563,6 +541,7 @@ export class AgentExecutor {
     command: string,
     cwd: string | undefined,
     timeoutSeconds: number,
+    onChunk?: OutputChunkHandler,
   ): Promise<ExecResult> {
     if (process.platform === "win32") {
       throw Object.assign(new Error("Root execution requires an elevated Windows agent service"), {
@@ -575,9 +554,10 @@ export class AgentExecutor {
         cwd,
         timeoutSeconds,
         maxOutputBytes: this.policy.maxOutputBytes,
+        onChunk,
       });
     }
-    return this.runShell(command, cwd, timeoutSeconds);
+    return this.runShell(command, cwd, timeoutSeconds, onChunk);
   }
 
   private signResult(result: ActionResultEnvelope): ActionResultEnvelope {
@@ -586,13 +566,4 @@ export class AgentExecutor {
       signature: signEnvelope(result as unknown as Record<string, unknown>, this.privateKeyPem),
     };
   }
-}
-
-export function defaultHostMetadata() {
-  return {
-    hostname: os.hostname(),
-    os: os.type(),
-    arch: os.arch(),
-    platform: process.platform,
-  };
 }

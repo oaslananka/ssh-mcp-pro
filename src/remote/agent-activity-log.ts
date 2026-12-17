@@ -13,6 +13,7 @@ import {
 } from "node:fs";
 import path from "node:path";
 import { isBrowserTool } from "./types.js";
+import { LiveTerminalRenderer, type LiveTerminalOptions } from "./agent-live-terminal.js";
 
 export type AgentActivityLevel = "info" | "ok" | "warn" | "error";
 
@@ -44,6 +45,29 @@ interface ActivityOptions {
   showCommands?: boolean | undefined;
   /** Opt-in console-only output snippets; output remains excluded from JSONL. */
   showOutput?: boolean | undefined;
+  /** Enable clean live terminal rendering (defaults to interactive foreground TTY). */
+  live?: boolean | undefined;
+  /** Hide command details even in interactive foreground terminal (org/device rule). */
+  hideCommands?: boolean | undefined;
+  /** Package version shown once in the slim header bar. */
+  version?: string | undefined;
+  /** Override terminal streams/dimensions (primarily for testing). */
+  terminal?: LiveTerminalOptions | undefined;
+}
+
+const LIVE_STREAMABLE_TOOLS = new Set([
+  "run_shell",
+  "run_shell_as_root",
+  "process_start",
+  "docker_ps",
+  "docker_logs",
+  "docker_restart",
+  "restart_service",
+  "tail_logs",
+]);
+
+function isLiveStreamableTool(tool: string): boolean {
+  return LIVE_STREAMABLE_TOOLS.has(tool);
 }
 
 /** Only these entire commands are safe enough to persist as ordinary labels. */
@@ -226,48 +250,72 @@ function formatEntry(entry: AgentActivityEntry, color: boolean): string {
 export class AgentActivityLog {
   readonly file: string;
   private fileWarningEmitted = false;
+  private bannerShown = false;
+  private readonly liveRenderer: LiveTerminalRenderer | undefined;
 
   constructor(
     configFile: string,
     private readonly options: ActivityOptions = {},
   ) {
     this.file = agentActivityLogPath(configFile);
+    const hideCommands =
+      options.hideCommands ?? process.env.SSHAUTOMATOR_AGENT_HIDE_COMMANDS === "1";
+    const compactForced =
+      options.detail === "compact" || process.env.SSHAUTOMATOR_AGENT_LOG_DETAIL === "compact";
+    const liveEnabled = options.live ?? (Boolean(process.stdout.isTTY) && !compactForced);
+    if (liveEnabled) {
+      this.liveRenderer = new LiveTerminalRenderer({
+        ...options.terminal,
+        version: options.version ?? options.terminal?.version,
+        hideCommands,
+        verbose:
+          options.detail === "verbose" || process.env.SSHAUTOMATOR_AGENT_LOG_DETAIL === "verbose",
+      });
+    }
+  }
+
+  get isLiveTty(): boolean {
+    return Boolean(this.liveRenderer);
   }
 
   banner(alias: string, profile: string, version: number): void {
-    const tty = Boolean(process.stdout.isTTY && !process.env.NO_COLOR);
+    if (this.liveRenderer) {
+      this.liveRenderer.renderHeader(alias, profile, version, "Connecting", {
+        logPath: this.file,
+      });
+      return;
+    }
+    if (this.bannerShown) return;
+    this.bannerShown = true;
+    const ver = this.options.version ? " " + cleanLabel(this.options.version, 24) : "";
     const detail =
       this.options.detail ??
       (process.env.SSHAUTOMATOR_AGENT_LOG_DETAIL === "verbose" ? "verbose" : "compact");
-    const panelRow = (value: string) => "│  " + cleanLabel(value, 53).padEnd(53) + "  │";
-    const lines = [
-      "",
-      "╭" + "─".repeat(57) + "╮",
-      paint(panelRow("SSH MCP PRO  ·  OUTBOUND AGENT ACTIVITY"), "info", tty),
-      panelRow("DEVICE   " + cleanLabel(alias, 30)),
-      panelRow("ACCESS   " + cleanLabel(profile, 24) + "  ·  Policy v" + version),
-      panelRow("STATUS   CONNECTING  /  authenticating server"),
-      panelRow("DETAIL   " + detail.toUpperCase() + "  ·  sensitive payloads hidden"),
-      "╰" + "─".repeat(57) + "╯",
-      "  Activity log: " + this.file,
-      "  Review: ssh-mcp-pro-agent logs --follow",
-      "  Detail: ssh-mcp-pro-agent run --verbose",
-      "",
-    ];
-    process.stdout.write(lines.join("\n") + "\n");
+    const header = `SSH MCP Pro${ver}  ·  ${cleanLabel(alias, 30)} / ${cleanLabel(profile, 24)} (Policy v${version})  ·  CONNECTING`;
+    const color = Boolean(process.stdout.isTTY && !process.env.NO_COLOR);
+    process.stdout.write(paint(header, "info", color) + "\n");
+    if (detail === "verbose") {
+      process.stdout.write(
+        `  Activity log: ${this.file}\n  Review: ssh-mcp-pro-agent logs --follow\n`,
+      );
+    }
   }
 
-  event(level: AgentActivityLevel, event: string, message: string): void {
-    // Callers supply fixed local event labels and sanitized diagnostic descriptions.
-    const entry: AgentActivityEntry = {
-      timestamp: new Date().toISOString(),
-      level,
-      event: cleanLabel(event, 48),
-      message: cleanLabel(message, 180),
-    };
-    process.stdout.write(
-      formatEntry(entry, Boolean(process.stdout.isTTY && !process.env.NO_COLOR)) + "\n",
-    );
+  updatePolicyBanner(profile: string, version: number): void {
+    this.liveRenderer?.updatePolicy(profile, version);
+  }
+
+  reconnectScheduled(delayMs: number): void {
+    const seconds = Math.max(1, Math.round(delayMs / 1_000));
+    const message = `Connection lost. Retrying in ${seconds} s.`;
+    if (this.liveRenderer) {
+      this.liveRenderer.emitStatusEvent("warn", "reconnecting", message);
+      return;
+    }
+    process.stderr.write(`Agent connection lost; retrying in ${delayMs / 1_000} seconds.\n`);
+  }
+
+  private persistEntry(entry: AgentActivityEntry): void {
     try {
       this.append(entry);
     } catch {
@@ -279,20 +327,69 @@ export class AgentActivityLog {
     }
   }
 
+  event(level: AgentActivityLevel, event: string, message: string): void {
+    // Callers supply fixed local event labels and sanitized diagnostic descriptions.
+    const entry: AgentActivityEntry = {
+      timestamp: new Date().toISOString(),
+      level,
+      event: cleanLabel(event, 48),
+      message: cleanLabel(message, 180),
+    };
+    if (this.liveRenderer) {
+      this.liveRenderer.emitStatusEvent(level, entry.event, entry.message);
+    } else {
+      process.stdout.write(
+        formatEntry(entry, Boolean(process.stdout.isTTY && !process.env.NO_COLOR)) + "\n",
+      );
+    }
+    this.persistEntry(entry);
+  }
+
   actionStarted(action: AgentAction): void {
     const label = actionLabel(action);
-    this.event("info", "action_started", label + "  " + actionSummary(action));
+    const summary = actionSummary(action);
+    const entry: AgentActivityEntry = {
+      timestamp: new Date().toISOString(),
+      level: "info",
+      event: "action_started",
+      message: cleanLabel(label + "  " + summary, 180),
+    };
+    this.persistEntry(entry);
+
+    if (this.liveRenderer) {
+      const isCommandTool =
+        action.tool === "run_shell" ||
+        action.tool === "run_shell_as_root" ||
+        action.tool === "process_start";
+      const hideCommands =
+        this.options.hideCommands ?? process.env.SSHAUTOMATOR_AGENT_HIDE_COMMANDS === "1";
+      const displayText =
+        isCommandTool && !hideCommands && typeof action.args.command === "string"
+          ? action.args.command.trim() || summary
+          : summary;
+      const cwd = typeof action.args.cwd === "string" ? action.args.cwd : undefined;
+      this.liveRenderer.startJob(action.action_id, action.tool, displayText, cwd);
+      return;
+    }
+
+    process.stdout.write(
+      formatEntry(entry, Boolean(process.stdout.isTTY && !process.env.NO_COLOR)) + "\n",
+    );
+    this.showCompactActionDetails(action);
+  }
+
+  private showCompactActionDetails(action: AgentAction): void {
     const detail =
       this.options.detail ??
       (process.env.SSHAUTOMATOR_AGENT_LOG_DETAIL === "verbose" ? "verbose" : "compact");
     if (detail !== "verbose") return;
     const commandVisibility =
       this.options.showCommands ?? process.env.SSHAUTOMATOR_AGENT_LOG_COMMANDS === "1";
-    if (
+    const isCommandTool =
       action.tool === "run_shell" ||
       action.tool === "run_shell_as_root" ||
-      action.tool === "process_start"
-    ) {
+      action.tool === "process_start";
+    if (isCommandTool) {
       const command = action.args.command;
       const safe = safeCommandSummary(command);
       const preview =
@@ -301,16 +398,40 @@ export class AgentActivityLog {
       if (commandVisibility && typeof action.args.cwd === "string") {
         process.stdout.write("    cwd: " + consolePreview(action.args.cwd, 120) + "\n");
       }
-    } else if (action.tool.startsWith("file_")) {
+      return;
+    }
+    if (action.tool.startsWith("file_")) {
       process.stdout.write("    file: " + safeFileSummary(action.args.path) + "\n");
     }
   }
 
+  /** Stream live local stdout/stderr chunks for permitted command tools; never persisted to JSONL. */
+  actionOutputChunk(action: AgentAction, stream: "stdout" | "stderr", chunk: Buffer): void {
+    if (!this.liveRenderer || isBrowserTool(action.tool) || !isLiveStreamableTool(action.tool)) {
+      return;
+    }
+    this.liveRenderer.pushOutputChunk(action.action_id, stream, chunk);
+  }
+
   actionFinished(action: AgentAction, result: AgentResult, durationMs: number): void {
-    this.event(
-      resultEventLevel(result),
-      "action_finished",
-      actionLabel(action) + "  " + actionResultFields(action, result, durationMs).join("  ·  "),
+    const entry: AgentActivityEntry = {
+      timestamp: new Date().toISOString(),
+      level: resultEventLevel(result),
+      event: "action_finished",
+      message: cleanLabel(
+        actionLabel(action) + "  " + actionResultFields(action, result, durationMs).join("  ·  "),
+        180,
+      ),
+    };
+    this.persistEntry(entry);
+
+    if (this.liveRenderer) {
+      this.liveRenderer.finishJob(action.action_id, result, durationMs);
+      return;
+    }
+
+    process.stdout.write(
+      formatEntry(entry, Boolean(process.stdout.isTTY && !process.env.NO_COLOR)) + "\n",
     );
     // Browser results can contain private page content and URLs. They are
     // never eligible for the console-only output preview, even in verbose mode.

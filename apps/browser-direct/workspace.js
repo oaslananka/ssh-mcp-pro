@@ -1,3 +1,5 @@
+import { isOriginAllowedByAppPolicy, normalizePermissionState } from "./permissions.js";
+
 export const dashboard = "https://ssh-mcp-pro.oaslananka.dev";
 export function site(raw) {
   const url = new URL(raw);
@@ -89,20 +91,36 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
       requireAccess(!stopped && Date.parse(request.deadline) > Date.now());
     }
     async function permitted(raw, origin) {
-      const settings = await api.storage.local.get(["sites", "paused"]);
+      const settings = await api.storage.local.get([
+        "sites",
+        "paused",
+        "permissionsVersion",
+        "appPermissions",
+        "legacySites",
+      ]);
       active();
       requireAccess(!settings.paused && allowed(raw, policy.allowBrowserOrigins ?? []));
-      return (
-        settings.sites?.includes(origin) &&
-        (await api.permissions.contains({ origins: [origin + "/*"] }))
-      );
+      const normalized = normalizePermissionState(settings);
+      const decision = isOriginAllowedByAppPolicy(normalized, request, origin);
+      if (!decision.allowed) return false;
+      const hasOrigin = await api.permissions.contains({ origins: [origin + "/*"] });
+      if (hasOrigin) return true;
+      if (decision.requiresWidePermission) {
+        return api.permissions.contains({ origins: ["https://*/*"] });
+      }
+      return false;
     }
     async function check(raw) {
       const origin = site(raw);
       if (!(await permitted(raw, origin))) {
         active();
-        requireAccess(tool === "browser_navigate" && args.tab_id === 0);
-        requireAccess(await requestSite(origin, request));
+        if (!(tool === "browser_navigate" && args.tab_id === 0)) {
+          throw new Error(`Site permission required for ${new URL(origin).host}`);
+        }
+        const approved = await requestSite(origin, request);
+        if (!approved) {
+          throw new Error(`Site permission required for ${new URL(origin).host}`);
+        }
         requireAccess(await permitted(raw, origin));
       }
       active();

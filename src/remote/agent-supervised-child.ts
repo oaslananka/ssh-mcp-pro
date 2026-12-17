@@ -1,3 +1,4 @@
+import type { AgentActivityLog } from "./agent-activity-log.js";
 import type { AgentReadyProof } from "./agent-ready-proof.js";
 
 export interface AgentRuntimeState {
@@ -6,6 +7,7 @@ export interface AgentRuntimeState {
   onVerifiedReady?: (proof: AgentReadyProof) => void;
   seenActions?: Map<string, number>;
   seenPolicyUpdateNonces?: Map<string, number>;
+  activity?: AgentActivityLog;
 }
 
 export class AgentRunControl {

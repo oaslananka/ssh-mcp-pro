@@ -87,7 +87,9 @@ export function handleAgentControlMessage(
           ? "Signed readiness confirmed. Agent ready for requests."
           : "Legacy ready acknowledgement. Signed update confirmation unavailable.",
       );
-      process.stdout.write("Agent connected: " + agentId + "\n");
+      if (!activity.isLiveTty) {
+        process.stdout.write("Agent connected: " + agentId + "\n");
+      }
     }
     return true;
   }

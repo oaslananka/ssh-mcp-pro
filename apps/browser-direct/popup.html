@@ -8,49 +8,180 @@
   <body>
     <header>
       <img src="icons/icon-48.png" alt="" width="34" height="34" />
-      <div><b>SSH MCP Pro</b><small id="alias">Browser workspace</small></div>
-      <span id="status">Checking</span>
+      <div class="brand-copy">
+        <b>SSH MCP Pro</b>
+        <small id="alias">Agent tabs</small>
+      </div>
+      <output id="status">Checking</output>
     </header>
     <main>
-      <a id="nativeLink" href="../popup.html" hidden>Share an existing tab</a>
+      <section id="localBanner" class="banner warn-banner" hidden aria-live="assertive">
+        <div class="banner-row">
+          <strong id="localBannerTitle">Active tab sharing is running</strong>
+          <span class="badge-tag">Local tab</span>
+        </div>
+        <p id="localBannerDetail"></p>
+        <div id="localApprovalBox" class="sub-card" hidden>
+          <p id="localApprovalSummary"></p>
+          <div class="btn-row">
+            <button id="localApproveBtn" type="button">Approve once</button>
+            <button id="localDenyBtn" type="button" class="danger">Deny</button>
+          </div>
+        </div>
+        <div class="btn-row">
+          <button id="localStopBtn" type="button" class="danger">Stop sharing</button>
+          <a id="localManageLink" class="inline-link" href="../popup.html">Open tab controls</a>
+        </div>
+      </section>
+
       <section id="welcome">
         <h1>Connect this browser</h1>
         <p>
-          Optional direct connection. Authorized AI apps can receive page content and act in new
-          tabs using your signed-in accounts on approved sites. No desktop agent required.
+          Let your AI open new tabs, read pages, and act on sites you choose. No computer app is
+          needed. Approved sites can use accounts signed in to this profile.
         </p>
-        <p>
+        <button id="connect" type="button">Connect browser</button>
+        <div class="btn-row spaced">
+          <button id="checkWelcomeBtn" type="button" class="secondary">Check my connection</button>
+        </div>
+        <p class="muted-links">
           <a href="https://ssh-mcp-pro.oaslananka.dev/privacy" target="_blank" rel="noopener"
             >Privacy and data use</a
           >
         </p>
-        <button id="connect">Sign in and connect</button>
       </section>
+
       <section id="controls" hidden>
-        <h1>Agent tabs</h1>
-        <p>
-          Your AI can use new tabs on allowed sites, including your signed-in accounts. Other tabs
-          stay private.
-        </p>
-        <div id="request" hidden>
-          <strong id="requester" dir="auto"></strong>
-          <p>
-            Approve to continue this new tab request. All authorized apps can use this site until
-            you remove access.
-          </p>
-          <button id="requested"></button>
-          <button id="dismiss" class="secondary">Dismiss</button>
+        <div class="section-head">
+          <h1>Agent tabs</h1>
+          <span id="scopeBadge" class="badge-tag">Chosen sites</span>
         </div>
-        <button id="allow">Allow this site</button>
-        <p id="feedback" role="status"></p>
-        <ul id="sites"></ul>
-        <button class="secondary" id="pause">Pause access</button>
+        <p id="summaryText">
+          Your AI can use new tabs it opens on allowed sites. Your existing open tabs stay private.
+        </p>
+
+        <section id="request" class="banner warn-banner" hidden aria-live="assertive">
+          <strong id="requester" dir="auto"></strong>
+          <p id="requestImpact">
+            Approve to let only this AI app open new tabs on this site in this profile.
+          </p>
+          <div class="btn-row">
+            <button id="requested" type="button"></button>
+            <button id="dismiss" type="button" class="secondary">Deny</button>
+          </div>
+        </section>
+
+        <section id="legacyReview" class="banner info-banner" hidden aria-live="polite">
+          <strong>Review previous site permissions</strong>
+          <p>
+            Earlier profile-wide sites are paused until you choose which AI app can keep them or
+            clear them.
+          </p>
+          <p id="legacyList" class="mono-list"></p>
+          <div class="btn-row">
+            <button id="legacyKeepBtn" type="button">Keep for selected app</button>
+            <button id="legacyClearBtn" type="button" class="secondary">Clear all</button>
+          </div>
+        </section>
+
+        <div class="btn-row primary-actions">
+          <button id="testPageBtn" type="button">Open test page</button>
+          <button id="pause" type="button" class="secondary">Pause access</button>
+        </div>
+
+        <section id="testCard" class="sub-card" hidden aria-live="polite">
+          <strong id="testTitle">Test example.com</strong>
+          <p id="testBody"></p>
+          <div class="btn-row">
+            <button id="copyPromptBtn" type="button" class="secondary">Copy test prompt</button>
+          </div>
+        </section>
+
+        <div class="field-group">
+          <label for="appSelect">AI app permissions</label>
+          <select id="appSelect" aria-label="AI app permissions"></select>
+        </div>
+
+        <div class="mode-group" role="radiogroup" aria-label="Site access mode">
+          <button id="modeSelectedBtn" type="button" class="mode-btn" aria-pressed="true">
+            My chosen sites
+            <small>Approve exact domains once; other sites ask first.</small>
+          </button>
+          <button id="modeAutoBtn" type="button" class="mode-btn" aria-pressed="false">
+            Automatically work on eligible sites
+            <small>Optional · only new tabs opened by this app on public HTTPS sites.</small>
+          </button>
+        </div>
+
+        <div id="autoNotice" class="banner warn-banner" hidden>
+          <strong>Signed-in accounts note</strong>
+          <p>
+            This app can access signed-in accounts on eligible public HTTPS sites in this profile.
+            Use a separate browser profile for isolation. Existing tabs, private windows, local
+            networks, and browser settings stay blocked.
+          </p>
+          <div class="field-row">
+            <input
+              id="excludeInput"
+              type="text"
+              placeholder="Exclude domain (e.g. bank.example.com)"
+              aria-label="Exclude domain"
+            />
+            <button id="excludeAddBtn" type="button" class="secondary compact-btn">Exclude</button>
+          </div>
+          <ul id="excludedSites" class="site-list"></ul>
+          <button id="narrowModeBtn" type="button" class="secondary">
+            Switch back to chosen sites
+          </button>
+        </div>
+
+        <div id="selectedSitesBox">
+          <button id="allow" type="button">Allow this site</button>
+          <div class="field-row spaced">
+            <input
+              id="bulkSitesInput"
+              type="text"
+              placeholder="Add domains (e.g. example.com, docs.example.org)"
+              aria-label="Add domains"
+            />
+            <button id="bulkAddBtn" type="button" class="secondary compact-btn">Add</button>
+          </div>
+          <ul id="sites" class="site-list"></ul>
+        </div>
+
+        <output id="feedback" aria-live="polite"></output>
+
+        <div class="secondary-bar">
+          <button id="checkBtn" type="button" class="link-btn">Check my connection</button>
+          <button id="revokeAppBtn" type="button" class="link-btn danger-link" hidden>
+            Remove app sites
+          </button>
+        </div>
       </section>
+
+      <section id="diagPanel" class="sub-card" hidden aria-live="polite">
+        <div class="banner-row">
+          <strong id="diagHeadline">Connection check</strong>
+          <button id="diagCloseBtn" type="button" class="link-btn">Close</button>
+        </div>
+        <p id="diagNextStep"></p>
+        <ul id="diagChecks" class="diag-list"></ul>
+        <details id="diagDetails">
+          <summary>Technical details</summary>
+          <pre id="diagTech"></pre>
+        </details>
+      </section>
+
+      <div class="secondary-mode" id="nativeRow" hidden>
+        <a id="nativeLink" href="../popup.html">Share active tab (optional)</a>
+        <small>Requires computer agent &amp; local bridge. Agent tabs work independently.</small>
+      </div>
     </main>
     <footer>
       <a href="https://ssh-mcp-pro.oaslananka.dev/dashboard" target="_blank" rel="noopener"
         >Manage access</a
-      ><button id="forget" hidden>Disconnect</button>
+      >
+      <button id="forget" type="button" hidden>Disconnect profile</button>
     </footer>
     <script type="module" src="popup.js"></script>
   </body>

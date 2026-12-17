@@ -1,10 +1,20 @@
 function addConnections(app, apps) {
   const inherited = [];
+  const eligible = [];
   for (const c of apps.connections.filter((c) => c.status === "active")) {
     if (c.allDevices) inherited.push(c.clientName);
-    else if (!c.profileId) app.add(new Option(c.clientName + " · " + c.id.slice(-6), c.id));
+    else if (!c.profileId) {
+      const scopes = Array.isArray(c.scopes) ? c.scopes : [];
+      const hasBrowserScope =
+        scopes.length === 0 ||
+        scopes.includes("browser:read") ||
+        scopes.includes("browser:control");
+      const scopeHint = hasBrowserScope ? "" : " · missing browser scope";
+      app.add(new Option(c.clientName + " · " + c.id.slice(-6) + scopeHint, c.id));
+      eligible.push(c);
+    }
   }
-  return inherited;
+  return { inherited, eligible };
 }
 function detectBrowser(api) {
   if (api.runtime.getURL("").startsWith("moz-extension:")) return "Firefox";
@@ -120,6 +130,10 @@ function createPairingDialog() {
         font-size: 14px; font-weight: 400; appearance: auto; text-overflow: ellipsis;
       }
       & .profile { display: grid; grid-template-columns: 2fr 3fr; gap: 12px }
+      & details { border: 1px solid #2b374a; border-radius: 10px; padding: 10px 12px; background: #101724 }
+      & summary { cursor: pointer; font-weight: 600; color: #9ed3f8; font-size: 13px }
+      & details[open] > summary { margin-bottom: 10px }
+      & .quick-card { background: #17343a; border: 1px solid #358f80; border-radius: 10px; padding: 10px 12px; color: #d8faf1 }
       & label:not([hidden]):has(input[type=checkbox]) { display: flex; align-items: start; font-weight: 400; gap: 9px }
       & input[type=checkbox] { accent-color: #38bdf8; width: 16px; height: 16px; flex: none; margin-top: 2px }
       & .grants { color: #b4deff; background: #1b3047; padding: 10px 12px; border-radius: 9px }
@@ -171,8 +185,6 @@ function createPairingDialog() {
   element(header, "h2", "Connect this browser").id = "ssh-mcp-pair-title";
   element(header, "p", "Signed in as " + (me.user.displayName || me.user.email));
   const body = element(modal, "section");
-  const profileRow = element(body, "div");
-  profileRow.className = "profile";
   const family = detectBrowser(api);
   function choose(parent, label, first) {
     const caption = element(parent, "label", label);
@@ -181,7 +193,11 @@ function createPairingDialog() {
     select.add(new Option(first, ""));
     return select;
   }
-  const computer = choose(body, "Group with computer", "Independent browser");
+  const advanced = element(body, "details");
+  element(advanced, "summary", "Customize profile name & computer group (optional)");
+  const profileRow = element(advanced, "div");
+  profileRow.className = "profile";
+  const computer = choose(advanced, "Group with computer", "Independent browser");
   for (const device of devices.devices) {
     if (!device.id.startsWith("agt_browser_") && ["online", "offline"].includes(device.status))
       computer.add(new Option(device.alias, device.id));
@@ -192,12 +208,22 @@ function createPairingDialog() {
     "Grouping is a label only. It does not verify the computer or grant access.",
   );
   const app = choose(body, "Share with AI connection", "No additional access");
-  const inherited = addConnections(app, apps);
+  const { inherited, eligible } = addConnections(app, apps);
+  if (eligible.length === 1 && !inherited.length) {
+    const single = eligible[0];
+    const quick = element(
+      body,
+      "p",
+      `Ready for ${single.clientName}. Select it above to share this profile immediately, or keep "No additional access" to configure later.`,
+    );
+    quick.className = "quick-card";
+  }
   if (inherited.length)
     element(
       body,
       "p",
-      "Already included through all-device access: " + inherited.join(", "),
+      "Already included through all-device access (new profiles inherit this): " +
+        inherited.join(", "),
     ).className = "grants";
   const familyChoice = choose(profileRow, "Browser family", family);
   for (const name of ["Chrome", "Chromium", "Edge", "Firefox"]) {

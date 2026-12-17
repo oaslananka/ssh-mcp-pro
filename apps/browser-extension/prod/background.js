@@ -563,6 +563,24 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     );
     return false;
   }
+  const directPopupUrl = api.runtime.getURL("direct/popup.html");
+  if (sender.url === directPopupUrl) {
+    if (
+      ![
+        "session.status",
+        "session.stop",
+        "session.pause",
+        "session.resume",
+        "approval.decide",
+      ].includes(message?.type)
+    ) {
+      return false;
+    }
+    void handlePopupCommand(message).then((result) => {
+      sendResponse(result);
+    });
+    return true;
+  }
   if (sender.url !== api.runtime.getURL("popup.html")) return false;
   void handlePopupCommand(message).then((result) => {
     sendResponse(result);

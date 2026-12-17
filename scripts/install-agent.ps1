@@ -38,6 +38,7 @@ param(
   [string]$Token = "",
   [switch]$Browser,
   [switch]$AutoUpdate,
+  [switch]$NoAutoUpdate,
   [string]$Alias = $env:COMPUTERNAME,
   [string]$Version = "latest",
   [string]$TaskName = "ssh-mcp-pro-agent"
@@ -55,6 +56,7 @@ function Die($message) {
 }
 
 if ($Token -and $Browser) { Die "-Browser and -Token cannot be combined" }
+if ($AutoUpdate -and $NoAutoUpdate) { Die "-AutoUpdate and -NoAutoUpdate cannot be combined" }
 $agentConfig = if ($env:SSHAUTOMATOR_AGENT_CONFIG) {
   $env:SSHAUTOMATOR_AGENT_CONFIG
 } else {

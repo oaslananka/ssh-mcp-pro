@@ -1,4 +1,5 @@
 import { DASHBOARD_DEVICE_MANAGEMENT_SCRIPT } from "./web-dashboard-device-management-script.js";
+import { DASHBOARD_DEVICE_HEALTH_SCRIPT } from "./web-dashboard-device-health-script.js";
 import { DASHBOARD_PAGE_RENDER_SCRIPT } from "./web-dashboard-page-render-script.js";
 import { DASHBOARD_AI_REMOVAL_SCRIPT } from "./web-dashboard-ai-removal-script.js";
 import { DASHBOARD_AI_CLIENT_SCRIPT } from "./web-dashboard-ai-client-script.js";
@@ -388,6 +389,7 @@ ${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOV
     }
 
     ${DASHBOARD_DEVICE_MANAGEMENT_SCRIPT}
+${DASHBOARD_DEVICE_HEALTH_SCRIPT}
 ${DASHBOARD_AI_PROFILE_SCRIPT}
 
     async function loadAudit() {
@@ -430,10 +432,21 @@ ${DASHBOARD_AI_PROFILE_SCRIPT}
         return;
       }
       navigator.clipboard.writeText(source.textContent || '')
-        .then(() => feedback('Copied'))
+        .then(() => {
+          feedback('Copied');
+          if (['cmdWinAuto', 'cmdWinOneLiner', 'cmdLinuxAuto', 'cmdLinuxOneLiner', 'cmdMacOneLiner', 'cmdBrowser'].includes(id)) {
+            if (typeof watchSetupConnection === 'function') watchSetupConnection();
+          }
+        })
         .catch(() => feedback('Copy failed'));
     }
 
+    // Task-directed entry (?setup=browser|device|check) skips the first-visit chooser without embedding tokens in URL.
+    const setupTask = typeof window !== 'undefined' ? new URLSearchParams(window.location?.search || '').get('setup') : null;
+    if (currentUser && !localBrowserLink) {
+      if (setupTask === 'device') activeTab = 'add-device';
+      else if (setupTask === 'check') activeTab = 'ai-clients';
+    }
     // An MCP link may suggest a device name, never permissions or automatic enrollment.
     const suggestedAlias = typeof window !== 'undefined' && window.location?.hash?.startsWith('#enroll=') ? new URLSearchParams(window.location.hash.slice(1)).get('enroll') : null;
     if (suggestedAlias && !localBrowserLink) activeTab = 'add-device';

@@ -154,8 +154,39 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
       }
     }
 
+    let setupWatchTimer = null;
+    function watchSetupConnection() {
+      const statusEl = document.getElementById('setupWatchStatus');
+      if (statusEl) {
+        statusEl.hidden = false;
+        statusEl.textContent = 'Command copied. Waiting for your device to finish setup and connect…';
+      }
+      clearInterval(setupWatchTimer);
+      const baselineIds = new Set(devicesList.filter(d => d.isLiveConnected).map(d => d.id));
+      let polls = 0;
+      setupWatchTimer = setInterval(async () => {
+        polls += 1;
+        if (polls > 36 || activeTab !== 'add-device') {
+          clearInterval(setupWatchTimer);
+          return;
+        }
+        const ok = await loadDevices();
+        if (!ok) return;
+        const newlyOnline = devicesList.find(d => d.isLiveConnected && !baselineIds.has(d.id));
+        const el = document.getElementById('setupWatchStatus');
+        if (newlyOnline && el) {
+          clearInterval(setupWatchTimer);
+          el.textContent = newlyOnline.alias + ' is now online and verified.';
+        }
+      }, 5000);
+    }
+
     async function changeDesktopAccess(id, level) {
       deviceNotice = '';
+      if (level === 'control' && !window.confirm('Allow authorized AI apps with desktop permission to view the screen and use mouse and keyboard on this device? You can turn it off anytime here or locally with SSH_MCP_AGENT_DESKTOP=off.')) {
+        await loadDevices();
+        return;
+      }
       try {
         const res = await fetch('/api/dashboard/devices/' + encodeURIComponent(id), {
           method: 'PATCH',

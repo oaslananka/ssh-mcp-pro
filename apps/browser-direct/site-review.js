@@ -1,3 +1,5 @@
+import { permissionScopeKey } from "./permissions.js";
+
 // Pending navigation lives only on this socket. Never persist the destination or replay a tool.
 export function createSiteReview(notify, send) {
   let pending;
@@ -20,9 +22,16 @@ export function createSiteReview(notify, send) {
       client: action.site_client,
       connection: action.connection_id.slice(-6),
     };
+    const detail = {
+      ...prompt,
+      connectionId: action.connection_id,
+      userId: action.user_id ?? "",
+      scopeKey: permissionScopeKey(action),
+    };
     const result = new Promise((resolve) => {
       pending = {
         prompt,
+        detail,
         nonce: action.nonce,
         resolve,
         checking: false,
@@ -60,6 +69,7 @@ export function createSiteReview(notify, send) {
     finish,
     cancel,
     current: () => (pending?.checking ? undefined : pending?.prompt),
+    detail: () => (pending?.checking ? undefined : pending?.detail),
     round: () => (pending ? null : round),
   };
 }

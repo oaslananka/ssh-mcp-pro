@@ -30,6 +30,7 @@ export interface OAuthConnectionSummary {
   lastTokenAt?: string | undefined;
   renewableGrants: number;
   pendingAuthorizations: number;
+  scopes?: string[] | undefined;
 }
 
 export interface OAuthClientSummary {
@@ -281,11 +282,13 @@ export class RemoteOAuthStore extends OAuthCredentialStore {
           "(SELECT COUNT(DISTINCT t.family_id) FROM oauth_refresh_tokens t WHERE t.connection_id = c.id AND t.user_id = c.user_id " +
           "AND t.revoked_at IS NULL AND t.used_at IS NULL AND t.expires_at > ?) AS renewableGrants, " +
           "(SELECT COUNT(*) FROM oauth_authorization_codes a WHERE a.connection_id = c.id AND a.user_id = c.user_id " +
-          "AND a.used_at IS NULL AND a.expires_at > ?) AS pendingAuthorizations " +
+          "AND a.used_at IS NULL AND a.expires_at > ?) AS pendingAuthorizations, " +
+          "(SELECT GROUP_CONCAT(t.scope, ' ') FROM oauth_refresh_tokens t WHERE t.connection_id = c.id AND t.user_id = c.user_id " +
+          "AND t.revoked_at IS NULL AND t.used_at IS NULL AND t.expires_at > ?) AS activeScopes " +
           "FROM oauth_connections c JOIN oauth_clients o ON o.client_id = c.client_id " +
           "WHERE c.user_id = ? ORDER BY (c.status = 'active') DESC, c.created_at DESC LIMIT 100",
       )
-      .all(now, now, userId) as Array<{
+      .all(now, now, now, userId) as Array<{
       id: string;
       clientId: string;
       status: string;
@@ -296,6 +299,7 @@ export class RemoteOAuthStore extends OAuthCredentialStore {
       lastTokenAt: string | null;
       renewableGrants: number;
       pendingAuthorizations: number;
+      activeScopes: string | null;
     }>;
     return records.map((record) => ({
       id: record.id,
@@ -310,6 +314,11 @@ export class RemoteOAuthStore extends OAuthCredentialStore {
       lastTokenAt: record.lastTokenAt ?? undefined,
       renewableGrants: Number(record.renewableGrants),
       pendingAuthorizations: Number(record.pendingAuthorizations),
+      scopes: record.activeScopes
+        ? [...new Set(record.activeScopes.split(/\s+/u).filter(Boolean))].sort((a, b) =>
+            a.localeCompare(b),
+          )
+        : [],
       redirectHosts: [
         ...new Set(
           parseJson<string[]>(record.redirectUris).flatMap((uri) => {

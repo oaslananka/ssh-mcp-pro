@@ -35,6 +35,8 @@ describe("Cross-platform MCP app identity", () => {
     expect(plugin.name).toBe("ssh-mcp-pro");
     const interfaceMetadata = plugin.extensions["com.openai"].interface;
     expect(interfaceMetadata.displayName).toBe("SSH Device Inspector");
+    expect(interfaceMetadata.longDescription).toContain("SSH MCP Pro");
+    expect(interfaceMetadata.longDescription).toContain("browser extension");
     expect(interfaceMetadata.displayName).not.toMatch(/\bmcp\b/i);
     expect(interfaceMetadata.displayName.length).toBeLessThanOrEqual(30);
     expect(interfaceMetadata.shortDescription.length).toBeLessThanOrEqual(30);
@@ -128,5 +130,27 @@ describe("Cross-platform MCP app identity", () => {
     if (file.includes("/chatgpt/")) expect(manifest.app.icon).toBe("assets/brand/icon-512.png");
     expect(manifest.publishReady).toBe(false);
     expect(manifest.mcp.packageName).toBe("ssh-mcp-pro");
+  });
+
+  test("ships valid PNG brand icons across ChatGPT plugin, web brand assets, and browser extension", () => {
+    const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+    const iconPaths = [
+      "apps/chatgpt/plugin/assets/icon-512.png",
+      "assets/brand/icon-512.png",
+      "assets/ssh-mcp-pro-icon.png",
+      "apps/browser-extension/icons/icon-16.png",
+      "apps/browser-extension/icons/icon-32.png",
+      "apps/browser-extension/icons/icon-48.png",
+      "apps/browser-extension/icons/icon-96.png",
+      "apps/browser-extension/icons/icon-128.png",
+    ];
+    for (const rel of iconPaths) {
+      const data = readFileSync(rel);
+      expect(data.subarray(0, 4).equals(pngMagic), `${rel} should be a valid PNG`).toBe(true);
+    }
+    const claudePlugin = JSON.parse(
+      readFileSync("apps/claude/plugin/.claude-plugin/plugin.json", "utf8"),
+    );
+    expect(claudePlugin.displayName).toBe("SSH MCP Pro");
   });
 });

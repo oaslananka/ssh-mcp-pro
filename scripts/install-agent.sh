@@ -16,6 +16,7 @@
 #   --alias   <name>    Agent alias shown in the fleet (default: hostname)
 #   --version <semver>  Package version to install (default: latest)
 #   --auto-update      Install verified automatic stable updates (Linux user service; requires gh)
+#   --no-auto-update   Keep manual updates explicitly (default when --auto-update is omitted)
 #   --system            Install a system-wide service (needs root) instead of a user service
 #   -h, --help          Show this help and exit
 #
@@ -68,6 +69,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --auto-update)
       AUTO_UPDATE=true
+      shift
+      ;;
+    --no-auto-update)
+      AUTO_UPDATE=false
       shift
       ;;
     --system)
