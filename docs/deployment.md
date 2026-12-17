@@ -71,6 +71,48 @@ output containing environment values.
 
 The regular `docker-compose.yml` is only for the SSH test fixture.
 
+## Repeatable deploy and moving to another host
+
+The location of the hosted service is recorded in the Doppler `prd` config, not in
+anyone's memory. These non-secret values describe where it runs:
+
+| Doppler key | Meaning |
+|---|---|
+| `SSH_MCP_DEPLOY_HOST_ALIAS` | Device alias of the host (the Tailscale machine name). |
+| `SSH_MCP_DEPLOY_TAILSCALE_IP` | Tailscale address used for SSH. |
+| `SSH_MCP_DEPLOY_SSH_USER` | SSH user on the host. |
+| `SSH_MCP_DEPLOY_DIR` | Directory holding `compose.production.yml` and the deploy script. |
+| `SSH_MCP_DEPLOY_BACKUP_DIR` | Where data archives and the previous image reference are kept. |
+| `SSH_MCP_DEPLOY_IMAGE_REPO` | Image repository (the image itself is pinned by digest in `SSH_MCP_IMAGE`). |
+| `SSH_MCP_DEPLOY_PUBLIC_URL` | Public base URL used for the readiness check. |
+
+`scripts/deploy-hosted.sh` runs on that host and reads everything from Doppler:
+
+```text
+deploy-hosted.sh 1.31.1 --dry-run   resolve the release digest and validate its compose file
+deploy-hosted.sh 1.31.1             back up the data volume, switch images, verify, restore on failure
+deploy-hosted.sh --rollback         return to the image recorded before the last deploy
+```
+
+It pulls the released image, requires its version label to match, validates the
+compose file from the same release tag, proves the data volume can be archived
+before anything is stopped, stops the service for a consistent SQLite snapshot,
+starts the new digest, and confirms both the running container image and the public
+`/readyz` (control plane ready and most agents reconnected). If any step after the
+stop fails, the previous image is started again. The host's Doppler token can stay
+read-only: the script passes the image through the environment, and the new digest
+is recorded afterwards from a machine with write access:
+
+```text
+doppler secrets set --project ssh-mcp-pro --config prd SSH_MCP_IMAGE=<digest printed by the script>
+```
+
+To move the service to a new machine: install Docker, Tailscale and Doppler there,
+copy `compose.production.yml` and the script to `SSH_MCP_DEPLOY_DIR`, restore the
+latest data archive into the volume named by `SSH_MCP_DATA_VOLUME` while the old
+writer is stopped, update the `SSH_MCP_DEPLOY_*` values, and follow the host migration
+rules above. Never run two writers against the same data.
+
 ## Native Windows or Linux
 
 Install the repository's supported Node.js and pinned pnpm versions, and build
