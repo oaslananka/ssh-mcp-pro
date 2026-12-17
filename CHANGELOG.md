@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.31.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.30.1...ssh-mcp-pro-v1.31.0) (2026-12-17)
+
+
+### Features
+
+* **extension:** simplify install, dedupe AI connections and automate store release ([#553](https://github.com/oaslananka/ssh-mcp-pro/issues/553)) ([fd55352](https://github.com/oaslananka/ssh-mcp-pro/commit/fd55352d07cf98c9fc1579144a03e4586676f4d9))
+
 ## [1.30.1](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.30.0...ssh-mcp-pro-v1.30.1) (2026-12-17)
 
 
