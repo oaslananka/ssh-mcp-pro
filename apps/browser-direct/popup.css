@@ -339,3 +339,45 @@ footer {
 [hidden] {
   display: none !important;
 }
+
+.advanced {
+  margin-top: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-alt);
+}
+.advanced > summary {
+  cursor: pointer;
+  padding: 9px 12px;
+  font-weight: 600;
+  color: var(--secondary-text);
+  list-style: none;
+}
+.advanced > summary::-webkit-details-marker {
+  display: none;
+}
+.advanced > summary::before {
+  content: "\25B8";
+  display: inline-block;
+  margin-right: 6px;
+  transition: transform 0.15s ease;
+}
+.advanced[open] > summary::before {
+  transform: rotate(90deg);
+}
+.advanced > :not(summary) {
+  margin-left: 12px;
+  margin-right: 12px;
+}
+.advanced > :last-child {
+  margin-bottom: 12px;
+}
+.advanced-note {
+  margin-top: 0;
+  font-size: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .advanced > summary::before {
+    transition: none;
+  }
+}

@@ -97,22 +97,6 @@
           </div>
         </section>
 
-        <div class="field-group">
-          <label for="appSelect">AI app permissions</label>
-          <select id="appSelect" aria-label="AI app permissions"></select>
-        </div>
-
-        <div class="mode-group" role="radiogroup" aria-label="Site access mode">
-          <button id="modeSelectedBtn" type="button" class="mode-btn" aria-pressed="true">
-            My chosen sites
-            <small>Approve exact domains once; other sites ask first.</small>
-          </button>
-          <button id="modeAutoBtn" type="button" class="mode-btn" aria-pressed="false">
-            Automatically work on eligible sites
-            <small>Optional · only new tabs opened by this app on public HTTPS sites.</small>
-          </button>
-        </div>
-
         <div id="autoNotice" class="banner warn-banner" hidden>
           <strong>Signed-in accounts note</strong>
           <p>
@@ -137,17 +121,40 @@
 
         <div id="selectedSitesBox">
           <button id="allow" type="button">Allow this site</button>
-          <div class="field-row spaced">
-            <input
-              id="bulkSitesInput"
-              type="text"
-              placeholder="Add domains (e.g. example.com, docs.example.org)"
-              aria-label="Add domains"
-            />
-            <button id="bulkAddBtn" type="button" class="secondary compact-btn">Add</button>
-          </div>
           <ul id="sites" class="site-list"></ul>
         </div>
+
+        <details id="advancedAccess" class="advanced">
+          <summary>Advanced access settings</summary>
+          <p class="advanced-note">
+            Most people never need these. Sites are approved the first time your AI asks for them.
+          </p>
+          <div class="field-group">
+            <label for="appSelect">AI app permissions</label>
+            <select id="appSelect" aria-label="AI app permissions"></select>
+          </div>
+
+          <div class="mode-group" role="radiogroup" aria-label="Site access mode">
+            <button id="modeSelectedBtn" type="button" class="mode-btn" aria-pressed="true">
+              My chosen sites
+              <small>Approve exact domains once; other sites ask first.</small>
+            </button>
+            <button id="modeAutoBtn" type="button" class="mode-btn" aria-pressed="false">
+              Automatically work on eligible sites
+              <small>Optional · only new tabs opened by this app on public HTTPS sites.</small>
+            </button>
+          </div>
+
+            <div class="field-row spaced">
+              <input
+                id="bulkSitesInput"
+                type="text"
+                placeholder="Add domains (e.g. example.com, docs.example.org)"
+                aria-label="Add domains"
+              />
+              <button id="bulkAddBtn" type="button" class="secondary compact-btn">Add</button>
+            </div>
+        </details>
 
         <output id="feedback" aria-live="polite"></output>
 

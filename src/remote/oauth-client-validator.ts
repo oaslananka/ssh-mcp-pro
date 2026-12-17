@@ -78,7 +78,7 @@ export class OAuthClientValidator {
     const client: OAuthClient = {
       id: id("clirow"),
       clientId,
-      clientName: "Restored ChatGPT Connector",
+      clientName: "ChatGPT",
       redirectUris: [redirectUri],
       grantTypes: ["authorization_code", "refresh_token"],
       responseTypes: ["code"],

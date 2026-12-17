@@ -1,0 +1,8 @@
+---
+# Developer and release scripts build file paths from repository-relative
+# constants, so ESLint's security/detect-non-literal-fs-filename rule only
+# produces noise there. The repository's own ESLint run still covers them.
+engines:
+  eslint-8:
+    exclude_paths:
+      - "scripts/**"

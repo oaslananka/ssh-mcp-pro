@@ -34,7 +34,7 @@ function findShimInPath(command) {
   return null;
 }
 
-function invocation(command, args) {
+export function invocation(command, args) {
   if (!usesWindowsCommandShim(command)) {
     return { command: executable(command), args };
   }

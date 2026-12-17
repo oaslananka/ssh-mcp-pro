@@ -192,13 +192,28 @@ describe("AI connection device access", () => {
         tokenEndpointAuthMethod: "none",
         createdAt: now,
       });
+      for (const [clientId, clientName] of [
+        ["cli_current", "Claude Code"],
+        ["cli_explicit", "Gemini"],
+      ] as const) {
+        store.insertClient({
+          id: "row_" + clientId,
+          clientId,
+          clientName,
+          redirectUris: ["https://" + clientId + ".example.test/callback"],
+          grantTypes: ["authorization_code", "refresh_token"],
+          responseTypes: ["code"],
+          tokenEndpointAuthMethod: "none",
+          createdAt: now,
+        });
+      }
       store.insertAgent(agent("agt_first", "github:1"));
       store.insertAgent(agent("agt_foreign", "github:2"));
       const all = store.createOAuthConnection("github:1", "cli_all", now, true);
       expect(store.listGrantedDevices("github:1", all)).toEqual(["agt_first"]);
       expect(store.getDeviceGrantRevision("github:1", all, "agt_first")).toBe(0);
       // A current-only connection receives the account-owned snapshot, not future devices.
-      const current = store.createOAuthConnection("github:1", "cli_all", now, "current");
+      const current = store.createOAuthConnection("github:1", "cli_current", now, "current");
       expect(store.listGrantedDevices("github:1", current)).toEqual(["agt_first"]);
       expect(store.getDeviceGrantRevision("github:1", current, "agt_first")).toBe(0);
       expect(store.isDeviceGranted("github:1", current, "agt_foreign")).toBe(false);
@@ -227,7 +242,7 @@ describe("AI connection device access", () => {
       expect(store.isDeviceGranted("github:1", all, "agt_newest")).toBe(false);
 
       // Switching back covers every device again, with a new revision.
-      const explicit = store.createOAuthConnection("github:1", "cli_all", now);
+      const explicit = store.createOAuthConnection("github:1", "cli_explicit", now);
       expect(store.listGrantedDevices("github:1", explicit)).toEqual([]);
       store.setOAuthConnectionDevices("github:1", explicit, "all", now);
       expect(store.listGrantedDevices("github:1", explicit)).toEqual(["agt_first", "agt_newest"]);
@@ -262,6 +277,16 @@ describe("AI connection device access", () => {
         tokenEndpointAuthMethod: "none",
         createdAt: now,
       });
+      store.insertClient({
+        id: "client_row_2",
+        clientId: "cli_test_2",
+        clientName: "Another Example",
+        redirectUris: ["https://another.example.test/callback"],
+        grantTypes: ["authorization_code", "refresh_token"],
+        responseTypes: ["code"],
+        tokenEndpointAuthMethod: "none",
+        createdAt: now,
+      });
       for (const [userId, id, alias] of [
         ["github:1", "agt_one", "one"],
         ["github:2", "agt_other", "other"],
@@ -279,8 +304,8 @@ describe("AI connection device access", () => {
         });
       }
       const one = store.createOAuthConnection("github:1", "cli_test", now);
-      // A single registered OAuth client may have multiple independently scoped connections.
-      const sameApp = store.createOAuthConnection("github:1", "cli_test", now);
+      // Different AI clients keep independently scoped connections.
+      const sameApp = store.createOAuthConnection("github:1", "cli_test_2", now);
       const other = store.createOAuthConnection("github:2", "cli_test", now);
       expect(sameApp).not.toBe(one);
       expect(store.listGrantedDevices("github:1", one)).toEqual([]);

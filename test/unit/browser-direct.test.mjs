@@ -344,6 +344,16 @@ test("dashboard pairing to signed WebSocket and grant-bound server dispatch", as
       tokenEndpointAuthMethod: "none",
       createdAt: now,
     });
+    cp.store.insertClient({
+      id: "row_browser_2",
+      clientId: "cli_browser_2",
+      clientName: "Second Test AI",
+      redirectUris: ["https://second.example.test/cb"],
+      grantTypes: ["authorization_code"],
+      responseTypes: ["code"],
+      tokenEndpointAuthMethod: "none",
+      createdAt: now,
+    });
     const connectionId = cp.store.createOAuthConnection(owner, clientId, now);
     const scopes = ["browser:read", "browser:control", "agents:admin", "status:read"];
     const principal = {
@@ -372,13 +382,17 @@ test("dashboard pairing to signed WebSocket and grant-bound server dispatch", as
     expect(cp.store.listGrantedDevices(owner, connectionId)).toEqual(
       expect.arrayContaining([computer.id, personal.agentId, agent.id]),
     );
-    const other = cp.store.createOAuthConnection(owner, clientId, now, true);
+    const other = cp.store.createOAuthConnection(owner, "cli_browser_2", now, true);
     await expect(
-      cp.callRemoteTool({ ...principal, connectionId: other }, "browser_navigate", {
-        ...args,
-        agent_id_or_alias: computer.id,
-        browser: "paired:Chrome",
-      }),
+      cp.callRemoteTool(
+        { ...principal, clientId: "cli_browser_2", connectionId: other },
+        "browser_navigate",
+        {
+          ...args,
+          agent_id_or_alias: computer.id,
+          browser: "paired:Chrome",
+        },
+      ),
     ).rejects.toMatchObject({ status: 409 });
     await update({ ...placement, computerId: null });
     await expect(byComputer()).rejects.toThrow();

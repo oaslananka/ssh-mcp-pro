@@ -64,6 +64,7 @@ export function validateAppReadiness({ file, displayName, profile, kind }) {
             "domainVerificationConfigured",
             "componentCspConfigured",
             "screenshotsPrepared",
+            "demoRecordingPrepared",
           ]
         : ["allowedOriginsConfigured", "supportContactConfigured"];
     for (const field of [...shared, ...specific]) {

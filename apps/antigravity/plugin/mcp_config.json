@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "ssh-mcp-pro": {
+      "url": "https://ssh-mcp-pro.oaslananka.dev/mcp"
+    }
+  }
+}

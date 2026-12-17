@@ -278,7 +278,8 @@ describe("release-coupled store workflow", () => {
   test("guards check and submit behind protected main/release and browser-stores environment", () => {
     const workflow = readFileSync(".github/workflows/browser-extension-publish.yml", "utf8");
     expect(workflow).toContain("workflow_dispatch:\n");
-    expect(workflow).not.toContain("inputs:");
+    expect(workflow).toContain("vars.BROWSER_STORE_FORCE");
+    expect(workflow).not.toContain("inputs.");
     expect(workflow).toContain("github.ref_type == 'tag'");
     expect(workflow).not.toContain("release:\n    types: [published]");
     expect(workflow).toContain("environment: browser-stores");
@@ -286,8 +287,14 @@ describe("release-coupled store workflow", () => {
     expect(workflow).toContain("needs.package.outputs.is_release == 'true'");
     expect(workflow).toContain("store: [chrome, firefox]");
     expect(workflow.match(/pnpm run build:browser-extension --with-direct/gu)).toHaveLength(2);
-    expect(workflow).toContain("vars.BROWSER_DIRECT_CHROME_SUBMIT");
-    expect(workflow).toContain("vars.BROWSER_DIRECT_FIREFOX_SUBMIT");
+    // One kill switch replaces the former per-store gates: auto (default), check or off.
+    expect(workflow).toContain("vars.BROWSER_STORE_PUBLISH != 'off'");
+    expect(workflow).toContain('if [[ "${PUBLISH_MODE}" == "check" ]]');
+    expect(workflow).not.toContain("BROWSER_DIRECT_CHROME_SUBMIT");
+    expect(workflow).not.toContain("BROWSER_STORE_AUTO_SUBMIT");
+    // Unchanged extensions are not resubmitted for review on every release.
+    expect(workflow).toContain("needs.package.outputs.extension_changed == 'true'");
+    expect(workflow).toContain("DEFAULT_PUBLISH");
     expect(workflow).toContain("EXPECTED_EXTENSION_VERSION:");
     expect(workflow).toContain('SUBMIT_FLAG="disabled"');
     expect(workflow).toContain("dopplerhq/cli-action@014df23b1329b615816a38eb5f473bb9000700b1");
