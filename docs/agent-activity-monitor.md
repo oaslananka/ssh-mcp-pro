@@ -17,7 +17,9 @@ ssh-mcp-pro-agent logs --tail 80
 ssh-mcp-pro-agent status
 ```
 
-During `ssh-mcp-pro-agent run`, the console also displays a compact connection panel and continuously appends activity. Each operation has a matching short request ID, operation name, safe command or file summary, duration, result, exit code (when applicable), and stdout/stderr line counts. The console highlights INFO, OK, WARN and ERROR with color when supported by the terminal; plain-text environments remain readable.
+During `ssh-mcp-pro-agent run` in an interactive foreground terminal (TTY), SSH MCP Pro renders a single slim top status bar (updated in place without repeating boxes or clearing scrollback on reconnects) and streams permitted command invocations plus live `stdout`/`stderr` chunks as they arrive. Secrets (tokens, passwords, cookies, authorization headers, URL credentials, and PEM private keys — including values split across chunk boundaries) are selectively masked and untrusted terminal escape sequences are stripped. Browser page content, desktop screenshots/input, and file read bodies are never streamed to the terminal, and raw commands or outputs are never written to `agent-activity.jsonl`.
+
+Use `--compact` or `--hide-commands` (or `SSHAUTOMATOR_AGENT_HIDE_COMMANDS=1`) to hide command details in shared terminals. Non-interactive background services (Windows Scheduled Task / systemd) never open extra windows and continue writing compact, privacy-preserving summaries compatible with `ssh-mcp-pro-agent logs --follow`.
 
 For richer diagnostics in a trusted **local console**, use:
 
