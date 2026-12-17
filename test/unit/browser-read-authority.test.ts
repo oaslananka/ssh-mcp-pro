@@ -32,6 +32,16 @@ describe("server-owned browser read authority", () => {
       tokenEndpointAuthMethod: "none",
       createdAt: now,
     });
+    store.insertClient({
+      id: "client_row_other_app",
+      clientId: "cli_other_app",
+      clientName: "Other AI app",
+      redirectUris: ["https://other.example.test/callback"],
+      grantTypes: ["authorization_code", "refresh_token"],
+      responseTypes: ["code"],
+      tokenEndpointAuthMethod: "none",
+      createdAt: now,
+    });
     const policy = mergeCustomPolicy({
       capabilities: { "browser.read": true },
       allowBrowserOrigins: ["https://example.test"],
@@ -102,8 +112,8 @@ describe("server-owned browser read authority", () => {
     expect(resolve(principal, "agt_missing")).toBeUndefined();
   });
 
-  test("same OAuth application does not imply the same device grant", () => {
-    const other = store.createOAuthConnection(user, client, now);
+  test("another connection does not imply the same device grant", () => {
+    const other = store.createOAuthConnection(user, "cli_other_app", now);
     expect(resolve({ ...principal, connectionId: other })).toBeUndefined();
     const authority = resolve()!;
     expect(
@@ -158,7 +168,7 @@ describe("server-owned browser read authority", () => {
 
   test("reselecting another connection cannot invalidate this connection", () => {
     const original = resolve()!;
-    const other = store.createOAuthConnection(user, client, now);
+    const other = store.createOAuthConnection(user, "cli_other_app", now);
     store.setOAuthConnectionDevices(user, other, [agentId], now);
     expect(browserReadAuthorityCurrent(store, principal, original, "browser_read_page")).toBe(true);
     store.setOAuthConnectionDevices(user, other, [], now);

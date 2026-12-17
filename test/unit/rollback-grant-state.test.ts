@@ -13,16 +13,19 @@ function withFixture(run: (store: RemoteStore, dbPath: string, now: string) => v
   const store = new RemoteStore(dbPath);
   try {
     store.upsertUser({ internalId: "github:1", id: "1", login: "fixture", now });
-    store.insertClient({
-      id: "fixture_row",
-      clientId: "cli_fixture",
-      clientName: "Fixture",
-      redirectUris: ["https://example.test/callback"],
-      grantTypes: ["authorization_code", "refresh_token"],
-      responseTypes: ["code"],
-      tokenEndpointAuthMethod: "none",
-      createdAt: now,
-    });
+    // Connections of the same client supersede each other, so each connection gets its own client.
+    for (const clientId of ["cli_fixture", "cli_fixture_b", "cli_fixture_c"]) {
+      store.insertClient({
+        id: `${clientId}_row`,
+        clientId,
+        clientName: `Fixture ${clientId}`,
+        redirectUris: [`https://${clientId}.example.test/callback`],
+        grantTypes: ["authorization_code", "refresh_token"],
+        responseTypes: ["code"],
+        tokenEndpointAuthMethod: "none",
+        createdAt: now,
+      });
+    }
     const policy = createAgentPolicy("read-only");
     for (const id of ["agt_previous", "agt_current"]) {
       store.insertAgent({
@@ -81,8 +84,8 @@ describe("rollback-safe grant state", () => {
       const independent = store.createOAuthConnection("github:1", "cli_fixture", now, {
         deviceIds: ["agt_previous"],
       });
-      const id = store.createOAuthConnection("github:1", "cli_fixture", now);
-      const all = store.createOAuthConnection("github:1", "cli_fixture", now, true);
+      const id = store.createOAuthConnection("github:1", "cli_fixture_b", now);
+      const all = store.createOAuthConnection("github:1", "cli_fixture_c", now, true);
       const profile = store.oauthProfiles.createProfile(
         "github:1",
         "Fixture",

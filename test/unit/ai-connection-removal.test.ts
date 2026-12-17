@@ -37,6 +37,16 @@ describe("removing disconnected AI connections", () => {
         tokenEndpointAuthMethod: "none",
         createdAt: now,
       });
+      cp.store.insertClient({
+        id: "row_kept",
+        clientId: "cli_kept",
+        clientName: "Second AI",
+        redirectUris: ["https://second.example.test/cb"],
+        grantTypes: ["authorization_code", "refresh_token"],
+        responseTypes: ["code"],
+        tokenEndpointAuthMethod: "none",
+        createdAt: now,
+      });
       const policy = createAgentPolicy("read-only");
       cp.store.insertAgent({
         id: "agt_keep",
@@ -50,12 +60,13 @@ describe("removing disconnected AI connections", () => {
         updatedAt: now,
       });
       const removedId = cp.store.createOAuthConnection(owner, clientId, now);
-      const keptId = cp.store.createOAuthConnection(owner, clientId, now);
+      const keptId = cp.store.createOAuthConnection(owner, "cli_kept", now);
       const foreignId = cp.store.createOAuthConnection(other, clientId, now);
       cp.store.setOAuthConnectionDevices(owner, removedId, ["agt_keep"], now);
       cp.store.setOAuthConnectionDevices(owner, keptId, ["agt_keep"], now);
       const credentials = [removedId, keptId, foreignId].map((connectionId, i) => {
         const userId = i === 2 ? other : owner;
+        const clientId = i === 1 ? "cli_kept" : "cli_shared";
         const tokenHash = hashSecret(randomToken(32)),
           codeHash = hashSecret(randomToken(32));
         cp.store.createRefreshToken({

@@ -141,6 +141,99 @@ export function completeOAuthDeviceGrantChange(
   enableStrictVisibilityAndRevokeLegacy(db, userId, now);
 }
 
+/** Legacy auto-restored registrations were labelled "Restored ChatGPT Connector". */
+export function displayOAuthClientName(name: string | null | undefined, fallback: string): string {
+  const trimmed = name?.trim() ?? "";
+  if (!trimmed) return fallback;
+  return /^restored chatgpt connector$/iu.test(trimmed) ? "ChatGPT" : trimmed;
+}
+
+function redirectHostSignature(redirectUris: string): string {
+  try {
+    const parsed: unknown = JSON.parse(redirectUris);
+    if (!Array.isArray(parsed)) return "";
+    const hosts = new Set<string>();
+    for (const uri of parsed) {
+      try {
+        hosts.add(new URL(String(uri)).hostname.toLowerCase());
+      } catch {
+        // Ignore malformed historical redirect URIs.
+      }
+    }
+    return [...hosts].sort().join(",");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * A fresh login replaces earlier active connections of the same AI client for
+ * the same account, instead of stacking a duplicate entry per login. Two
+ * registrations are the same client when they share a client id, or share a
+ * display name and redirect hosts (AI clients re-register dynamically).
+ * Superseded credentials are revoked and their connection rows removed;
+ * shared client registrations and audit records are untouched.
+ */
+function supersedeEquivalentConnections(
+  db: DatabaseSync,
+  userId: string,
+  clientId: string,
+  now: string,
+): void {
+  const current = db
+    .prepare(
+      "SELECT client_name AS name, redirect_uris AS uris FROM oauth_clients WHERE client_id = ?",
+    )
+    .get(clientId) as { name: string | null; uris: string } | undefined;
+  if (!current) return;
+  const currentName = displayOAuthClientName(current.name, "").toLowerCase();
+  const currentHosts = redirectHostSignature(current.uris);
+  const rows = db
+    .prepare(
+      "SELECT c.id AS id, c.client_id AS clientId, o.client_name AS name, o.redirect_uris AS uris " +
+        "FROM oauth_connections c JOIN oauth_clients o ON o.client_id = c.client_id " +
+        "WHERE c.user_id = ? AND c.status = 'active'",
+    )
+    .all(userId) as Array<{ id: string; clientId: string; name: string | null; uris: string }>;
+  const superseded = rows.filter(
+    (row) =>
+      row.clientId === clientId ||
+      (currentName !== "" &&
+        currentHosts !== "" &&
+        displayOAuthClientName(row.name, "").toLowerCase() === currentName &&
+        redirectHostSignature(row.uris) === currentHosts),
+  );
+  for (const row of superseded) {
+    db.prepare(
+      "UPDATE oauth_refresh_tokens SET revoked_at = ? WHERE user_id = ? AND connection_id = ? AND revoked_at IS NULL",
+    ).run(now, userId, row.id);
+    db.prepare(
+      "UPDATE oauth_authorization_codes SET used_at = ? WHERE user_id = ? AND connection_id = ? AND used_at IS NULL",
+    ).run(now, userId, row.id);
+    db.prepare("DELETE FROM oauth_connections WHERE id = ? AND user_id = ?").run(row.id, userId);
+  }
+  // Re-registrations under a different client id leave only revoked history behind.
+  for (const staleClientId of new Set(superseded.map((row) => row.clientId))) {
+    if (staleClientId === clientId) continue;
+    const live = db
+      .prepare(
+        "SELECT 1 FROM oauth_connections WHERE user_id = ? AND client_id = ? AND status = 'active' " +
+          "UNION ALL SELECT 1 FROM oauth_refresh_tokens WHERE user_id = ? AND client_id = ? " +
+          "AND revoked_at IS NULL AND used_at IS NULL LIMIT 1",
+      )
+      .get(userId, staleClientId, userId, staleClientId);
+    if (live) continue;
+    db.prepare("DELETE FROM oauth_refresh_tokens WHERE user_id = ? AND client_id = ?").run(
+      userId,
+      staleClientId,
+    );
+    db.prepare("DELETE FROM oauth_authorization_codes WHERE user_id = ? AND client_id = ?").run(
+      userId,
+      staleClientId,
+    );
+  }
+}
+
 /** Create a connection and its initial device or profile grant in one transaction. */
 export function createOAuthDeviceConnection(
   db: DatabaseSync,
@@ -186,6 +279,7 @@ export function insertOAuthDeviceConnection(
     }
     profileId = selection.profileId;
   }
+  supersedeEquivalentConnections(db, userId, clientId, now);
   db.prepare(
     "INSERT INTO oauth_connections (id, user_id, client_id, status, created_at, all_devices, profile_id) " +
       "VALUES (?, ?, ?, 'active', ?, ?, ?)",

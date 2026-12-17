@@ -7,6 +7,7 @@ import {
   assertOwnedActiveDevices,
   completeOAuthDeviceGrantChange,
   createOAuthDeviceConnection,
+  displayOAuthClientName,
   insertOAuthDeviceConnection,
   isOAuthConnectionAllDevices,
   isOAuthDeviceGranted,
@@ -304,7 +305,7 @@ export class RemoteOAuthStore extends OAuthCredentialStore {
     return records.map((record) => ({
       id: record.id,
       clientId: record.clientId,
-      clientName: record.clientName?.trim() ?? "AI connection",
+      clientName: displayOAuthClientName(record.clientName, "AI connection"),
       status: record.status,
       createdAt: record.createdAt,
       deviceIds: this.listGrantedDevices(userId, record.id),
@@ -424,7 +425,13 @@ export class RemoteOAuthStore extends OAuthCredentialStore {
         now,
         selection,
       );
-      if (replaced && !this.revokeOAuthConnection(code.userId, replaced, now)) {
+      // Inserting the new connection already retires equivalent ones; only a
+      // still-active predecessor needs explicit revocation.
+      if (
+        replaced &&
+        this.getOAuthConnection(code.userId, replaced)?.status === "active" &&
+        !this.revokeOAuthConnection(code.userId, replaced, now)
+      ) {
         throw new Error("Selected connection was already replaced");
       }
     } else if (code.connectionId) {
@@ -522,7 +529,7 @@ export class RemoteOAuthStore extends OAuthCredentialStore {
     }>;
     return rows.map((row) => ({
       clientId: row.clientId,
-      clientName: row.clientName?.trim() ? row.clientName : "Unnamed AI client",
+      clientName: displayOAuthClientName(row.clientName, "Unnamed AI client"),
       redirectHosts: [
         ...new Set(
           parseJson<string[]>(row.redirectUris).flatMap((uri) => {
