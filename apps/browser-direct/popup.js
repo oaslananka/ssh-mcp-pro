@@ -82,8 +82,9 @@ async function refreshStatus() {
     const data = await api.storage.session.get("status");
     const fallback = alias ? "Offline" : "Not paired";
     setStatusBadge(paused ? "Paused" : (data.status ?? fallback));
-  } catch {
+  } catch (error) {
     setStatusBadge("Unavailable");
+    if (error instanceof Error && error.message) setFeedback(error.message);
   }
   return null;
 }
@@ -122,8 +123,9 @@ async function handleRemoveSite(origin, clientName) {
     if (!stillUsedByOtherApps) await api.permissions.remove(perm(origin)).catch(() => {});
     setFeedback(`Removed ${new URL(origin).host} for ${clientName}.`);
     await renderControls();
-  } catch {
-    setFeedback("Could not update site access.");
+  } catch (error) {
+    const detail = error instanceof Error && error.message ? ` (${error.message})` : "";
+    setFeedback(`Could not update site access.${detail}`);
   }
 }
 
@@ -131,8 +133,9 @@ async function handleRestoreExcluded(origin) {
   try {
     await savePermState(toggleExcludedSite(permState, selectedScopeKey, origin, false));
     await renderControls();
-  } catch {
-    setFeedback("Could not update excluded sites.");
+  } catch (error) {
+    const detail = error instanceof Error && error.message ? ` (${error.message})` : "";
+    setFeedback(`Could not update excluded sites.${detail}`);
   }
 }
 
@@ -194,8 +197,9 @@ async function allowOriginForScope(origin, scope, prompt = null) {
     if (prompt) await send("siteResponse", { id: prompt.id, granted: true });
     setFeedback(`Permission saved for ${scope.clientName} on ${new URL(origin).host}.`);
     await renderControls();
-  } catch {
-    setFeedback("Could not grant browser access. Review extension site permissions.");
+  } catch (error) {
+    const detail = error instanceof Error && error.message ? ` (${error.message})` : "";
+    setFeedback(`Could not grant browser access. Review extension site permissions.${detail}`);
   }
 }
 
@@ -259,8 +263,9 @@ async function runConnectionDiagnostics() {
       "Checking extension pairing, account session, server compatibility, and AI app permissions.";
     el("diagChecks").innerHTML = "";
     renderDiagnosticsView(el, await collectConnectionDiagnostics(send));
-  } catch {
-    setFeedback("Could not run connection diagnostics.");
+  } catch (error) {
+    const detail = error instanceof Error && error.message ? ` (${error.message})` : "";
+    setFeedback(`Could not run connection diagnostics.${detail}`);
   }
 }
 
@@ -274,8 +279,9 @@ async function renderControls() {
     });
     const pendingOrigin = await renderPendingSiteRequest();
     await renderActiveTabButton(pendingOrigin);
-  } catch {
-    setFeedback("Could not refresh extension controls.");
+  } catch (error) {
+    const detail = error instanceof Error && error.message ? ` (${error.message})` : "";
+    setFeedback(`Could not refresh extension controls.${detail}`);
   }
 }
 
@@ -305,8 +311,9 @@ async function loadInitial() {
     await refreshStatus();
     await refreshLocalBanner();
     if (alias) await renderControls();
-  } catch {
+  } catch (error) {
     setStatusBadge("Unavailable");
+    if (error instanceof Error && error.message) setFeedback(error.message);
   }
 }
 

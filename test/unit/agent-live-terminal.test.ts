@@ -11,6 +11,7 @@ import { runCommand } from "../../src/remote/agent-command-runner.js";
 import { LiveTerminalRenderer } from "../../src/remote/agent-live-terminal.js";
 import {
   StreamingSecretRedactor,
+  maskTerminalSecrets,
   stripUntrustedTerminalSequences,
 } from "../../src/remote/agent-terminal-sanitize.js";
 import { BROWSER_TOOLS } from "../../src/remote/types.js";
@@ -201,12 +202,22 @@ describe("live terminal streaming, sanitization, layout and privacy", () => {
     lines.push(...redactor.write(Buffer.from(`${pemStart}\n`)));
     lines.push(...redactor.write(Buffer.from("synthetic-body-line-not-a-real-key\n")));
     lines.push(...redactor.write(Buffer.from(`${pemEnd}\n`)));
-    lines.push(...redactor.write(Buffer.from("normal result line stays visible\n")));
+    lines.push(
+      ...redactor.write(
+        Buffer.from("curl --token \"quoted secret value\" --api-key='single_key' ok\n"),
+      ),
+    );
+    lines.push(...redactor.write(Buffer.from('password="unclosed quote\n')));
+    lines.push(...redactor.write(Buffer.from("token=\n")));
+    lines.push(...redactor.write(Buffer.from('secret="unterminated_eof')));
+    lines.push(...redactor.write(Buffer.from("\nnormal result line stays visible\n")));
     lines.push(...redactor.flush());
 
     const joined = lines.join("\n");
     expect(joined).toContain("server=demo.example.org");
     expect(joined).toContain("token=[REDACTED]");
+    expect(joined).toContain("--token [REDACTED]");
+    expect(joined).toContain("--api-key=[REDACTED]");
     expect(joined).toContain("ok=true");
     expect(joined).toContain("normal result line stays visible");
     expect(joined).toContain("[REDACTED PRIVATE KEY]");
@@ -215,6 +226,8 @@ describe("live terminal streaming, sanitization, layout and privacy", () => {
       "sig1234567890",
       "abc123def456",
       "hunter2",
+      "quoted secret value",
+      "single_key",
       "key987654",
       "synthetic-body-line-not-a-real-key",
       "pwned-title",
@@ -224,11 +237,16 @@ describe("live terminal streaming, sanitization, layout and privacy", () => {
     }
     expect(stripUntrustedTerminalSequences("\u001b[31mred\u001b[0m")).toBe("red");
     expect(
-      stripUntrustedTerminalSequences("\u001bPignored\u001b\\\u001b7ok\u0000\u007f\u0085"),
+      stripUntrustedTerminalSequences("\u001bPignored\u001b\\\u001b7ok\u0000\u007f\u0085\u001b"),
     ).toBe("ok");
+    expect(maskTerminalSecrets('password="unclosed\nnext')).toContain('password="unclosed');
+    expect(maskTerminalSecrets('password="unclosed\rnext')).toContain('password="unclosed');
+    expect(maskTerminalSecrets("token=")).toBe("token=");
     // Single-line PEM block + ultra-long newline-less stream flush
     const singlePem = `${pemStart} inline-body ${pemEnd}`;
     const longRedactor = new StreamingSecretRedactor();
+    expect(longRedactor.write("")).toEqual([]);
+    expect(longRedactor.write("step1\rstep2\r\r\n")).toEqual(["step2"]);
     expect(longRedactor.write(`${singlePem}\n`)).toEqual(["[REDACTED PRIVATE KEY]"]);
     const huge = longRedactor.write("a".repeat(4200));
     expect(huge.length).toBeGreaterThan(0);

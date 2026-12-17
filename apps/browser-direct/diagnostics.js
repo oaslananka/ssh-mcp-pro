@@ -60,8 +60,9 @@ async function probeDashboardSession(techLines) {
       me: null,
       check: ["Action needed", "Sign in to SSH MCP Pro to link an AI app"],
     };
-  } catch {
-    techLines.push("GET /api/dashboard/me -> network error");
+  } catch (error) {
+    const detail = error instanceof Error && error.message ? error.message : "network error";
+    techLines.push(`GET /api/dashboard/me -> ${detail}`);
     return {
       diagnosis: "network",
       me: null,
@@ -98,8 +99,9 @@ async function probeAiBrowserScopes(techLines) {
         ? `${readOnlyApps} AI connection(s) only have device read access (missing browser permission)`
         : "No active AI connection found yet";
     return { browserReadyApps: 0, check: ["Action needed", missingMsg] };
-  } catch {
-    techLines.push("GET /api/dashboard/ai-clients -> error");
+  } catch (error) {
+    const detail = error instanceof Error && error.message ? error.message : "error";
+    techLines.push(`GET /api/dashboard/ai-clients -> ${detail}`);
     return { browserReadyApps: 0, check: null };
   }
 }
@@ -163,12 +165,13 @@ export async function collectConnectionDiagnostics(send) {
 
     const [headline, nextStep] = summarizeNextStep(diag, session.diagnosis, browserReadyApps);
     return { headline, nextStep, checks, tech: techLines.join("\n") };
-  } catch {
+  } catch (error) {
+    const detail = error instanceof Error && error.message ? error.message : "diagnostics_error";
     return {
       headline: "Diagnostics unavailable",
       nextStep: "Reopen the extension and try Check my connection again.",
       checks: [["Error", "Could not run connection diagnostics"]],
-      tech: "diagnostics_error",
+      tech: detail,
     };
   }
 }

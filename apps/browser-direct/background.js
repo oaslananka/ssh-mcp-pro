@@ -239,29 +239,25 @@ async function disconnectProfile() {
   return show("Not paired");
 }
 
-async function handlePopupMessage(message) {
-  try {
-    switch (message.type) {
-      case "siteRequest":
-        return active?.review.current();
-      case "siteRequestDetail":
-        return active?.review.detail();
-      case "diagnostics":
-        return await buildDiagnostics();
-      case "siteResponse":
-        return active?.review.respond(message.id, message.granted === true);
-      case "pair":
-        return await startPairing();
-      case "disconnect":
-        return await disconnectProfile();
-      case "refresh":
-        stop();
-        return await connect();
-      default:
-        return undefined;
-    }
-  } catch {
-    return null;
+function handlePopupMessage(message) {
+  switch (message.type) {
+    case "siteRequest":
+      return active?.review.current();
+    case "siteRequestDetail":
+      return active?.review.detail();
+    case "diagnostics":
+      return buildDiagnostics();
+    case "siteResponse":
+      return active?.review.respond(message.id, message.granted === true);
+    case "pair":
+      return startPairing();
+    case "disconnect":
+      return disconnectProfile();
+    case "refresh":
+      stop();
+      return connect();
+    default:
+      return undefined;
   }
 }
 
