@@ -73,18 +73,18 @@ export class RemoteAccountStore {
   } {
     const now = new Date();
     const monthNames = [
-      "Oca",
-      "Şub",
+      "Jan",
+      "Feb",
       "Mar",
-      "Nis",
+      "Apr",
       "May",
-      "Haz",
-      "Tem",
-      "Ağu",
-      "Eyl",
-      "Eki",
-      "Kas",
-      "Ara",
+      "Jun",
+      "Jul",
+      "Aug",
+      "Sep",
+      "Oct",
+      "Nov",
+      "Dec",
     ];
     const startOfMonth = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1),
@@ -103,7 +103,7 @@ export class RemoteAccountStore {
     const limit = 10_000;
     const dailyAverage = Math.round(callsThisMonth / daysElapsed);
     const percentUsed = Math.min(100, Math.round((callsThisMonth / limit) * 100));
-    const resetDate = `1 ${monthNames[nextMonth.getUTCMonth()] ?? "Gelecek Ay"}`;
+    const resetDate = `${monthNames[nextMonth.getUTCMonth()] ?? "next month"} 1`;
 
     const callsOverTime: Array<{ month: string; count: number }> = [];
     for (let i = 5; i >= 0; i--) {

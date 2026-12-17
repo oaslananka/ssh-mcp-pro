@@ -106,7 +106,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                     \${!isPairedBrowser(dev) && dev.runtime_health?.repairRequired ? '<span class="device-chip chip-warn">Startup repair needed</span>' : ''}
                     \${dev.policy_application_state === 'pending' ? '<span class="device-chip chip-warn">Policy not yet applied</span>' : ''}
                   </span>
-                  <span class="device-meta">\${escapeHtml(dev.host_metadata?.hostname || 'Device')} · AI access: \${Array.isArray(dev.aiConnections) && dev.aiConnections.length ? escapeHtml(dev.aiConnections.map(c => c.name).join(', ')) : 'No explicitly shared AI connections'}\${strictVisibilityEnabled ? '' : ' · Legacy connections may still have access'}</span></span>
+                  <span class="device-meta">\${escapeHtml(dev.host_metadata?.hostname || 'Device')} · AI access: \${Array.isArray(dev.aiConnections) && dev.aiConnections.length ? escapeHtml(Array.from(new Set(dev.aiConnections.map(c => c.name))).join(', ')) : 'No explicitly shared AI connections'}\${strictVisibilityEnabled ? '' : ' · Legacy connections may still have access'}</span></span>
                 </span>
                 <span class="device-row-status"><span class="status-pill \${dev.isLiveConnected ? 'online' : dev.status === 'revoked' ? 'revoked' : dev.status === 'pending' ? 'pending' : 'offline'}"><span aria-hidden="true"></span>\${dev.isLiveConnected ? 'Online' : dev.status === 'revoked' ? 'Access revoked' : dev.status === 'pending' ? 'Awaiting setup' : 'Offline'}</span>
                   <span class="device-manage-label">Manage device <span aria-hidden="true">⌄</span></span>
@@ -202,6 +202,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
     }
     function renderTabContent() {
       if (activeTab === 'usage') return renderUsagePanel();
+      if (activeTab === 'admin') return renderAdminPanel();
 
       if (activeTab === 'devices') {
         if (!devicesLoaded) {
@@ -540,7 +541,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                   <tr style="border-bottom:1px solid #1a202c; transition:background .15s ease;">
                     <td style="padding:14px 18px; font-family:var(--font-mono); color:var(--text-muted); font-size:12px;">\${new Date(e.createdAt).toLocaleTimeString()}</td>
                     <td style="padding:14px 18px; font-weight:600; color:#ffffff;">\${escapeHtml(e.eventType)}</td>
-                    <td style="padding:14px 18px;"><span class="badge \${e.severity === 'info' ? 'badge-blue' : (e.severity === 'warn' ? 'badge-green' : 'badge-gray')}">\${e.severity}</span></td>
+                    <td style="padding:14px 18px;"><span class="badge \${e.severity === 'info' ? 'badge-blue' : (e.severity === 'warn' ? 'badge-warn' : (e.severity === 'error' || e.severity === 'critical' ? 'badge-danger' : 'badge-gray'))}">\${e.severity}</span></td>
                     <td style="padding:14px 18px; font-family:var(--font-mono); color:var(--text-muted); font-size:12px;">\${escapeHtml(e.agentAlias || e.agentId || e.actionId || '-')}</td>
                   </tr>
                 \`).join('')}

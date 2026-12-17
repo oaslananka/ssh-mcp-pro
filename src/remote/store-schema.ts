@@ -246,6 +246,18 @@ export function migrateRemoteStoreSchema(db: DatabaseSync): void {
       "ALTER TABLE oauth_connections ADD COLUMN profile_id TEXT REFERENCES oauth_client_profiles(id) ON DELETE SET NULL",
     );
   }
+  // Reversible account block set by a service owner; NULL means active.
+  const accountColumns = new Set(
+    (db.prepare("PRAGMA table_info(users)").all() as Array<{ name: string }>).map(
+      (column) => column.name,
+    ),
+  );
+  if (!accountColumns.has("suspended_at")) {
+    db.exec("ALTER TABLE users ADD COLUMN suspended_at TEXT");
+  }
+  if (!accountColumns.has("suspended_reason")) {
+    db.exec("ALTER TABLE users ADD COLUMN suspended_reason TEXT");
+  }
   migrateShellToolSetting(db);
   removeShadowedStandaloneGrants(db);
 }

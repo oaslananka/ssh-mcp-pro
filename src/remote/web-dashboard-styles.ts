@@ -49,6 +49,11 @@ export const DASHBOARD_STYLES = `
     .badge-green { background: #238636; color: #fff; }
     .badge-gray { background: #30363d; color: #c9d1d9; }
     .badge-blue { background: var(--blue-bg); color: var(--blue); border: 1px solid rgba(56,139,253,0.3); }
+    .badge-warn { background: #2a2213; color: #f3d48b; border: 1px solid #6b5320; }
+    .badge-danger { background: #3a1618; color: #ffb4b4; border: 1px solid #7a2a2e; }
+    .input { background: #0d1017; border: 1px solid #2a3344; color: #fff; border-radius: 8px; padding: 8px 12px; min-height: 36px; font: inherit; }
+    .input:focus-visible { outline: 2px solid #4aa8ff; outline-offset: 1px; }
+    .usage-table tbody tr[tabindex]:hover, .usage-table tbody tr[tabindex]:focus-visible { background: rgba(74,168,255,0.08); outline: none; }
     .btn {
       display: inline-flex;
       align-items: center;
