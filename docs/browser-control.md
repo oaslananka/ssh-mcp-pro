@@ -129,6 +129,35 @@ The production extension starts with sharing off. Only its trusted popup can sta
 - Reach a site outside the allowed list, including through a navigation.
 - Run its own JavaScript in a page.
 
+These limits describe the default. The paired browser profile can switch on
+**Full access** in the extension popup, which a person must do on that browser;
+no AI client can turn it on. While it is on, and not paused, the tools below
+work on any tab, and the limits above no longer apply. Pause blocks them
+immediately and the popup lists the latest actions (names and hosts only,
+never page content or arguments).
+
+## Full access tools
+
+All need the `browser.control` scope and the Full access switch. The paired
+browser shows its own "is debugging this browser" banner while the debugger is
+attached. Chromium only, except `browser_api`, which works wherever the
+requested WebExtension API exists.
+
+| Tool | What it does |
+| --- | --- |
+| `browser_api` | Calls a WebExtension API method (tabs, windows, tabGroups, cookies, downloads, history, bookmarks, sessions, scripting and more) and returns its JSON result. Events and the `management` calls that remove or disable extensions are refused. |
+| `browser_close_tab` | Closes a tab. |
+| `browser_cdp` | Sends any Chrome DevTools Protocol command to a tab, except commands that would end the whole browser. |
+| `browser_evaluate` | Runs a JavaScript expression in a page and returns its JSON value. A thrown error comes back as data. |
+| `browser_capture` | Starts, reads and stops a recording of console messages, page errors, finished or failed network requests (method, URL, status, type and size; never headers, cookies or bodies) and JavaScript dialogs. Reads page through a cursor, keeps the newest 300 entries and reports how many were dropped. |
+| `browser_dialog` | Accepts or dismisses the alert, confirm, prompt or beforeunload dialog that blocks a tab. Start `browser_capture` with `dialogs` first: Chrome only reports dialogs that open while the debugger is watching. |
+| `browser_pdf` | Prints a tab to a PDF and returns it as base64, up to about 500 KB (use `page_ranges` or `scale` for long pages). |
+| `browser_emulate` | Emulates a viewport, device scale, mobile mode, user agent, location, color scheme, offline mode or network speed until `reset` is sent. Chrome does not let extensions change the timezone or locale. |
+
+`browser_capture` and `browser_emulate` keep the debugger attached between
+calls; everything else detaches when the call ends. A background tab only
+re-lays out after it is shown, so restoring its viewport becomes visible then.
+
 ## How it works
 
 ```text

@@ -307,6 +307,11 @@ export const REMOTE_TOOLS = [
   "browser_close_tab",
   "browser_api",
   "browser_cdp",
+  "browser_capture",
+  "browser_dialog",
+  "browser_pdf",
+  "browser_emulate",
+  "browser_evaluate",
 ] as const;
 
 export const DESKTOP_TOOLS = [
@@ -340,6 +345,11 @@ export const BROWSER_TOOLS = [
   "browser_close_tab",
   "browser_api",
   "browser_cdp",
+  "browser_capture",
+  "browser_dialog",
+  "browser_pdf",
+  "browser_emulate",
+  "browser_evaluate",
 ] as const;
 
 export type BrowserToolName = (typeof BROWSER_TOOLS)[number];
@@ -398,6 +408,11 @@ export const TOOL_CAPABILITY_MAP: Record<RemoteToolName, RemoteCapability> = {
   browser_close_tab: "browser.control",
   browser_api: "browser.control",
   browser_cdp: "browser.control",
+  browser_capture: "browser.control",
+  browser_dialog: "browser.control",
+  browser_pdf: "browser.control",
+  browser_emulate: "browser.control",
+  browser_evaluate: "browser.control",
 };
 
 export function isDesktopTool(tool: string): tool is DesktopToolName {

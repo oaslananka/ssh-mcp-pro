@@ -9,6 +9,7 @@
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { buildProductionBrowserExtensions } from "./build-browser-extension-prod.mjs";
@@ -151,6 +152,91 @@ try {
   assert.equal(control.attached, 0, "the debugger must be released after each call");
   assert.match(control.blocked, /not available/u);
   assert.match(control.missing, /permission is off/u, "history stays off until full control is on");
+
+  // Inspection tools against a real page served from this machine only.
+  const site = createServer((request, response) => {
+    if (request.url === "/data.json") {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end('{"ok":true}');
+      return;
+    }
+    response.writeHead(200, { "content-type": "text/html" });
+    response.end(
+      "<!doctype html><title>probe</title><h1>Probe</h1><script>" +
+        "console.log('hello from page'); fetch('/data.json');" +
+        "setTimeout(() => { throw new Error('page boom'); }, 30);</script>",
+    );
+  });
+  await new Promise((done) => site.listen(0, "127.0.0.1", done));
+  const siteUrl = `http://127.0.0.1:${site.address().port}/`;
+  try {
+    const inspected = await evaluate(
+      probe,
+      `(async () => {
+        const { createAdvanced } = await import(chrome.runtime.getURL("direct/advanced.js"));
+        const advanced = createAdvanced(chrome);
+        const call = (tool, args) => advanced.run(tool, args);
+        const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+        const created = await call("browser_api", {
+          namespace: "tabs", method: "create", args: [{ url: "about:blank", active: true }],
+        });
+        const id = created.result.id;
+        await call("browser_capture", { tab_id: id, action: "start" });
+        await call("browser_api", { namespace: "tabs", method: "update", args: [id, { url: ${JSON.stringify(siteUrl)} }] });
+        await pause(1200);
+        const read = await call("browser_capture", { tab_id: id, action: "read" });
+        const answer = await call("browser_evaluate", { tab_id: id, expression: "6 * 7" });
+        const failure = await call("browser_evaluate", { tab_id: id, expression: "nope.nope" });
+        await call("browser_evaluate", { tab_id: id, expression: "setTimeout(() => alert('are you sure?'), 0); 1" });
+        await pause(500);
+        const dialogs = await call("browser_capture", { tab_id: id, action: "read", kind: "dialogs" });
+        const handled = await call("browser_dialog", { tab_id: id, action: "accept" });
+        const pdf = await call("browser_pdf", { tab_id: id });
+        const before = await call("browser_evaluate", { tab_id: id, expression: "innerWidth" });
+        const mobile = await call("browser_emulate", { tab_id: id, width: 390, height: 700, mobile: false, color_scheme: "dark" });
+        const width = await call("browser_evaluate", { tab_id: id, expression: "innerWidth + ':' + matchMedia('(prefers-color-scheme: dark)').matches" });
+        const reset = await call("browser_emulate", { tab_id: id, reset: true });
+        await pause(400);
+        const restored = await call("browser_evaluate", { tab_id: id, expression: "innerWidth" });
+        await call("browser_capture", { tab_id: id, action: "stop" });
+        await call("browser_close_tab", { tab_id: id });
+        return { read, answer, failure, dialogs, handled, pdf: pdf.data.slice(0, 5), mobile, width: width.value, reset, restored: restored.value, before: before.value, attached: advanced.attachedCount() };
+      })()`,
+    );
+    const kinds = (list, kind) => list.entries.filter((entry) => entry.kind === kind);
+    assert.ok(
+      kinds(inspected.read, "console").some((e) => e.text.includes("hello from page")),
+      "console output must be captured",
+    );
+    assert.ok(
+      kinds(inspected.read, "errors").some((e) => e.text.includes("page boom")),
+      "page errors must be captured",
+    );
+    assert.ok(
+      kinds(inspected.read, "network").some(
+        (e) => e.url.endsWith("/data.json") && e.status === 200,
+      ),
+      "network requests must be captured with their status",
+    );
+    assert.equal(inspected.answer.value, 42);
+    assert.equal(inspected.failure.ok, false, "a thrown page error must come back as data");
+    assert.ok(
+      kinds(inspected.dialogs, "dialogs").some((e) => e.message === "are you sure?"),
+      "the dialog must be seen",
+    );
+    assert.equal(inspected.handled.handled, "accept");
+    assert.equal(inspected.pdf, "JVBER", "the PDF export must return a PDF");
+    assert.equal(
+      inspected.width,
+      "390:true",
+      "emulation must change the viewport and colour scheme",
+    );
+    assert.equal(inspected.reset.active, false);
+    assert.equal(inspected.restored, inspected.before, "reset must restore the viewport");
+    assert.equal(inspected.attached, 0, "everything must be released after stop and reset");
+  } finally {
+    site.close();
+  }
   await send("Target.closeTarget", { targetId: probeTarget });
   assert.equal(direct.permissions.version, manifest.version);
   assert.match(native.text, /Enable local sharing|Not enabled|Start sharing|agent/iu);

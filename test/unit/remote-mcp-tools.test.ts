@@ -237,6 +237,11 @@ describe("remote MCP tool descriptors", () => {
       "Close Browser Tab",
       "Call Browser Extension API",
       "Send Chrome DevTools Protocol Command",
+      "Capture Browser Console and Network",
+      "Answer Browser Dialog",
+      "Export Browser Tab as PDF",
+      "Emulate Device in Browser Tab",
+      "Evaluate JavaScript in Browser Tab",
     ]);
   });
 

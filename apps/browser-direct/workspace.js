@@ -49,6 +49,7 @@ const LOG_LIMIT = 40;
 function describeAction(tool, args) {
   if (tool === "browser_api") return `${args?.namespace ?? "?"}.${args?.method ?? "?"}`;
   if (tool === "browser_cdp") return String(args?.method ?? "cdp");
+  if (tool === "browser_capture") return `capture ${args?.action ?? "?"}`;
   try {
     return typeof args?.url === "string" ? `${tool} ${new URL(args.url).host}` : tool;
   } catch {

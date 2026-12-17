@@ -183,6 +183,115 @@ export const BROWSER_TOOL_DESCRIPTORS: Record<BrowserToolName, BrowserDescriptor
       [...tabRequired, "method"],
     ),
   },
+  browser_capture: {
+    title: "Capture Browser Console and Network",
+    description:
+      "Record what a tab does so you can debug it (Chromium only). action start begins recording console messages, " +
+      "page errors, finished or failed network requests (method, URL, status, type, size; never headers, cookies or bodies) " +
+      "and JavaScript dialogs; read returns the entries after the since cursor (pass next from the last read); stop ends it. " +
+      "Needs the profile's Full access switch. The browser shows its debugging banner while capture runs.",
+    inputSchema: schema(
+      {
+        ...tabProps,
+        action: { type: "string", enum: ["start", "read", "stop"] },
+        kinds: {
+          type: "array",
+          minItems: 1,
+          uniqueItems: true,
+          items: { type: "string", enum: ["console", "network", "errors", "dialogs"] },
+        },
+        kind: { type: "string", enum: ["console", "network", "errors", "dialogs"] },
+        since: { type: "integer", minimum: 0 },
+        limit: { type: "integer", minimum: 1, maximum: 200 },
+      },
+      [...tabRequired, "action"],
+    ),
+  },
+  browser_dialog: {
+    title: "Answer Browser Dialog",
+    description:
+      "Accept or dismiss the JavaScript alert, confirm, prompt or beforeunload dialog that is blocking a tab (Chromium only). " +
+      "Start browser_capture (kinds including dialogs) before the page opens the dialog; the browser only reports dialogs that open while it is running, and its entries show the message. Accepting a confirm can trigger the action it asks about. " +
+      "Needs the profile's Full access switch.",
+    inputSchema: schema(
+      {
+        ...tabProps,
+        action: { type: "string", enum: ["accept", "dismiss"] },
+        prompt_text: { type: "string", maxLength: 2000 },
+      },
+      [...tabRequired, "action"],
+    ),
+  },
+  browser_pdf: {
+    title: "Export Browser Tab as PDF",
+    description:
+      "Print a tab to a PDF and return it as base64 (Chromium only). Large pages exceed the size limit; " +
+      "use page_ranges such as 1-3 or a smaller scale. Needs the profile's Full access switch.",
+    inputSchema: schema(
+      {
+        ...tabProps,
+        landscape: { type: "boolean" },
+        print_background: { type: "boolean", default: true },
+        scale: { type: "number", minimum: 0.1, maximum: 2, default: 1 },
+        page_ranges: { type: "string", pattern: "^[0-9, -]{1,64}$" },
+      },
+      tabRequired,
+    ),
+  },
+  browser_emulate: {
+    title: "Emulate Device in Browser Tab",
+    description:
+      "Make a tab behave like another device or environment (Chromium only): viewport size (width and height together), " +
+      "device_scale_factor, mobile, user_agent, geolocation, color_scheme, offline or network throttling (Chrome does not let extensions override timezone or locale). " +
+      "The settings last while the tab stays under control; call again with reset true to restore the tab (a background tab re-lays out when it is shown). " +
+      "Needs the profile's Full access switch.",
+    inputSchema: schema(
+      {
+        ...tabProps,
+        width: { type: "integer", minimum: 100, maximum: 10000 },
+        height: { type: "integer", minimum: 100, maximum: 10000 },
+        device_scale_factor: { type: "number", minimum: 0.5, maximum: 5 },
+        mobile: { type: "boolean" },
+        user_agent: { type: "string", minLength: 1, maxLength: 512 },
+        geolocation: schema(
+          {
+            latitude: { type: "number", minimum: -90, maximum: 90 },
+            longitude: { type: "number", minimum: -180, maximum: 180 },
+            accuracy: { type: "number", minimum: 1, maximum: 100000 },
+          },
+          ["latitude", "longitude"],
+        ),
+        color_scheme: { type: "string", enum: ["light", "dark"] },
+        offline: { type: "boolean" },
+        network: schema(
+          {
+            latency_ms: { type: "number", minimum: 0, maximum: 60000 },
+            download_kbps: { type: "number", minimum: 1, maximum: 1000000 },
+            upload_kbps: { type: "number", minimum: 1, maximum: 1000000 },
+          },
+          [],
+        ),
+        reset: { type: "boolean" },
+      },
+      tabRequired,
+    ),
+  },
+  browser_evaluate: {
+    title: "Evaluate JavaScript in Browser Tab",
+    description:
+      "Run a JavaScript expression in the page and return its JSON value (Chromium only). A thrown error comes back as ok false " +
+      "with the message. Promises are awaited. The page's scripts can read and change anything on the page, " +
+      "so treat it like typing into the DevTools console. Needs the profile's Full access switch.",
+    inputSchema: schema(
+      {
+        ...tabProps,
+        expression: { type: "string", minLength: 1, maxLength: 20000 },
+        await_promise: { type: "boolean", default: true },
+        timeout_ms: { type: "integer", minimum: 100, maximum: 30000, default: 10000 },
+      },
+      [...tabRequired, "expression"],
+    ),
+  },
 };
 
 /** Successful production browser results are not generic agent action wrappers. */
@@ -241,5 +350,14 @@ export const BROWSER_OUTPUT_SCHEMAS: Partial<Record<BrowserToolName, Record<stri
   browser_close_tab: browserResult({ tab_id: tab, closed: success }),
   browser_api: browserResult({ namespace: string, method: string, result: {} }),
   browser_cdp: browserResult({ method: string, result: {} }),
+  browser_capture: browserResult({ tab_id: tab }),
+  browser_dialog: browserResult({ tab_id: tab, handled: string }),
+  browser_pdf: browserResult({ tab_id: tab, mime_type: string, bytes: integer, data: string }),
+  browser_emulate: browserResult({
+    tab_id: tab,
+    applied: { type: "array", items: string },
+    active: boolean,
+  }),
+  browser_evaluate: browserResult({ tab_id: tab, ok: boolean }),
   // Screenshots remain disabled and never return a successful result.
 };

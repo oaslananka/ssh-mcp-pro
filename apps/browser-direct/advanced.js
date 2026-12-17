@@ -1,6 +1,13 @@
 // Full-control tools. The caller must already have checked the server grant,
 // the pause switch and the profile's local Full access switch.
-export const ADVANCED_TOOLS = new Set(["browser_close_tab", "browser_api", "browser_cdp"]);
+import { INSPECT_TOOLS, createInspector } from "./inspect.js";
+
+export const ADVANCED_TOOLS = new Set([
+  "browser_close_tab",
+  "browser_api",
+  "browser_cdp",
+  ...INSPECT_TOOLS,
+]);
 
 // Keep in step with BROWSER_API_NAMESPACES in src/remote/mcp-tools-browser.ts.
 const NAMESPACES = new Set([
@@ -99,6 +106,9 @@ export function createAdvanced(api) {
     return { namespace, method, result: jsonSafe(result) };
   }
 
+  // Capture and emulation need the debugger to stay attached between calls.
+  const holds = new Map();
+
   async function ensureAttached(tabId) {
     if (!api.debugger) reject("The debugger is not available in this browser");
     if (attached.has(tabId)) return;
@@ -120,6 +130,42 @@ export function createAdvanced(api) {
     }
   }
 
+  // Detaches unless a capture or emulation still needs the tab.
+  async function release(tabId) {
+    if (!holds.has(tabId)) await detach(tabId);
+  }
+
+  function hold(tabId, reason) {
+    holds.set(tabId, (holds.get(tabId) ?? new Set()).add(reason));
+  }
+
+  function unhold(tabId, reason) {
+    const reasons = holds.get(tabId);
+    reasons?.delete(reason);
+    if (reasons?.size === 0) holds.delete(tabId);
+  }
+
+  const inspector = createInspector({
+    attach: ensureAttached,
+    send: async (tabId, method, params = {}) => api.debugger.sendCommand({ tabId }, method, params),
+    hold,
+    unhold,
+    release,
+  });
+  api.debugger?.onEvent?.addListener((source, method, params) => {
+    if (Number.isSafeInteger(source?.tabId)) inspector.onEvent(source.tabId, method, params ?? {});
+  });
+
+  function forget(tabId) {
+    attached.delete(tabId);
+    holds.delete(tabId);
+    inspector.forget(tabId);
+  }
+  // The user can cancel debugging from the browser's banner, or the tab can close.
+  api.debugger?.onDetach?.addListener((source) => {
+    if (Number.isSafeInteger(source?.tabId)) forget(source.tabId);
+  });
+
   async function callCdp(args) {
     const tabId = integerId(args.tab_id, "tab_id");
     const method = typeof args.method === "string" ? args.method : "";
@@ -136,14 +182,14 @@ export function createAdvanced(api) {
       const result = await api.debugger.sendCommand({ tabId }, method, params);
       return { method, result: jsonSafe(result) };
     } finally {
-      if (args.keep_attached !== true) await detach(tabId);
+      if (args.keep_attached !== true) await release(tabId);
     }
   }
 
   async function closeTab(args) {
     const tabId = integerId(args.tab_id, "tab_id");
     await api.tabs.remove(tabId);
-    attached.delete(tabId);
+    forget(tabId);
     return { tab_id: tabId, closed: true };
   }
 
@@ -152,12 +198,11 @@ export function createAdvanced(api) {
       if (tool === "browser_api") return callApi(args);
       if (tool === "browser_cdp") return callCdp(args);
       if (tool === "browser_close_tab") return closeTab(args);
+      if (INSPECT_TOOLS.has(tool)) return inspector.run(tool, args);
       return Promise.reject(Error("Not permitted"));
     },
     // Tabs we attached to must be released if the browser closes the session.
-    forget(tabId) {
-      attached.delete(tabId);
-    },
+    forget,
     attachedCount: () => attached.size,
   };
 }

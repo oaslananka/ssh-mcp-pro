@@ -62,6 +62,8 @@ const DESTRUCTIVE_REMOTE_TOOLS = new Set<RemoteToolName>([
   "browser_close_tab",
   "browser_api",
   "browser_cdp",
+  "browser_dialog",
+  "browser_evaluate",
 ]);
 
 // Queries confined to an account's enrolled devices have a bounded destination.
