@@ -66,16 +66,15 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
     advanced.forget(tabId);
   }
   // Names and hosts only; arguments and page content never reach this log.
-  async function record(tool, args, ok) {
-    try {
-      const { actionLog = [] } = await api.storage.session.get("actionLog");
-      const entry = { t: Date.now(), what: describeAction(tool, args), ok };
-      await api.storage.session.set({ actionLog: [entry, ...actionLog].slice(0, LOG_LIMIT) });
-      return true;
-    } catch {
-      // Logging must never change the outcome of an action.
-      return false;
-    }
+  function record(tool, args, ok) {
+    return Promise.resolve()
+      .then(async () => {
+        const { actionLog = [] } = await api.storage.session.get("actionLog");
+        const entry = { t: Date.now(), what: describeAction(tool, args), ok };
+        await api.storage.session.set({ actionLog: [entry, ...actionLog].slice(0, LOG_LIMIT) });
+        return true;
+      })
+      .catch(() => false); // Logging must never change the outcome of an action.
   }
   async function executeAdvanced(request, policy) {
     requireAccess(
