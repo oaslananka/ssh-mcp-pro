@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, vi, test } from "vitest";
@@ -526,6 +526,51 @@ describe("remote agent CLI", { timeout: ENROLLMENT_TEST_TIMEOUT_MS }, () => {
         throw new Error("Unexpected reconnect after policy denial");
       }),
     ).rejects.toThrow("Agent connection rejected by server");
+  });
+  test("falls back once without runtime_health when an older server rejects extended hello metadata", async () => {
+    const config = agentConfigPath();
+    writeAgentConfig(config, {});
+    chmodSync(path.dirname(config), 0o700);
+    chmodSync(config, 0o600);
+    const seenHellos: Array<Record<string, unknown>> = [];
+    class LegacyStrictServerSocket {
+      onopen: (() => void) | null = null;
+      onmessage: ((event: { data: unknown }) => void) | null = null;
+      onerror: ((event: unknown) => void) | null = null;
+      onclose: ((event: { code: number }) => void) | null = null;
+      constructor(readonly url: string) {
+        queueMicrotask(() => this.onopen?.());
+      }
+      send(raw: string): void {
+        const parsed = JSON.parse(raw) as {
+          type?: string;
+          agent_id?: string;
+          host?: Record<string, unknown>;
+        };
+        if (parsed.type !== "agent.hello") return;
+        seenHellos.push(parsed as Record<string, unknown>);
+        if (parsed.host && "runtime_health" in parsed.host) {
+          this.onmessage?.({
+            data: JSON.stringify({ type: "error", message: "Invalid agent message" }),
+          });
+          this.onclose?.({ code: 1008 });
+          return;
+        }
+        this.onmessage?.({
+          data: JSON.stringify({ type: "agent.ready", agent_id: parsed.agent_id }),
+        });
+        this.onclose?.({ code: 1000 });
+      }
+      close(): void {}
+    }
+    (globalThis as { WebSocket?: unknown }).WebSocket = LegacyStrictServerSocket;
+    const state: { omitRuntimeHealth?: boolean } = {};
+
+    await expect(runAgentCli(["run"], state)).rejects.toThrow("Agent WebSocket connection closed");
+    expect(seenHellos).toHaveLength(2);
+    expect(seenHellos[0]?.host).toHaveProperty("runtime_health");
+    expect(seenHellos[1]?.host).not.toHaveProperty("runtime_health");
+    expect(state.omitRuntimeHealth).toBe(true);
   });
   test("releases a failed socket when an error has no close event", async () => {
     const config = agentConfigPath();

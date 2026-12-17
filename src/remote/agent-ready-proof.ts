@@ -1,6 +1,12 @@
 import { z } from "zod";
-import { nowIso, signEnvelope, verifyEnvelope } from "./crypto.js";
-import type { AgentHelloEnvelope } from "./types.js";
+import { nowIso, randomToken, signEnvelope, verifyEnvelope } from "./crypto.js";
+import { parseControlPlaneEnvelope } from "./schemas.js";
+import type {
+  AgentHelloEnvelope,
+  AgentHostMetadata,
+  AgentPolicy,
+  AgentRuntimeHealth,
+} from "./types.js";
 import type { AgentActivityLog } from "./agent-activity-log.js";
 
 const proofSchema = z.strictObject({
@@ -98,4 +104,53 @@ export function handleAgentControlMessage(
     return true;
   }
   return false;
+}
+
+export function buildSignedAgentHello(params: {
+  agentId: string;
+  policy: AgentPolicy;
+  privateKeyPem: string;
+  agentVersion: string;
+  baseHost: AgentHostMetadata;
+  nonce?: string | undefined;
+  runtimeHealth?: AgentRuntimeHealth | undefined;
+}): AgentHelloEnvelope {
+  const hello: AgentHelloEnvelope = {
+    type: "agent.hello",
+    agent_id: params.agentId,
+    timestamp: nowIso(),
+    nonce: params.nonce ?? randomToken(16),
+    capabilities: Object.entries(params.policy.capabilities)
+      .filter(([, enabled]) => enabled)
+      .map(([capability]) => capability as AgentHelloEnvelope["capabilities"][number]),
+    agent_version: params.agentVersion,
+    host: {
+      ...params.baseHost,
+      ...(params.runtimeHealth ? { runtime_health: params.runtimeHealth } : {}),
+    },
+    signature: "",
+  };
+  hello.signature = signEnvelope(hello as unknown as Record<string, unknown>, params.privateKeyPem);
+  return hello;
+}
+
+export function parseVerifiedControlPlaneEnvelope(
+  payload: unknown,
+  agentId: string,
+  controlPlanePublicKeyPem: string,
+  activity: AgentActivityLog,
+): ReturnType<typeof parseControlPlaneEnvelope> | undefined {
+  let envelope: ReturnType<typeof parseControlPlaneEnvelope>;
+  try {
+    envelope = parseControlPlaneEnvelope(payload);
+  } catch {
+    activity.event("warn", "message_rejected", "Invalid control-plane envelope ignored.");
+    return undefined;
+  }
+  if (envelope.agent_id !== agentId) return undefined;
+  if (!verifyEnvelope(envelope as unknown as Record<string, unknown>, controlPlanePublicKeyPem)) {
+    activity.event("warn", "signature_rejected", "Unverified control-plane message ignored.");
+    return undefined;
+  }
+  return envelope;
 }

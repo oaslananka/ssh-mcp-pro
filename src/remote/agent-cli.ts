@@ -17,7 +17,7 @@ import {
   agentActivityLogPath,
   showAgentActivityLogs,
 } from "./agent-activity-log.js";
-import { nowIso, randomToken, signEnvelope, verifyEnvelope } from "./crypto.js";
+import { nowIso } from "./crypto.js";
 import {
   prepareAgentEnrollmentKey,
   assertWindowsEnrollmentStorage,
@@ -31,19 +31,19 @@ import {
   printUninstallServiceGuidance,
 } from "./agent-cli-help.js";
 import { acknowledgePolicyChallenge, policyDigest } from "./agent-policy-evidence.js";
-import { AgentReadyTracker, handleAgentControlMessage } from "./agent-ready-proof.js";
+import {
+  AgentReadyTracker,
+  buildSignedAgentHello,
+  handleAgentControlMessage,
+  parseVerifiedControlPlaneEnvelope,
+} from "./agent-ready-proof.js";
 import {
   rememberAcceptedPolicyUpdate,
   validatePolicyUpdate,
   type PolicyUpdateRejectionReason,
 } from "./policy-update-guard.js";
-import { parseControlPlaneEnvelope, parseAgentPolicy } from "./schemas.js";
-import type {
-  AgentHelloEnvelope,
-  AgentHostMetadata,
-  AgentPolicy,
-  PolicyUpdateEnvelope,
-} from "./types.js";
+import { parseAgentPolicy } from "./schemas.js";
+import type { AgentHostMetadata, AgentPolicy, PolicyUpdateEnvelope } from "./types.js";
 
 interface AgentConfigFile {
   server: string;
@@ -59,6 +59,8 @@ interface AgentConfigFile {
 
 /** Recoverable network failure; invalid enrollment/configuration must not be retried. */
 export class RetryableAgentTransportError extends Error {}
+
+class LegacyHelloFallbackError extends Error {}
 
 function output(line: string): void {
   process.stdout.write(`${line}\n`);
@@ -291,157 +293,169 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
     },
   );
 
-  await new Promise<void>((resolve, reject) => {
-    const ws = new WebSocketCtor(
-      validateAgentWebSocketDestination(config.server, config.websocketUrl),
-    );
-    const readyTracker = new AgentReadyTracker(config.controlPlanePublicKeyPem, (proof) => {
-      state?.onVerifiedReady?.(proof);
-      browserRuntime.verifiedReady();
-    });
-    state?.supervised?.attach(
-      () => ws.close(),
-      () => executor.hasManagedWork(),
-    );
-    ws.onopen = () => {
-      const runtimeHealth = collectLocalAgentRuntimeHealth(configPath(), installedPackageVersion());
-      const hello: AgentHelloEnvelope = {
-        type: "agent.hello",
-        agent_id: config.agentId,
-        timestamp: nowIso(),
-        nonce: state?.initialHelloNonce ?? randomToken(16),
-        capabilities: Object.entries(config.policy.capabilities)
-          .filter(([, enabled]) => enabled)
-          .map(([capability]) => capability as AgentHelloEnvelope["capabilities"][number]),
-        agent_version: installedPackageVersion(),
-        host: {
-          ...defaultHostMetadata(),
-          ...(runtimeHealth ? { runtime_health: runtimeHealth } : {}),
-        },
-        signature: "",
-      };
-      hello.signature = signEnvelope(
-        hello as unknown as Record<string, unknown>,
-        config.privateKeyPem,
+  const connectOnce = async (omitRuntimeHealth: boolean): Promise<void> => {
+    await new Promise<void>((resolve, reject) => {
+      const ws = new WebSocketCtor(
+        validateAgentWebSocketDestination(config.server, config.websocketUrl),
       );
-      readyTracker.recordHello(hello);
-      ws.send(JSON.stringify(hello));
-      activity.event("info", "transport_open", "Transport open. Validating agent identity.");
-      // An open socket is not an authenticated agent; wait for agent.ready.
-    };
-    ws.onmessage = (event) => {
-      void (async () => {
-        const raw =
-          typeof event.data === "string"
-            ? event.data
-            : Buffer.from(event.data as ArrayBuffer).toString("utf8");
-        const payload = JSON.parse(raw) as unknown;
-        if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-          activity.event("warn", "message_rejected", "Malformed control-plane message ignored.");
-          return;
-        }
-        const message = payload as Record<string, unknown>;
-        const ack = acknowledgePolicyChallenge(
-          message,
-          config,
-          readyTracker.helloNonce,
-          executor.appliedPolicy,
-        );
-        if (ack) ws.send(JSON.stringify(ack));
-        if (
-          message.type === "policy.challenge" ||
-          handleAgentControlMessage(message, config.agentId, activity, readyTracker)
-        )
-          return;
-        let envelope: ReturnType<typeof parseControlPlaneEnvelope>;
-        try {
-          envelope = parseControlPlaneEnvelope(payload);
-        } catch {
-          activity.event("warn", "message_rejected", "Invalid control-plane envelope ignored.");
-          return;
-        }
-        if (envelope.agent_id !== config.agentId) {
-          return;
-        }
-        if (
-          !verifyEnvelope(
-            envelope as unknown as Record<string, unknown>,
-            config.controlPlanePublicKeyPem,
-          )
-        ) {
-          activity.event("warn", "signature_rejected", "Unverified control-plane message ignored.");
-          return;
-        }
-        if (envelope.type === "policy.update") {
-          applyAgentPolicyUpdate(envelope, config, executor, activity, seenPolicyUpdateNonces, () =>
-            browserRuntime.policyUpdated(),
-          );
-          return;
-        }
-        const action = envelope;
-        if (!acceptAgentAction(action, config, activity, seenActions)) {
-          return;
-        }
-        if (state?.supervised && !state.supervised.begin()) return;
-        try {
-          rememberAgentAction(seenActions, action.action_id, action.deadline);
-          const startedAt = Date.now();
-          activity.actionStarted(action);
-          const result = await executor.execute(action);
-          ws.send(JSON.stringify(result));
-          activity.actionFinished(action, result, Date.now() - startedAt);
-        } finally {
-          state?.supervised?.finish();
-        }
-      })().catch(() => {
-        // Never print command/output/provider error text: it can contain credentials.
-        activity.event("error", "action_failed", "Action processing failed; details withheld.");
+      const readyTracker = new AgentReadyTracker(config.controlPlanePublicKeyPem, (proof) => {
+        state?.onVerifiedReady?.(proof);
+        browserRuntime.verifiedReady();
       });
-    };
-    // An error can precede the close event carrying a non-retryable policy code.
-    let errorCloseTimer: ReturnType<typeof setTimeout> | undefined;
-    let closed = false;
-    ws.onerror = () => {
-      if (closed) return;
-      browserRuntime.revoke();
-      activity.event("error", "socket_error", "Connection error. Checking close reason.");
-      errorCloseTimer ??= setTimeout(() => {
-        errorCloseTimer = undefined;
+      state?.supervised?.attach(
+        () => ws.close(),
+        () => executor.hasManagedWork(),
+      );
+      let sentRuntimeHealth = false;
+      let sawReady = false;
+      ws.onopen = () => {
+        const runtimeHealth = omitRuntimeHealth
+          ? undefined
+          : collectLocalAgentRuntimeHealth(configPath(), installedPackageVersion());
+        sentRuntimeHealth = Boolean(runtimeHealth);
+        const hello = buildSignedAgentHello({
+          agentId: config.agentId,
+          policy: config.policy,
+          privateKeyPem: config.privateKeyPem,
+          agentVersion: installedPackageVersion(),
+          baseHost: defaultHostMetadata(),
+          nonce: state?.initialHelloNonce,
+          runtimeHealth,
+        });
+        readyTracker.recordHello(hello);
+        ws.send(JSON.stringify(hello));
+        activity.event("info", "transport_open", "Transport open. Validating agent identity.");
+        // An open socket is not an authenticated agent; wait for agent.ready.
+      };
+      ws.onmessage = (event) => {
+        void (async () => {
+          const raw =
+            typeof event.data === "string"
+              ? event.data
+              : Buffer.from(event.data as ArrayBuffer).toString("utf8");
+          const payload = JSON.parse(raw) as unknown;
+          if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+            activity.event("warn", "message_rejected", "Malformed control-plane message ignored.");
+            return;
+          }
+          const message = payload as Record<string, unknown>;
+          const ack = acknowledgePolicyChallenge(
+            message,
+            config,
+            readyTracker.helloNonce,
+            executor.appliedPolicy,
+          );
+          if (ack) ws.send(JSON.stringify(ack));
+          if (message.type === "agent.ready" && message.agent_id === config.agentId)
+            sawReady = true;
+          if (
+            message.type === "policy.challenge" ||
+            handleAgentControlMessage(message, config.agentId, activity, readyTracker)
+          )
+            return;
+          const envelope = parseVerifiedControlPlaneEnvelope(
+            payload,
+            config.agentId,
+            config.controlPlanePublicKeyPem,
+            activity,
+          );
+          if (!envelope) return;
+          if (envelope.type === "policy.update") {
+            applyAgentPolicyUpdate(
+              envelope,
+              config,
+              executor,
+              activity,
+              seenPolicyUpdateNonces,
+              () => {
+                browserRuntime.policyUpdated();
+              },
+            );
+            return;
+          }
+          const action = envelope;
+          if (!acceptAgentAction(action, config, activity, seenActions)) {
+            return;
+          }
+          if (state?.supervised && !state.supervised.begin()) return;
+          try {
+            rememberAgentAction(seenActions, action.action_id, action.deadline);
+            const startedAt = Date.now();
+            activity.actionStarted(action);
+            const result = await executor.execute(action);
+            ws.send(JSON.stringify(result));
+            activity.actionFinished(action, result, Date.now() - startedAt);
+          } finally {
+            state?.supervised?.finish();
+          }
+        })().catch(() => {
+          // Never print command/output/provider error text: it can contain credentials.
+          activity.event("error", "action_failed", "Action processing failed; details withheld.");
+        });
+      };
+      // An error can precede the close event carrying a non-retryable policy code.
+      let errorCloseTimer: ReturnType<typeof setTimeout> | undefined;
+      let closed = false;
+      ws.onerror = () => {
+        if (closed) return;
+        browserRuntime.revoke();
+        activity.event("error", "socket_error", "Connection error. Checking close reason.");
+        errorCloseTimer ??= setTimeout(() => {
+          errorCloseTimer = undefined;
+          closed = true;
+          reject(new RetryableAgentTransportError("WebSocket transport error"));
+          // If a runtime never delivers close after error, do not retain a stale socket.
+          try {
+            ws.close();
+          } catch {
+            // The transport may already be unusable.
+          }
+        }, 2_000);
+      };
+      // Policy-denied agents must not loop; ordinary transport losses are recoverable.
+      ws.onclose = (event) => {
+        if (closed) return;
+        browserRuntime.revoke();
         closed = true;
-        reject(new RetryableAgentTransportError("WebSocket transport error"));
-        // If a runtime never delivers close after error, do not retain a stale socket.
-        try {
-          ws.close();
-        } catch {
-          // The transport may already be unusable.
+        if (errorCloseTimer) {
+          clearTimeout(errorCloseTimer);
+          errorCloseTimer = undefined;
         }
-      }, 2_000);
-    };
-    // Policy-denied agents must not loop; ordinary transport losses are recoverable.
-    ws.onclose = (event) => {
-      if (closed) return;
-      browserRuntime.revoke();
-      closed = true;
-      if (errorCloseTimer) {
-        clearTimeout(errorCloseTimer);
-        errorCloseTimer = undefined;
-      }
-      if (state?.supervised?.draining) {
-        resolve();
-        return;
-      }
-      if (event?.code === 1008) {
-        activity.event("error", "connection_denied", "Server rejected the agent connection.");
-        reject(new Error("Agent connection rejected by server"));
-        return;
-      }
-      activity.event("warn", "disconnected", "Connection closed. Reconnecting automatically.");
-      reject(new RetryableAgentTransportError("Agent WebSocket connection closed"));
-    };
-  }).finally(async () => {
+        if (state?.supervised?.draining) {
+          resolve();
+          return;
+        }
+        if (event?.code === 1008) {
+          if (sentRuntimeHealth && !sawReady && !omitRuntimeHealth) {
+            if (state) state.omitRuntimeHealth = true;
+            activity.event(
+              "warn",
+              "compat_fallback",
+              "Server rejected extended runtime health. Retrying in compatibility mode.",
+            );
+            reject(new LegacyHelloFallbackError("Retry without runtime_health"));
+            return;
+          }
+          activity.event("error", "connection_denied", "Server rejected the agent connection.");
+          reject(new Error("Agent connection rejected by server"));
+          return;
+        }
+        activity.event("warn", "disconnected", "Connection closed. Reconnecting automatically.");
+        reject(new RetryableAgentTransportError("Agent WebSocket connection closed"));
+      };
+    });
+  };
+  try {
+    try {
+      await connectOnce(Boolean(state?.omitRuntimeHealth));
+    } catch (error) {
+      if (!(error instanceof LegacyHelloFallbackError)) throw error;
+      await connectOnce(true);
+    }
+  } finally {
     await browserRuntime.close();
     executor.dispose();
-  });
+  }
 }
 
 function status(): void {
