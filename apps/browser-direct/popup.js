@@ -22,23 +22,28 @@ function status() {
 }
 api.storage.onChanged.addListener(() => void status());
 await status();
-el("connect").onclick = () => send("pair");
+function failed() {
+  el("status").textContent = "Action failed. Reopen the extension to check access.";
+}
+el("connect").onclick = () => send("pair").catch(failed);
 el("pause").textContent = paused ? "Resume access" : "Pause access";
-el("pause").onclick = async () => {
-  await api.storage.local.set({ paused: !paused });
-  await send("refresh");
-  location.reload();
-};
-el("forget").onclick = async () => {
+el("pause").onclick = () =>
+  api.storage.local
+    .set({ paused: !paused })
+    .then(() => send("refresh"))
+    .then(() => location.reload())
+    .catch(failed);
+el("forget").onclick = () => {
   if (
     !confirm(
       "Disconnect this profile and remove local site permissions? Remove its device record in the dashboard.",
     )
   )
     return;
-  await send("disconnect");
-  await Promise.all(sites.map((origin) => api.permissions.remove(perm(origin))));
-  location.reload();
+  return send("disconnect")
+    .then(() => Promise.all(sites.map((origin) => api.permissions.remove(perm(origin)))))
+    .then(() => location.reload())
+    .catch(failed);
 };
 function change(origin, enable) {
   const list = enable ? [...new Set([...sites, origin])] : sites.filter((s) => s !== origin);
@@ -59,18 +64,22 @@ for (const origin of sites) {
   li.append(button);
   el("sites").append(li);
 }
-async function allow(origin) {
-  try {
-    if (!(await api.permissions.request(perm(origin)))) {
-      el("feedback").textContent = "Site access was not granted.";
-      return;
-    }
-    await api.storage.session.remove("requested");
-    await send("updateBadge");
-    await change(origin, true);
-  } catch {
-    el("feedback").textContent = "Could not grant access. Check browser site settings.";
-  }
+function clearRequest() {
+  return api.storage.session.remove("requested").then(() => send("updateBadge"));
+}
+function allow(origin) {
+  return api.permissions
+    .request(perm(origin))
+    .then((granted) => {
+      if (!granted) {
+        el("feedback").textContent = "Site access was not granted.";
+        return;
+      }
+      return clearRequest().then(() => change(origin, true));
+    })
+    .catch(() => {
+      el("feedback").textContent = "Could not grant access. Check browser site settings.";
+    });
 }
 if (alias) {
   const { requested } = await api.storage.session.get("requested");
@@ -79,11 +88,10 @@ if (alias) {
     el("request").hidden = false;
     el("requested").textContent = "Always allow " + new URL(origin).host;
     el("requested").onclick = () => allow(origin);
-    el("dismiss").onclick = async () => {
-      await api.storage.session.remove("requested");
-      await send("updateBadge");
-      location.reload();
-    };
+    el("dismiss").onclick = () =>
+      clearRequest()
+        .then(() => location.reload())
+        .catch(failed);
   }
   const button = el("allow");
   try {

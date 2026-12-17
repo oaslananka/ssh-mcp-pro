@@ -36,8 +36,8 @@ function formatAttrs(attrs: Record<string, string | boolean>): string {
   return parts.join("");
 }
 
-/** Structured element builder: escapes all text nodes and attribute values by default. */
-function el(
+/** Escapes attribute values. Children must be static markup or escaped text. */
+export function el(
   tag: string,
   attrs: Record<string, string | boolean> = {},
   children: readonly string[] = [],
