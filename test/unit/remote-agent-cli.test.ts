@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, vi, test } from "vitest";
@@ -530,6 +530,8 @@ describe("remote agent CLI", { timeout: ENROLLMENT_TEST_TIMEOUT_MS }, () => {
   test("falls back once without runtime_health when an older server rejects extended hello metadata", async () => {
     const config = agentConfigPath();
     writeAgentConfig(config, {});
+    chmodSync(path.dirname(config), 0o700);
+    chmodSync(config, 0o600);
     const seenHellos: Array<Record<string, unknown>> = [];
     class LegacyStrictServerSocket {
       onopen: (() => void) | null = null;

@@ -287,9 +287,7 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
     config.policy,
     config.privateKeyPem,
     (action, timeoutMs) => browserRuntime.dispatch(action, timeoutMs),
-    (action, stream, chunk) => {
-      activity.actionOutputChunk(action, stream, chunk);
-    },
+    (action, stream, chunk) => activity.actionOutputChunk(action, stream, chunk),
   );
 
   const connectOnce = async (omitRuntimeHealth: boolean): Promise<void> => {
@@ -306,6 +304,7 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
         () => executor.hasManagedWork(),
       );
       let sentRuntimeHealth = false;
+      let sawReady = false;
       ws.onopen = () => {
         const runtimeHealth = omitRuntimeHealth
           ? undefined
@@ -344,6 +343,8 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
             executor.appliedPolicy,
           );
           if (ack) ws.send(JSON.stringify(ack));
+          if (message.type === "agent.ready" && message.agent_id === config.agentId)
+            sawReady = true;
           if (
             message.type === "policy.challenge" ||
             handleAgentControlMessage(message, config.agentId, activity, readyTracker)
@@ -436,7 +437,7 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
           return;
         }
         if (event?.code === 1008) {
-          if (sentRuntimeHealth && !readyTracker.isReady && !omitRuntimeHealth) {
+          if (sentRuntimeHealth && !sawReady && !omitRuntimeHealth) {
             if (state) state.omitRuntimeHealth = true;
             activity.event(
               "warn",

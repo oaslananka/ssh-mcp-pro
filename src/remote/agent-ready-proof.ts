@@ -8,34 +8,6 @@ import type {
 } from "./types.js";
 import type { AgentActivityLog } from "./agent-activity-log.js";
 
-export function buildSignedAgentHello(params: {
-  agentId: string;
-  policy: AgentPolicy;
-  privateKeyPem: string;
-  agentVersion: string;
-  baseHost: AgentHostMetadata;
-  nonce?: string | undefined;
-  runtimeHealth?: AgentRuntimeHealth | undefined;
-}): AgentHelloEnvelope {
-  const hello: AgentHelloEnvelope = {
-    type: "agent.hello",
-    agent_id: params.agentId,
-    timestamp: nowIso(),
-    nonce: params.nonce ?? randomToken(16),
-    capabilities: Object.entries(params.policy.capabilities)
-      .filter(([, enabled]) => enabled)
-      .map(([capability]) => capability as AgentHelloEnvelope["capabilities"][number]),
-    agent_version: params.agentVersion,
-    host: {
-      ...params.baseHost,
-      ...(params.runtimeHealth ? { runtime_health: params.runtimeHealth } : {}),
-    },
-    signature: "",
-  };
-  hello.signature = signEnvelope(hello as unknown as Record<string, unknown>, params.privateKeyPem);
-  return hello;
-}
-
 const proofSchema = z.strictObject({
   type: z.literal("agent.ready.proof"),
   agent_id: z.string().min(1).max(256),
@@ -66,7 +38,6 @@ export function createAgentReadyProof(
 export class AgentReadyTracker {
   private hello: AgentHelloEnvelope | undefined;
   private verified = false;
-  private acknowledged = false;
   constructor(
     private readonly publicKey: string,
     private readonly onVerifiedReady?: ((proof: AgentReadyProof) => void) | undefined,
@@ -74,21 +45,13 @@ export class AgentReadyTracker {
   recordHello(hello: AgentHelloEnvelope): void {
     this.hello = hello;
     this.verified = false;
-    this.acknowledged = false;
   }
   get helloNonce(): string | undefined {
     return this.hello?.nonce;
   }
-  get isReady(): boolean {
-    return this.acknowledged;
-  }
   accept(value: unknown): "verified" | "legacy" | "rejected" | "duplicate" {
     if (!this.hello) return "rejected";
-    if (value === undefined) {
-      if (this.verified) return "duplicate";
-      this.acknowledged = true;
-      return "legacy";
-    }
+    if (value === undefined) return this.verified ? "duplicate" : "legacy";
     const parsed = proofSchema.safeParse(value);
     if (!parsed.success) return "rejected";
     const proof = parsed.data;
@@ -105,7 +68,6 @@ export class AgentReadyTracker {
     }
     if (this.verified) return "duplicate";
     this.verified = true;
-    this.acknowledged = true;
     this.onVerifiedReady?.(proof);
     return "verified";
   }
@@ -141,4 +103,32 @@ export function handleAgentControlMessage(
     return true;
   }
   return false;
+}
+
+export function buildSignedAgentHello(params: {
+  agentId: string;
+  policy: AgentPolicy;
+  privateKeyPem: string;
+  agentVersion: string;
+  baseHost: AgentHostMetadata;
+  nonce?: string | undefined;
+  runtimeHealth?: AgentRuntimeHealth | undefined;
+}): AgentHelloEnvelope {
+  const hello: AgentHelloEnvelope = {
+    type: "agent.hello",
+    agent_id: params.agentId,
+    timestamp: nowIso(),
+    nonce: params.nonce ?? randomToken(16),
+    capabilities: Object.entries(params.policy.capabilities)
+      .filter(([, enabled]) => enabled)
+      .map(([capability]) => capability as AgentHelloEnvelope["capabilities"][number]),
+    agent_version: params.agentVersion,
+    host: {
+      ...params.baseHost,
+      ...(params.runtimeHealth ? { runtime_health: params.runtimeHealth } : {}),
+    },
+    signature: "",
+  };
+  hello.signature = signEnvelope(hello as unknown as Record<string, unknown>, params.privateKeyPem);
+  return hello;
 }
