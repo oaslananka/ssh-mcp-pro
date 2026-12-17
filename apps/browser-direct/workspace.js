@@ -1,0 +1,201 @@
+export const dashboard = "https://ssh-mcp-pro.oaslananka.dev";
+export function site(raw) {
+  const url = new URL(raw);
+  const host = url.hostname;
+  if (
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.port ||
+    !/^[a-z0-9.-]+\.[a-z]{2,}$/u.test(host) ||
+    host.endsWith(".local") ||
+    host.endsWith(".internal") ||
+    url.origin === dashboard ||
+    host.endsWith(".localhost") ||
+    [
+      "chromewebstore.google.com",
+      "addons.mozilla.org",
+      "microsoftedge.microsoft.com",
+      "chrome.google.com",
+    ].includes(host)
+  )
+    throw Error("Choose a public HTTPS site");
+  return url.origin;
+}
+const reads = new Set(["browser_list_tabs", "browser_read_page"]);
+const controls = new Set([
+  "browser_navigate",
+  "browser_activate_tab",
+  "browser_click",
+  "browser_scroll",
+  "browser_type",
+  "browser_press_keys",
+]);
+function requireAccess(ok) {
+  if (!ok) throw Error("Not permitted");
+}
+
+// Ownership is per OAuth grant, in memory, and only assigned at tabs.create.
+export function createWorkspace(api, page, allowed, requestSite = async () => {}) {
+  const owned = new Map();
+  let stopped = false;
+  function forget(tabId) {
+    owned.delete(tabId);
+  }
+  function changed(tabId, change, tab) {
+    const entry = owned.get(tabId);
+    if (!entry) return;
+    if (change.url || change.status === "loading") entry.token = null;
+    try {
+      const destination = change.url ?? (change.status === "complete" ? tab?.url : undefined);
+      if (change.status === "complete" && !destination) forget(tabId);
+      if (destination && site(destination) !== entry.site) forget(tabId);
+    } catch {
+      forget(tabId);
+    }
+  }
+  async function execute(request, policy) {
+    const { tool, args, connection_id: connection, grant_revision: revision } = request;
+    const read = reads.has(tool);
+    const grant = connection + "/" + revision;
+    const capability = read ? "browser.read" : "browser.control";
+    requireAccess(
+      (read || controls.has(tool)) &&
+        request.capability === capability &&
+        policy.capabilities["browser.read"] &&
+        policy.capabilities[capability],
+    );
+    function active() {
+      requireAccess(!stopped && Date.parse(request.deadline) > Date.now());
+    }
+    async function check(raw) {
+      const origin = site(raw);
+      const settings = await api.storage.local.get(["sites", "paused"]);
+      active();
+      requireAccess(!settings.paused && allowed(raw, policy.allowBrowserOrigins ?? []));
+      if (
+        !settings.sites?.includes(origin) ||
+        !(await api.permissions.contains({ origins: [origin + "/*"] }))
+      ) {
+        if (tool === "browser_navigate" && args.tab_id === 0) await requestSite(origin);
+        throw Error("Site permission required");
+      }
+      active();
+      return origin;
+    }
+    async function current(id) {
+      const entry = owned.get(id);
+      requireAccess(entry && entry.grant === grant);
+      const tab = await api.tabs.get(id);
+      requireAccess(
+        !tab.incognito &&
+          !tab.pendingUrl &&
+          tab.status === "complete" &&
+          (await check(tab.url)) === entry.site &&
+          owned.get(id) === entry,
+      );
+      return { entry, tab };
+    }
+    active();
+    if (tool === "browser_list_tabs") {
+      const tabs = [];
+      for (const [id, item] of owned) {
+        if (item.grant !== grant) continue;
+        try {
+          const { entry, tab } = await current(id);
+          tabs.push({
+            tab_id: id,
+            title: (tab.title ?? "").slice(0, 160),
+            origin: entry.site,
+            url: entry.site,
+            active: !!tab.active,
+            mode: policy.capabilities["browser.control"] ? "control" : "read",
+          });
+        } catch {
+          /* Never expose a loading, closed or unapproved page. */
+        }
+      }
+      return { tabs };
+    }
+    const id = args.tab_id;
+    requireAccess(Number.isSafeInteger(id) && id >= 0);
+    if (tool === "browser_navigate") {
+      requireAccess(typeof args.url === "string" && args.url.length <= 2048);
+      const origin = await check(args.url);
+      if (id === 0) {
+        requireAccess(owned.size < 12);
+        const tab = await api.tabs.create({ url: args.url, active: true });
+        active();
+        requireAccess(!tab.incognito && Number.isInteger(tab.id));
+        owned.set(tab.id, { site: origin, grant, token: null });
+        return { tab_id: tab.id, url: args.url, origin };
+      }
+      const { entry } = await current(id);
+      requireAccess(entry.site === origin);
+      entry.token = null;
+      await api.tabs.update(id, { url: args.url });
+      return { tab_id: id, url: args.url, origin };
+    }
+    const { entry } = await current(id);
+    if (tool === "browser_activate_tab") {
+      await api.tabs.update(id, { active: true });
+      return { tab_id: id, activated: true, origin: entry.site };
+    }
+    // Bind every script including the final mutation to the same top document.
+    const [probe] = await api.scripting.executeScript({
+      target: { tabId: id, frameIds: [0] },
+      func: () => location.origin,
+    });
+    requireAccess(probe?.result === entry.site && probe.documentId);
+    async function run(func, ...params) {
+      requireAccess((await current(id)).entry === entry);
+      const [injection] = await api.scripting.executeScript({
+        target: { tabId: id, documentIds: [probe.documentId] },
+        func,
+        args: params,
+      });
+      requireAccess(
+        injection?.documentId === probe.documentId &&
+          injection.result &&
+          injection.result.ok !== false,
+      );
+      return injection.result;
+    }
+    requireAccess((await run(page.detectSensitivePageState)).sensitiveVisible === false);
+    if (tool === "browser_read_page") {
+      const token = crypto.randomUUID();
+      const snapshot = await run(page.extractPageSnapshot, token);
+      requireAccess(snapshot.origin === entry.site && (await current(id)).entry === entry);
+      entry.token = token;
+      return { ...snapshot, url: entry.site };
+    }
+    const token = entry.token;
+    requireAccess(token);
+    if (tool === "browser_click") {
+      const preview = await run(page.inspectOrClickElement, args.ref, token, false, null);
+      requireAccess(preview.requiresConfirmation === false && preview.fingerprint);
+      return run(page.inspectOrClickElement, args.ref, token, true, preview.fingerprint, false);
+    }
+    if (tool === "browser_type") {
+      requireAccess(typeof args.text === "string" && args.text.length <= 4096);
+      return run(page.typeIntoElement, args.ref, token, args.text);
+    }
+    if (tool === "browser_press_keys") {
+      requireAccess(typeof args.key === "string");
+      return run(page.pressAllowedKeys, token, [args.key]);
+    }
+    requireAccess(
+      tool === "browser_scroll" && Number.isInteger(args.delta_y) && Math.abs(args.delta_y) <= 2000,
+    );
+    return run(page.scrollPageBounded, token, 0, args.delta_y);
+  }
+  return {
+    execute,
+    changed,
+    forget,
+    stop() {
+      stopped = true;
+      owned.clear();
+    },
+  };
+}

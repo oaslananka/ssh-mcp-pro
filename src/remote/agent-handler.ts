@@ -125,6 +125,13 @@ export class AgentWebSocketHandler {
       this.lifecycle.closeConnection(connection, 1008, "agent hello required");
       return;
     }
+    if (
+      payload.type === "browser.ping" &&
+      this.lifecycle.agentIdFor(connection)?.startsWith("agt_browser_")
+    ) {
+      connection.sendJson({ type: "browser.pong" });
+      return;
+    }
     if (payload.type === "policy.applied") {
       this.handlePolicyApplied(connection, payload);
       return;

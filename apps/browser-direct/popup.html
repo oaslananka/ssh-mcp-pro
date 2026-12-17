@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>SSH MCP Pro · Browser</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <img src="icons/icon-48.png" alt="" width="34" height="34" />
+      <div><b>SSH MCP Pro</b><small id="alias">Browser workspace</small></div>
+      <span id="status">Checking</span>
+    </header>
+    <main>
+      <section id="welcome">
+        <h1>Connect this browser</h1>
+        <p>Use a dedicated agent tab on sites you choose. No desktop installation required.</p>
+        <button id="connect">Sign in and connect</button>
+      </section>
+      <section id="controls" hidden>
+        <h1>Agent tabs</h1>
+        <p>
+          Your AI can use new tabs on allowed sites, including your signed-in accounts. Other tabs
+          stay private.
+        </p>
+        <div id="request" hidden>
+          <strong>Requested by your AI</strong>
+          <p>Allow this site once, then retry the action. Access lasts until you remove it.</p>
+          <button id="requested"></button>
+          <button id="dismiss" class="secondary">Dismiss</button>
+        </div>
+        <button id="allow">Allow this site</button>
+        <p id="feedback" role="status"></p>
+        <ul id="sites"></ul>
+        <button class="secondary" id="pause">Pause access</button>
+      </section>
+    </main>
+    <footer>
+      <a href="https://ssh-mcp-pro.oaslananka.dev/dashboard" target="_blank" rel="noopener"
+        >Manage access</a
+      ><button id="forget" hidden>Disconnect</button>
+    </footer>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

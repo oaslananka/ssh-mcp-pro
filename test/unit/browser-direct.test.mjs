@@ -1,0 +1,271 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { once } from "node:events";
+import { describe, expect, test, vi } from "vitest";
+import { createWorkspace, site } from "../../apps/browser-direct/workspace.js";
+import { createChannel, identity } from "../../apps/browser-direct/wire.js";
+import { browserUrlAllowed } from "../../src/remote/browser-origins.js";
+import { RemoteControlPlane } from "../../src/remote/control-plane.js";
+import { capabilitiesFromScopes } from "../../src/remote/scopes.js";
+import { hashSecret, randomToken } from "../../src/remote/crypto.js";
+import { testConfig, captureResponse, jsonRequest } from "../helpers/web-dashboard-fixture.js";
+import { directManifest } from "../../scripts/build-browser-direct.mjs";
+
+const url = "https://example.test";
+const owner = "github:42";
+function fixture() {
+  const local = { sites: [url], paused: false };
+  const tabs = {
+    create: vi.fn(async (args) => ({ id: 17, ...args })),
+    get: vi.fn(async (id) => ({ id, url, status: "complete", title: "Example" })),
+    update: vi.fn(),
+  };
+  const permissions = { contains: vi.fn(async () => true) };
+  const api = { storage: { local: { get: async () => local } }, permissions, tabs };
+  const workspace = createWorkspace(api, {}, browserUrlAllowed);
+  return { workspace, local, tabs, permissions, api };
+}
+const policy = {
+  capabilities: { "browser.read": true, "browser.control": true },
+  allowBrowserOrigins: ["shared-tabs"],
+};
+const request = (tool, args = {}, extra = {}) => ({
+  tool,
+  args,
+  capability: ["browser_list_tabs", "browser_read_page"].includes(tool)
+    ? "browser.read"
+    : "browser.control",
+  connection_id: "one",
+  grant_revision: 1,
+  deadline: new Date(Date.now() + 60000).toISOString(),
+  ...extra,
+});
+const open = request("browser_navigate", { url, tab_id: 0 });
+describe("paired browser workspace", () => {
+  test("optional origins, no all-tab or native access", () => {
+    for (const target of ["firefox", "chromium"]) {
+      const manifest = directManifest(target);
+      expect(manifest.permissions).toEqual(["activeTab", "scripting", "storage", "alarms"]);
+      expect(manifest.host_permissions).toEqual(["https://ssh-mcp-pro.oaslananka.dev/*"]);
+      expect(manifest.optional_host_permissions).toEqual(["https://*/*"]);
+    }
+    for (const value of [
+      "about:blank",
+      "http://example.test",
+      "https://127.0.0.1",
+      "https://user@example.test",
+      "https://ssh-mcp-pro.oaslananka.dev",
+      "https://chromewebstore.google.com",
+    ]) {
+      expect(() => site(value)).toThrow();
+    }
+  });
+  test("remembers the site but never inherits another tab or connection", async () => {
+    const { workspace, tabs, local } = fixture();
+    const run = (msg) => workspace.execute(msg, policy);
+    await expect(run(open)).resolves.toMatchObject({ tab_id: 17 });
+    await expect(run(request("browser_read_page", { tab_id: 9 }))).rejects.toThrow();
+    expect(tabs.get).not.toHaveBeenCalled();
+    for (const grant of [{ connection_id: "other" }, { grant_revision: 2 }]) {
+      await expect(run(request("browser_list_tabs", {}, grant))).resolves.toEqual({ tabs: [] });
+    }
+    expect((await run(request("browser_list_tabs"))).tabs).toHaveLength(1);
+    workspace.changed(17, { url: "https://elsewhere.test" });
+    await expect(run(request("browser_list_tabs"))).resolves.toEqual({ tabs: [] });
+    await run(open);
+    local.paused = true;
+    await expect(run(open)).rejects.toThrow();
+    expect(tabs.create).toHaveBeenCalledTimes(2);
+    local.paused = false;
+    workspace.stop();
+    await expect(run(open)).rejects.toThrow();
+  });
+  test("one local decision survives reconnects while old tabs stay private", async () => {
+    const { api, local, tabs } = fixture();
+    local.sites = [];
+    const prompt = vi.fn();
+    const start = () => createWorkspace(api, {}, browserUrlAllowed, prompt);
+    const first = start();
+    await expect(first.execute(open, policy)).rejects.toThrow();
+    expect(prompt).toHaveBeenCalledWith(url);
+    expect(tabs.create).not.toHaveBeenCalled();
+    local.sites = [url];
+    await first.execute(open, policy);
+    first.stop();
+    const next = start();
+    await expect(next.execute(request("browser_list_tabs"), policy)).resolves.toEqual({ tabs: [] });
+    await next.execute(open, policy);
+    expect(prompt).toHaveBeenCalledOnce();
+    next.changed(17, { status: "complete" }, {});
+    await expect(next.execute(request("browser_list_tabs"), policy)).resolves.toEqual({ tabs: [] });
+  });
+  test("restricts page actions to the approved document and declines sensitive operations", async () => {
+    const { api } = fixture();
+    const page = {
+      detectSensitivePageState: vi.fn(() => ({ sensitiveVisible: false })),
+      extractPageSnapshot: vi.fn((documentToken) => ({
+        documentToken,
+        origin: url,
+        text: "Example",
+      })),
+      inspectOrClickElement: vi.fn(() => ({
+        ok: true,
+        requiresConfirmation: true,
+        fingerprint: "action",
+      })),
+    };
+    api.scripting = {
+      executeScript: async ({ target, func, args }) => {
+        if (target.frameIds) return [{ documentId: "doc", result: url }];
+        expect(target.documentIds).toEqual(["doc"]);
+        return [{ documentId: "doc", result: func(...args) }];
+      },
+    };
+    const workspace = createWorkspace(api, page, browserUrlAllowed);
+    const run = (msg) => workspace.execute(msg, policy);
+    await run(open);
+    const read = request("browser_read_page", { tab_id: 17 });
+    const click = request("browser_click", { tab_id: 17, ref: "choice" });
+    page.detectSensitivePageState.mockReturnValueOnce({ sensitiveVisible: true });
+    await expect(run(read)).rejects.toThrow();
+    expect(page.extractPageSnapshot).not.toHaveBeenCalled();
+    await expect(run(read)).resolves.toMatchObject({ text: "Example" });
+    await expect(run(click)).rejects.toThrow();
+    expect(page.inspectOrClickElement).toHaveBeenCalledTimes(1);
+    workspace.changed(17, { status: "loading" });
+    await expect(run(click)).rejects.toThrow();
+    expect(page.inspectOrClickElement).toHaveBeenCalledTimes(1);
+  });
+  test("requires both grants on every operation", async () => {
+    const { workspace, local, tabs, permissions } = fixture();
+    await expect(workspace.execute(open, { ...policy, allowBrowserOrigins: [] })).rejects.toThrow();
+    await expect(
+      workspace.execute({ ...open, capability: "browser.read" }, policy),
+    ).rejects.toThrow();
+    await expect(workspace.execute(request("shell_exec"), policy)).rejects.toThrow();
+    permissions.contains.mockResolvedValueOnce(false);
+    await expect(workspace.execute(open, policy)).rejects.toThrow();
+    local.sites = [];
+    await expect(workspace.execute(open, policy)).rejects.toThrow();
+    expect(tabs.create).not.toHaveBeenCalled();
+  });
+});
+test("dashboard pairing to signed WebSocket and grant-bound server dispatch", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "paired-browser-"));
+  const config = testConfig(dir);
+  const cp = new RemoteControlPlane(config);
+  const http = createServer();
+  let socket;
+  try {
+    await cp.initialize();
+    const now = new Date().toISOString();
+    cp.store.upsertUser({ internalId: owner, id: "42", login: "test", now });
+    const session = randomToken(32);
+    cp.store.createDashboardSession(
+      hashSecret(session),
+      owner,
+      new Date(Date.now() + 60000).toISOString(),
+      now,
+    );
+    const headers = {
+      cookie: "ssh_mcp_web_session=" + session,
+      origin: config.publicBaseUrl,
+      "x-ssh-mcp-dashboard": "1",
+      "sec-fetch-site": "same-origin",
+    };
+    const keys = await identity();
+    expect(keys.privateKey.extractable).toBe(false);
+    const body = { alias: "Test browser", owner, publicKey: keys.publicKey };
+    const pair = async (data = body, h = headers) => {
+      const path = "/api/dashboard/browser-pair";
+      const res = captureResponse();
+      await cp.handleHttp(jsonRequest("POST", path, data, h), res, path);
+      expect(res.statusCode).toBe(201);
+      return JSON.parse(res.body);
+    };
+    await expect(pair(body, { ...headers, origin: "https://other.test" })).rejects.toMatchObject({
+      status: 403,
+    });
+    await expect(pair({ ...body, owner: "github:1" })).rejects.toMatchObject({ status: 403 });
+    await expect(pair({ ...body, publicKey: "invalid" })).rejects.toMatchObject({ status: 400 });
+    const info = await pair();
+    expect(await pair()).toEqual(info);
+    const second = await identity();
+    await expect(pair({ ...body, publicKey: second.publicKey })).rejects.toMatchObject({
+      status: 409,
+    });
+    const agent = cp.store.getAgent(info.agentId);
+    expect(
+      Object.entries(agent.policy.capabilities)
+        .filter(([, enabled]) => enabled)
+        .map(([name]) => name)
+        .sort(),
+    ).toEqual(["browser.control", "browser.read"]);
+    http.on("upgrade", (req, peer, head) => cp.handleUpgrade(req, peer, head, req.url));
+    http.listen(0, "127.0.0.1");
+    await once(http, "listening");
+    const { workspace, tabs } = fixture();
+    const channel = await createChannel({ ...keys, ...info }, "1.0.0", workspace, new Map());
+    socket = new WebSocket("ws://127.0.0.1:" + http.address().port + info.wsPath);
+    await once(socket, "open");
+    async function exchange(msg) {
+      const next = once(socket, "message");
+      socket.send(JSON.stringify(msg));
+      return JSON.parse((await next)[0].data);
+    }
+    const ready = await exchange(await channel.hello());
+    expect(ready.type).toBe("agent.ready");
+    await expect(
+      channel.handle({ ...ready, policy: { ...ready.policy, version: 91 } }),
+    ).rejects.toThrow();
+    socket.send(JSON.stringify(await channel.handle(ready)));
+    expect(await exchange({ type: "browser.ping" })).toEqual({ type: "browser.pong" });
+    const clientId = "cli_browser";
+    cp.store.insertClient({
+      id: "row_browser",
+      clientId,
+      clientName: "Test AI",
+      redirectUris: ["https://example.test/cb"],
+      grantTypes: ["authorization_code"],
+      responseTypes: ["code"],
+      tokenEndpointAuthMethod: "none",
+      createdAt: now,
+    });
+    const connectionId = cp.store.createOAuthConnection(owner, clientId, now);
+    const scopes = ["browser:read", "browser:control", "agents:admin", "status:read"];
+    const principal = {
+      userId: owner,
+      clientId,
+      connectionId,
+      scopes,
+      capabilities: capabilitiesFromScopes(scopes),
+    };
+    const args = { agent_id_or_alias: info.agentId, browser: "default", url, tab_id: 0 };
+    const navigate = () => cp.callRemoteTool(principal, "browser_navigate", args);
+    await expect(navigate()).rejects.toThrow();
+    cp.store.setOAuthConnectionDevices(owner, connectionId, [info.agentId], now);
+    await expect(
+      cp.callRemoteTool(principal, "get_system_status", { agent_id_or_alias: info.agentId }),
+    ).rejects.toThrow();
+    const next = once(socket, "message");
+    const result = navigate();
+    const action = JSON.parse((await next)[0].data);
+    await expect(
+      channel.handle({ ...action, args: { ...args, url: "https://other.test" } }),
+    ).rejects.toThrow();
+    const reply = await channel.handle(action);
+    await expect(channel.handle(action)).rejects.toThrow();
+    socket.send(JSON.stringify(reply));
+    await expect(result).resolves.toMatchObject({ tab_id: 17, device: body.alias });
+    cp.store.setOAuthConnectionDevices(owner, connectionId, [], now);
+    await expect(navigate()).rejects.toThrow();
+    expect(tabs.create).toHaveBeenCalledOnce();
+  } finally {
+    socket?.close();
+    http.close();
+    cp.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 12000);

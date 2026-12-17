@@ -1,3 +1,4 @@
+import { browserOnlyPolicy } from "./browser-pairing.js";
 import { id, nowIso, randomToken, signEnvelope, type PemKeyPair } from "./crypto.js";
 import { asString, isRecord, safeError } from "./http-util.js";
 import { requireKnownToolCapability } from "./mcp-tool-auth.js";
@@ -144,6 +145,9 @@ export class RemoteAgentOperations {
     }
     if (tool === "get_agent_install_command") {
       const agent = this.requireAgent(principal, args);
+      if (agent.id.startsWith("agt_browser_")) {
+        throw safeError("UNSUPPORTED_PLATFORM", "Manage this browser in the extension", 409);
+      }
       return this.enrollment.installCommand(agent, undefined);
     }
     if (tool === "update_agent_policy") {
@@ -282,7 +286,8 @@ export class RemoteAgentOperations {
       throw safeError("INVALID_SCOPE", "agents:admin scope is required", 403);
     }
     const nextVersion = agent.policyVersion + 1;
-    const merged = mergeCustomPolicy(isRecord(value) ? value : {});
+    const requested = mergeCustomPolicy(isRecord(value) ? value : {});
+    const merged = agent.id.startsWith("agt_browser_") ? browserOnlyPolicy(requested) : requested;
     const policy = {
       ...merged,
       maxActionTimeoutSeconds: Math.min(
@@ -379,6 +384,9 @@ export class RemoteAgentOperations {
   ): Promise<ActionResultEnvelope> {
     if (agent.status === "revoked") {
       throw safeError("AGENT_REVOKED", "Agent is revoked", 410);
+    }
+    if (agent.id.startsWith("agt_browser_") && !isBrowserTool(tool)) {
+      throw safeError("CAPABILITY_DENIED", "Browser profiles accept browser actions only", 403);
     }
     const live = this.agentConnections.get(agent.id);
     if (!live) {

@@ -1,5 +1,7 @@
 # Browser control
 
+For automatic new tabs on approved sites, see [pair a browser profile](browser-direct.md). This separate preview connects to the dashboard directly. The native extension below remains available for one-tab sharing.
+
 > **Distribution status:** Consent-based browser sharing, user-scoped Windows/Linux native host installation, deterministic Manifest V3 packages, and release-coupled store automation are implemented. Automated evidence covers isolated Chrome and Edge DOM operations, installed production Chromium read-only and control sharing on Windows, and installed production Firefox native messaging with sharing off on Windows. Physical local consent, real authorized-client acceptance, and Firefox browser operations remain to be verified. Official store listings still require initial listing creation, credential provisioning, and external review.
 
 Browser control lets an AI connection read and use explicitly shared web pages in a connected computer's own browser (Google Chrome, Chromium, Microsoft Edge, or Mozilla Firefox) through a minimal-permission Manifest V3 extension. Everything travels through the outbound device agent over private local OS IPC (Windows named pipe or Linux private Unix socket), so no inbound port or remote-debugging port is ever opened.

@@ -1,0 +1,86 @@
+// Isolated content script on the signed-in first-party dashboard only.
+(async () => {
+  const api = globalThis.browser ?? globalThis.chrome;
+  const send = (type, data) => api.runtime.sendMessage({ type, data });
+  if (location.pathname !== "/dashboard" || window.top !== window || !(await send("pending")))
+    return;
+  const me = await (await fetch("/api/dashboard/me", { cache: "no-store" })).json();
+  if (!me.authenticated) return;
+  const modal = document.createElement("dialog");
+  modal.style.cssText =
+    "border:1px solid #cedbd9;border-radius:18px;padding:24px;width:min(380px,80vw);background:white;color:#152b38;font:15px/1.5 system-ui";
+  function element(tag, text) {
+    const el = document.createElement(tag);
+    el.textContent = text;
+    modal.append(el);
+    return el;
+  }
+  element("h2", "Connect this browser");
+  element(
+    "p",
+    "Signed in as " +
+      (me.user.displayName || me.user.email) +
+      ". Your AI can use signed-in accounts in new tabs on sites you approve. Use a separate browser profile to isolate accounts. You can pause access at any time.",
+  );
+  const field = element("input", "");
+  field.setAttribute("aria-label", "Browser name");
+  field.value =
+    (api.runtime.getURL("").startsWith("moz-extension:") ? "Firefox" : "Chromium") +
+    " " +
+    crypto.randomUUID().slice(0, 5);
+  field.maxLength = 64;
+  field.style.cssText =
+    "box-sizing:border-box;width:100%;padding:10px;border-radius:8px;border:1px solid #abc";
+  const feedback = element(
+    "p",
+    "You choose which AI apps can use this browser in Connected AI Apps.",
+  );
+  const confirm = element("button", "Connect browser");
+  confirm.style.cssText =
+    "background:#08665d;color:white;border:0;border-radius:8px;padding:12px;cursor:pointer";
+  const cancel = element("button", "Cancel");
+  cancel.style.cssText = "border:0;background:white;color:#274155;padding:12px;cursor:pointer";
+  cancel.onclick = () => modal.close();
+  confirm.onclick = async (event) => {
+    if (!event.isTrusted || confirm.disabled) return;
+    if (confirm.dataset.done) {
+      modal.close();
+      const nav = document.querySelector('[data-dashboard-tab="ai-clients"]');
+      if (nav) nav.click();
+      else location.reload();
+      return;
+    }
+    confirm.disabled = true;
+    try {
+      const publicKey = await send("identity");
+      if (!publicKey) throw Error("Open the extension to restart pairing.");
+      const response = await fetch("/api/dashboard/browser-pair", {
+        method: "POST",
+        redirect: "error",
+        headers: { "Content-Type": "application/json", "X-SSH-MCP-Dashboard": "1" },
+        body: JSON.stringify({ alias: field.value, owner: me.user.id, publicKey }),
+      });
+      if (!response.ok)
+        throw Error(
+          response.status === 409
+            ? "Choose another name."
+            : "Pairing unavailable. Check your sign-in and server version.",
+        );
+      if (!(await send("finish", await response.json())))
+        throw Error("Pairing expired. Open the extension again.");
+      feedback.textContent =
+        "Paired. Grant this browser to your AI app, then use the extension on a site to allow it once.";
+      confirm.dataset.done = "yes";
+      confirm.textContent = "Manage AI access";
+      cancel.textContent = "Done";
+      field.disabled = true;
+    } catch (error) {
+      await send("failed");
+      feedback.textContent = error.message;
+    } finally {
+      confirm.disabled = false;
+    }
+  };
+  document.body.append(modal);
+  modal.showModal();
+})().catch(() => {});

@@ -33,7 +33,8 @@ const referenceRequired = [...tabRequired, "ref"];
 export const BROWSER_TOOL_DESCRIPTORS: Record<BrowserToolName, BrowserDescriptor> = {
   browser_list_tabs: {
     title: "List Approved Browser Tabs",
-    description: "List only tabs explicitly shared by the device owner in an active local session.",
+    description:
+      "List tabs opened by this AI connection in a paired browser, or locally shared tabs on a native device.",
     inputSchema: schema(base, ["agent_id_or_alias"]),
   },
   browser_screenshot: {
@@ -50,13 +51,13 @@ export const BROWSER_TOOL_DESCRIPTORS: Record<BrowserToolName, BrowserDescriptor
   },
   browser_activate_tab: {
     title: "Activate Approved Browser Tab",
-    description: "Bring an explicitly shared tab to the foreground.",
+    description: "Bring an approved agent tab or a locally shared tab to the foreground.",
     inputSchema: schema(tabProps, tabRequired),
   },
   browser_navigate: {
     title: "Navigate Approved Browser Tab",
     description:
-      "Navigate an explicitly shared tab to an allowed URL. The local session must authorize navigation.",
+      "Navigate an approved tab. For a paired browser profile, set tab_id to 0 to open a new agent tab on a permitted HTTPS site. Use browser='default' for that profile.",
     inputSchema: schema({ ...tabProps, url: { type: "string", minLength: 1, maxLength: 2048 } }, [
       ...tabRequired,
       "url",

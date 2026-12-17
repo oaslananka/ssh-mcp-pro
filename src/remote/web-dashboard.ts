@@ -1,3 +1,4 @@
+import { pairBrowser } from "./browser-pairing.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { dashboardPolicyInput } from "./desktop-support.js";
 import type { JwtKeyPair } from "./crypto.js";
@@ -26,6 +27,7 @@ import {
 } from "./web-dashboard-ai-profile-routes.js";
 
 export interface WebDashboardDependencies {
+  browserSigningKey?: string;
   config: RemoteConfig;
   store: RemoteStore;
   oauth: OAuthHandler;
@@ -129,6 +131,11 @@ export class WebDashboardHandler {
     // Browser mutations require both exact Origin and a non-simple request header.
     if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method ?? "")) {
       this.auth.assertBrowserMutation(req);
+    }
+    if (pathname === "/api/dashboard/browser-pair" && req.method === "POST") {
+      const paired = pairBrowser(this.deps, this.getPrincipalFromSession(req), await readJson(req));
+      jsonResponse(res, 201, paired, addNoStore());
+      return true;
     }
     // 3. Web Dashboard REST APIs
     if (pathname === "/api/dashboard/me" && req.method === "GET") {

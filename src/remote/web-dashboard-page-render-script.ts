@@ -63,8 +63,12 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
       \`;
     }
 
+    function isPairedBrowser(dev) {
+      return typeof dev.id === 'string' && dev.id.startsWith('agt_browser_');
+    }
     function renderDeviceRecovery(dev) {
       if (dev.isLiveConnected || dev.status !== 'offline') return '';
+      if (isPairedBrowser(dev)) return '<p class="device-offline-tip">Open this browser profile and resume access in the extension. If you disconnected the profile, remove this record and pair again.</p>';
       const platform = dev.host_metadata?.platform;
       const commands = platform === 'win32'
         ? [['Windows Scheduled Task (PowerShell)', 'Start-ScheduledTask -TaskName ssh-mcp-pro-agent']]
@@ -119,11 +123,11 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                   <span class="device-icon" aria-hidden="true">\${dev.host_metadata?.platform === 'win32' ? '⊞' : dev.host_metadata?.platform === 'darwin' ? '⌘' : '⌁'}</span>
                   <span class="device-ident"><span class="device-name">\${escapeHtml(dev.alias)}</span>
                   <span class="device-chips">
-                    <span class="device-chip">\${escapeHtml(({ win32: 'Windows', darwin: 'macOS', linux: 'Linux', freebsd: 'FreeBSD' })[dev.host_metadata?.platform] || dev.host_metadata?.os || 'Computer')}</span>
+                    <span class="device-chip">\${escapeHtml(isPairedBrowser(dev) ? 'Paired browser' : ({ win32: 'Windows', darwin: 'macOS', linux: 'Linux', freebsd: 'FreeBSD' })[dev.host_metadata?.platform] || dev.host_metadata?.os || 'Computer')}</span>
                     <span class="device-chip">\${escapeHtml(dev.profile === 'full-admin' ? 'Full admin' : dev.profile === 'operations' ? 'Operations' : dev.profile === 'read-only' ? 'Read only' : dev.profile)}</span>
                     \${dev.desktop?.control ? '<span class="device-chip chip-accent">Desktop control</span>' : dev.desktop?.view ? '<span class="device-chip chip-accent">Desktop view</span>' : ''}
                     \${dev.browser?.control ? '<span class="device-chip chip-accent">Browser control</span>' : dev.browser?.read ? '<span class="device-chip chip-accent">Browser read</span>' : ''}
-                    \${dev.agent_update_status === 'older_than_server' ? '<span class="device-chip chip-warn">Update recommended</span>' : ''}
+                    \${!isPairedBrowser(dev) && dev.agent_update_status === 'older_than_server' ? '<span class="device-chip chip-warn">Update recommended</span>' : ''}
                     \${dev.policy_application_state === 'pending' ? '<span class="device-chip chip-warn">Policy not yet applied</span>' : ''}
                   </span>
                   <span class="device-meta">\${escapeHtml(dev.host_metadata?.hostname || 'Device')} · AI access: \${Array.isArray(dev.aiConnections) && dev.aiConnections.length ? escapeHtml(dev.aiConnections.map(c => c.name).join(', ')) : 'No explicitly shared AI connections'}\${strictVisibilityEnabled ? '' : ' · Legacy connections may still have access'}</span></span>
@@ -133,10 +137,11 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 </span>
               </summary>
                     <div class="device-control-panel">
+                      \${isPairedBrowser(dev) ? '<h3>Agent tabs</h3><p>Manage persistent site permissions in the extension. Choose which apps can use this browser in Connected AI Apps.</p>' : \`
                       <h3>Advanced device controls</h3>
                       <p><a href="https://github.com/oaslananka/ssh-mcp-pro/releases/latest" target="_blank" rel="noopener noreferrer">Check agent releases</a></p>
                       <p>Permission changes affect what this device can do. You can revoke or remove it at any time.</p>
-                      \${dev.agent_update_status === 'older_than_server' ? \`
+                      \${!isPairedBrowser(dev) && dev.agent_update_status === 'older_than_server' ? \`
                         <p class="device-desktop-help">A newer agent is available. Verified automatic updates work with an enrolled native supervisor.</p>
                         <button type="button" class="btn btn-outline btn-sm" onclick="showAgentUpdateHelp(this.dataset.deviceId)" data-device-id="\${escapeHtml(dev.id)}">Update options</button>
                         <div id="agent-update-help-\${escapeHtml(dev.id)}" class="device-desktop-help" hidden>
@@ -161,13 +166,14 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                         <option value="control" \${dev.desktop?.control ? 'selected' : ''}>View and control (mouse and keyboard)</option>
                       </select>
                       <p class="device-desktop-help" id="desktop-help-\${escapeHtml(dev.id)}">\${dev.desktop?.supported ? 'Lets your AI see this screen and, with control, click and type as you. The device owner can switch it off locally with SSH_MCP_AGENT_DESKTOP=off.' : 'Update the agent on this device to enable desktop access.'}</p>
+                      \` }
                       <label for="browser-\${escapeHtml(dev.id)}">Browser access</label>
                       <select id="browser-\${escapeHtml(dev.id)}" aria-label="Browser access for \${escapeHtml(dev.alias)}" aria-describedby="browser-help-\${escapeHtml(dev.id)}" class="btn btn-outline btn-sm" onchange="changeBrowserAccess(this.dataset.deviceId, this.value)" data-device-id="\${escapeHtml(dev.id)}" \${dev.status === 'revoked' || !dev.browser?.supported ? 'disabled' : ''}>
                         <option value="off" \${!dev.browser?.read ? 'selected' : ''}>Off</option>
-                        <option value="read" \${dev.browser?.read && !dev.browser?.control ? 'selected' : ''}>Read shared tabs</option>
-                        <option value="control" \${dev.browser?.control ? 'selected' : ''}>Read and control shared tabs</option>
+                        \${isPairedBrowser(dev) ? '' : \`<option value="read" \${dev.browser?.read && !dev.browser?.control ? 'selected' : ''}>Read shared tabs</option>\`}
+                        <option value="control" \${dev.browser?.control ? 'selected' : ''}>\${isPairedBrowser(dev) ? 'Open and control agent tabs' : 'Read and control shared tabs'}</option>
                       </select>
-                      <p class="device-desktop-help" id="browser-help-\${escapeHtml(dev.id)}">\${dev.browser?.supported ? 'Only the tab you explicitly share can be accessed by an authorized AI connection. Stop sharing in the extension at any time. Browser access stays off by default.' : 'Update this agent to enable browser access.'}</p>
+                      <p class="device-desktop-help" id="browser-help-\${escapeHtml(dev.id)}">\${isPairedBrowser(dev) ? 'New agent tabs use this profile’s signed-in accounts on permitted sites. Pause or remove access in the extension.' : dev.browser?.supported ? 'Only the tab you explicitly share can be accessed by an authorized AI connection. Stop sharing in the extension at any time. Browser access stays off by default.' : 'Update this agent to enable browser access.'}</p>
                       \${dev.browser?.supports_shared_tabs ? \`
                         <label for="browser-site-mode-\${escapeHtml(dev.id)}">Sites for browser sharing</label>
                         <select id="browser-site-mode-\${escapeHtml(dev.id)}" class="btn btn-outline btn-sm" onchange="changeBrowserSiteMode(this.dataset.deviceId, this.value)" data-device-id="\${escapeHtml(dev.id)}" \${dev.status === 'revoked' || !dev.browser?.read ? 'disabled' : ''}>

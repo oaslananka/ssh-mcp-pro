@@ -154,7 +154,7 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
         const browser = detail.device && detail.device.browser;
         const confirmed = detail.device?.id === id && browser && (level === 'control' ? browser.control : level === 'read' ? browser.read && !browser.control : !browser.read);
         if (!confirmed) throw new Error('The server did not confirm the change.');
-        deviceNotice = level === 'off' ? 'Browser access turned off.' : level === 'read' ? 'Browser read access enabled. Share a tab locally in the extension.' : 'Browser read and control enabled. Share a tab locally in the extension.';
+        deviceNotice = level === 'off' ? 'Browser access turned off.' : id.startsWith('agt_browser_') ? 'Agent tabs enabled. Manage site permissions in the extension.' : level === 'read' ? 'Browser read access enabled. Share a tab locally in the extension.' : 'Browser read and control enabled. Share a tab locally in the extension.';
       } catch (e) {
         deviceNotice = 'Could not confirm the browser access change. ' + e.message;
       }
