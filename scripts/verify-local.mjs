@@ -11,10 +11,11 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { join } from "node:path";
+import { capture } from "./lib/command.mjs";
 
 const args = new Set(process.argv.slice(2));
 const quick = args.has("--quick");
-const pnpm = process.platform === "win32" ? "pnpm.cmd" : "pnpm";
+const pnpm = "pnpm";
 
 const steps = [
   ["Formatting", pnpm, ["run", "format:check"]],
@@ -114,11 +115,9 @@ const results = [];
 for (const [name, command, commandArgs] of steps) {
   process.stdout.write(`\n▶ ${name}\n`);
   const started = Date.now();
-  const run = spawnSync(command, commandArgs, {
+  const run = capture(command, commandArgs, {
     stdio: "inherit",
     env: needsPrivateTemp(name) ? (privateTempEnv() ?? process.env) : process.env,
-    // Only the pnpm shim needs a shell on Windows; node paths with spaces must not go through one.
-    shell: process.platform === "win32" && /^pnpm(\.cmd)?$/.test(command),
   });
   const seconds = ((Date.now() - started) / 1000).toFixed(1);
   results.push({ name, ok: run.status === 0, seconds });

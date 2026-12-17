@@ -10,29 +10,15 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { buildProductionBrowserExtensions } from "./build-browser-extension-prod.mjs";
+import { findBrowser } from "./lib/chrome-cdp.mjs";
 
 const args = process.argv.slice(2);
 const wanted = args.includes("--browser") ? args[args.indexOf("--browser") + 1] : "chrome";
-const CANDIDATES = {
-  chrome: [
-    String.raw`C:\Program Files\Google\Chrome\Application\chrome.exe`,
-    String.raw`C:\Program Files (x86)\Google\Chrome\Application\chrome.exe`,
-    "/usr/bin/google-chrome",
-    "/usr/bin/google-chrome-stable",
-    "/usr/bin/chromium",
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  ],
-  edge: [
-    String.raw`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`,
-    String.raw`C:\Program Files\Microsoft\Edge\Application\msedge.exe`,
-    "/usr/bin/microsoft-edge",
-  ],
-};
-const binary = process.env.SSH_MCP_BROWSER_BIN ?? CANDIDATES[wanted]?.find((p) => existsSync(p));
+const binary = findBrowser(wanted);
 if (!binary) {
   console.log(`test-extension-smoke: no ${wanted} binary found, skipped.`);
   process.exit(0);

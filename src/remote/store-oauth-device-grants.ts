@@ -145,9 +145,14 @@ export function completeOAuthDeviceGrantChange(
 export function displayOAuthClientName(name: string | null | undefined, fallback: string): string {
   const trimmed = name?.trim() ?? "";
   if (!trimmed) return fallback;
-  return /^restored chatgpt connector$/iu.test(trimmed) ? "ChatGPT" : trimmed;
+  return trimmed.toLowerCase() === "restored chatgpt connector" ? "ChatGPT" : trimmed;
 }
 
+/**
+ * Hosts that identify a hosted AI app (chatgpt.com, claude.ai, ...). Loopback
+ * clients are local tools that can run on several machines at once, so they are
+ * never merged by name.
+ */
 function redirectHostSignature(redirectUris: string): string {
   try {
     const parsed: unknown = JSON.parse(redirectUris);
@@ -155,7 +160,9 @@ function redirectHostSignature(redirectUris: string): string {
     const hosts = new Set<string>();
     for (const uri of parsed) {
       try {
-        hosts.add(new URL(String(uri)).hostname.toLowerCase());
+        const host = new URL(String(uri)).hostname.toLowerCase();
+        if (["localhost", "127.0.0.1", "[::1]"].includes(host)) return "";
+        hosts.add(host);
       } catch {
         // Ignore malformed historical redirect URIs.
       }

@@ -39,7 +39,8 @@ const allowedKeys = new Set([
 for (const key of Object.keys(plugin)) {
   if (!allowedKeys.has(key)) fail(`unknown top-level plugin.json key '${key}'.`);
 }
-if (!/^[a-z0-9]+(-[a-z0-9]+)*$/u.test(plugin.name ?? "")) fail("name must be kebab-case.");
+if (!(plugin.name ?? "").split("-").every((part) => /^[a-z0-9]+$/u.test(part)))
+  fail("name must be kebab-case.");
 if (plugin.name !== pkg.name) fail("name must match package.json.");
 if (plugin.version !== pkg.version) fail("version must match package.json.");
 if (plugin.license !== pkg.license) fail("license must match package.json.");

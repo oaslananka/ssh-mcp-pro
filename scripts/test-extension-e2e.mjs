@@ -19,9 +19,9 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { once } from "node:events";
-import { spawnSync } from "node:child_process";
 import { directFiles, directManifest } from "./build-browser-direct.mjs";
 import { findBrowser, launchBrowser, until } from "./lib/chrome-cdp.mjs";
+import { capture } from "./lib/command.mjs";
 
 const args = process.argv.slice(2);
 const browserName = args.includes("--browser") ? args[args.indexOf("--browser") + 1] : "chrome";
@@ -31,10 +31,7 @@ if (!binary) {
   process.exit(0);
 }
 if (!args.includes("--no-build")) {
-  const build = spawnSync(process.platform === "win32" ? "pnpm.cmd" : "pnpm", ["run", "build"], {
-    stdio: "inherit",
-    shell: process.platform === "win32",
-  });
+  const build = capture("pnpm", ["run", "build"], { stdio: "inherit" });
   if (build.status !== 0) process.exit(build.status ?? 1);
 }
 
@@ -108,8 +105,11 @@ try {
         res.end("not found");
       }
     } catch (error) {
-      if (!res.headersSent) res.statusCode = error?.status ?? 500;
-      if (!res.writableEnded) res.end(JSON.stringify({ error: String(error?.message ?? error) }));
+      // Details stay in this local test log; the response carries only a status and a fixed body.
+      console.error(`test-extension-e2e: ${pathname} failed:`, error?.message ?? error);
+      const status = Number.isInteger(error?.status) ? error.status : 500;
+      if (!res.headersSent) res.writeHead(status, { "Content-Type": "application/json" });
+      if (!res.writableEnded) res.end('{"error":"request failed"}');
     }
   });
   server.on("upgrade", (req, socket, head) => {

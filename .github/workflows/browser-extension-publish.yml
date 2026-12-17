@@ -3,11 +3,6 @@ name: Browser Extension Stores
 on:
   # Dispatched automatically by release.yml after a stable release; can also be run by hand.
   workflow_dispatch:
-    inputs:
-      force:
-        description: Submit to the stores even if the extension sources did not change since the previous release
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -69,7 +64,7 @@ jobs:
       - name: Detect extension changes since the previous release
         id: changed
         env:
-          FORCE: ${{ inputs.force }}
+          FORCE: ${{ vars.BROWSER_STORE_FORCE }}
         run: |
           set -euo pipefail
           CHANGED=true

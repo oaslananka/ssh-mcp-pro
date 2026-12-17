@@ -53,6 +53,21 @@ describe("AI connection de-duplication", () => {
     }
   });
 
+  test("local tools on loopback redirects are never merged by name", () => {
+    const store = new RemoteStore(":memory:");
+    const now = new Date().toISOString();
+    try {
+      store.upsertUser({ internalId: "github:1", id: "1", login: "alice", now });
+      seed(store, "cli_laptop", "Claude Code", "http://127.0.0.1:41001/callback");
+      seed(store, "cli_desktop", "Claude Code", "http://127.0.0.1:52002/callback");
+      store.createOAuthConnection("github:1", "cli_laptop", now, true);
+      store.createOAuthConnection("github:1", "cli_desktop", now, true);
+      expect(store.listUserOAuthConnections("github:1")).toHaveLength(2);
+    } finally {
+      store.close();
+    }
+  });
+
   test("other accounts are never affected", () => {
     const store = new RemoteStore(":memory:");
     const now = new Date().toISOString();

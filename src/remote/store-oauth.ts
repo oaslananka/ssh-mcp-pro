@@ -425,13 +425,9 @@ export class RemoteOAuthStore extends OAuthCredentialStore {
         now,
         selection,
       );
-      // Inserting the new connection already retires equivalent ones; only a
-      // still-active predecessor needs explicit revocation.
-      if (
-        replaced &&
-        this.getOAuthConnection(code.userId, replaced)?.status === "active" &&
-        !this.revokeOAuthConnection(code.userId, replaced, now)
-      ) {
+      const stillActive =
+        replaced && this.getOAuthConnection(code.userId, replaced)?.status === "active";
+      if (replaced && stillActive && !this.revokeOAuthConnection(code.userId, replaced, now)) {
         throw new Error("Selected connection was already replaced");
       }
     } else if (code.connectionId) {

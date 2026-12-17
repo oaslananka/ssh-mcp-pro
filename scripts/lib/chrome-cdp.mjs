@@ -27,7 +27,8 @@ const CANDIDATES = {
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function findBrowser(name = "chrome") {
-  return process.env.SSH_MCP_BROWSER_BIN ?? CANDIDATES[name]?.find((p) => existsSync(p));
+  const candidates = name === "edge" ? CANDIDATES.edge : CANDIDATES.chrome;
+  return process.env.SSH_MCP_BROWSER_BIN ?? candidates.find((p) => existsSync(p));
 }
 
 export async function until(predicate, what, timeoutMs = 15_000) {

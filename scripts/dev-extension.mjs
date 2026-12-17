@@ -11,9 +11,11 @@
  * The dev profile lives in artifacts/dev-profile and is never a store build.
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, watch } from "node:fs";
+import { mkdirSync, watch } from "node:fs";
 import { resolve } from "node:path";
 import { buildProductionBrowserExtensions } from "./build-browser-extension-prod.mjs";
+import { findBrowser } from "./lib/chrome-cdp.mjs";
+import { invocation } from "./lib/command.mjs";
 
 const args = process.argv.slice(2);
 const wanted = args.includes("--browser") ? args[args.indexOf("--browser") + 1] : "chrome";
@@ -26,18 +28,6 @@ const WATCHED = [
   "scripts/build-browser-extension-prod.mjs",
   "scripts/build-browser-direct.mjs",
 ];
-const CANDIDATES = {
-  chrome: [
-    String.raw`C:\Program Files\Google\Chrome\Application\chrome.exe`,
-    "/usr/bin/google-chrome",
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  ],
-  edge: [
-    String.raw`C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe`,
-    "/usr/bin/microsoft-edge",
-  ],
-};
-
 function rebuild() {
   const started = Date.now();
   try {
@@ -54,16 +44,18 @@ let reload = async () => {};
 rebuild();
 
 if (args.includes("--firefox")) {
-  const child = spawn(
-    "pnpm",
-    ["dlx", "web-ext", "run", "--source-dir", resolve(OUT, "firefox"), "--no-input"],
-    { stdio: "inherit", shell: process.platform === "win32" },
-  );
+  const target = invocation("pnpm", [
+    "dlx",
+    "web-ext",
+    "run",
+    "--source-dir",
+    resolve(OUT, "firefox"),
+    "--no-input",
+  ]);
+  const child = spawn(target.command, target.args, { stdio: "inherit" });
   child.on("exit", () => process.exit(0));
 } else if (!args.includes("--no-launch")) {
-  const binary =
-    process.env.SSH_MCP_BROWSER_BIN ??
-    CANDIDATES[wanted]?.find((candidate) => existsSync(candidate));
+  const binary = findBrowser(wanted);
   if (!binary) {
     console.error(`[dev] no ${wanted} binary found; set SSH_MCP_BROWSER_BIN.`);
     process.exit(1);
