@@ -88,17 +88,22 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
     function active() {
       requireAccess(!stopped && Date.parse(request.deadline) > Date.now());
     }
-    async function check(raw) {
-      const origin = site(raw);
+    async function permitted(raw, origin) {
       const settings = await api.storage.local.get(["sites", "paused"]);
       active();
       requireAccess(!settings.paused && allowed(raw, policy.allowBrowserOrigins ?? []));
-      if (
-        !settings.sites?.includes(origin) ||
-        !(await api.permissions.contains({ origins: [origin + "/*"] }))
-      ) {
-        if (tool === "browser_navigate" && args.tab_id === 0) await requestSite(origin);
-        throw Error("Site permission required");
+      return (
+        settings.sites?.includes(origin) &&
+        (await api.permissions.contains({ origins: [origin + "/*"] }))
+      );
+    }
+    async function check(raw) {
+      const origin = site(raw);
+      if (!(await permitted(raw, origin))) {
+        active();
+        requireAccess(tool === "browser_navigate" && args.tab_id === 0);
+        requireAccess(await requestSite(origin, request));
+        requireAccess(await permitted(raw, origin));
       }
       active();
       return origin;

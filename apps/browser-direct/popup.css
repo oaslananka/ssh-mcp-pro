@@ -112,6 +112,7 @@ footer button {
   margin-top: 10px;
 }
 #request {
+  overflow-wrap: anywhere;
   padding: 10px;
   background: #f1f7f6;
   border-radius: 10px;

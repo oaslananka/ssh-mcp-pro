@@ -10,7 +10,14 @@ import type {
   RemoteToolName,
 } from "./types.js";
 
+export interface BrowserDispatchAuthority {
+  connectionId: string;
+  grantRevision: number;
+  checkSite?: () => boolean;
+}
+
 export interface BrowserDispatchDeps {
+  stillSelected?: () => boolean;
   store: RemoteStore;
   audit: (event: Omit<AuditEvent, "id" | "createdAt">) => void;
   dispatchAction: (
@@ -19,7 +26,7 @@ export interface BrowserDispatchDeps {
     tool: RemoteToolName,
     capability: RemoteCapability,
     args: Record<string, unknown>,
-    browserAuthority: { connectionId: string; grantRevision: number },
+    browserAuthority: BrowserDispatchAuthority,
   ) => Promise<ActionResultEnvelope>;
 }
 
@@ -47,10 +54,16 @@ export async function callAuthorizedBrowserTool(
     });
     throw safeError("POLICY_DENIED", "Browser sharing is not authorized for this connection", 403);
   }
-  const result = await deps.dispatchAction(principal, agent, tool, capability, args, {
+  const binding: BrowserDispatchAuthority = {
     connectionId: authority.connectionId,
     grantRevision: authority.grantRevision,
-  });
+  };
+  if (agent.id.startsWith("agt_browser_") && tool === "browser_navigate" && args.tab_id === 0) {
+    binding.checkSite = () =>
+      browserAuthorityCurrent(deps.store, principal, authority, tool) &&
+      deps.stillSelected?.() === true;
+  }
+  const result = await deps.dispatchAction(principal, agent, tool, capability, args, binding);
   // Fail closed if grant revision, connection, device or policy changed in flight.
   if (!browserAuthorityCurrent(deps.store, principal, authority, tool)) {
     deps.audit({

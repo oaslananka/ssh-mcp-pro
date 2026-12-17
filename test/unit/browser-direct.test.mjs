@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { once } from "node:events";
 import { describe, expect, test, vi } from "vitest";
 import { createWorkspace, site } from "../../apps/browser-direct/workspace.js";
+import { createSiteReview } from "../../apps/browser-direct/site-review.js";
 import { createChannel, identity } from "../../apps/browser-direct/wire.js";
 import { browserUrlAllowed } from "../../src/remote/browser-origins.js";
 import { RemoteControlPlane } from "../../src/remote/control-plane.js";
@@ -89,7 +90,7 @@ describe("paired browser workspace", () => {
     const start = () => createWorkspace(api, {}, browserUrlAllowed, prompt);
     const first = start();
     await expect(first.execute(open, policy)).rejects.toThrow();
-    expect(prompt).toHaveBeenCalledWith(url);
+    expect(prompt).toHaveBeenCalledWith(url, open);
     expect(tabs.create).not.toHaveBeenCalled();
     local.sites = [url];
     await first.execute(open, policy);
@@ -100,6 +101,40 @@ describe("paired browser workspace", () => {
     expect(prompt).toHaveBeenCalledOnce();
     next.changed(17, { status: "complete" }, {});
     await expect(next.execute(request("browser_list_tabs"), policy)).resolves.toEqual({ tabs: [] });
+  });
+  test.each(["paused", "stopped", "removed", "no browser permission"])(
+    "checks access after site approval (%s)",
+    async (reason) => {
+      const { api, local, tabs, permissions } = fixture();
+      local.sites = [];
+      const workspace = createWorkspace(api, {}, browserUrlAllowed, async () => {
+        if (reason !== "removed") local.sites = [url];
+        if (reason === "paused") local.paused = true;
+        if (reason === "stopped") workspace.stop();
+        if (reason === "no browser permission") permissions.contains.mockResolvedValue(false);
+        return true;
+      });
+      await expect(workspace.execute(open, policy)).rejects.toThrow();
+      expect(tabs.create).not.toHaveBeenCalled();
+    },
+  );
+  test("never waits on or replays existing-tab operations", async () => {
+    const { api, local, tabs } = fixture();
+    const prompt = vi.fn();
+    const workspace = createWorkspace(api, {}, browserUrlAllowed, prompt);
+    await workspace.execute(open, policy);
+    local.sites = [];
+    for (const tool of [
+      "browser_navigate",
+      "browser_click",
+      "browser_type",
+      "browser_press_keys",
+    ]) {
+      await expect(workspace.execute(request(tool, { url, tab_id: 17 }), policy)).rejects.toThrow();
+    }
+    expect(prompt).not.toHaveBeenCalled();
+    expect(tabs.update).not.toHaveBeenCalled();
+    expect(tabs.create).toHaveBeenCalledOnce();
   });
   test("restricts page actions to the approved document and declines sensitive operations", async () => {
     const { api } = fixture();
@@ -239,7 +274,12 @@ test("dashboard pairing to signed WebSocket and grant-bound server dispatch", as
     http.on("upgrade", (req, peer, head) => cp.handleUpgrade(req, peer, head, req.url));
     http.listen(0, "127.0.0.1");
     await once(http, "listening");
-    const { workspace, tabs } = fixture();
+    const { api, local, tabs } = fixture();
+    const review = createSiteReview(
+      async () => {},
+      (msg) => socket.send(JSON.stringify(msg)),
+    );
+    const workspace = createWorkspace(api, {}, browserUrlAllowed, review.request);
     const channel = await createChannel({ ...keys, ...info }, "1.0.0", workspace, new Map());
     socket = new WebSocket("ws://127.0.0.1:" + http.address().port + info.wsPath);
     await once(socket, "open");
@@ -315,11 +355,47 @@ test("dashboard pairing to signed WebSocket and grant-bound server dispatch", as
     await expect(
       channel.handle({ ...action, args: { ...args, url: "https://other.test" } }),
     ).rejects.toThrow();
-    const reply = await channel.handle(action);
+    expect(action.site_client).toBe("Test AI");
+    local.sites = [];
+    const waiting = channel.handle(action);
+    await vi.waitFor(() => expect(review.current()?.origin).toBe(url));
+    expect(tabs.create).not.toHaveBeenCalled();
+    local.sites = [url];
+    const check = once(socket, "message");
+    expect(review.respond(action.action_id, true)).toBe(true);
+    expect(review.respond(action.action_id, true)).toBe(false);
+    const decision = JSON.parse((await check)[0].data);
+    expect(decision.allowed).toBe(true);
+    await expect(channel.verifyDecision({ ...decision, nonce: "wrong" })).rejects.toThrow();
+    review.finish(await channel.verifyDecision(decision));
+    const reply = await waiting;
     await expect(channel.handle(action)).rejects.toThrow();
     socket.send(JSON.stringify(reply));
     await expect(result).resolves.toMatchObject({ tab_id: 17, device: body.alias });
-    cp.store.setOAuthConnectionDevices(owner, connectionId, [], now);
+    // A default change or a revoked grant while the confirmation is open cancels this tab.
+    async function deniedDuringReview(changeAccess) {
+      local.sites = [];
+      const nextAction = once(socket, "message");
+      const denied = expect(byComputer()).rejects.toMatchObject({ code: "POLICY_DENIED" });
+      const pending = JSON.parse((await nextAction)[0].data);
+      const response = channel.handle(pending);
+      await vi.waitFor(() => expect(review.current()?.id).toBe(pending.action_id));
+      await changeAccess();
+      local.sites = [url];
+      const received = once(socket, "message");
+      review.respond(pending.action_id, true);
+      const verdict = JSON.parse((await received)[0].data);
+      expect(verdict.allowed).toBe(false);
+      review.finish(await channel.verifyDecision(verdict));
+      socket.send(JSON.stringify(await response));
+      await denied;
+      expect(tabs.create).toHaveBeenCalledOnce();
+    }
+    await deniedDuringReview(() => update({ ...preference, browserId: personal.agentId }));
+    await update(preference);
+    await deniedDuringReview(() =>
+      cp.store.setOAuthConnectionDevices(owner, connectionId, [], now),
+    );
     await expect(navigate()).rejects.toThrow();
     await expect(byComputer()).rejects.toThrow();
     expect(tabs.create).toHaveBeenCalledOnce();

@@ -422,6 +422,8 @@ export interface ActionRequestEnvelope {
   connection_id?: string | undefined;
   /** Server-assigned device grant revision; required for browser actions only. */
   grant_revision?: number | undefined;
+  /** Display label for a new direct tab supporting a live permission check. */
+  site_client?: string | undefined;
   tool: RemoteToolName;
   capability: RemoteCapability;
   args: Record<string, unknown>;

@@ -34,6 +34,7 @@ export interface AgentConnection {
 }
 
 export interface PendingAction {
+  siteCheck?: { nonce: string; current: () => boolean };
   action: ActionRecord;
   connection: WebSocketConnection;
   resolve: (value: ActionResultEnvelope) => void;
@@ -132,6 +133,10 @@ export class AgentWebSocketHandler {
       connection.sendJson({ type: "browser.pong" });
       return;
     }
+    if (payload.type === "browser.site.check") {
+      this.confirmSite(connection, payload);
+      return;
+    }
     if (payload.type === "policy.applied") {
       this.handlePolicyApplied(connection, payload);
       return;
@@ -141,6 +146,36 @@ export class AgentWebSocketHandler {
       return;
     }
     this.rejectInvalidMessage(connection, "Unknown message type", "unknown agent message");
+  }
+
+  private confirmSite(connection: WebSocketConnection, payload: Record<string, unknown>): void {
+    if (typeof payload.action_id !== "string") return;
+    const pending = this.pendingActions.get(payload.action_id);
+    const check = pending?.siteCheck;
+    if (!pending || !check || pending.connection !== connection || check.nonce !== payload.nonce)
+      return;
+    const agentId = pending.action.agentId;
+    if (this.agentConnections.get(agentId)?.connection !== connection) return;
+    delete pending.siteCheck;
+    let allowed = false;
+    try {
+      allowed = Date.parse(pending.action.deadline) > Date.now() && check.current();
+    } catch {
+      // A changed computer, default or grant can make the original selector unavailable.
+      allowed = false;
+    }
+    const decision = {
+      type: "browser.site.decision",
+      agent_id: agentId,
+      action_id: pending.action.id,
+      nonce: check.nonce,
+      allowed,
+      issued_at: nowIso(),
+    };
+    connection.sendJson({
+      ...decision,
+      signature: signEnvelope(decision, this.controlPlaneSigningKey),
+    });
   }
 
   private rejectInvalidMessage(

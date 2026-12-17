@@ -9,7 +9,10 @@ import { reviewerDemoToolResult } from "./reviewer-demo-fixtures.js";
 import { mergeCustomPolicy } from "./policy.js";
 import { safeStoredActionArgs, safeStoredActionResult } from "./action-record-sanitize.js";
 import { callDesktopTool } from "./control-plane-desktop.js";
-import { callAuthorizedBrowserTool } from "./control-plane-browser.js";
+import {
+  callAuthorizedBrowserTool,
+  type BrowserDispatchAuthority,
+} from "./control-plane-browser.js";
 import { hasCapability, isAccountGatedCapability, scopesGrantCapability } from "./scopes.js";
 import type { RemoteStore } from "./store.js";
 import type { OAuthHandler } from "./oauth-handler.js";
@@ -118,6 +121,14 @@ export class RemoteAgentOperations {
         {
           store: this.store,
           audit: this.audit,
+          stillSelected: () => {
+            const current = this.requireAgent(principal, args);
+            if (current.id !== target.id) return false;
+            return (
+              agent === target ||
+              resolvePairedBrowser(this.store, principal, current, selector).id === agent.id
+            );
+          },
           dispatchAction: (p, a, t, c, actionArgs, browserAuthority) =>
             this.dispatchAction(p, a, t, c, actionArgs, browserAuthority),
         },
@@ -317,7 +328,7 @@ export class RemoteAgentOperations {
     args: Record<string, unknown>;
     issuedAt: string;
     deadline: string;
-    browserAuthority?: { connectionId: string; grantRevision: number } | undefined;
+    browserAuthority?: BrowserDispatchAuthority | undefined;
   }): ActionRequestEnvelope {
     const envelope: ActionRequestEnvelope = {
       type: "action.request",
@@ -339,6 +350,10 @@ export class RemoteAgentOperations {
       nonce: randomToken(16),
       signature: "",
     };
+    if (input.browserAuthority?.checkSite && input.principal.clientId) {
+      const name = this.store.getClient(input.principal.clientId)?.clientName;
+      envelope.site_client = name?.trim() ? name.trim().slice(0, 100) : "AI app";
+    }
     envelope.signature = signEnvelope(
       envelope as unknown as Record<string, unknown>,
       this.controlPlaneKeyPair.privateKeyPem,
@@ -352,7 +367,7 @@ export class RemoteAgentOperations {
     tool: RemoteToolName,
     capability: ActionRecord["capability"],
     args: Record<string, unknown>,
-    browserAuthority?: { connectionId: string; grantRevision: number },
+    browserAuthority?: BrowserDispatchAuthority,
   ): Promise<ActionResultEnvelope> {
     if (agent.status === "revoked") {
       throw safeError("AGENT_REVOKED", "Agent is revoked", 410);
@@ -424,6 +439,9 @@ export class RemoteAgentOperations {
         this.pendingActions.set(actionId, {
           action,
           connection: live.connection,
+          ...(browserAuthority?.checkSite
+            ? { siteCheck: { nonce: envelope.nonce, current: browserAuthority.checkSite } }
+            : {}),
           resolve,
           reject,
           timeout,

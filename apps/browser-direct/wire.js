@@ -88,7 +88,7 @@ export async function createChannel(pair, version, workspace, seen) {
       issued_at: now(),
     });
   }
-  async function handle(message) {
+  async function handle(message, queuedDuringReview = false) {
     if (message.type === "browser.pong") return;
     if (message.agent_id !== agent) throw Error("Unexpected device");
     if (message.type === "agent.ready" && !policy) return ready(message);
@@ -99,7 +99,7 @@ export async function createChannel(pair, version, workspace, seen) {
       throw Error("Policy changed");
     }
     acceptRequest(message);
-    return runRequest(message);
+    return runRequest(message, queuedDuringReview);
   }
   function acceptRequest(message) {
     if (
@@ -118,7 +118,7 @@ export async function createChannel(pair, version, workspace, seen) {
     if (seen.has(message.nonce) || seen.size >= 1000) throw Error("Repeated request");
     seen.set(message.nonce, Date.parse(message.deadline));
   }
-  function runRequest(message) {
+  function runRequest(message, queuedDuringReview) {
     const result = {
       type: "action.result",
       action_id: message.action_id,
@@ -127,7 +127,10 @@ export async function createChannel(pair, version, workspace, seen) {
       truncated: false,
     };
     return Promise.resolve()
-      .then(() => workspace.execute(message, policy))
+      .then(() => {
+        if (queuedDuringReview) throw Error("Site review in progress");
+        return workspace.execute(message, policy);
+      })
       .then((output) => {
         const stdout = JSON.stringify(output);
         if (enc.encode(stdout).length > policy.maxOutputBytes) throw Error("Too large");
@@ -139,11 +142,18 @@ export async function createChannel(pair, version, workspace, seen) {
         status: "error",
         error_code: "POLICY_DENIED",
         message:
-          "Open the extension to review a requested site, then retry with a new agent tab. Read the page again after navigation. Complete sensitive steps manually.",
+          "Check site access and connection permissions in the extension. If the site request expired, ask to open a new agent tab. Complete sensitive steps manually.",
       }))
       .then(seal);
   }
+  async function verifyDecision(message) {
+    if (message.type !== "browser.site.decision" || message.agent_id !== agent || !policy)
+      throw Error("Unexpected site decision");
+    await verify(message, key);
+    return message;
+  }
   return {
+    verifyDecision,
     hello: () =>
       seal({
         type: "agent.hello",

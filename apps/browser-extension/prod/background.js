@@ -61,7 +61,8 @@ function renderBadge(state) {
   }
   if (!state.active) {
     if (api.storage?.session) {
-      void api.storage.session.get(["requested", "status"]).then(({ requested, status }) => {
+      void api.storage.session.get(["status"]).then(({ status }) => {
+        const requested = globalThis.sshSiteReview?.();
         if (!controller.getState().active)
           api.action.setBadgeText({
             text:

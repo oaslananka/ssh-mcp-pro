@@ -78,6 +78,7 @@ export const actionRequestEnvelopeSchema = z
       .regex(/^con_[0-9a-f]{32}$/u)
       .optional(),
     grant_revision: z.number().int().nonnegative().optional(),
+    site_client: z.string().min(1).max(100).optional(),
     tool: toolSchema,
     capability: capabilitySchema,
     args: z.record(z.string(), z.unknown()),
@@ -88,6 +89,13 @@ export const actionRequestEnvelopeSchema = z
     signature: z.string().min(1),
   })
   .strict()
+  .refine(
+    (action) =>
+      action.site_client === undefined ||
+      (action.agent_id.startsWith("agt_browser_") &&
+        action.tool === "browser_navigate" &&
+        action.args.tab_id === 0),
+  )
   .refine(
     (action) =>
       isBrowserTool(action.tool)

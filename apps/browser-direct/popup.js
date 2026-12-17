@@ -64,34 +64,61 @@ for (const origin of sites) {
   li.append(button);
   el("sites").append(li);
 }
-function clearRequest() {
-  return api.storage.session.remove("requested").then(() => send("updateBadge"));
+function answer(prompt, granted) {
+  return api.runtime.sendMessage({ type: "siteResponse", id: prompt.id, granted });
 }
-function allow(origin) {
+async function remember(origin, prompt) {
+  if (!prompt) return change(origin, true);
+  const current = await send("siteRequest");
+  const settings = await api.storage.local.get(["sites", "paused", "alias"]);
+  if (
+    current?.id !== prompt.id ||
+    current.expires <= Date.now() ||
+    settings.paused ||
+    settings.alias !== alias
+  ) {
+    el("feedback").textContent = "Request expired or cancelled. Ask for a new tab.";
+    return;
+  }
+  await api.storage.local.set({ sites: [...new Set([...(settings.sites ?? []), origin])] });
+  await answer(prompt, true);
+  location.reload();
+}
+function allow(origin, prompt) {
   return api.permissions
     .request(perm(origin))
     .then((granted) => {
       if (!granted) {
         el("feedback").textContent = "Site access was not granted.";
+        if (prompt) {
+          el("request").hidden = true;
+          return answer(prompt, false);
+        }
         return;
       }
-      return clearRequest().then(() => change(origin, true));
+      return remember(origin, prompt);
     })
     .catch(() => {
       el("feedback").textContent = "Could not grant access. Check browser site settings.";
     });
 }
 if (alias) {
-  const { requested } = await api.storage.session.get("requested");
-  if (requested && !paused && !sites.includes(requested)) {
+  const prompt = paused ? null : await send("siteRequest");
+  const requested = prompt?.origin;
+  if (requested && prompt.expires > Date.now()) {
     const origin = site(requested);
     el("request").hidden = false;
+    el("requester").textContent = prompt.client + " (" + prompt.connection + ") requests a new tab";
     el("requested").textContent = "Always allow " + new URL(origin).host;
-    el("requested").onclick = () => allow(origin);
+    el("requested").onclick = () => allow(origin, prompt);
     el("dismiss").onclick = () =>
-      clearRequest()
+      answer(prompt, false)
         .then(() => location.reload())
         .catch(failed);
+    setTimeout(() => {
+      el("request").hidden = true;
+      el("feedback").textContent = "Request expired. Ask for a new tab.";
+    }, prompt.expires - Date.now());
   }
   const button = el("allow");
   try {

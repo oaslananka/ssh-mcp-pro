@@ -92,6 +92,7 @@ export function publicPages(
           paragraphs: [
             "Installing the extension is only the first step. In versions with Agent tabs, choose Sign in and connect. Confirm the account and optional computer label. Select a connection or use Connected AI Apps later. Existing all-device grants include new profiles.",
             "Agent tabs can use your signed-in accounts. Approved page text, URLs and actions pass through the hosted service to authorized AI apps. Choose a dedicated profile to separate accounts. Allow sites in the extension and pause access there at any time.",
+            "When a new site is requested, open Agent tabs and check the app name and site. Always allow remembers the site for all authorized connections on this profile. Only the pending new tab can continue, for up to 45 seconds. If it expires, request a new tab.",
             "If you only see Start sharing, your version supports the local workflow below.",
           ],
           links: [{ label: "Privacy and data use", href: "/privacy" }],

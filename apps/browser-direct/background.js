@@ -1,3 +1,4 @@
+import { createSiteReview } from "./site-review.js";
 import { profile } from "./store.js";
 import { createChannel, identity } from "./wire.js";
 import { createWorkspace, dashboard } from "./workspace.js";
@@ -13,6 +14,7 @@ let active,
   delay = 1000,
   retry;
 
+globalThis.sshSiteReview = () => !!active?.review.current();
 async function show(status) {
   await api.storage.session.set({ status });
   if (globalThis.sshNativeSharing?.()) return;
@@ -28,6 +30,7 @@ function stop() {
   clearTimeout(retry);
   const previous = active;
   active = null;
+  previous?.review.cancel();
   previous?.workspace.stop();
   clearInterval(previous?.timer);
   previous?.socket.close();
@@ -50,15 +53,18 @@ async function connect() {
     const url = new URL(pair.wsPath, dashboard);
     if (url.origin !== dashboard || url.username || url.password) throw Error("Invalid endpoint");
     url.protocol = "wss:";
-    const workspace = createWorkspace(api, page, browserUrlAllowed, async (origin) => {
-      if (epoch !== generation) return;
-      await api.storage.session.set({ requested: origin });
-      if (!globalThis.sshNativeSharing?.()) await api.action.setBadgeText({ text: "?" });
-    });
+    const review = createSiteReview(
+      async (visible) => {
+        if (epoch !== generation || globalThis.sshNativeSharing?.()) return;
+        await api.action.setBadgeText({ text: visible ? "?" : "ON" });
+      },
+      (msg) => socket.send(JSON.stringify(msg)),
+    );
+    const workspace = createWorkspace(api, page, browserUrlAllowed, review.request);
     const channel = await createChannel(pair, version, workspace, seen);
     if (epoch !== generation) return;
     const socket = new WebSocket(url.href);
-    const current = { socket, workspace, alive: Date.now(), ready: false };
+    const current = { socket, workspace, review, alive: Date.now(), ready: false };
     active = current;
     void show("Connecting");
     current.timer = setInterval(() => {
@@ -76,16 +82,38 @@ async function connect() {
     };
     let queue = Promise.resolve();
     socket.onmessage = (event) => {
+      if (active !== current) return;
+      let msg;
+      try {
+        msg = JSON.parse(event.data);
+        // Heartbeats and signed permission decisions must not queue behind the waiting tab.
+        if (msg.type === "browser.pong") {
+          current.alive = Date.now();
+          return;
+        }
+        if (msg.type === "browser.site.decision") {
+          void channel
+            .verifyDecision(msg)
+            .then(review.finish)
+            .catch(() => socket.close());
+          return;
+        }
+        if (msg.type === "policy.update" || msg.type === "error") review.cancel();
+      } catch {
+        socket.close();
+        return;
+      }
+      // Do not inherit a site permission granted while a different action was queued.
+      const round = review.round();
       queue = queue
         .then(async () => {
           if (active !== current) return;
-          const msg = JSON.parse(event.data);
           if (msg.type === "error" && msg.code === "AGENT_NOT_FOUND") {
             stop();
             await api.storage.local.set({ paused: true });
             return show("Revoked");
           }
-          const reply = await channel.handle(msg);
+          const reply = await channel.handle(msg, round === null || round !== review.round());
           if (active !== current) return;
           current.alive = Date.now();
           if (reply) socket.send(JSON.stringify(reply));
@@ -162,8 +190,9 @@ async function finish(message, sender) {
 async function handle(message, sender) {
   if (sender.id !== api.runtime.id) return;
   if (sender.url === popupUrl) {
-    if (message.type === "updateBadge")
-      return show((await api.storage.session.get("status")).status ?? "Not paired");
+    if (message.type === "siteRequest") return active?.review.current();
+    if (message.type === "siteResponse")
+      return active?.review.respond(message.id, message.granted === true);
     if (message.type === "pair") return startPairing();
     if (message.type === "disconnect") {
       stop();
@@ -175,7 +204,6 @@ async function handle(message, sender) {
     }
     if (message.type === "refresh") {
       stop();
-      await api.storage.session.remove("requested");
       return connect();
     }
     return;
