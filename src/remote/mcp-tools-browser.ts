@@ -28,6 +28,32 @@ function schema(properties: Record<string, unknown>, required: string[]): Record
   };
 }
 
+/** Namespaces reachable through browser_api. Own-extension, identity and debugger APIs stay out. */
+export const BROWSER_API_NAMESPACES = [
+  "tabs",
+  "windows",
+  "tabGroups",
+  "cookies",
+  "downloads",
+  "history",
+  "bookmarks",
+  "sessions",
+  "readingList",
+  "webNavigation",
+  "scripting",
+  "search",
+  "topSites",
+  "browsingData",
+  "contentSettings",
+  "notifications",
+  "idle",
+  "system",
+  "management",
+  "contextualIdentities",
+  "find",
+  "i18n",
+] as const;
+
 const tabRequired = ["agent_id_or_alias", "browser", "tab_id"];
 const referenceRequired = [...tabRequired, "ref"];
 
@@ -115,6 +141,48 @@ export const BROWSER_TOOL_DESCRIPTORS: Record<BrowserToolName, BrowserDescriptor
       [...tabRequired, "delta_y"],
     ),
   },
+  browser_close_tab: {
+    title: "Close Browser Tab",
+    description:
+      "Close a tab in the paired browser. Needs the profile's Full access switch (extension popup). Use browser_api with namespace tabs and method query to find tab ids.",
+    inputSchema: schema(tabProps, tabRequired),
+  },
+  browser_api: {
+    title: "Call Browser Extension API",
+    description: [
+      "Call a WebExtension API method in the paired browser and return its JSON result. Needs the profile's Full access switch (extension popup).",
+      "namespace is one of: " + BROWSER_API_NAMESPACES.join(", ") + ".",
+      "method is a function name in that namespace, for example tabs.query {} lists every tab in every window, tabs.create {url}, tabs.update, tabs.remove, tabs.reload, tabs.duplicate, tabs.move, tabs.group, windows.getAll, windows.create, windows.update, cookies.getAll, downloads.download, history.search, bookmarks.search, sessions.getRecentlyClosed, tabGroups.update, scripting.executeScript, system.display.getInfo.",
+      "args is the positional argument list, exactly as the API documents it (callbacks are omitted; the promise result is returned).",
+      "Events and listeners are not supported. Firefox has no debugger or chrome-only namespaces.",
+    ].join(" "),
+    inputSchema: schema(
+      {
+        ...base,
+        namespace: { type: "string", enum: [...BROWSER_API_NAMESPACES] },
+        method: {
+          type: "string",
+          pattern: "^[A-Za-z][A-Za-z0-9]{0,63}(\\.[A-Za-z][A-Za-z0-9]{0,63}){0,2}$",
+        },
+        args: { type: "array", maxItems: 8 },
+      },
+      ["agent_id_or_alias", "browser", "namespace", "method"],
+    ),
+  },
+  browser_cdp: {
+    title: "Send Chrome DevTools Protocol Command",
+    description:
+      "Send any Chrome DevTools Protocol command to a tab (Chromium only), for example Page.captureScreenshot, Runtime.evaluate, Input.dispatchMouseEvent, Input.dispatchKeyEvent, DOM.getDocument, Network.enable, Emulation.setDeviceMetricsOverride, Page.printToPDF. Needs the profile's Full access switch (extension popup). The debugger stays attached while the call runs and detaches afterwards unless keep_attached is true.",
+    inputSchema: schema(
+      {
+        ...tabProps,
+        method: { type: "string", pattern: "^[A-Z][A-Za-z0-9]{0,63}\\.[a-z][A-Za-z0-9]{0,63}$" },
+        params: { type: "object" },
+        keep_attached: { type: "boolean" },
+      },
+      [...tabRequired, "method"],
+    ),
+  },
 };
 
 /** Successful production browser results are not generic agent action wrappers. */
@@ -170,5 +238,8 @@ export const BROWSER_OUTPUT_SCHEMAS: Partial<Record<BrowserToolName, Record<stri
   browser_type: browserResult({ ok: success, typedLength: integer, ref: string }),
   browser_press_keys: browserResult({ ok: success, keys: { type: "array", items: string } }),
   browser_scroll: browserResult({ ok: success, scrollX: integer, scrollY: integer }),
+  browser_close_tab: browserResult({ tab_id: tab, closed: success }),
+  browser_api: browserResult({ namespace: string, method: string, result: {} }),
+  browser_cdp: browserResult({ method: string, result: {} }),
   // Screenshots remain disabled and never return a successful result.
 };

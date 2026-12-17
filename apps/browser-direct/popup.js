@@ -271,31 +271,91 @@ async function runConnectionDiagnostics() {
   }
 }
 
-function renderAccessCard() {
-  el("accessCard").hidden = !alias || Boolean(permState.accessDefault);
+let fullAccess = false;
+
+function renderFullAccess() {
+  el("controls").classList.toggle("full-on", fullAccess);
+  el("fullCard").hidden = !fullAccess;
+  el("logCard").hidden = !fullAccess;
+  // The setup card is a one-time choice: shown until the user picks either option.
+  el("accessCard").hidden = !alias || fullAccess || Boolean(permState.accessDefault);
+  el("fullToggleBtn").textContent = fullAccess ? "Turn off full control" : "Turn on full control";
+  const pauseLabel = paused ? "Resume browser control" : "Pause browser control";
+  el("pauseFull").textContent = pauseLabel;
+  el("fullLabel").textContent = paused
+    ? "Paused · your AI cannot use this browser"
+    : "Full access · all browser capabilities";
+  el("engineNote").textContent = api.debugger
+    ? "Engine: DevTools protocol (debugger) + browser APIs"
+    : "Engine: browser APIs";
+  if (fullAccess) el("scopeBadge").textContent = "Full access";
 }
 
-async function chooseAccessDefault(mode) {
-  if (mode === "auto") {
-    // The browser asks once, and only a click in this popup may trigger it.
-    const granted = await api.permissions.request(WIDE_PERM);
+function formatActionTime(ms) {
+  return new Date(ms).toLocaleTimeString([], { hour12: false });
+}
+
+async function renderActionLog() {
+  const list = el("actionLog");
+  list.textContent = "";
+  let entries = [];
+  try {
+    entries = (await api.storage.session.get("actionLog")).actionLog ?? [];
+  } catch {
+    // The log is optional.
+  }
+  if (!entries.length) {
+    const li = document.createElement("li");
+    li.textContent = "Nothing yet. Actions your AI takes will appear here.";
+    list.append(li);
+    return;
+  }
+  for (const entry of entries.slice(0, 12)) {
+    const li = document.createElement("li");
+    li.dataset.ok = String(entry.ok);
+    li.textContent = `${entry.ok ? "✓" : "✗"} ${formatActionTime(entry.t)} ${entry.what}`;
+    list.append(li);
+  }
+}
+
+async function setFullControl(on) {
+  if (on) {
+    // One browser prompt for everything. Only a click in this popup may trigger it.
+    const manifest = api.runtime.getManifest();
+    const permissions = (manifest.optional_permissions ?? []).filter(
+      (p) => p !== "nativeMessaging",
+    );
+    const origins = manifest.optional_host_permissions ?? [];
+    let granted = false;
+    try {
+      granted = await api.permissions.request({ permissions, origins });
+    } catch {
+      granted = false;
+    }
     if (!granted) {
-      setFeedback("Browser did not allow broad HTTPS access. Sites will ask first.");
-      mode = "selected";
+      setFeedback("The browser did not grant full control, so nothing changed.");
+      return;
     }
   }
-  await savePermState(setAccessDefault(permState, mode));
+  fullAccess = on;
+  await api.storage.local.set({ fullAccess: on });
+  await savePermState(setAccessDefault(permState, on ? "auto" : "selected"));
   setFeedback(
-    mode === "auto"
-      ? "Automatic access is on. Your AI can open public sites without asking each time."
-      : "Your AI will ask before opening a new site.",
+    on
+      ? "Full control is on. Your AI can use this browser until you pause it."
+      : "Full control is off. Your AI is limited to sites you allow.",
   );
   await renderControls();
 }
 
+async function chooseAccessDefault(mode) {
+  await setFullControl(mode === "auto");
+}
+
 async function renderControls() {
   try {
-    renderAccessCard();
+    renderFullAccess();
+    await renderActionLog();
     selectedScopeKey = renderAppSelectorView(el, permState, selectedScopeKey);
     renderLegacyReviewView(el, permState, selectedScopeKey);
     renderSiteListsView(el, currentAppEntry(), paused, {
@@ -320,10 +380,12 @@ async function loadInitial() {
       "appPermissions",
       "legacySites",
       "accessDefault",
+      "fullAccess",
       "lastVerifiedTest",
     ]);
     alias = stored.alias || "";
     paused = Boolean(stored.paused);
+    fullAccess = stored.fullAccess === true;
     permState = normalizePermissionState(stored);
     if (stored.permissionsVersion !== PERMISSIONS_SCHEMA_VERSION || permState.migrated) {
       await savePermState(permState);
@@ -357,7 +419,10 @@ bindClick("checkBtn", runConnectionDiagnostics);
 bindClick("diagCloseBtn", () => {
   el("diagPanel").hidden = true;
 });
-bindClick("pause", async () => {
+bindClick("settingsBtn", () => api.runtime.openOptionsPage());
+bindClick("liveLogBtn", () => api.tabs.create({ url: api.runtime.getURL("monitor.html") }));
+bindClick("fullToggleBtn", () => setFullControl(!fullAccess));
+async function togglePause() {
   paused = !paused;
   await api.storage.local.set({ paused });
   await send("refresh");
@@ -369,7 +434,9 @@ bindClick("pause", async () => {
   );
   await refreshStatus();
   await renderControls();
-});
+}
+bindClick("pause", togglePause);
+bindClick("pauseFull", togglePause);
 
 el("appSelect").onchange = () => {
   selectedScopeKey = el("appSelect").value;
@@ -517,6 +584,7 @@ bindClick("forget", async () => {
 
 api.storage.onChanged.addListener((changes, area) => {
   if (area === "session") {
+    if (changes.actionLog) void renderActionLog();
     if (changes.status) void refreshStatus();
     if (changes.pendingSiteRequest) void renderPendingSiteRequest();
   }

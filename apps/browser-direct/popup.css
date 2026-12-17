@@ -180,6 +180,62 @@ button:disabled {
 .primary-actions {
   margin-bottom: 12px;
 }
+.full-card {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--card-bg, rgba(255, 255, 255, 0.78));
+  border: 1px solid var(--border, rgba(120, 140, 160, 0.25));
+}
+.full-card p {
+  margin: 0;
+}
+.full-card small {
+  color: var(--muted, #5b6a77);
+}
+.big-btn {
+  width: 100%;
+  padding: 12px 14px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.log-card {
+  margin: 10px 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--border, rgba(120, 140, 160, 0.25));
+}
+.log-card h2 {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+.action-log {
+  display: grid;
+  gap: 4px;
+  max-height: 150px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  font-size: 12px;
+}
+.action-log li {
+  overflow-wrap: anywhere;
+}
+.action-log li[data-ok="false"] {
+  color: var(--danger, #b3261e);
+}
+.footer-btns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 10px 0;
+}
+.full-on .legacy-only {
+  display: none;
+}
 .banner {
   border-radius: 10px;
   padding: 10px 11px;

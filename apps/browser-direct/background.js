@@ -235,6 +235,7 @@ async function disconnectProfile() {
     "appPermissions",
     "legacySites",
     "accessDefault",
+    "fullAccess",
     "lastVerifiedTest",
   ]);
   await api.storage.session.remove(["status", "pairing", "requested", "pendingSiteRequest"]);

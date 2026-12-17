@@ -230,6 +230,9 @@ describe("remote MCP tool descriptors", () => {
       "Type Into Approved Page Field",
       "Use Approved Page Navigation Key",
       "Scroll Approved Browser Page",
+      "Close Browser Tab",
+      "Call Browser Extension API",
+      "Send Chrome DevTools Protocol Command",
     ]);
   });
 

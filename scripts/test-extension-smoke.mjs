@@ -89,11 +89,69 @@ try {
   assert.ok(layout.scrollWidth <= layout.innerWidth, "toolbar popup scrolls horizontally");
   assert.deepEqual(layout.problems, [], "toolbar popup layout problems");
 
-  // Only warning-free permissions may be granted at install time.
+  // Only the debugger (which Chromium cannot make optional) is granted at install time.
   const granted = new Set(direct.permissions.permissions);
-  for (const forbidden of ["tabs", "nativeMessaging", "cookies", "history", "debugger"]) {
+  for (const forbidden of [
+    "tabs",
+    "nativeMessaging",
+    "cookies",
+    "history",
+    "downloads",
+    "bookmarks",
+  ]) {
     assert.ok(!granted.has(forbidden), `${forbidden} must not be granted at install time`);
   }
+  assert.ok(granted.has("debugger"), "the debugger must be declared for DevTools control");
+
+  // Full-control tools against the real browser: list, open, evaluate, screenshot, close.
+  const { targetId: probeTarget } = await send("Target.createTarget", {
+    url: `chrome-extension://${extensionId}/direct/popup.html`,
+  });
+  const probe = await attach(probeTarget);
+  await until(
+    async () => (await evaluate(probe, "document.readyState")) === "complete" || undefined,
+    "probe page",
+  );
+  const control = await evaluate(
+    probe,
+    `(async () => {
+      const { createAdvanced } = await import(chrome.runtime.getURL("direct/advanced.js"));
+      const advanced = createAdvanced(chrome);
+      const call = (tool, args) => advanced.run(tool, args);
+      const tabs = await call("browser_api", { namespace: "tabs", method: "query", args: [{}] });
+      const windows = await call("browser_api", { namespace: "windows", method: "getAll" });
+      const created = await call("browser_api", {
+        namespace: "tabs", method: "create", args: [{ url: "about:blank", active: false }],
+      });
+      const id = created.result.id;
+      const value = await call("browser_cdp", {
+        tab_id: id, method: "Runtime.evaluate", params: { expression: "6 * 7", returnByValue: true },
+      });
+      const shot = await call("browser_cdp", {
+        tab_id: id, method: "Page.captureScreenshot", params: { format: "png" },
+      });
+      const closed = await call("browser_close_tab", { tab_id: id });
+      let blocked = "";
+      try { await call("browser_api", { namespace: "management", method: "uninstallSelf" }); }
+      catch (error) { blocked = error.message; }
+      let missing = "";
+      try { await call("browser_api", { namespace: "history", method: "search", args: [{ text: "" }] }); }
+      catch (error) { missing = error.message; }
+      return {
+        tabs: tabs.result.length, windows: windows.result.length,
+        value: value.result.result.value, png: shot.result.data.slice(0, 8),
+        closed: closed.closed, blocked, missing, attached: advanced.attachedCount(),
+      };
+    })()`,
+  );
+  assert.ok(control.tabs >= 1 && control.windows >= 1, "tabs and windows must be listed");
+  assert.equal(control.value, 42, "Runtime.evaluate must run in the page");
+  assert.equal(control.png, "iVBORw0K", "Page.captureScreenshot must return a PNG");
+  assert.equal(control.closed, true);
+  assert.equal(control.attached, 0, "the debugger must be released after each call");
+  assert.match(control.blocked, /not available/u);
+  assert.match(control.missing, /permission is off/u, "history stays off until full control is on");
+  await send("Target.closeTarget", { targetId: probeTarget });
   assert.equal(direct.permissions.version, manifest.version);
   assert.match(native.text, /Enable local sharing|Not enabled|Start sharing|agent/iu);
   console.log(

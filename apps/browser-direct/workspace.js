@@ -1,3 +1,4 @@
+import { ADVANCED_TOOLS, createAdvanced } from "./advanced.js";
 import {
   getAppPermissionEntry,
   isOriginAllowedByAppPolicy,
@@ -43,11 +44,60 @@ function requireAccess(ok) {
 }
 
 // Ownership is per OAuth grant, in memory, and only assigned at tabs.create.
+const LOG_LIMIT = 40;
+
+function describeAction(tool, args) {
+  if (tool === "browser_api") return `${args?.namespace ?? "?"}.${args?.method ?? "?"}`;
+  if (tool === "browser_cdp") return String(args?.method ?? "cdp");
+  try {
+    return typeof args?.url === "string" ? `${tool} ${new URL(args.url).host}` : tool;
+  } catch {
+    return tool;
+  }
+}
+
 export function createWorkspace(api, page, allowed, requestSite = async () => {}) {
   const owned = new Map();
+  const advanced = createAdvanced(api);
   let stopped = false;
   function forget(tabId) {
     owned.delete(tabId);
+    advanced.forget(tabId);
+  }
+  // Names and hosts only; arguments and page content never reach this log.
+  async function record(tool, args, ok) {
+    try {
+      const { actionLog = [] } = await api.storage.session.get("actionLog");
+      const entry = { t: Date.now(), what: describeAction(tool, args), ok };
+      await api.storage.session.set({ actionLog: [entry, ...actionLog].slice(0, LOG_LIMIT) });
+    } catch {
+      // Logging must never change the outcome of an action.
+    }
+  }
+  async function executeAdvanced(request, policy) {
+    requireAccess(
+      request.capability === "browser.control" &&
+        policy.capabilities["browser.read"] &&
+        policy.capabilities["browser.control"] &&
+        !stopped &&
+        Date.parse(request.deadline) > Date.now(),
+    );
+    const settings = await api.storage.local.get(["fullAccess", "paused"]);
+    requireAccess(settings.fullAccess === true && !settings.paused);
+    return advanced.run(request.tool, request.args ?? {});
+  }
+  async function execute(request, policy) {
+    const advancedTool = ADVANCED_TOOLS.has(request.tool);
+    try {
+      const output = await (advancedTool
+        ? executeAdvanced(request, policy)
+        : executeBasic(request, policy));
+      await record(request.tool, request.args, true);
+      return output;
+    } catch (error) {
+      await record(request.tool, request.args, false);
+      throw error;
+    }
   }
   function changed(tabId, change, tab) {
     const entry = owned.get(tabId);
@@ -81,7 +131,7 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
     }
     return { tabs };
   }
-  async function execute(request, policy) {
+  async function executeBasic(request, policy) {
     const { tool, args, connection_id: connection, grant_revision: revision } = request;
     const read = reads.has(tool);
     const grant = connection + "/" + revision;

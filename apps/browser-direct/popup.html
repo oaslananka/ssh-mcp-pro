@@ -56,7 +56,13 @@
           <h1>Agent tabs</h1>
           <span id="scopeBadge" class="badge-tag">Chosen sites</span>
         </div>
-        <p id="summaryText">
+        <section id="fullCard" class="full-card" hidden aria-live="polite">
+          <p id="fullLabel">Full access · all browser capabilities</p>
+          <button id="pauseFull" type="button" class="big-btn">Pause browser control</button>
+          <small id="engineNote"></small>
+        </section>
+
+        <p id="summaryText" class="legacy-only">
           Your AI can use new tabs it opens on allowed sites. Your existing open tabs stay private.
         </p>
 
@@ -72,15 +78,15 @@
         </section>
 
         <section id="accessCard" class="banner info-banner" hidden aria-live="polite">
-          <strong>Let your AI work without asking each time</strong>
+          <strong>Give your AI full control of this browser</strong>
           <p>
-            One click, once. Your AI opens only new tabs on public HTTPS sites. Your other tabs,
-            private windows and local networks stay off limits, and you can exclude sites or turn
-            this off anytime.
+            One click, once. Your AI can open, close and arrange tabs and windows, read and use
+            pages, and use the browser's data and developer tools, without asking each time. You can
+            pause it here at any moment.
           </p>
           <div class="btn-row">
-            <button id="accessAutoBtn" type="button">Turn on automatic access</button>
-            <button id="accessAskBtn" type="button" class="secondary">Ask me for each site</button>
+            <button id="accessAutoBtn" type="button">Turn on full control</button>
+            <button id="accessAskBtn" type="button" class="secondary">Keep it restricted</button>
           </div>
         </section>
 
@@ -97,9 +103,19 @@
           </div>
         </section>
 
-        <div class="btn-row primary-actions">
+        <div class="btn-row primary-actions legacy-only">
           <button id="testPageBtn" type="button">Open test page</button>
           <button id="pause" type="button" class="secondary">Pause access</button>
+        </div>
+
+        <section id="logCard" class="log-card" hidden>
+          <h2>Recent actions</h2>
+          <ul id="actionLog" class="action-log"></ul>
+        </section>
+
+        <div class="footer-btns">
+          <button id="settingsBtn" type="button" class="secondary">Settings</button>
+          <button id="liveLogBtn" type="button" class="secondary">Live log</button>
         </div>
 
         <section id="testCard" class="sub-card" hidden aria-live="polite">
@@ -110,7 +126,7 @@
           </div>
         </section>
 
-        <div id="autoNotice" class="banner warn-banner" hidden>
+        <div id="autoNotice" class="banner warn-banner legacy-only" hidden>
           <strong>Signed-in accounts note</strong>
           <p>
             This app can access signed-in accounts on eligible public HTTPS sites in this profile.
@@ -132,13 +148,18 @@
           </button>
         </div>
 
-        <div id="selectedSitesBox">
+        <div id="selectedSitesBox" class="legacy-only">
           <button id="allow" type="button">Allow this site</button>
           <ul id="sites" class="site-list"></ul>
         </div>
 
         <details id="advancedAccess" class="advanced">
           <summary>Advanced access settings</summary>
+          <div class="btn-row">
+            <button id="fullToggleBtn" type="button" class="secondary">
+              Turn off full control
+            </button>
+          </div>
           <p class="advanced-note">
             Most people never need these. Sites are approved the first time your AI asks for them.
           </p>
