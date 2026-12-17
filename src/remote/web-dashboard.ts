@@ -2,6 +2,7 @@ import { dashboardDevices } from "./browser-device-list.js";
 import { saveConnectionDevices } from "./dashboard-connection-devices.js";
 import { manageBrowser } from "./browser-profiles.js";
 import { pairBrowser } from "./browser-pairing.js";
+import { parseSetupResumeRequest, SetupResumeStore } from "./setup-resume.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { dashboardPolicyInput } from "./desktop-support.js";
 import type { JwtKeyPair } from "./crypto.js";
@@ -51,6 +52,7 @@ export interface WebDashboardDependencies {
 
 export class WebDashboardHandler {
   private readonly auth: DashboardAuthHandler;
+  private readonly setupResume = new SetupResumeStore();
 
   constructor(private readonly deps: WebDashboardDependencies) {
     this.auth = new DashboardAuthHandler(deps);
@@ -134,6 +136,37 @@ export class WebDashboardHandler {
     // Browser mutations require both exact Origin and a non-simple request header.
     if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method ?? "")) {
       this.auth.assertBrowserMutation(req);
+    }
+    if (pathname === "/api/dashboard/setup-resume" && req.method === "POST") {
+      const principal = this.getPrincipalFromSession(req);
+      if (!principal) {
+        jsonResponse(res, 401, { error: "Unauthorized" }, addNoStore());
+        return true;
+      }
+      const parsed = parseSetupResumeRequest(await readJson(req));
+      if (!parsed) {
+        jsonResponse(res, 400, { error: "Invalid setup resume request" }, addNoStore());
+        return true;
+      }
+      jsonResponse(res, 201, this.setupResume.create(principal.userId, parsed), addNoStore());
+      return true;
+    }
+    if (pathname === "/api/dashboard/setup-resume/consume" && req.method === "POST") {
+      const principal = this.getPrincipalFromSession(req);
+      if (!principal) {
+        jsonResponse(res, 401, { error: "Unauthorized" }, addNoStore());
+        return true;
+      }
+      const body = await readJson(req);
+      const resumeId = typeof body.resumeId === "string" ? body.resumeId : "";
+      const outcome = this.setupResume.consume(resumeId, principal.userId);
+      if (!outcome.ok) {
+        const status = outcome.reason === "account_mismatch" ? 409 : 410;
+        jsonResponse(res, status, { error: outcome.reason }, addNoStore());
+        return true;
+      }
+      jsonResponse(res, 200, outcome.payload, addNoStore());
+      return true;
     }
     if (pathname === "/api/dashboard/browser-pair" && req.method === "POST") {
       const paired = pairBrowser(this.deps, this.getPrincipalFromSession(req), await readJson(req));
