@@ -221,6 +221,10 @@ describe("remote MCP tool descriptors", () => {
       "Scroll on Desktop",
       "Type Text on Desktop",
       "Press Keyboard Keys",
+      "Press or Release Mouse Button",
+      "Control Desktop Window",
+      "Read or Write Clipboard",
+      "Launch Application",
       "List Approved Browser Tabs",
       "View Approved Browser Tab",
       "Read Approved Browser Page",
@@ -230,6 +234,14 @@ describe("remote MCP tool descriptors", () => {
       "Type Into Approved Page Field",
       "Use Approved Page Navigation Key",
       "Scroll Approved Browser Page",
+      "Close Browser Tab",
+      "Call Browser Extension API",
+      "Send Chrome DevTools Protocol Command",
+      "Capture Browser Console and Network",
+      "Answer Browser Dialog",
+      "Export Browser Tab as PDF",
+      "Emulate Device in Browser Tab",
+      "Evaluate JavaScript in Browser Tab",
     ]);
   });
 

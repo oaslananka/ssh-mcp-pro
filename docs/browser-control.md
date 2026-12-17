@@ -129,6 +129,35 @@ The production extension starts with sharing off. Only its trusted popup can sta
 - Reach a site outside the allowed list, including through a navigation.
 - Run its own JavaScript in a page.
 
+These limits describe the default. The paired browser profile can switch on
+**Full access** in the extension popup, which a person must do on that browser;
+no AI client can turn it on. While it is on, and not paused, the tools below
+work on any tab, and the limits above no longer apply. Pause blocks them
+immediately and the popup lists the latest actions (names and hosts only,
+never page content or arguments).
+
+## Full access tools
+
+All need the `browser.control` scope and the Full access switch. The paired
+browser shows its own "is debugging this browser" banner while the debugger is
+attached. Chromium only, except `browser_api`, which works wherever the
+requested WebExtension API exists.
+
+| Tool | What it does |
+| --- | --- |
+| `browser_api` | Calls a WebExtension API method (tabs, windows, tabGroups, cookies, downloads, history, bookmarks, sessions, scripting and more) and returns its JSON result. Events and the `management` calls that remove or disable extensions are refused. |
+| `browser_close_tab` | Closes a tab. |
+| `browser_cdp` | Sends any Chrome DevTools Protocol command to a tab, except commands that would end the whole browser. |
+| `browser_evaluate` | Runs a JavaScript expression in a page and returns its JSON value. A thrown error comes back as data. |
+| `browser_capture` | Starts, reads and stops a recording of console messages, page errors, finished or failed network requests (method, URL, status, type and size; never headers, cookies or bodies) and JavaScript dialogs. Reads page through a cursor, keeps the newest 300 entries and reports how many were dropped. |
+| `browser_dialog` | Accepts or dismisses the alert, confirm, prompt or beforeunload dialog that blocks a tab. Start `browser_capture` with `dialogs` first: Chrome only reports dialogs that open while the debugger is watching. |
+| `browser_pdf` | Prints a tab to a PDF and returns it as base64, up to about 500 KB (use `page_ranges` or `scale` for long pages). |
+| `browser_emulate` | Emulates a viewport, device scale, mobile mode, user agent, location, color scheme, offline mode or network speed until `reset` is sent. Chrome does not let extensions change the timezone or locale. |
+
+`browser_capture` and `browser_emulate` keep the debugger attached between
+calls; everything else detaches when the call ends. A background tab only
+re-lays out after it is shown, so restoring its viewport becomes visible then.
+
 ## How it works
 
 ```text
@@ -148,7 +177,7 @@ AI client ──MCP──▶ control plane ──signed WebSocket──▶ devic
 
 1. **Agent bridge.** After verified signed agent readiness, a site-scoped browser policy and local `SSH_MCP_AGENT_BROWSER=on` opt-in, the agent opens a private named pipe or Unix socket. The per-run authentication token is stored in the protected agent directory, never logged. Policy updates, disconnect and shutdown revoke the channel; unsafe storage fails closed.
 2. **Native messaging host.** The browser starts `ssh-mcp-pro-browser-host`, which validates the exact extension identity, exchanges bounded native messages and connects to the private agent channel. The production `browser install`, `status` and `uninstall` commands manage user-scoped registrations on Windows and Linux. Conflicting or unsafe files are not overwritten. The separate development status registration below is only a diagnostic.
-3. **Extension.** The MV3 popup requires local sharing of an explicit tab. The approved access mode and live sharing state determine which bounded operations can run. The extension installs with only `activeTab` and `scripting` for this mode; `tabs` and `nativeMessaging` are optional permissions requested when you press **Enable local sharing**. It does not use a debugger, arbitrary caller-supplied JavaScript or broad host permissions. Consequential clicks and approved cross-origin navigation require separate local approval; the latter ends sharing. Screenshots remain disabled.
+3. **Extension.** The MV3 popup requires local sharing of an explicit tab. The approved access mode and live sharing state determine which bounded operations can run. The extension installs with only `activeTab` and `scripting` for this mode; `tabs` and `nativeMessaging` are optional permissions requested when you press **Enable local sharing**. In this mode it does not run arbitrary caller-supplied JavaScript, use the debugger or request broad host permissions; those capabilities exist only behind the opt-in Full access switch (see [Full access tools](#full-access-tools)). Consequential clicks and approved cross-origin navigation require separate local approval; the latter ends sharing. Screenshots remain disabled.
 4. **Policy enforcement.** The control plane validates the OAuth connection, required scope, device grant and policy before dispatch, and rechecks live authority before returning results. The agent verifies the signed action and device policy; the extension revalidates the tab, origin, document and active local session. A changed device-grant revision cannot revive an earlier authority snapshot. Browser restart, disconnect, policy change or loss of local approval must not preserve stale access.
 
 ### Browser differences

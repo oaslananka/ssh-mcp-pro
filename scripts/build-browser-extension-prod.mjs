@@ -141,6 +141,52 @@ function assertNoForbiddenContent(files) {
   }
 }
 
+/**
+ * Full control is one explicit user choice in the popup. Everything except the
+ * debugger is requested then, in a single browser prompt, from this optional list.
+ * Chromium does not allow "debugger" to be optional, so it is declared up front.
+ */
+const FULL_CONTROL_OPTIONAL = {
+  chromium: [
+    "tabs",
+    "tabGroups",
+    "cookies",
+    "downloads",
+    "history",
+    "bookmarks",
+    "sessions",
+    "readingList",
+    "webNavigation",
+    "search",
+    "topSites",
+    "browsingData",
+    "contentSettings",
+    "notifications",
+    "idle",
+    "system.cpu",
+    "system.memory",
+    "system.display",
+    "system.storage",
+    "management",
+  ],
+  firefox: [
+    "tabs",
+    "cookies",
+    "downloads",
+    "history",
+    "bookmarks",
+    "sessions",
+    "webNavigation",
+    "search",
+    "topSites",
+    "browsingData",
+    "notifications",
+    "idle",
+    "management",
+    "find",
+  ],
+};
+
 function includeAgentTabs(manifest, target) {
   const direct = directManifest(target);
   manifest.description =
@@ -149,7 +195,14 @@ function includeAgentTabs(manifest, target) {
   manifest.action.default_title = "SSH MCP Pro";
   manifest.permissions = [...new Set([...manifest.permissions, ...direct.permissions])];
   manifest.host_permissions = direct.host_permissions;
-  manifest.optional_host_permissions = direct.optional_host_permissions;
+  // Match patterns for Full access, not connections: the browser asks the user before granting them.
+  manifest.optional_host_permissions = [
+    ...new Set([...direct.optional_host_permissions, "https://*/*", "http://*/*"]), // NOSONAR
+  ];
+  manifest.optional_permissions = [
+    ...new Set([...manifest.optional_permissions, ...FULL_CONTROL_OPTIONAL[target]]),
+  ];
+  if (target === "chromium") manifest.permissions = [...manifest.permissions, "debugger"];
   manifest.content_security_policy = direct.content_security_policy;
   manifest.content_scripts = [
     { matches: direct.content_scripts[0].matches, js: ["direct/pair.js"] },

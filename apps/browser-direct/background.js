@@ -52,6 +52,7 @@ async function ensureMigratedPermissions() {
     "permissionsVersion",
     "appPermissions",
     "legacySites",
+    "accessDefault",
   ]);
   const normalized = normalizePermissionState(stored);
   if (stored.permissionsVersion !== PERMISSIONS_SCHEMA_VERSION || normalized.migrated) {
@@ -233,6 +234,8 @@ async function disconnectProfile() {
     "permissionsVersion",
     "appPermissions",
     "legacySites",
+    "accessDefault",
+    "fullAccess",
     "lastVerifiedTest",
   ]);
   await api.storage.session.remove(["status", "pairing", "requested", "pendingSiteRequest"]);
@@ -285,6 +288,7 @@ api.permissions.onRemoved.addListener(async () => {
       "permissionsVersion",
       "appPermissions",
       "legacySites",
+      "accessDefault",
     ]);
     const normalized = normalizePermissionState(stored);
     const pruned = await pruneRevokedBrowserPermissions(
@@ -296,6 +300,7 @@ api.permissions.onRemoved.addListener(async () => {
       permissionsVersion: PERMISSIONS_SCHEMA_VERSION,
       appPermissions: pruned.appPermissions,
       legacySites: pruned.legacySites,
+      ...(pruned.accessDefault ? { accessDefault: pruned.accessDefault } : {}),
       sites: [],
     });
     await connect();

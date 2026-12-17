@@ -89,6 +89,10 @@ export const DESKTOP_OUTPUT_SCHEMAS: Record<DesktopToolName, Record<string, unkn
   desktop_scroll: INPUT_OUTPUT_SCHEMA,
   desktop_type_text: INPUT_OUTPUT_SCHEMA,
   desktop_press_keys: INPUT_OUTPUT_SCHEMA,
+  desktop_mouse_button: INPUT_OUTPUT_SCHEMA,
+  desktop_window_control: INPUT_OUTPUT_SCHEMA,
+  desktop_clipboard: INPUT_OUTPUT_SCHEMA,
+  desktop_launch_app: INPUT_OUTPUT_SCHEMA,
 };
 
 type DesktopDescriptor = {
@@ -269,6 +273,101 @@ export const DESKTOP_TOOL_DESCRIPTORS: Record<DesktopToolName, DesktopDescriptor
         repeat: { type: "integer", minimum: 1, maximum: 50, default: 1 },
         screenshot_after: screenshotAfter,
         settle_ms: settleMs,
+      },
+      additionalProperties: false,
+    },
+  },
+  desktop_mouse_button: {
+    title: "Press or Release Mouse Button",
+    description:
+      "Press (down) or release (up) a mouse button at the current pointer position, or at x/y when given. " +
+      "Use it for gestures desktop_drag cannot express: hold a button, move with desktop_move_mouse, then release. " +
+      "Always release a pressed button.",
+    inputSchema: {
+      type: "object",
+      required: ["agent_id_or_alias", "action"],
+      properties: {
+        agent_id_or_alias: agentSelector,
+        action: { type: "string", enum: ["down", "up"] },
+        button: { type: "string", enum: ["left", "right", "middle"], default: "left" },
+        x: coordinate("x", "Pointer"),
+        y: coordinate("y", "Pointer"),
+        screenshot_after: screenshotAfter,
+        settle_ms: settleMs,
+      },
+      additionalProperties: false,
+    },
+  },
+  desktop_window_control: {
+    title: "Control Desktop Window",
+    description:
+      "Minimize, maximize, restore, close, move or resize a window by window_id from desktop_list_windows. " +
+      "close asks the application to close (it may prompt to save). move and resize use screenshot pixels; " +
+      "set_bounds takes x, y, width and height together.",
+    inputSchema: {
+      type: "object",
+      required: ["agent_id_or_alias", "window_id", "action"],
+      properties: {
+        agent_id_or_alias: agentSelector,
+        window_id: { type: "string", minLength: 1, maxLength: 64 },
+        action: {
+          type: "string",
+          enum: ["minimize", "maximize", "restore", "close", "move", "resize", "set_bounds"],
+        },
+        x: coordinate("x", "Window left edge"),
+        y: coordinate("y", "Window top edge"),
+        width: {
+          type: "integer",
+          minimum: 50,
+          maximum: 20000,
+          description: "Window width in screenshot pixels.",
+        },
+        height: {
+          type: "integer",
+          minimum: 50,
+          maximum: 20000,
+          description: "Window height in screenshot pixels.",
+        },
+        screenshot_after: screenshotAfter,
+        settle_ms: settleMs,
+      },
+      additionalProperties: false,
+    },
+  },
+  desktop_clipboard: {
+    title: "Read or Write Clipboard",
+    description:
+      "Read the text on the device's clipboard, or replace it. Clipboard text can hold secrets; it is returned to you " +
+      "but never stored in audit records. Use write then desktop_press_keys 'ctrl+v' to paste large text quickly.",
+    inputSchema: {
+      type: "object",
+      required: ["agent_id_or_alias", "action"],
+      properties: {
+        agent_id_or_alias: agentSelector,
+        action: { type: "string", enum: ["read", "write"] },
+        text: {
+          type: "string",
+          maxLength: 100000,
+          description: "Text to place on the clipboard (write only).",
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  desktop_launch_app: {
+    title: "Launch Application",
+    description:
+      "Start an application, open a file or open a URL on the signed-in desktop. target is an application name or " +
+      "path, a document path or an http(s) URL. args are passed as separate arguments, never through a shell.",
+    inputSchema: {
+      type: "object",
+      required: ["agent_id_or_alias", "target"],
+      properties: {
+        agent_id_or_alias: agentSelector,
+        target: { type: "string", minLength: 1, maxLength: 1024 },
+        args: { type: "array", maxItems: 32, items: { type: "string", maxLength: 1024 } },
+        screenshot_after: screenshotAfter,
+        settle_ms: { ...settleMs, default: 1500 },
       },
       additionalProperties: false,
     },

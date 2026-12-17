@@ -18,10 +18,13 @@ import {
   type KeyChord,
   type ModifierKey,
 } from "./agent-desktop-keys.js";
+import type { DesktopSystem } from "./agent-desktop-system-types.js";
 import type { DesktopToolName } from "./types.js";
 
 export type MouseButton = "left" | "right" | "middle";
 export type ImageFormat = "jpeg" | "png";
+/** Window operations a backend performs; move and resize arrive as set_bounds in screen pixels. */
+export type WindowOperation = "minimize" | "maximize" | "restore" | "close" | "set_bounds";
 
 export interface DesktopCapture {
   data: Buffer;
@@ -100,6 +103,13 @@ export interface DesktopBackend {
   pressKeys(chord: KeyChord, repeat: number): Promise<void>;
   listWindows(): Promise<DesktopWindow[]>;
   focusWindow(id: string): Promise<boolean>;
+  /** Press or release one mouse button, moving to `at` first when given. */
+  mouseButton(
+    action: "down" | "up",
+    at: { x: number; y: number } | undefined,
+    button: MouseButton,
+  ): Promise<void>;
+  windowAction(id: string, operation: WindowOperation, bounds?: Rect): Promise<boolean>;
   dispose(): void;
 }
 
@@ -164,7 +174,10 @@ export class DesktopController {
   private readonly captureOptions = new Map<number, Record<string, unknown>>();
   private activeDisplay = 0;
 
-  constructor(private readonly backend: DesktopBackend) {}
+  constructor(
+    private readonly backend: DesktopBackend,
+    private readonly system?: DesktopSystem,
+  ) {}
 
   dispose(): void {
     this.backend.dispose();
@@ -209,6 +222,14 @@ export class DesktopController {
           repeat,
         });
       }
+      case "desktop_mouse_button":
+        return this.mouseButton(args);
+      case "desktop_window_control":
+        return this.windowControl(args);
+      case "desktop_clipboard":
+        return this.clipboard(args);
+      case "desktop_launch_app":
+        return this.launch(args);
     }
   }
 
@@ -400,6 +421,108 @@ export class DesktopController {
     const [dx, dy] = scrollVector(direction, amount);
     await this.backend.scroll(point?.screen, dx, dy, parseModifiers(args.modifiers));
     return this.afterInput(args, "scroll", { direction, amount, ...(point ? point.image : {}) });
+  }
+
+  private async mouseButton(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const action = args.action;
+    if (action !== "down" && action !== "up") throw denied("action must be down or up");
+    const which = button(args.button);
+    const point =
+      args.x !== undefined || args.y !== undefined ? await this.point(args.x, args.y) : undefined;
+    await this.backend.mouseButton(action, point?.screen, which);
+    return this.afterInput(args, "mouse_button", {
+      action,
+      button: which,
+      ...point?.image,
+    });
+  }
+
+  private async windowControl(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const id = args.window_id;
+    if (typeof id !== "string" || id.length === 0 || id.length > 64) {
+      throw denied("window_id is required; take it from desktop_list_windows");
+    }
+    const action = args.action;
+    const simple = ["minimize", "maximize", "restore", "close"] as const;
+    let operation: WindowOperation;
+    let bounds: Rect | undefined;
+    if ((simple as readonly unknown[]).includes(action)) {
+      operation = action as WindowOperation;
+    } else if (action === "move" || action === "resize" || action === "set_bounds") {
+      operation = "set_bounds";
+      bounds = await this.targetBounds(id, action, args);
+    } else {
+      throw denied("action must be minimize, maximize, restore, close, move, resize or set_bounds");
+    }
+    if (!(await this.backend.windowAction(id, operation, bounds))) {
+      throw desktopUnavailable("The operating system refused the window operation");
+    }
+    return this.afterInput(args, "window_control", { window_id: id, action });
+  }
+
+  /** Converts screenshot pixels to a screen rectangle; unspecified parts keep the window's own value. */
+  private async targetBounds(
+    id: string,
+    action: "move" | "resize" | "set_bounds",
+    args: Record<string, unknown>,
+  ): Promise<Rect> {
+    const current = (await this.backend.listWindows()).find((window) => window.id === id);
+    if (!current) throw denied("No visible window has that id; call desktop_list_windows first");
+    const geometry = await this.geometry();
+    const scaleX = geometry.source.width / geometry.imageWidth;
+    const scaleY = geometry.source.height / geometry.imageHeight;
+    const moves = action !== "resize";
+    const resizes = action !== "move";
+    let { x, y, width, height } = current.bounds;
+    if (moves) {
+      const px = integer(args.x, "x", 0, 20000);
+      const py = integer(args.y, "y", 0, 20000);
+      x = Math.round(geometry.source.x + px * scaleX);
+      y = Math.round(geometry.source.y + py * scaleY);
+    }
+    if (resizes) {
+      width = Math.round(integer(args.width, "width", 50, 20000) * scaleX);
+      height = Math.round(integer(args.height, "height", 50, 20000) * scaleY);
+    }
+    return { x, y, width, height };
+  }
+
+  private async clipboard(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const system = this.requireSystem();
+    if (args.action === "read") {
+      const text = (await system.readClipboard()).slice(0, 100_000);
+      return { performed: "clipboard_read", detail: { characters: [...text].length }, text };
+    }
+    if (args.action !== "write") throw denied("action must be read or write");
+    const text = args.text;
+    if (typeof text !== "string" || text.length > 100_000) {
+      throw denied("text must be a string of at most 100000 characters");
+    }
+    await system.writeClipboard(text);
+    return { performed: "clipboard_write", detail: { characters: [...text].length } };
+  }
+
+  private async launch(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const target = args.target;
+    if (typeof target !== "string" || target.length === 0 || target.length > 1024) {
+      throw denied("target must contain 1 to 1024 characters");
+    }
+    const list = args.args ?? [];
+    if (
+      !Array.isArray(list) ||
+      list.length > 32 ||
+      !list.every((item) => typeof item === "string" && item.length <= 1024)
+    ) {
+      throw denied("args must be at most 32 strings of up to 1024 characters");
+    }
+    await this.requireSystem().launch(target, list as string[]);
+    return this.afterInput(args, "launch_app", { target, args: list.length });
+  }
+
+  private requireSystem(): DesktopSystem {
+    if (!this.system)
+      throw desktopUnavailable("Clipboard and application launch are not available here");
+    return this.system;
   }
 
   private async afterInput(

@@ -10,6 +10,7 @@ import {
   type DesktopWindow,
   type ImageFormat,
   type MouseButton,
+  type WindowOperation,
   fromHelperWindow,
   type HelperWindow,
 } from "./agent-desktop.js";
@@ -305,7 +306,20 @@ export class WindowsDesktopBackend implements DesktopBackend {
   }
 
   focusWindow(id: string): Promise<boolean> {
-    return this.host.call<boolean>("focus", { id });
+    // The request number already uses "id", so the window travels as "window".
+    return this.host.call<boolean>("focus", { window: id });
+  }
+
+  async mouseButton(
+    action: "down" | "up",
+    at: { x: number; y: number } | undefined,
+    button: MouseButton,
+  ): Promise<void> {
+    await this.host.call("mousebutton", { action, button, ...at });
+  }
+
+  windowAction(id: string, operation: WindowOperation, bounds?: Rect): Promise<boolean> {
+    return this.host.call<boolean>("winctl", { window: id, action: operation, ...bounds });
   }
 
   dispose(): void {

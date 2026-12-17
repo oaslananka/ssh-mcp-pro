@@ -462,9 +462,15 @@ describe("production extension deterministic packaging", () => {
       );
       expect(manifest.permissions).not.toContain("nativeMessaging");
       expect(manifest.permissions).not.toContain("tabs");
-      expect(manifest.optional_permissions).toEqual(["nativeMessaging", "tabs"]);
+      // Chrome has no optional debugger permission, so DevTools control is declared up front.
+      expect(manifest.permissions.includes("debugger")).toBe(target === "chromium");
+      // Everything else full control needs is asked for once, together, when the person opts in.
+      expect(manifest.optional_permissions).toEqual(
+        expect.arrayContaining(["nativeMessaging", "tabs", "cookies", "downloads", "history"]),
+      );
+      expect(manifest.optional_permissions).not.toContain("debugger");
       expect(manifest.host_permissions).toEqual(["https://ssh-mcp-pro.oaslananka.dev/*"]);
-      expect(manifest.optional_host_permissions).toEqual(["https://*/*"]);
+      expect(manifest.optional_host_permissions).toEqual(["https://*/*", "http://*/*"]);
       expect(manifest.content_scripts[0].js).toEqual(["direct/pair.js"]);
       expect(read("background.js")).toContain("./direct/background.js");
       expect(read("direct/origins.js")).toContain("browserUrlAllowed");

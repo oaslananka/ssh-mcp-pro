@@ -344,3 +344,54 @@ describe("Linux desktop backend on Wayland", () => {
     await expect(backend.listWindows()).rejects.toThrow("Wayland does not let");
   });
 });
+
+describe("Linux mouse button and window operations", () => {
+  test("presses and releases buttons with xdotool and ydotool", async () => {
+    x11();
+    const backend = new LinuxDesktopBackend();
+    await backend.mouseButton("down", { x: 5, y: 6 }, "right");
+    await backend.mouseButton("up", undefined, "left");
+    expect(calls.map((call) => call.args.join(" "))).toEqual([
+      "mousemove 5 6",
+      "mousedown 3",
+      "mouseup 1",
+    ]);
+    calls.length = 0;
+    tools.clear();
+    wayland();
+    await new LinuxDesktopBackend().mouseButton("down", undefined, "middle");
+    await new LinuxDesktopBackend().mouseButton("up", undefined, "middle");
+    expect(calls.map((call) => call.args.join(" "))).toEqual(["click 0x42", "click 0x82"]);
+  });
+
+  test("controls windows with xdotool and wmctrl", async () => {
+    x11();
+    tools.add("wmctrl");
+    const backend = new LinuxDesktopBackend();
+    expect(await backend.windowAction("123", "minimize")).toBe(true);
+    expect(await backend.windowAction("123", "maximize")).toBe(true);
+    expect(await backend.windowAction("123", "close")).toBe(true);
+    expect(await backend.windowAction("123", "restore")).toBe(true);
+    expect(
+      await backend.windowAction("123", "set_bounds", { x: 1, y: 2, width: 300, height: 200 }),
+    ).toBe(true);
+    expect(await backend.windowAction("123", "set_bounds")).toBe(false);
+    expect(await backend.windowAction("not-an-id", "close")).toBe(false);
+    expect(calls.map((call) => `${call.tool} ${call.args.join(" ")}`)).toEqual([
+      "xdotool windowminimize 123",
+      "wmctrl -ir 123 -b add,maximized_vert,maximized_horz",
+      "wmctrl -ic 123",
+      "xdotool windowmap 123",
+      "wmctrl -ir 123 -b remove,maximized_vert,maximized_horz",
+      "xdotool windowsize 123 300 200 windowmove 123 1 2",
+    ]);
+  });
+
+  test("explains a missing wmctrl and that Wayland cannot control windows", async () => {
+    x11();
+    await expect(new LinuxDesktopBackend().windowAction("1", "close")).rejects.toThrow(/wmctrl/u);
+    tools.clear();
+    wayland();
+    await expect(new LinuxDesktopBackend().windowAction("1", "close")).rejects.toThrow(/Wayland/u);
+  });
+});

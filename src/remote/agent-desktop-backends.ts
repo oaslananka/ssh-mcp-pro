@@ -1,6 +1,7 @@
 import { DesktopController, desktopUnavailable, type DesktopBackend } from "./agent-desktop.js";
 import { LinuxDesktopBackend } from "./agent-desktop-linux.js";
 import { MacDesktopBackend } from "./agent-desktop-macos.js";
+import { createDesktopSystem } from "./agent-desktop-system.js";
 import { WindowsDesktopBackend } from "./agent-desktop-windows.js";
 
 /** The device owner can hard-disable desktop control locally, whatever the remote policy says. */
@@ -29,5 +30,5 @@ export function createDesktopController(): DesktopController {
       "Desktop control is disabled on this device by its owner (SSH_MCP_AGENT_DESKTOP=off).",
     );
   }
-  return new DesktopController(createDesktopBackend());
+  return new DesktopController(createDesktopBackend(), createDesktopSystem());
 }
