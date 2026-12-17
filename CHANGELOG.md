@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.29.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.28.7...ssh-mcp-pro-v1.29.0) (2026-12-17)
+
+
+### Features
+
+* **browser:** pair browser profiles and remember site access for agent tabs ([#547](https://github.com/oaslananka/ssh-mcp-pro/issues/547)) ([e04ec79](https://github.com/oaslananka/ssh-mcp-pro/commit/e04ec795270b2235aee2a674de89a5876bf5b08f))
+
+
+### Bug Fixes
+
+* **mcp:** protect device enrollment and validate OpenAI tool updates ([#544](https://github.com/oaslananka/ssh-mcp-pro/issues/544)) ([85f1cc5](https://github.com/oaslananka/ssh-mcp-pro/commit/85f1cc54d2213f83ffc4940ece5bd5430e7419b0))
+
 ## [1.28.7](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.28.6...ssh-mcp-pro-v1.28.7) (2026-12-16)
 
 
