@@ -35,13 +35,14 @@ Install-time permissions carry no browser warning beyond access to the hosted da
 - `scripting`: injects isolated-world read/interaction helpers on demand only into tabs the user shared or the AI opened on an approved site.
 - `storage`, `alarms`: keep the browser pairing, remembered site choices and reconnection timer locally.
 - `sidePanel` (Chromium only): shows the activity monitor; it grants no site access.
+- `debugger` (Chromium only): attaches the Chrome DevTools protocol to a tab, only while the person has turned on **Full access** in the popup and has not paused it. It powers console and network capture (method, URL, status and size only; no headers, cookies or bodies), dialog handling, PDF export, device emulation and page evaluation, and the generic `browser_cdp` tool. Chrome shows its own "is debugging this browser" banner while attached; the extension detaches when the work ends.
 
 Two permissions are **optional** and requested at runtime, only when the user presses **Enable local sharing** to share an existing tab through the local agent:
 
 - `nativeMessaging`: connects to the local `io.github.oaslananka.ssh_mcp_pro` native host over same-user OS IPC.
 - `tabs`: reads the shared tab's title/URL to enforce exact origin checks and stop sharing on navigation or close.
 
-Site access for Agent tabs uses optional HTTPS host permissions, requested per site. The extension never requests `<all_urls>` at install time, `cookies`, `history`, `webRequest`, `debugger`, or background storage of page contents.
+Optional permissions are requested at runtime and never at install time: `nativeMessaging` and `tabs` for local sharing, and, when the person turns on **Full access**, optional HTTP and HTTPS host access plus the browser APIs the paired AI may use (`cookies`, `downloads`, `history`, `bookmarks`, `sessions`, `tabGroups`, `webNavigation`, `search`, `topSites`, `browsingData`, `contentSettings`, `notifications`, `idle`, `management`, `system.*` where the browser supports them). Without Full access, Agent tabs use only the sites the person approves one by one. The extension never requests `<all_urls>` or `webRequest` and does not store page contents in the background. Full access is off by default, can only be turned on by the person in the popup (no AI client can do it), can be paused instantly and applies only to the paired browser profile. Hosted action records keep only the tool name and outcome; browser arguments and results (page contents, cookie values, evaluated values) are never stored.
 
 Reviewer verification steps:
 
