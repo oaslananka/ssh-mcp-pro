@@ -51,6 +51,9 @@ export const DASHBOARD_STYLES = `
     .badge-blue { background: var(--blue-bg); color: var(--blue); border: 1px solid rgba(56,139,253,0.3); }
     .badge-warn { background: #2a2213; color: #f3d48b; border: 1px solid #6b5320; }
     .badge-danger { background: #3a1618; color: #ffb4b4; border: 1px solid #7a2a2e; }
+    .wizard-more { margin-top: 4px; }
+    .wizard-more > summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--text-muted, #8e9bb0); padding: 8px 2px 12px; }
+    .wizard-more > summary:hover, .wizard-more > summary:focus-visible { color: #fff; }
     .input { background: #0d1017; border: 1px solid #2a3344; color: #fff; border-radius: 8px; padding: 8px 12px; min-height: 36px; font: inherit; }
     .input:focus-visible { outline: 2px solid #4aa8ff; outline-offset: 1px; }
     .usage-table tbody tr[tabindex]:hover, .usage-table tbody tr[tabindex]:focus-visible { background: rgba(74,168,255,0.08); outline: none; }

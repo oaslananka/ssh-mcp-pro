@@ -263,7 +263,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
               <button type="button" class="platform-tab-btn \${selectedInstallOs === 'linux' ? 'active' : ''}" data-install-os="linux" onclick="chooseInstallOS('linux')">Linux</button>
             </div>
 
-            <p class="wizard-note">Choose the target computer's operating system. Run one command on that computer, then open its approval URL in a browser on the same device. For another device without a local browser, use Custom enrollment below.</p>
+            <p class="wizard-note">Choose the target computer's operating system. Run one command on that computer, then open its approval URL in a browser on the same device. For another device without a local browser, open the advanced option below.</p>
             <details class="card" style="margin-bottom:14px;padding:10px 14px"><summary style="cursor:pointer;font-weight:600">What gets installed &amp; how to remove it</summary><p style="margin:8px 0 4px">Installs the lightweight SSH MCP Pro background agent under your user account. Desktop control and browser sharing start off by default. Copying the command does not mark the device connected — this page checks for the live agent automatically.</p><p style="margin:4px 0 0">Stop or uninstall anytime with <code>ssh-mcp-pro-agent uninstall-service</code>.</p></details>
             <p id="setupWatchStatus" role="status" aria-live="polite" style="font-size:13px;color:var(--text-muted);margin-bottom:10px" hidden></p>
 
@@ -281,6 +281,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 </div>
               </div>
 
+              <details class="wizard-more"><summary>Other ways to install</summary>
               <div class="wizard-method-card">
                 <div class="wizard-method-header">
                   <div class="wizard-method-title">PowerShell setup script (manual updates)</div>
@@ -304,6 +305,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 </div>
                 <p style="font-size:11px; color:#647083; margin-top:8px;">Paste into PowerShell on the target computer, approve the browser request, then verify the device is Online.</p>
               </div>
+              </details>
             </div>
 
             <!-- macOS methods -->
@@ -320,9 +322,10 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 <p style="text-align:center; font-size:11px; color:#647083; margin-top:10px;"><a href="https://github.com/oaslananka/ssh-mcp-pro" target="_blank" rel="noopener noreferrer" style="color:#647083;">All these scripts are open source. You can view them on GitHub ↗</a></p>
               </div>
 
+              <details class="wizard-more"><summary>Other ways to install</summary>
               <div class="wizard-method-card">
                 <div class="wizard-method-header">
-                  <div class="wizard-method-title">Other ways to connect</div>
+                  <div class="wizard-method-title">Foreground command (advanced)</div>
                 </div>
                 <p class="wizard-method-desc">Requires Node.js 22.24.0 or newer. Foreground mode: keep the terminal open.</p>
                 <div class="code-box">
@@ -330,6 +333,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                   <span id="cmdMacNpx">\${escapeHtml(BROWSER_SETUP_COMMANDS.unixNpx)}</span>
                 </div>
               </div>
+              </details>
             </div>
 
             <!-- Linux methods -->
@@ -346,6 +350,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 </div>
               </div>
 
+              <details class="wizard-more"><summary>Other ways to install</summary>
               <div class="wizard-method-card" style="cursor:default;">
                 <div class="wizard-method-header">
                   <div class="wizard-method-title">Quick setup (manual updates)</div>
@@ -360,7 +365,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
 
               <div class="wizard-method-card">
                 <div class="wizard-method-header">
-                  <div class="wizard-method-title">Other ways to connect</div>
+                  <div class="wizard-method-title">Foreground command (advanced)</div>
                 </div>
                 <p class="wizard-method-desc">Requires Node.js 22.24.0 or newer. Foreground mode: keep the terminal open.</p>
                 <div class="code-box">
@@ -368,6 +373,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                   <span id="cmdLinuxNpx">\${escapeHtml(BROWSER_SETUP_COMMANDS.unixNpx)}</span>
                 </div>
               </div>
+              </details>
             </div>
 
             <div class="wizard-footer-link">
@@ -375,8 +381,8 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
             </div>
           </div>
 
-          <div class="card" style="max-width:620px; margin:0 auto 30px;">
-            <h2 style="margin-bottom:12px; font-size:17px;">Custom enrollment & approvals</h2>
+          <details class="card" style="max-width:620px; margin:0 auto 30px;" \${localBrowserLink ? 'open' : ''}>
+            <summary style="cursor:pointer; font-weight:600; font-size:15px; margin-bottom:12px;">Another computer without a browser, or a setup token (advanced)</summary>
             <p style="color:var(--text-muted); font-size:13px; margin-bottom:20px;">\${localBrowserLink ? 'Approve the local agent waiting in your terminal. The one-time credential stays inside your browser and device; do not copy it into chat.' : 'For another device without a local browser, generate a short-lived setup token and run the matching command there. Do not share tokens in chat.'}</p>
             \${localBrowserLink ? '<p style="color:var(--text-muted); font-size:13px; margin-bottom:16px;">Chrome may ask to access other apps and services on this device. Bring this browser window to the front and choose Allow for this trusted site. If the prompt is hidden, check Chrome’s address bar; the connection check stops after one minute so you can retry.</p>' : ''}
             <div class="os-chooser" aria-label="Choose device operating system" role="group">
@@ -444,7 +450,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
               </div>
               </div>
             </div>
-          </div>
+          </details>
         \`;
       }
 

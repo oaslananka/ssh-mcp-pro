@@ -93,6 +93,32 @@ function signInAsHtml(config: PublicConfig): string {
   return googleAsHtml + githubAsHtml || '<a class="action" href="/dashboard">Open workspace</a>';
 }
 
+const HOME_LEAD =
+  "Let ChatGPT, Claude or Gemini work on your own computers and servers, but only as far as you allow.";
+
+/** Plain-language summary shown above the detailed sections on the home page. */
+function homeIntroAsHtml(): string {
+  const step = (number: string, title: string, text: string): string =>
+    '<li><span class="step-no" aria-hidden="true">' +
+    number +
+    "</span><span><strong>" +
+    escapeAsHtml(title) +
+    "</strong>" +
+    escapeAsHtml(text) +
+    "</span></li>";
+  return (
+    '<ul class="points">' +
+    "<li>You choose what each device allows, and every action is logged.</li>" +
+    "<li>Start free with 10,000 tool calls per month.</li>" +
+    "</ul>" +
+    '<ol class="steps" aria-label="How to get started">' +
+    step("1", "Sign in", "With Google or GitHub. There is no password to create.") +
+    step("2", "Add your computer", "Run one command on it and approve the request.") +
+    step("3", "Connect your AI app", "Paste one link into ChatGPT, Claude or Gemini.") +
+    "</ol>"
+  );
+}
+
 function serializeJsonLdAsHtml(page: PublicPage, canonical: string): string {
   // Public navigation only: never include dashboard users, device IDs, or OAuth state.
   const homeUrl = new URL("/", canonical).href;
@@ -157,10 +183,12 @@ export function renderPublicPageAsHtml(page: PublicPage, config: PublicConfig): 
     '" alt="" width="46" height="46"><span>ssh-mcp-pro</span></a><nav aria-label="Public navigation"><a href="/browser-setup">Browser sharing</a><a href="/glossary">Glossary</a><a href="/dashboard">Workspace</a></nav></header>\n<main id="main"><div class="hero"><p class="eyebrow">POLICY-CONTROLLED REMOTE ACCESS · MCP SERVER</p><h1>' +
     titleAsHtml +
     '</h1><p class="lead">' +
-    descriptionAsHtml +
+    (page.path === "/" ? escapeAsHtml(HOME_LEAD) : descriptionAsHtml) +
     '</p><div class="actions">' +
     actionsAsHtml +
-    "</div></div>" +
+    "</div>" +
+    (page.path === "/" ? homeIntroAsHtml() : "") +
+    "</div>" +
     introAsHtml +
     '<div class="sections">' +
     sectionsAsHtml +
@@ -180,6 +208,12 @@ main{max-width:1220px;margin:auto;padding:0 clamp(20px,4vw,48px) 60px}.hero{padd
 .eyebrow{font-size:12px;font-weight:800;letter-spacing:.12em;color:var(--accent)}h1{font-size:clamp(38px,5.5vw,66px);letter-spacing:-.05em;line-height:1.13;max-width:850px;margin:15px 0 24px}
 .lead{font-size:clamp(18px,2.2vw,23px);max-width:780px;color:var(--muted)}.actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:26px}.action{display:inline-block;padding:12px 20px;border:1px solid #667f99;border-radius:9px;text-decoration:none;color:var(--text);font-weight:650;background:#1c2634}.primary{background:#145bab;border-color:#79b7ff}
 .sections{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:18px}section{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:26px;overflow-wrap:anywhere}section h2{font-size:22px;line-height:1.3;margin:0 0 16px}section p,section li{color:var(--muted)}.links{margin-top:20px}footer{border-top:1px solid var(--border);border-bottom:0;font-size:14px;color:var(--muted)}
+header nav a{color:var(--muted);text-decoration:none;padding:6px 2px}header nav a:hover,header nav a:focus-visible{color:var(--text);text-decoration:underline}
+.action{padding:14px 24px;font-size:17px}.action:hover{filter:brightness(1.12)}
+.points{list-style:none;margin:30px 0 0;padding:0;display:flex;gap:10px 28px;flex-wrap:wrap;color:var(--muted)}.points li::before{content:"✓";color:#7be0c3;margin-right:9px;font-weight:800}
+.steps{list-style:none;margin:26px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px}.steps li{display:flex;gap:14px;align-items:flex-start;background:#121b27;border:1px solid var(--border);border-radius:14px;padding:18px}.steps strong{display:block;font-size:17px;color:var(--text)}.steps span+span{color:var(--muted);font-size:15px;line-height:1.5}
+.step-no{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#145bab;color:#fff;font-weight:800}
+.sections section:first-child{grid-column:1/-1}
 .skip{position:absolute;left:16px;top:-100px;background:var(--panel);padding:12px;z-index:10}.skip:focus{top:8px}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 `;
