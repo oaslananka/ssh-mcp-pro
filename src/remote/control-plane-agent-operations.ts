@@ -11,7 +11,8 @@ import { safeStoredActionArgs, safeStoredActionResult } from "./action-record-sa
 import { callDesktopTool } from "./control-plane-desktop.js";
 import {
   callAuthorizedBrowserTool,
-  type BrowserDispatchAuthority,
+  signedBrowserFields,
+  type BrowserBinding,
 } from "./control-plane-browser.js";
 import { hasCapability, isAccountGatedCapability, scopesGrantCapability } from "./scopes.js";
 import type { RemoteStore } from "./store.js";
@@ -328,19 +329,14 @@ export class RemoteAgentOperations {
     args: Record<string, unknown>;
     issuedAt: string;
     deadline: string;
-    browserAuthority?: BrowserDispatchAuthority | undefined;
+    browserAuthority?: BrowserBinding | undefined;
   }): ActionRequestEnvelope {
     const envelope: ActionRequestEnvelope = {
       type: "action.request",
       action_id: input.actionId,
       agent_id: input.agent.id,
       user_id: input.principal.userId,
-      ...(input.browserAuthority
-        ? {
-            connection_id: input.browserAuthority.connectionId,
-            grant_revision: input.browserAuthority.grantRevision,
-          }
-        : {}),
+      ...signedBrowserFields(input.browserAuthority),
       tool: input.tool,
       capability: input.capability,
       args: input.args,
@@ -350,10 +346,6 @@ export class RemoteAgentOperations {
       nonce: randomToken(16),
       signature: "",
     };
-    if (input.browserAuthority?.checkSite && input.principal.clientId) {
-      const name = this.store.getClient(input.principal.clientId)?.clientName;
-      envelope.site_client = name?.trim() ? name.trim().slice(0, 100) : "AI app";
-    }
     envelope.signature = signEnvelope(
       envelope as unknown as Record<string, unknown>,
       this.controlPlaneKeyPair.privateKeyPem,
@@ -367,7 +359,7 @@ export class RemoteAgentOperations {
     tool: RemoteToolName,
     capability: ActionRecord["capability"],
     args: Record<string, unknown>,
-    browserAuthority?: BrowserDispatchAuthority,
+    browserAuthority?: BrowserBinding,
   ): Promise<ActionResultEnvelope> {
     if (agent.status === "revoked") {
       throw safeError("AGENT_REVOKED", "Agent is revoked", 410);

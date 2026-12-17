@@ -53,7 +53,7 @@ function verify(message, key) {
       if (!valid) throw Error("Invalid signature");
     });
 }
-export async function createChannel(pair, version, workspace, seen) {
+export async function createChannel(pair, version, workspace, seen, review) {
   const key = await serverKey(pair.serverKey);
   const helloNonce = nonce();
   const agent = pair.agentId;
@@ -88,18 +88,27 @@ export async function createChannel(pair, version, workspace, seen) {
       issued_at: now(),
     });
   }
-  async function handle(message, queuedDuringReview = false) {
+  let actions = Promise.resolve();
+  async function handle(message) {
     if (message.type === "browser.pong") return;
     if (message.agent_id !== agent) throw Error("Unexpected device");
     if (message.type === "agent.ready" && !policy) return ready(message);
+    const round = review?.round();
     await verify(message, key);
+    if (message.type === "browser.site.decision") {
+      if (!policy || !review) throw Error("No pending site review");
+      review.finish(message);
+      return;
+    }
     if (message.type === "policy.update") {
       // On reconnect the server may replay a missed update before its nonce-bound ready proof.
       if (!policy) return;
       throw Error("Policy changed");
     }
     acceptRequest(message);
-    return runRequest(message, queuedDuringReview);
+    // Only tool execution waits. Heartbeats and verified decisions stay responsive.
+    actions = actions.then(() => runRequest(message, round === null || round !== review?.round()));
+    return actions;
   }
   function acceptRequest(message) {
     if (
@@ -146,14 +155,7 @@ export async function createChannel(pair, version, workspace, seen) {
       }))
       .then(seal);
   }
-  async function verifyDecision(message) {
-    if (message.type !== "browser.site.decision" || message.agent_id !== agent || !policy)
-      throw Error("Unexpected site decision");
-    await verify(message, key);
-    return message;
-  }
   return {
-    verifyDecision,
     hello: () =>
       seal({
         type: "agent.hello",

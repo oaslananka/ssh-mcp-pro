@@ -61,7 +61,7 @@ async function connect() {
       (msg) => socket.send(JSON.stringify(msg)),
     );
     const workspace = createWorkspace(api, page, browserUrlAllowed, review.request);
-    const channel = await createChannel(pair, version, workspace, seen);
+    const channel = await createChannel(pair, version, workspace, seen, review);
     if (epoch !== generation) return;
     const socket = new WebSocket(url.href);
     const current = { socket, workspace, review, alive: Date.now(), ready: false };
@@ -80,50 +80,28 @@ async function connect() {
         socket.close();
       }
     };
-    let queue = Promise.resolve();
-    socket.onmessage = (event) => {
+    socket.onmessage = async (event) => {
       if (active !== current) return;
-      let msg;
       try {
-        msg = JSON.parse(event.data);
-        // Heartbeats and signed permission decisions must not queue behind the waiting tab.
-        if (msg.type === "browser.pong") {
-          current.alive = Date.now();
-          return;
+        const msg = JSON.parse(event.data);
+        if (msg.type === "error" && msg.code === "AGENT_NOT_FOUND") {
+          stop();
+          await api.storage.local.set({ paused: true });
+          return await show("Revoked");
         }
-        if (msg.type === "browser.site.decision") {
-          void channel
-            .verifyDecision(msg)
-            .then(review.finish)
-            .catch(() => socket.close());
-          return;
+        const reply = await channel.handle(msg);
+        if (active !== current) return;
+        current.alive = Date.now();
+        if (reply) socket.send(JSON.stringify(reply));
+        if (reply?.type === "policy.applied") {
+          delay = 1000;
+          current.ready = true;
+          await show("Connected");
         }
-        if (msg.type === "policy.update" || msg.type === "error") review.cancel();
       } catch {
+        review.cancel();
         socket.close();
-        return;
       }
-      // Do not inherit a site permission granted while a different action was queued.
-      const round = review.round();
-      queue = queue
-        .then(async () => {
-          if (active !== current) return;
-          if (msg.type === "error" && msg.code === "AGENT_NOT_FOUND") {
-            stop();
-            await api.storage.local.set({ paused: true });
-            return show("Revoked");
-          }
-          const reply = await channel.handle(msg, round === null || round !== review.round());
-          if (active !== current) return;
-          current.alive = Date.now();
-          if (reply) socket.send(JSON.stringify(reply));
-          if (reply?.type === "policy.applied") {
-            delay = 1000;
-            current.ready = true;
-            await show("Connected");
-          }
-        })
-        .catch(() => socket.close());
     };
     socket.onclose = () => {
       if (active === current) reconnect();

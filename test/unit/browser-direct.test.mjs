@@ -280,7 +280,13 @@ test("dashboard pairing to signed WebSocket and grant-bound server dispatch", as
       (msg) => socket.send(JSON.stringify(msg)),
     );
     const workspace = createWorkspace(api, {}, browserUrlAllowed, review.request);
-    const channel = await createChannel({ ...keys, ...info }, "1.0.0", workspace, new Map());
+    const channel = await createChannel(
+      { ...keys, ...info },
+      "1.0.0",
+      workspace,
+      new Map(),
+      review,
+    );
     socket = new WebSocket("ws://127.0.0.1:" + http.address().port + info.wsPath);
     await once(socket, "open");
     async function exchange(msg) {
@@ -366,8 +372,8 @@ test("dashboard pairing to signed WebSocket and grant-bound server dispatch", as
     expect(review.respond(action.action_id, true)).toBe(false);
     const decision = JSON.parse((await check)[0].data);
     expect(decision.allowed).toBe(true);
-    await expect(channel.verifyDecision({ ...decision, nonce: "wrong" })).rejects.toThrow();
-    review.finish(await channel.verifyDecision(decision));
+    await expect(channel.handle({ ...decision, nonce: "wrong" })).rejects.toThrow();
+    await channel.handle(decision);
     const reply = await waiting;
     await expect(channel.handle(action)).rejects.toThrow();
     socket.send(JSON.stringify(reply));
@@ -386,7 +392,7 @@ test("dashboard pairing to signed WebSocket and grant-bound server dispatch", as
       review.respond(pending.action_id, true);
       const verdict = JSON.parse((await received)[0].data);
       expect(verdict.allowed).toBe(false);
-      review.finish(await channel.verifyDecision(verdict));
+      await channel.handle(verdict);
       socket.send(JSON.stringify(await response));
       await denied;
       expect(tabs.create).toHaveBeenCalledOnce();
