@@ -1046,12 +1046,19 @@ describe("remote control plane remote-agent contracts", () => {
         ),
         authedInitialize as ServerResponse,
       );
+      const icons = [
+        {
+          src: new URL("/brand/icon-512.png", config.publicBaseUrl).href,
+          mimeType: "image/png",
+          sizes: ["512x512"],
+        },
+      ];
       expect(responseBody(authedInitialize)).toEqual(
         expect.objectContaining({
           result: expect.objectContaining({
             protocolVersion: LATEST_PROTOCOL_VERSION,
             capabilities: { tools: {} },
-            serverInfo: expect.objectContaining({ name: "ssh-mcp-pro" }),
+            serverInfo: expect.objectContaining({ name: "ssh-mcp-pro", icons }),
           }),
         }),
       );
@@ -1116,7 +1123,7 @@ describe("remote control plane remote-agent contracts", () => {
         expect.objectContaining({
           result: expect.objectContaining({
             protocolVersion: "2025-06-18",
-            serverInfo: expect.objectContaining({ name: "ssh-mcp-pro" }),
+            serverInfo: expect.objectContaining({ name: "ssh-mcp-pro", icons }),
           }),
         }),
       );
@@ -1132,7 +1139,7 @@ describe("remote control plane remote-agent contracts", () => {
       expect(responseBody(toolsList)).toEqual(
         expect.objectContaining({
           result: expect.objectContaining({
-            tools: expect.arrayContaining([expect.objectContaining({ name: "list_hosts" })]),
+            tools: expect.arrayContaining([expect.objectContaining({ name: "list_hosts", icons })]),
           }),
         }),
       );

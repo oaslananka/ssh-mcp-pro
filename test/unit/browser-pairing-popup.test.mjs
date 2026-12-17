@@ -6,7 +6,7 @@ async function pairing(failure) {
   vi.resetModules();
   const fields = [];
   const updates = [];
-  const modal = { append: vi.fn(), showModal: vi.fn(), style: {} };
+  const modal = { append: vi.fn(), showModal: vi.fn(), setAttribute: vi.fn() };
   function createElement(tag) {
     if (tag === "dialog") return modal;
     const field = {
@@ -15,7 +15,11 @@ async function pairing(failure) {
       dataset: {},
       value: "",
       selectedOptions: [],
-      append: vi.fn(),
+      append: vi.fn((child) => {
+        child.parentElement = field;
+      }),
+      focus: vi.fn(),
+      scrollIntoView: vi.fn(),
       setAttribute: vi.fn(),
       add(option) {
         if (!this.selectedOptions.length) this.selectedOptions.push(option);
@@ -58,6 +62,17 @@ async function pairing(failure) {
   };
   vi.stubGlobal("fetch", async (path, options) => {
     const name = path.split("/").at(-1);
+    if (name === "browser-pair") {
+      if (failure === "unreachable") throw Error("offline");
+      if (failure === "html")
+        return {
+          ok: true,
+          json: async () => {
+            throw Error("HTML");
+          },
+        };
+      if (typeof failure === "number") return { ok: false, status: failure };
+    }
     if (name !== "browser-profile") return { ok: true, json: async () => routes[name] };
     const update = JSON.parse(options.body);
     updates.push(update);
@@ -76,7 +91,19 @@ async function pairing(failure) {
     field.value = value;
     field.change();
   }
-  return { choose, computer, app, family, submit, updates, label, checkbox, feedback };
+  return {
+    choose,
+    computer,
+    app,
+    family,
+    submit,
+    updates,
+    label,
+    checkbox,
+    feedback,
+    button,
+    alias: fields.find((f) => f.type === "text"),
+  };
 }
 
 test("pairing only offers a default for a shared computer and resets it when the selection changes", async () => {
@@ -128,3 +155,39 @@ test.each([
     expect(feedback.textContent).toContain(message);
   },
 );
+
+test.each([
+  [400, "browser name"],
+  [401, "Sign in"],
+  [403, "permissions"],
+  [404, "server version"],
+  [405, "routing"],
+  [409, "already in use"],
+  [429, "Wait"],
+  [503, "service configuration"],
+  [502, "Try again later"],
+  ["unreachable", "Could not reach"],
+  ["html", "Unexpected pairing response"],
+])("pairing explains %s without granting access", async (failure, hint) => {
+  const { submit, feedback, button, updates, choose, app } = await pairing(failure);
+  choose(app, "allowed");
+  await submit();
+  expect(feedback.textContent).toContain(hint);
+  if (typeof failure === "number") expect(feedback.textContent).toContain("HTTP " + failure);
+  expect(feedback.dataset.error).toBe("true");
+  expect(button.disabled).toBe(false);
+  expect(button.textContent).toBe("Connect browser");
+  expect(updates).toEqual([]);
+});
+
+test("invalid browser names can be corrected before pairing", async () => {
+  const { alias, submit, feedback } = await pairing();
+  alias.value = "  ";
+  await submit();
+  expect(alias.focus).toHaveBeenCalledOnce();
+  expect(feedback.textContent).toContain("Start the browser name");
+  alias.value = "İş 01";
+  await submit();
+  expect(feedback.dataset.error).toBe("false");
+  expect(feedback.textContent).toContain("Paired.");
+});

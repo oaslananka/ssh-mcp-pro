@@ -92,6 +92,28 @@ export class RemoteMcpRequestHandler {
     ) => Promise<Record<string, unknown>>,
   ) {}
 
+  private serverInfo() {
+    return {
+      name: REMOTE_MCP_SERVER_NAME,
+      version: SERVER_VERSION,
+      icons: [
+        {
+          src: new URL("/brand/icon-512.png", this.config.publicBaseUrl).href,
+          mimeType: "image/png",
+          sizes: ["512x512"],
+        },
+      ],
+    };
+  }
+
+  private advertisedTools(principal: RemotePrincipal) {
+    const { icons } = this.serverInfo();
+    return listRemoteToolDescriptors(principal.capabilities, principal.provider).map((tool) => ({
+      ...tool,
+      icons,
+    }));
+  }
+
   async handleMcp(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (req.method === "OPTIONS") {
       res.writeHead(204);
@@ -174,7 +196,7 @@ export class RemoteMcpRequestHandler {
       jsonResponse(res, 200, {
         jsonrpc: "2.0",
         id: rpcId,
-        result: { tools: listRemoteToolDescriptors(principal.capabilities, principal.provider) },
+        result: { tools: this.advertisedTools(principal) },
       });
       return;
     }
@@ -210,7 +232,7 @@ export class RemoteMcpRequestHandler {
         capabilities: appNegotiated
           ? { tools: {}, resources: {}, extensions: { "io.modelcontextprotocol/ui": {} } }
           : { tools: {} },
-        serverInfo: { name: REMOTE_MCP_SERVER_NAME, version: SERVER_VERSION },
+        serverInfo: this.serverInfo(),
       },
     });
   }
@@ -227,16 +249,13 @@ export class RemoteMcpRequestHandler {
   ): Promise<void> {
     const handler = createMcpHandler(
       () => {
-        const server = new McpServer(
-          { name: REMOTE_MCP_SERVER_NAME, version: SERVER_VERSION },
-          {
-            capabilities: {
-              tools: {},
-              resources: {},
-              extensions: { "io.modelcontextprotocol/ui": {} },
-            },
+        const server = new McpServer(this.serverInfo(), {
+          capabilities: {
+            tools: {},
+            resources: {},
+            extensions: { "io.modelcontextprotocol/ui": {} },
           },
-        );
+        });
         server.server.setRequestHandler("resources/list", () => ({
           resources: this.listResources(principal),
         }));
@@ -248,12 +267,10 @@ export class RemoteMcpRequestHandler {
           return { contents: [resource] };
         });
         server.server.setRequestHandler("tools/list", () => ({
-          tools: listRemoteToolDescriptors(principal.capabilities, principal.provider).map(
-            ({ capability: _capability, ...tool }) => ({
-              ...tool,
-              inputSchema: { ...tool.inputSchema, type: "object" as const },
-            }),
-          ),
+          tools: this.advertisedTools(principal).map(({ capability: _capability, ...tool }) => ({
+            ...tool,
+            inputSchema: { ...tool.inputSchema, type: "object" as const },
+          })),
         }));
         server.server.setRequestHandler("tools/call", async (rpc) => {
           const name = rpc.params.name;
