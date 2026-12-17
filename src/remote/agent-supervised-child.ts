@@ -8,6 +8,7 @@ export interface AgentRuntimeState {
   seenActions?: Map<string, number>;
   seenPolicyUpdateNonces?: Map<string, number>;
   activity?: AgentActivityLog;
+  omitRuntimeHealth?: boolean;
 }
 
 export class AgentRunControl {
