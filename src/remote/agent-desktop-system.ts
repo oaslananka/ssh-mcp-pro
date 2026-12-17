@@ -13,7 +13,10 @@ import { findTrustedExecutable, requireExecutable, runHelper } from "./agent-des
  * text and targets reach PowerShell through the environment or stdin.
  */
 
-const URL_TARGET = /^https?:\/\//iu;
+function isUrl(target: string): boolean {
+  const start = target.slice(0, 8).toLowerCase();
+  return start.startsWith("http://") || start.startsWith("https://");
+}
 
 /** Feed `input` to a helper and wait for it to exit; its output is ignored. */
 export function runWithInput(
@@ -115,8 +118,7 @@ class MacSystem implements DesktopSystem {
   }
 
   async launch(target: string, args: string[]): Promise<void> {
-    const documentLike =
-      URL_TARGET.test(target) || target.startsWith("/") || target.startsWith("~");
+    const documentLike = isUrl(target) || target.startsWith("/") || target.startsWith("~");
     const base = documentLike ? [target] : ["-a", target];
     await runHelper("/usr/bin/open", [...base, ...(args.length ? ["--args", ...args] : [])]);
   }
@@ -157,7 +159,7 @@ class LinuxSystem implements DesktopSystem {
   async launch(target: string, args: string[]): Promise<void> {
     const { env } = sessionEnvironment();
     // URLs and documents go to the desktop's default handler; programs start directly.
-    if (URL_TARGET.test(target) || isDocument(target)) {
+    if (isUrl(target) || isDocument(target)) {
       const open = requireExecutable("xdg-open", "Install xdg-utils to open files and URLs.");
       await startDetached(open, [target], env);
       return;

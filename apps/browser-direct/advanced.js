@@ -53,7 +53,7 @@ const CDP_VERSION = "1.3";
 
 // Only properties the browser put on the API object itself; never Object.prototype members.
 function ownProperty(object, name) {
-  return Object.hasOwn(object, name) ? object[name] : undefined;
+  return Object.hasOwn(object, name) ? Reflect.get(object, name) : undefined;
 }
 
 function reject(message) {
@@ -131,8 +131,8 @@ export function createAdvanced(api) {
   }
 
   // Detaches unless a capture or emulation still needs the tab.
-  async function release(tabId) {
-    if (!holds.has(tabId)) await detach(tabId);
+  function release(tabId) {
+    return holds.has(tabId) ? Promise.resolve() : detach(tabId);
   }
 
   function hold(tabId, reason) {

@@ -6,3 +6,6 @@ engines:
   eslint-8:
     exclude_paths:
       - "scripts/**"
+      # Launching a path the caller names is the purpose of desktop_launch_app,
+      # so statSync with a non-literal path is intended in this one module.
+      - "src/remote/agent-desktop-system.ts"

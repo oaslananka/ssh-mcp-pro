@@ -66,6 +66,81 @@ function geolocationOverride(value) {
   };
 }
 
+// DevTools event -> the capture kind it belongs to and how to store it.
+const EVENT_HANDLERS = new Map([
+  [
+    "Runtime.consoleAPICalled",
+    {
+      kind: "console",
+      record(state, params) {
+        const frame = params.stackTrace?.callFrames?.[0];
+        push(state, {
+          kind: "console",
+          level: clip(params.type, 16),
+          text: clip((params.args ?? []).map(remoteValue).join(" ")),
+          url: clip(frame?.url, 300),
+          line: frame?.lineNumber ?? null,
+        });
+      },
+    },
+  ],
+  [
+    "Log.entryAdded",
+    {
+      kind: "console",
+      record(state, params) {
+        const entry = params.entry ?? {};
+        push(state, {
+          kind: "console",
+          level: clip(entry.level, 16),
+          text: clip(entry.text),
+          url: clip(entry.url, 300),
+          line: entry.lineNumber ?? null,
+        });
+      },
+    },
+  ],
+  [
+    "Runtime.exceptionThrown",
+    {
+      kind: "errors",
+      record(state, params) {
+        const details = params.exceptionDetails ?? {};
+        push(state, {
+          kind: "errors",
+          text: clip(details.exception?.description ?? details.text),
+          url: clip(details.url, 300),
+          line: details.lineNumber ?? null,
+        });
+      },
+    },
+  ],
+  [
+    "Page.javascriptDialogOpening",
+    {
+      kind: "dialogs",
+      record(state, params) {
+        state.dialog = {
+          type: clip(params.type, 16),
+          message: clip(params.message),
+          default_prompt: clip(params.defaultPrompt, 200),
+        };
+        push(state, { kind: "dialogs", event: "opened", ...state.dialog });
+      },
+    },
+  ],
+  [
+    "Page.javascriptDialogClosed",
+    {
+      kind: "dialogs",
+      record(state, params) {
+        state.dialog = null;
+        push(state, { kind: "dialogs", event: "closed", accepted: params.result === true });
+      },
+    },
+  ],
+]);
+
 export function createInspector(cdp) {
   const captures = new Map();
   // tabId -> names of the settings applied, so a reset undoes exactly those.
@@ -74,46 +149,12 @@ export function createInspector(cdp) {
   function onEvent(tabId, method, params) {
     const state = captures.get(tabId);
     if (!state) return;
-    const kinds = state.kinds;
-    if (method === "Runtime.consoleAPICalled" && kinds.has("console")) {
-      const frame = params.stackTrace?.callFrames?.[0];
-      push(state, {
-        kind: "console",
-        level: clip(params.type, 16),
-        text: clip((params.args ?? []).map(remoteValue).join(" ")),
-        url: clip(frame?.url, 300),
-        line: frame?.lineNumber ?? null,
-      });
-    } else if (method === "Log.entryAdded" && kinds.has("console")) {
-      const entry = params.entry ?? {};
-      push(state, {
-        kind: "console",
-        level: clip(entry.level, 16),
-        text: clip(entry.text),
-        url: clip(entry.url, 300),
-        line: entry.lineNumber ?? null,
-      });
-    } else if (method === "Runtime.exceptionThrown" && kinds.has("errors")) {
-      const details = params.exceptionDetails ?? {};
-      push(state, {
-        kind: "errors",
-        text: clip(details.exception?.description ?? details.text),
-        url: clip(details.url, 300),
-        line: details.lineNumber ?? null,
-      });
-    } else if (kinds.has("network") && method.startsWith("Network.")) {
-      onNetwork(state, method, params);
-    } else if (method === "Page.javascriptDialogOpening" && kinds.has("dialogs")) {
-      state.dialog = {
-        type: clip(params.type, 16),
-        message: clip(params.message),
-        default_prompt: clip(params.defaultPrompt, 200),
-      };
-      push(state, { kind: "dialogs", event: "opened", ...state.dialog });
-    } else if (method === "Page.javascriptDialogClosed" && kinds.has("dialogs")) {
-      state.dialog = null;
-      push(state, { kind: "dialogs", event: "closed", accepted: params.result === true });
+    if (method.startsWith("Network.")) {
+      if (state.kinds.has("network")) onNetwork(state, method, params);
+      return;
     }
+    const handler = EVENT_HANDLERS.get(method);
+    if (handler && state.kinds.has(handler.kind)) handler.record(state, params);
   }
 
   function onNetwork(state, method, params) {
@@ -360,19 +401,24 @@ export function createInspector(cdp) {
   }
 
   async function resetEmulation(tabId) {
-    const undo = {
-      viewport: ["Emulation.clearDeviceMetricsOverride", {}],
-      user_agent: ["Emulation.setUserAgentOverride", { userAgent: "" }],
-      geolocation: ["Emulation.clearGeolocationOverride", {}],
-      color_scheme: ["Emulation.setEmulatedMedia", { features: [] }],
-      network: [
-        "Network.emulateNetworkConditions",
-        { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 },
+    const undo = new Map([
+      ["viewport", ["Emulation.clearDeviceMetricsOverride", {}]],
+      ["user_agent", ["Emulation.setUserAgentOverride", { userAgent: "" }]],
+      ["geolocation", ["Emulation.clearGeolocationOverride", {}]],
+      ["color_scheme", ["Emulation.setEmulatedMedia", { features: [] }]],
+      [
+        "network",
+        [
+          "Network.emulateNetworkConditions",
+          { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 },
+        ],
       ],
-    };
+    ]);
     const failed = [];
     for (const name of emulating.get(tabId) ?? []) {
-      const [method, params] = undo[name];
+      const step = undo.get(name);
+      if (!step) continue;
+      const [method, params] = step;
       await cdp.send(tabId, method, params).catch(() => failed.push(name));
     }
     emulating.delete(tabId);

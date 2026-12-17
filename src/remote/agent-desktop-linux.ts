@@ -32,6 +32,11 @@ import {
  */
 
 /** xdotool button numbers and ydotool button codes. */
+/** X window ids are plain decimal numbers; anything else is refused before it reaches a helper. */
+function isWindowId(id: string): boolean {
+  return id.length > 0 && id.length <= 12 && [...id].every((char) => char >= "0" && char <= "9");
+}
+
 function xButton(button: MouseButton): string {
   if (button === "right") return "3";
   return button === "middle" ? "2" : "1";
@@ -451,7 +456,7 @@ export class LinuxDesktopBackend implements DesktopBackend {
   }
 
   async focusWindow(id: string): Promise<boolean> {
-    if (!/^\d{1,12}$/u.test(id)) return false;
+    if (!isWindowId(id)) return false;
     await this.x(["windowactivate", "--sync", id], 5000);
     return (await this.x(["getactivewindow"])).trim() === id;
   }
@@ -473,7 +478,7 @@ export class LinuxDesktopBackend implements DesktopBackend {
   }
 
   async windowAction(id: string, operation: WindowOperation, bounds?: Rect): Promise<boolean> {
-    if (!/^\d{1,12}$/u.test(id)) return false;
+    if (!isWindowId(id)) return false;
     if (this.session().wayland) {
       throw desktopUnavailable("Wayland does not let other programs control windows.");
     }

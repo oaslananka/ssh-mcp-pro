@@ -71,8 +71,10 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
       const { actionLog = [] } = await api.storage.session.get("actionLog");
       const entry = { t: Date.now(), what: describeAction(tool, args), ok };
       await api.storage.session.set({ actionLog: [entry, ...actionLog].slice(0, LOG_LIMIT) });
+      return true;
     } catch {
       // Logging must never change the outcome of an action.
+      return false;
     }
   }
   async function executeAdvanced(request, policy) {
