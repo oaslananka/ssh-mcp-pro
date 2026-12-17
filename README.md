@@ -39,7 +39,7 @@ ssh-mcp-pro is a secure Model Context Protocol (MCP) server for SSH automation. 
 ## Prerequisites
 
 - Supported Node.js versions: 22 (22.24.0+), 24 (24.24.0+), or 26 (26.15.0+)
-- npm/npx for npm-based installation, or pnpm for pnpm-based installation; development uses pnpm `^11.29.0` (via Corepack)
+- npm/npx for npm-based installation, or pnpm for pnpm-based installation; development uses pnpm `^11.29.1` (via Corepack)
 - SSH access to the target hosts
 - Docker, only for container-based use, local integration tests, or image builds
 
