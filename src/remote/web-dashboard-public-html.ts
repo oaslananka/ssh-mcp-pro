@@ -104,7 +104,7 @@ const HOME_STEPS: readonly (readonly [string, string, string])[] = [
 ];
 
 function homeIntroAsHtml(): string {
-  const steps = HOME_STEPS.map(
+  const stepsAsHtml = HOME_STEPS.map(
     ([number, title, text]) =>
       '<li><span class="step-no" aria-hidden="true">' +
       escapeAsHtml(number) +
@@ -120,7 +120,7 @@ function homeIntroAsHtml(): string {
     "<li>Start free with 10,000 tool calls per month.</li>" +
     "</ul>" +
     '<ol class="steps" aria-label="How to get started">' +
-    steps +
+    stepsAsHtml +
     "</ol>"
   );
 }
