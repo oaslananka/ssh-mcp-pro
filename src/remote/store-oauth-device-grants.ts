@@ -167,7 +167,7 @@ function redirectHostSignature(redirectUris: string): string {
         // Ignore malformed historical redirect URIs.
       }
     }
-    return [...hosts].sort().join(",");
+    return [...hosts].sort((a, b) => a.localeCompare(b)).join(",");
   } catch {
     return "";
   }

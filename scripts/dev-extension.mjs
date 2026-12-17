@@ -10,12 +10,10 @@
  *
  * The dev profile lives in artifacts/dev-profile and is never a store build.
  */
-import { spawn } from "node:child_process";
-import { mkdirSync, watch } from "node:fs";
+import { existsSync, watch } from "node:fs";
 import { resolve } from "node:path";
 import { buildProductionBrowserExtensions } from "./build-browser-extension-prod.mjs";
-import { findBrowser } from "./lib/chrome-cdp.mjs";
-import { invocation } from "./lib/command.mjs";
+import { findBrowser, launchBrowser } from "./lib/chrome-cdp.mjs";
 
 const args = process.argv.slice(2);
 const wanted = args.includes("--browser") ? args[args.indexOf("--browser") + 1] : "chrome";
@@ -44,58 +42,21 @@ let reload = async () => {};
 rebuild();
 
 if (args.includes("--firefox")) {
-  const target = invocation("pnpm", [
-    "dlx",
-    "web-ext",
-    "run",
-    "--source-dir",
-    resolve(OUT, "firefox"),
-    "--no-input",
-  ]);
-  const child = spawn(target.command, target.args, { stdio: "inherit" });
-  child.on("exit", () => process.exit(0));
+  // Firefox is driven by web-ext, which reloads on file changes; keep this watcher running for rebuilds.
+  console.log(
+    "[dev] in a second terminal run: pnpm dlx web-ext run --source-dir artifacts/browser-extension/firefox",
+  );
 } else if (!args.includes("--no-launch")) {
   const binary = findBrowser(wanted);
   if (!binary) {
     console.error(`[dev] no ${wanted} binary found; set SSH_MCP_BROWSER_BIN.`);
     process.exit(1);
   }
-  const profile = resolve("artifacts", "dev-profile", wanted);
-  mkdirSync(profile, { recursive: true });
-  const child = spawn(
-    binary,
-    [
-      `--user-data-dir=${profile}`,
-      "--no-first-run",
-      "--no-default-browser-check",
-      "--enable-unsafe-extension-debugging",
-      "--remote-debugging-pipe",
-    ],
-    { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] },
-  );
-  let nextId = 1;
-  const pending = new Map();
-  let buffer = "";
-  child.stdio[4].on("data", (chunk) => {
-    buffer += chunk.toString("utf8");
-    let end;
-    while ((end = buffer.indexOf("\0")) !== -1) {
-      const message = JSON.parse(buffer.slice(0, end));
-      buffer = buffer.slice(end + 1);
-      const waiter = pending.get(message.id);
-      if (waiter) {
-        pending.delete(message.id);
-        if (message.error) waiter.reject(new Error(message.error.message));
-        else waiter.resolve(message.result);
-      }
-    }
+  const session = launchBrowser(binary, {
+    headless: false,
+    profileDir: resolve("artifacts", "dev-profile", wanted),
   });
-  const call = (method, params = {}) =>
-    new Promise((resolveCall, reject) => {
-      const id = nextId++;
-      pending.set(id, { resolve: resolveCall, reject });
-      child.stdio[3].write(JSON.stringify({ id, method, params }) + "\0");
-    });
+  const call = session.send;
   let installedId;
   reload = async () => {
     if (installedId) await call("Extensions.uninstall", { id: installedId }).catch(() => {});
@@ -103,9 +64,9 @@ if (args.includes("--firefox")) {
     console.log(`[dev] extension (re)loaded as ${installedId}`);
   };
   await reload();
-  child.on("exit", () => process.exit(0));
-  process.on("SIGINT", () => child.kill());
-  process.on("exit", () => child.kill());
+  session.child.on("exit", () => process.exit(0));
+  process.on("SIGINT", () => session.child.kill());
+  process.on("exit", () => session.child.kill());
 }
 
 let timer;

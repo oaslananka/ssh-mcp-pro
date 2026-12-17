@@ -9,12 +9,10 @@
  */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { buildProductionBrowserExtensions } from "./build-browser-extension-prod.mjs";
-import { findBrowser } from "./lib/chrome-cdp.mjs";
+import { findBrowser, launchBrowser, until } from "./lib/chrome-cdp.mjs";
 
 const args = process.argv.slice(2);
 const wanted = args.includes("--browser") ? args[args.indexOf("--browser") + 1] : "chrome";
@@ -27,103 +25,34 @@ if (!binary) {
 if (!args.includes("--no-build")) buildProductionBrowserExtensions(undefined, true);
 const extDir = resolve("artifacts", "browser-extension", "chromium");
 const manifest = JSON.parse(readFileSync(join(extDir, "manifest.json"), "utf8"));
-const extensionId = [
-  ...createHash("sha256").update(Buffer.from(manifest.key, "base64")).digest("hex").slice(0, 32),
-]
-  .map((c) => String.fromCharCode(97 + Number.parseInt(c, 16)))
+// Chrome derives the ID from the manifest key: first 32 hex digits mapped to a-p.
+const extensionId = createHash("sha256")
+  .update(Buffer.from(manifest.key, "base64"))
+  .digest("hex")
+  .slice(0, 32)
+  .split("")
+  .map((digit) => String.fromCodePoint(97 + Number.parseInt(digit, 16)))
   .join("");
 
-const profile = mkdtempSync(join(tmpdir(), "ssh-mcp-smoke-"));
-const child = spawn(
-  binary,
-  [
-    "--headless=new",
-    "--disable-gpu",
-    "--no-first-run",
-    "--no-default-browser-check",
-    `--user-data-dir=${profile}`,
-    "--enable-unsafe-extension-debugging",
-    "--remote-debugging-pipe",
-    "about:blank",
-  ],
-  { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] },
-);
-
-// CDP over the private pipe: NUL-delimited JSON, commands on fd 3, replies on fd 4.
-let nextId = 1;
-const pending = new Map();
-const events = [];
-let buffer = "";
-child.stdio[4].on("data", (chunk) => {
-  buffer += chunk.toString("utf8");
-  let end;
-  while ((end = buffer.indexOf("\0")) !== -1) {
-    const message = JSON.parse(buffer.slice(0, end));
-    buffer = buffer.slice(end + 1);
-    if (message.id && pending.has(message.id)) {
-      const { resolve: ok, reject } = pending.get(message.id);
-      pending.delete(message.id);
-      if (message.error) reject(new Error(message.error.message));
-      else ok(message.result);
-    } else if (message.method) events.push(message);
-  }
-});
-function send(method, params = {}, sessionId) {
-  const id = nextId++;
-  child.stdio[3].write(
-    JSON.stringify({ id, method, params, ...(sessionId && { sessionId }) }) + "\0",
-  );
-  return new Promise((resolveSend, reject) => pending.set(id, { resolve: resolveSend, reject }));
-}
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function until(predicate, what, timeoutMs = 15_000) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const value = await predicate();
-    if (value) return value;
-    await sleep(150);
-  }
-  throw new Error(`timed out waiting for ${what}`);
-}
+const browser = launchBrowser(binary, { prefix: "ssh-mcp-smoke-" });
+const { send, attach, evaluate, scriptErrors } = browser;
 
 async function inspectPage(path, expectedText) {
   const { targetId } = await send("Target.createTarget", {
     url: `chrome-extension://${extensionId}/${path}`,
   });
-  const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
-  await send("Runtime.enable", {}, sessionId);
-  await send("Log.enable", {}, sessionId);
+  const session = await attach(targetId);
   const text = await until(async () => {
-    const { result } = await send(
-      "Runtime.evaluate",
-      { expression: "document.body ? document.body.innerText : ''", returnByValue: true },
-      sessionId,
-    );
-    return expectedText.test(result.value ?? "") ? result.value : undefined;
+    const body = await evaluate(session, "document.body ? document.body.innerText : ''");
+    return expectedText.test(body ?? "") ? body : undefined;
   }, `${path} to render ${expectedText}`);
-  const { result } = await send(
-    "Runtime.evaluate",
-    {
-      expression:
-        "(async()=>{const a=globalThis.chrome;const p=await a.permissions.getAll();return {version:a.runtime.getManifest().version,permissions:p.permissions.sort()}})()",
-      awaitPromise: true,
-      returnByValue: true,
-    },
-    sessionId,
+  const permissions = await evaluate(
+    session,
+    "(async()=>{const a=globalThis.chrome;const p=await a.permissions.getAll();return {version:a.runtime.getManifest().version,permissions:p.permissions.sort()}})()",
   );
-  const errors = events.filter(
-    (e) =>
-      e.sessionId === sessionId &&
-      (e.method === "Runtime.exceptionThrown" ||
-        (e.method === "Log.entryAdded" && e.params.entry.level === "error")),
-  );
-  assert.deepEqual(
-    errors.map((e) => JSON.stringify(e.params).slice(0, 300)),
-    [],
-    `${path}: script errors`,
-  );
+  assert.deepEqual(scriptErrors(session), [], `${path}: script errors`);
   await send("Target.closeTarget", { targetId });
-  return { text, permissions: result.value };
+  return { text, permissions };
 }
 
 let failure;
@@ -157,9 +86,7 @@ try {
 } catch (error) {
   failure = error;
 } finally {
-  child.kill();
-  await sleep(500);
-  rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  await browser.close();
 }
 if (failure) {
   console.error(failure);

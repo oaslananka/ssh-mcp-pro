@@ -8,6 +8,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { resolveExecutableOnPath } from "./lib/resolve-executable.mjs";
 
 const root = "apps/antigravity/plugin";
 const endpoint = "https://ssh-mcp-pro.oaslananka.dev/mcp";
@@ -90,9 +91,16 @@ if (server.headers || server.env || server.command || JSON.stringify(server).inc
 for (const folder of ["device-status"]) {
   const file = join(root, "skills", folder, "SKILL.md");
   if (!existsSync(file)) fail(`missing ${file}.`);
-  const header = /^---\n([\s\S]*?)\n---/u.exec(readFileSync(file, "utf8").replaceAll("\r\n", "\n"));
-  const name = /^name:\s*(.+)$/mu.exec(header?.[1] ?? "")?.[1]?.trim();
-  const skillDescription = /^description:\s*(.+)$/mu.exec(header?.[1] ?? "")?.[1]?.trim() ?? "";
+  const lines = readFileSync(file, "utf8").replaceAll("\r\n", "\n").split("\n");
+  const end = lines.indexOf("---", 1);
+  const header = lines[0] === "---" && end > 0 ? lines.slice(1, end) : [];
+  const field = (key) =>
+    header
+      .find((line) => line.startsWith(`${key}:`))
+      ?.slice(key.length + 1)
+      .trim();
+  const name = field("name");
+  const skillDescription = field("description") ?? "";
   if (name !== folder) fail(`${file} name must equal its folder name.`);
   if (skillDescription.length < 1 || skillDescription.length > 1024) {
     fail(`${file} description must be 1-1024 characters.`);
@@ -100,9 +108,10 @@ for (const folder of ["device-status"]) {
 }
 
 const args = process.argv.slice(2);
-const agy = spawnSync("agy", ["plugin", "validate", `./${root}`, "--strict"], {
-  encoding: "utf8",
-});
+const agyPath = resolveExecutableOnPath("agy");
+const agy = agyPath
+  ? spawnSync(agyPath, ["plugin", "validate", `./${root}`, "--strict"], { encoding: "utf8" })
+  : { error: new Error("agy not found"), status: null };
 if (agy.error || agy.status === null) {
   if (args.includes("--require-agy"))
     fail("the Antigravity CLI (agy) is required but not installed.");

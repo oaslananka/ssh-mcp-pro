@@ -7,7 +7,7 @@ import { delimiter, dirname, isAbsolute, join } from "node:path";
  * This does not protect against a malicious PATH set by the calling process.
  */
 export function resolveExecutableOnPath(name, path = process.env.PATH ?? "") {
-  if (name !== "gh" && name !== "ssh-mcp-pro") {
+  if (name !== "gh" && name !== "ssh-mcp-pro" && name !== "agy") {
     throw new Error("Unsupported executable name");
   }
 

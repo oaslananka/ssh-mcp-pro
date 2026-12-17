@@ -95,7 +95,7 @@ function privateTempEnv() {
   rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
   mkdirSync(dir, { recursive: true });
   const acl = spawnSync(
-    "icacls",
+    join(process.env.SystemRoot ?? String.raw`C:\Windows`, "System32", "icacls.exe"),
     [
       dir,
       "/inheritance:r",
@@ -128,7 +128,7 @@ console.log("\n── verify:local summary ──");
 for (const { name, ok, seconds } of results) console.log(`${ok ? "✔" : "✘"} ${name} (${seconds}s)`);
 const failed = results.filter((result) => !result.ok);
 if (failed.length > 0 || results.length < steps.length) {
-  console.error(`\nverify:local FAILED${failed.length ? ` at: ${failed[0].name}` : ""}`);
+  console.error(`\nverify:local FAILED${failed.length ? " at: " + failed[0].name : ""}`);
   process.exit(1);
 }
 console.log("\nverify:local OK: safe to open the PR; releases will publish automatically.");

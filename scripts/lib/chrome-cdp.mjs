@@ -4,7 +4,7 @@
  * port is opened).
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -42,8 +42,13 @@ export async function until(predicate, what, timeoutMs = 15_000) {
 }
 
 /** Starts a throwaway browser. Branded Chrome 137+ only accepts extensions through the pipe. */
-export function launchBrowser(binary, { headless = true, prefix = "ssh-mcp-browser-" } = {}) {
-  const profile = mkdtempSync(join(tmpdir(), prefix));
+export function launchBrowser(
+  binary,
+  { headless = true, prefix = "ssh-mcp-browser-", profileDir } = {},
+) {
+  // A persistent profile (dev loop) is kept; a disposable one is removed on close.
+  const profile = profileDir ?? mkdtempSync(join(tmpdir(), prefix));
+  if (profileDir) mkdirSync(profileDir, { recursive: true });
   const child = spawn(
     binary,
     [
@@ -77,10 +82,10 @@ export function launchBrowser(binary, { headless = true, prefix = "ssh-mcp-brows
       } else if (message.method) events.push(message);
     }
   });
-  function send(method, params = {}, sessionId) {
+  function send(method, params, sessionId) {
     const id = nextId++;
     child.stdio[3].write(
-      JSON.stringify({ id, method, params, ...(sessionId && { sessionId }) }) + "\0",
+      JSON.stringify({ id, method, params: params ?? {}, ...(sessionId && { sessionId }) }) + "\0",
     );
     return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
   }
@@ -113,7 +118,8 @@ export function launchBrowser(binary, { headless = true, prefix = "ssh-mcp-brows
   async function close() {
     child.kill();
     await sleep(500);
-    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    if (!profileDir)
+      rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
-  return { send, attach, evaluate, scriptErrors, events, close };
+  return { child, send, attach, evaluate, scriptErrors, events, close };
 }
