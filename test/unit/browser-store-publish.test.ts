@@ -12,6 +12,7 @@ import {
   createZip,
   googleServiceAccountAssertion,
   readPackageDirectory,
+  requireOk,
   storePackage,
 } from "../../scripts/lib/browser-store.mjs";
 import {
@@ -271,6 +272,37 @@ describe("browser store credentials", () => {
     expect(amoAddonId({ AMO_ADDON_ID: "other@x" }, firefoxManifest)).toBe("other@x");
     expect(() => amoAddonId({ AMO_ADDON_ID: "a/b" }, firefoxManifest)).toThrow("AMO_ADDON_ID");
     expect(() => amoAddonId({ AMO_ADDON_ID: ".." }, firefoxManifest)).toThrow("AMO_ADDON_ID");
+  });
+});
+
+describe("store API failures", () => {
+  test("reports only fixed Google error codes, never the response body", async () => {
+    const response = new Response(
+      JSON.stringify({
+        error: {
+          status: "FAILED_PRECONDITION",
+          message: "secret-looking detail: token=abc123",
+          details: [{ reason: "ITEM_PENDING_REVIEW" }, { reason: "not a code" }],
+        },
+      }),
+      { status: 400 },
+    );
+    const failure = await requireOk(response, "Chrome Web Store publish").catch(
+      (error: Error) => error,
+    );
+    expect(failure).toBeInstanceOf(Error);
+    expect((failure as Error).message).toBe(
+      "Chrome Web Store publish failed with HTTP 400 (FAILED_PRECONDITION, ITEM_PENDING_REVIEW)",
+    );
+    expect((failure as Error).message).not.toContain("abc123");
+  });
+
+  test("falls back to the status alone when the body is not JSON", async () => {
+    const failure = await requireOk(
+      new Response("<html>nope</html>", { status: 502 }),
+      "Upload",
+    ).catch((error: Error) => error);
+    expect((failure as Error).message).toBe("Upload failed with HTTP 502");
   });
 });
 

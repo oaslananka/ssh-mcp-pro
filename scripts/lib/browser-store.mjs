@@ -188,9 +188,30 @@ export function googleServiceAccountAssertion(keyJson, now = Math.floor(Date.now
 export class StoreOperationError extends Error {}
 export class StoreHttpError extends StoreOperationError {}
 
+/**
+ * Google APIs describe a failure with an upper-case status (FAILED_PRECONDITION)
+ * and an ErrorInfo reason. Both are fixed enums, so they are safe to log; the
+ * rest of the body is never printed.
+ */
+async function googleErrorCodes(response) {
+  try {
+    const body = await response.json();
+    const codes = [
+      body?.error?.status,
+      ...(Array.isArray(body?.error?.details) ? body.error.details.map((d) => d?.reason) : []),
+    ].filter((code) => typeof code === "string" && /^[A-Z][A-Z0-9_]{2,60}$/u.test(code));
+    return [...new Set(codes)].join(", ");
+  } catch {
+    return "";
+  }
+}
+
 export async function requireOk(response, action) {
   if (response.ok) return response;
-  throw new StoreHttpError(`${action} failed with HTTP ${response.status}`);
+  const codes = typeof response.json === "function" ? await googleErrorCodes(response) : "";
+  throw new StoreHttpError(
+    `${action} failed with HTTP ${response.status}${codes ? ` (${codes})` : ""}`,
+  );
 }
 
 export async function chromeAccessToken(env, fetchImpl = fetch) {

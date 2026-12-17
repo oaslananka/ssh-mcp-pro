@@ -123,3 +123,74 @@ export function launchBrowser(
   }
   return { child, send, attach, evaluate, scriptErrors, events, close };
 }
+
+/** Page-side check: popup width, horizontal overflow and overlapping or clipped controls. */
+export const LAYOUT_PROBE = `(() => {
+  const visible = (el) => {
+    const r = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    const closed = el.closest("details:not([open])");
+    if (closed && !el.closest("summary")) return false;
+    return r.width > 0 && r.height > 0 && style.visibility !== "hidden" && style.display !== "none";
+  };
+  const items = [...document.querySelectorAll("button, a, summary, select, input, output, strong, h1, h2, p, label, small")]
+    .filter(visible)
+    .filter((el) => (el.innerText || el.value || "").trim().length > 0 || el.matches("select, input"));
+  const problems = [];
+  for (const el of items) {
+    const r = el.getBoundingClientRect();
+    if (r.right > innerWidth + 1 || r.left < -1) problems.push("outside viewport: " + (el.id || el.innerText.slice(0, 30)));
+    if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX === "visible" && el.clientWidth > 0 && !el.matches("a, select, input"))
+      problems.push("text spills out of its box: " + (el.id || el.innerText.slice(0, 30)));
+  }
+  for (let i = 0; i < items.length; i++) {
+    for (let j = i + 1; j < items.length; j++) {
+      const a = items[i], b = items[j];
+      if (a.contains(b) || b.contains(a)) continue;
+      const x = a.getBoundingClientRect(), y = b.getBoundingClientRect();
+      const w = Math.min(x.right, y.right) - Math.max(x.left, y.left);
+      const h = Math.min(x.bottom, y.bottom) - Math.max(x.top, y.top);
+      if (w > 3 && h > 3) problems.push("overlap: " + (a.id || a.innerText.slice(0, 20)) + " / " + (b.id || b.innerText.slice(0, 20)));
+    }
+  }
+  return {
+    innerWidth,
+    bodyWidth: Math.round(document.body.getBoundingClientRect().width),
+    scrollWidth: document.documentElement.scrollWidth,
+    height: document.documentElement.scrollHeight,
+    problems,
+  };
+})()`;
+
+/** Opens the real toolbar popup (not a tab) so its browser-chosen size is what gets measured. */
+export async function openActionPopup(browser, extensionId) {
+  const { send, attach } = browser;
+  const worker = await until(async () => {
+    const { targetInfos } = await send("Target.getTargets");
+    return targetInfos.find((t) => t.type === "service_worker" && t.url.includes(extensionId));
+  }, "extension service worker");
+  const session = await attach(worker.targetId);
+  // openPopup needs a normal window with an active tab.
+  await send("Target.createTarget", { url: "about:blank" });
+  const opened = await send(
+    "Runtime.evaluate",
+    {
+      expression: "chrome.action.openPopup().then(() => 'opened', (e) => String(e))",
+      awaitPromise: true,
+      userGesture: true,
+      returnByValue: true,
+    },
+    session,
+  );
+  if (opened.result.value !== "opened") throw new Error(`openPopup failed: ${opened.result.value}`);
+  const popup = await until(async () => {
+    const { targetInfos } = await send("Target.getTargets");
+    return targetInfos.find(
+      (t) =>
+        t.type === "page" &&
+        t.url.startsWith(`chrome-extension://${extensionId}/`) &&
+        t.url.includes("popup.html"),
+    );
+  }, "toolbar popup");
+  return { targetId: popup.targetId, session: await attach(popup.targetId) };
+}

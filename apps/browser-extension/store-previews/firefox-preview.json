@@ -1,8 +1,8 @@
 {
-  "captured_version": "1.28.0",
-  "capture_source_sha": "f60b0b6cb390f963af425257e21d35a2648fe5ef",
-  "capture_package_sha256": "fe53afaff071b0df56990856fd6225a3acf76d3eb244ce3aea5bd3690b47b7de",
-  "package_fingerprint": "fd90c5b410d3dd24f777c36aaa381d920922ad697eabf19fb02f08c864294914",
-  "image_sha256": "939dcae785b33d233ad2f1f18da45bf212572509e1da174e4b3b859aeb1f086e",
-  "caption": "Desktop Firefox: single-tab sharing controls, activity and settings, before connecting the local agent."
+  "captured_version": "1.31.0",
+  "capture_source_sha": "59d4d5402e1d693b412a7572cee2b9ee76a70e09",
+  "capture_package_sha256": "5b60910cd52f5927bf7ce45e488ab017f5e79b041d2effc1abf7720bbd4fb1c7",
+  "package_fingerprint": "412cef4ab96d6f75485711a0fa2885c2aae0f861c1a1b70fbdf6507d0d03f49a",
+  "image_sha256": "b517b354547b8555641be1249c1dffa9d963eaea953d4edbefcec68bc012ba0b",
+  "caption": "Desktop Firefox: connect this browser to SSH MCP Pro. AI apps only use sites you approve."
 }

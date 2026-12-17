@@ -12,7 +12,14 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { buildProductionBrowserExtensions } from "./build-browser-extension-prod.mjs";
-import { findBrowser, launchBrowser, until } from "./lib/chrome-cdp.mjs";
+import { writeFileSync, mkdirSync } from "node:fs";
+import {
+  LAYOUT_PROBE,
+  findBrowser,
+  launchBrowser,
+  openActionPopup,
+  until,
+} from "./lib/chrome-cdp.mjs";
 
 const args = process.argv.slice(2);
 const wanted = args.includes("--browser") ? args[args.indexOf("--browser") + 1] : "chrome";
@@ -71,6 +78,16 @@ try {
   const direct = await inspectPage("direct/popup.html", /Connect (this )?browser|Agent tabs/u);
   const native = await inspectPage("popup.html", /sharing|agent|Not enabled/iu);
   await inspectPage("monitor.html", /\S/u);
+
+  // The toolbar popup is sized by the browser from its content, which differs from a tab.
+  const toolbar = await openActionPopup(browser, extensionId);
+  const layout = await evaluate(toolbar.session, LAYOUT_PROBE);
+  mkdirSync("artifacts/layout", { recursive: true });
+  const shot = await send("Page.captureScreenshot", { format: "png" }, toolbar.session);
+  writeFileSync("artifacts/layout/popup-unpaired.png", Buffer.from(shot.data, "base64"));
+  assert.ok(layout.innerWidth >= 360, `toolbar popup is only ${layout.innerWidth}px wide`);
+  assert.ok(layout.scrollWidth <= layout.innerWidth, "toolbar popup scrolls horizontally");
+  assert.deepEqual(layout.problems, [], "toolbar popup layout problems");
 
   // Only warning-free permissions may be granted at install time.
   const granted = new Set(direct.permissions.permissions);
