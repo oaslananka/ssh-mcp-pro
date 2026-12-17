@@ -2,7 +2,7 @@
 
 This summarizes where and how untrusted input is constrained, based on the environment
 variables and policy behavior already documented in the
-[README configuration table](../../README.md#configuration) and
+[README configuration table](../reference/configuration.md) and
 [SECURITY_DECISIONS.md](../../SECURITY_DECISIONS.md). It intentionally stays at the
 policy level rather than asserting internal implementation details this audit didn't
 verify line-by-line.
