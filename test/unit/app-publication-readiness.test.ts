@@ -162,6 +162,7 @@ describe("app publication readiness guard", () => {
       markLegalDocsReviewed(r);
       r.submission.domainVerificationConfigured = true;
       r.submission.screenshotsPrepared = true;
+      r.submission.demoRecordingPrepared = true;
     });
     expect(result.status, result.stderr).toBe(0);
   });

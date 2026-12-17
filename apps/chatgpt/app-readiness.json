@@ -64,6 +64,7 @@
     "componentCspConfigured": true,
     "privacyPolicyReviewed": false,
     "screenshotsPrepared": false,
+    "demoRecordingPrepared": false,
     "reviewTestCasesPrepared": true,
     "oauthConfigured": true
   },
