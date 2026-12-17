@@ -17,7 +17,7 @@ import {
   agentActivityLogPath,
   showAgentActivityLogs,
 } from "./agent-activity-log.js";
-import { nowIso, verifyEnvelope } from "./crypto.js";
+import { nowIso } from "./crypto.js";
 import {
   prepareAgentEnrollmentKey,
   assertWindowsEnrollmentStorage,
@@ -35,13 +35,14 @@ import {
   AgentReadyTracker,
   buildSignedAgentHello,
   handleAgentControlMessage,
+  parseVerifiedControlPlaneEnvelope,
 } from "./agent-ready-proof.js";
 import {
   rememberAcceptedPolicyUpdate,
   validatePolicyUpdate,
   type PolicyUpdateRejectionReason,
 } from "./policy-update-guard.js";
-import { parseControlPlaneEnvelope, parseAgentPolicy } from "./schemas.js";
+import { parseAgentPolicy } from "./schemas.js";
 import type { AgentHostMetadata, AgentPolicy, PolicyUpdateEnvelope } from "./types.js";
 
 interface AgentConfigFile {
@@ -287,7 +288,9 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
     config.policy,
     config.privateKeyPem,
     (action, timeoutMs) => browserRuntime.dispatch(action, timeoutMs),
-    (action, stream, chunk) => activity.actionOutputChunk(action, stream, chunk),
+    (action, stream, chunk) => {
+      activity.actionOutputChunk(action, stream, chunk);
+    },
   );
 
   const connectOnce = async (omitRuntimeHealth: boolean): Promise<void> => {
@@ -350,29 +353,13 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
             handleAgentControlMessage(message, config.agentId, activity, readyTracker)
           )
             return;
-          let envelope: ReturnType<typeof parseControlPlaneEnvelope>;
-          try {
-            envelope = parseControlPlaneEnvelope(payload);
-          } catch {
-            activity.event("warn", "message_rejected", "Invalid control-plane envelope ignored.");
-            return;
-          }
-          if (envelope.agent_id !== config.agentId) {
-            return;
-          }
-          if (
-            !verifyEnvelope(
-              envelope as unknown as Record<string, unknown>,
-              config.controlPlanePublicKeyPem,
-            )
-          ) {
-            activity.event(
-              "warn",
-              "signature_rejected",
-              "Unverified control-plane message ignored.",
-            );
-            return;
-          }
+          const envelope = parseVerifiedControlPlaneEnvelope(
+            payload,
+            config.agentId,
+            config.controlPlanePublicKeyPem,
+            activity,
+          );
+          if (!envelope) return;
           if (envelope.type === "policy.update") {
             applyAgentPolicyUpdate(
               envelope,
@@ -380,7 +367,9 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
               executor,
               activity,
               seenPolicyUpdateNonces,
-              () => browserRuntime.policyUpdated(),
+              () => {
+                browserRuntime.policyUpdated();
+              },
             );
             return;
           }
@@ -483,6 +472,15 @@ function status(): void {
   output(`Activity log: ${agentActivityLogPath(configPath())}`);
 }
 
+function installService(): void {
+  const config = existsSync(configPath()) ? loadConfig() : undefined;
+  printInstallServiceGuidance(output, configPath(), config?.agentId);
+}
+
+function uninstallService(): void {
+  printUninstallServiceGuidance(output);
+}
+
 function printAgentVersion(): void {
   const version = installedPackageVersion();
   if (version === "unknown") {
@@ -526,14 +524,10 @@ export async function runAgentCli(argv: string[], state?: AgentRuntimeState): Pr
       await showAgentActivityLogs(configPath(), argv.slice(1));
       break;
     case "install-service":
-      printInstallServiceGuidance(
-        output,
-        configPath(),
-        existsSync(configPath()) ? loadConfig().agentId : undefined,
-      );
+      installService();
       break;
     case "uninstall-service":
-      printUninstallServiceGuidance(output);
+      uninstallService();
       break;
     case "help":
     case "--help":
