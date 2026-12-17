@@ -45,6 +45,11 @@ if (!quick) {
       ["scripts/test-extension-smoke.mjs", "--no-build"],
     ],
     [
+      "Real Chrome: pair extension with a local server (e2e)",
+      "node",
+      ["scripts/test-extension-e2e.mjs", "--no-build"],
+    ],
+    [
       "Real Edge: install + render extension",
       "node",
       ["scripts/test-extension-smoke.mjs", "--no-build", "--browser", "edge"],

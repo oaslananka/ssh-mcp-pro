@@ -166,6 +166,7 @@ pnpm run dev:extension                      # Chrome: rebuild + hot-reload on ev
 pnpm run dev:extension -- --browser edge    # Edge
 pnpm run dev:extension -- --firefox         # Firefox through web-ext
 pnpm run test:extension:smoke               # load the packaged build in real Chrome and check it renders
+pnpm run test:extension:e2e                 # pair a real Chrome with a local server and share it with an AI connection
 pnpm run verify:local                       # everything: quality, tests, packages, plugin contracts, real browsers
 ```
 

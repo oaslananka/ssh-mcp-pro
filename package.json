@@ -39,6 +39,7 @@
     "build": "tsc -p tsconfig.json",
     "dev:extension": "node scripts/dev-extension.mjs",
     "test:extension:smoke": "node scripts/test-extension-smoke.mjs",
+    "test:extension:e2e": "node scripts/test-extension-e2e.mjs",
     "verify:local": "node scripts/verify-local.mjs",
     "build:browser-direct": "node scripts/build-browser-direct.mjs",
     "build:browser-extension": "node scripts/build-browser-extension-prod.mjs",
