@@ -97,32 +97,20 @@ const HOME_LEAD =
   "Let ChatGPT, Claude or Gemini work on your own computers and servers, but only as far as you allow.";
 
 /** Plain-language summary shown above the detailed sections on the home page. */
-const HOME_STEPS: readonly (readonly [string, string, string])[] = [
-  ["1", "Sign in", "With Google or GitHub. There is no password to create."],
-  ["2", "Add your computer", "Run one command on it and approve the request."],
-  ["3", "Connect your AI app", "Paste one link into ChatGPT, Claude or Gemini."],
-];
+/** Static markup: no dynamic values are interpolated, so nothing needs escaping. */
+const HOME_INTRO_HTML =
+  '<ul class="points">' +
+  "<li>You choose what each device allows, and every action is logged.</li>" +
+  "<li>Start free with 10,000 tool calls per month.</li>" +
+  "</ul>" +
+  '<ol class="steps" aria-label="How to get started">' +
+  '<li><span class="step-no" aria-hidden="true">1</span><span><strong>Sign in</strong>With Google or GitHub. There is no password to create.</span></li>' +
+  '<li><span class="step-no" aria-hidden="true">2</span><span><strong>Add your computer</strong>Run one command on it and approve the request.</span></li>' +
+  '<li><span class="step-no" aria-hidden="true">3</span><span><strong>Connect your AI app</strong>Paste one link into ChatGPT, Claude or Gemini.</span></li>' +
+  "</ol>";
 
 function homeIntroAsHtml(): string {
-  const stepsAsHtml = HOME_STEPS.map(
-    ([number, title, text]) =>
-      '<li><span class="step-no" aria-hidden="true">' +
-      escapeAsHtml(number) +
-      "</span><span><strong>" +
-      escapeAsHtml(title) +
-      "</strong>" +
-      escapeAsHtml(text) +
-      "</span></li>",
-  ).join("");
-  return (
-    '<ul class="points">' +
-    "<li>You choose what each device allows, and every action is logged.</li>" +
-    "<li>Start free with 10,000 tool calls per month.</li>" +
-    "</ul>" +
-    '<ol class="steps" aria-label="How to get started">' +
-    stepsAsHtml +
-    "</ol>"
-  );
+  return HOME_INTRO_HTML;
 }
 
 function serializeJsonLdAsHtml(page: PublicPage, canonical: string): string {
