@@ -441,7 +441,7 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
             activity.event(
               "warn",
               "compat_fallback",
-              "Server rejected extended runtime health; retrying in compatibility mode.",
+              "Server rejected extended runtime health. Retrying in compatibility mode.",
             );
             reject(new LegacyHelloFallbackError("Retry without runtime_health"));
             return;
