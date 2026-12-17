@@ -20,7 +20,13 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { once } from "node:events";
 import { directFiles, directManifest } from "./build-browser-direct.mjs";
-import { findBrowser, launchBrowser, until } from "./lib/chrome-cdp.mjs";
+import {
+  LAYOUT_PROBE,
+  findBrowser,
+  launchBrowser,
+  openActionPopup,
+  until,
+} from "./lib/chrome-cdp.mjs";
 import { capture } from "./lib/command.mjs";
 
 const args = process.argv.slice(2);
@@ -246,6 +252,36 @@ try {
     const text = await evaluate(popup, "document.getElementById('status').textContent");
     return /Not paired|Checking|Connecting/iu.test(text) ? undefined : text;
   }, "popup status after pairing");
+
+  // The paired toolbar popup must also fit: real popup size, no overflow, no overlap.
+  await send("Target.closeTarget", { targetId: popupTarget });
+  const toolbar = await openActionPopup(browser, extensionId);
+  await until(
+    async () =>
+      !/Checking|Connecting/iu.test(
+        await evaluate(toolbar.session, "document.getElementById('status').textContent"),
+      ),
+    "toolbar popup status",
+  );
+  mkdirSync("artifacts/layout", { recursive: true });
+  for (const [label, prepare] of [
+    ["paired", "true"],
+    ["paired-advanced", "(document.getElementById('advancedAccess').open = true)"],
+  ]) {
+    await evaluate(toolbar.session, prepare);
+    const layout = await evaluate(toolbar.session, LAYOUT_PROBE);
+    const shot = await send("Page.captureScreenshot", { format: "png" }, toolbar.session);
+    writeFileSync(`artifacts/layout/popup-${label}.png`, Buffer.from(shot.data, "base64"));
+    assert.ok(
+      layout.innerWidth >= 360,
+      `${label}: toolbar popup is only ${layout.innerWidth}px wide`,
+    );
+    assert.ok(
+      layout.scrollWidth <= layout.innerWidth,
+      `${label}: toolbar popup scrolls horizontally`,
+    );
+    assert.deepEqual(layout.problems, [], `${label}: toolbar popup layout problems`);
+  }
 
   // 5. Signing in to ChatGPT again (a new client registration) must replace, not duplicate.
   const later = new Date().toISOString();

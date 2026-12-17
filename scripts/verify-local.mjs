@@ -40,6 +40,7 @@ const steps = [
     pnpm,
     ["run", "build:browser-extension", "--", "--with-direct"],
   ],
+  ["Firefox store preview matches the package", pnpm, ["run", "check:firefox-preview"]],
 ];
 if (!quick) {
   steps.push(
