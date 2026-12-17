@@ -61,7 +61,11 @@ function buildManifest(target, version) {
     version,
     description:
       "Share an explicitly chosen browser tab with your authorized SSH MCP Pro AI client with local consent and instant stop.",
-    permissions: ["activeTab", "scripting", "tabs", "nativeMessaging"],
+    // Install-time permissions carry no browser warning. The two permissions that do
+    // (tab URLs and native messaging) are requested only if the user opts in to
+    // sharing an existing tab through the local agent.
+    permissions: ["activeTab", "scripting"],
+    optional_permissions: ["nativeMessaging", "tabs"],
     incognito: "not_allowed",
     options_ui: { page: "monitor.html", open_in_tab: true },
     icons: {

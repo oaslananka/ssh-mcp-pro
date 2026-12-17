@@ -456,9 +456,13 @@ describe("production extension deterministic packaging", () => {
       expect(first.packages[target].sha256).toBe(next.packages[target].sha256);
       const read = (name: string) => readFileSync(join(a, target, name), "utf8");
       const manifest = JSON.parse(read("manifest.json"));
+      // Warning-bearing permissions are opt-in at runtime, never install-time.
       expect(manifest.permissions).toEqual(
-        expect.arrayContaining(["nativeMessaging", "storage", "alarms"]),
+        expect.arrayContaining(["activeTab", "scripting", "storage", "alarms"]),
       );
+      expect(manifest.permissions).not.toContain("nativeMessaging");
+      expect(manifest.permissions).not.toContain("tabs");
+      expect(manifest.optional_permissions).toEqual(["nativeMessaging", "tabs"]);
       expect(manifest.host_permissions).toEqual(["https://ssh-mcp-pro.oaslananka.dev/*"]);
       expect(manifest.optional_host_permissions).toEqual(["https://*/*"]);
       expect(manifest.content_scripts[0].js).toEqual(["direct/pair.js"]);
@@ -496,27 +500,17 @@ describe("production extension deterministic packaging", () => {
 
     expect(r1.packages.chromium.sha256).toBe(r2.packages.chromium.sha256);
     expect(r1.packages.firefox.sha256).toBe(r2.packages.firefox.sha256);
-    expect(r1.packages.chromium.permissions).toEqual([
-      "activeTab",
-      "scripting",
-      "tabs",
-      "nativeMessaging",
-      "sidePanel",
-    ]);
-    expect(r1.packages.firefox.permissions).toEqual([
-      "activeTab",
-      "scripting",
-      "tabs",
-      "nativeMessaging",
-    ]);
+    expect(r1.packages.chromium.permissions).toEqual(["activeTab", "scripting", "sidePanel"]);
+    expect(r1.packages.firefox.permissions).toEqual(["activeTab", "scripting"]);
     for (const target of ["chromium", "firefox"]) {
       const targetDir = join(out1, target);
       const manifest = JSON.parse(readFileSync(join(targetDir, "manifest.json"), "utf8"));
       expect(manifest.permissions).toEqual(
         target === "chromium"
-          ? ["activeTab", "scripting", "tabs", "nativeMessaging", "sidePanel"]
-          : ["activeTab", "scripting", "tabs", "nativeMessaging"],
+          ? ["activeTab", "scripting", "sidePanel"]
+          : ["activeTab", "scripting"],
       );
+      expect(manifest.optional_permissions).toEqual(["nativeMessaging", "tabs"]);
       expect(manifest.host_permissions).toBeUndefined();
       expect(manifest.optional_host_permissions).toBeUndefined();
       expect(manifest.content_scripts).toBeUndefined();

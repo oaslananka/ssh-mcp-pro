@@ -46,6 +46,8 @@ function shareStateLabel(state) {
 function connectionPillLabel(state) {
   if (state.agentConnected) return "Agent connected";
   switch (state.connectionStatus) {
+    case "permission_needed":
+      return "Not enabled";
     case "connecting":
       return "Connecting…";
     case "host_missing":
@@ -69,6 +71,8 @@ function connectionPillLabel(state) {
 
 function connectionHint(reason) {
   switch (reason) {
+    case "permission_needed":
+      return "Optional: let this browser talk to the SSH MCP Pro agent on this computer so you can share a tab you already have open. Most people use Agent tabs instead.";
     case "host_missing":
       return "Local browser host is not installed. Install the SSH MCP Pro agent and register this browser using the setup guide.";
     case "host_forbidden":
@@ -117,8 +121,9 @@ function render(state) {
     modeChoice.hidden = !state.agentConnected;
     shareHint.hidden = state.agentConnected;
     shareHint.textContent = state.agentConnected ? "" : connectionHint(state.connectionStatus);
-    shareBtn.disabled = !state.agentConnected;
-    shareBtn.textContent = "Start sharing";
+    const needsPermission = state.connectionStatus === "permission_needed";
+    shareBtn.disabled = !state.agentConnected && !needsPermission;
+    shareBtn.textContent = needsPermission ? "Enable local sharing" : "Start sharing";
     pauseBtn.hidden = true;
     stopBtn.hidden = true;
   }
@@ -210,6 +215,20 @@ function shareSelectedTab(mode) {
 
 shareBtn.addEventListener("click", (event) => {
   if (!event.isTrusted) return;
+  if (currentState?.connectionStatus === "permission_needed") {
+    // permissions.request must run directly inside the click gesture.
+    shareBtn.disabled = true;
+    Promise.resolve(api.permissions.request({ permissions: ["nativeMessaging", "tabs"] }))
+      .then((granted) => {
+        if (!granted) showFeedback("Local sharing stays off. You can enable it any time.");
+      })
+      .catch(() => showFeedback("Could not request local sharing permission"))
+      .finally(() => {
+        shareBtn.disabled = false;
+        void refresh();
+      });
+    return;
+  }
   void shareSelectedTab(readOnly.checked ? "read" : "control");
 });
 

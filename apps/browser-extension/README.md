@@ -158,3 +158,19 @@ After `pnpm run build`, run `node scripts/test-browser-native-stdio.mjs` on Wind
 Synthetic loopback browser tests use disposable profiles and do not read or send real page content. After `pnpm run build`, run `node scripts/test-browser-consent-ui.mjs` on a Linux test host with `google-chrome`, Firefox and `geckodriver` installed. The runner verifies a 320-pixel panel in both engines and uses standard WebDriver interaction on the Firefox synthetic fixture. It does not install an extension.
 
 On 2026-12-14 the Firefox preview installed successfully in a disposable MSI test profile via the supported temporary add-on command. WebDriver refused direct navigation to the private extension page; the installed popup interaction test remains incomplete. Do not bypass that browser restriction. Chrome preview installation is not yet verified. Store submission, authenticated native transport and real page access remain out of scope for this preview.
+
+## Local development (no PR, no store)
+
+```powershell
+pnpm run dev:extension                      # Chrome: rebuild + hot-reload on every save
+pnpm run dev:extension -- --browser edge    # Edge
+pnpm run dev:extension -- --firefox         # Firefox through web-ext
+pnpm run test:extension:smoke               # load the packaged build in real Chrome and check it renders
+pnpm run verify:local                       # everything: quality, tests, packages, plugin contracts, real browsers
+```
+
+`dev:extension` uses a throwaway profile in `artifacts/dev-profile` and never touches your own browser profile or the stores.
+
+## Permissions
+
+Install-time permissions are `activeTab`, `scripting`, `storage`, `alarms` (plus `sidePanel` on Chromium) and access to the hosted dashboard. `tabs` and `nativeMessaging` are optional and requested only when you press **Enable local sharing**. Site access for Agent tabs is requested per site.

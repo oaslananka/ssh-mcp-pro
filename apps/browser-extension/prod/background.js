@@ -125,7 +125,15 @@ function nativeFailure(message) {
 
 function connectNative() {
   if (nativePort || reconnectTimer) return;
-  if (connectionStatus === "disconnected") connectionStatus = "connecting";
+  // Local sharing is opt-in: until the user grants the optional permissions the
+  // native messaging API does not exist, so do not retry in a loop.
+  if (typeof api.runtime.connectNative !== "function") {
+    agentConnected = false;
+    connectionStatus = "permission_needed";
+    return;
+  }
+  if (connectionStatus === "disconnected" || connectionStatus === "permission_needed")
+    connectionStatus = "connecting";
   portDiagnostic = null;
   try {
     nativePort = api.runtime.connectNative(NATIVE_HOST_NAME);
@@ -586,6 +594,13 @@ api.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse(result);
   });
   return true;
+});
+
+api.permissions?.onAdded?.addListener((granted) => {
+  if (granted?.permissions?.includes("nativeMessaging")) {
+    connectionStatus = "connecting";
+    connectNative();
+  }
 });
 
 connectNative();
