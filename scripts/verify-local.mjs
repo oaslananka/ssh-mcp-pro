@@ -8,6 +8,9 @@
  *   pnpm run verify:local -- --stores also run the store credential/package checks through Doppler (read-only)
  */
 import { spawnSync } from "node:child_process";
+import { mkdirSync, rmSync } from "node:fs";
+import { homedir, userInfo } from "node:os";
+import { join } from "node:path";
 
 const args = new Set(process.argv.slice(2));
 const quick = args.has("--quick");
@@ -39,6 +42,11 @@ const steps = [
 ];
 if (!quick) {
   steps.push(
+    [
+      "Firefox add-on lint (web-ext)",
+      pnpm,
+      ["dlx", "web-ext", "lint", "--source-dir", "artifacts/browser-extension/firefox"],
+    ],
     [
       "Real Chrome: install + render extension",
       "node",
@@ -73,12 +81,42 @@ if (args.has("--stores")) {
   );
 }
 
+/**
+ * Some Windows machines give an AppContainer capability write access to
+ * %LOCALAPPDATA%. The supervisor ACL checks (correctly) refuse any path below
+ * it, so tests that create private directories fail there although the code is
+ * fine. Steps that need such directories run with TEMP/LOCALAPPDATA pointing at
+ * a private folder (owner, SYSTEM and Administrators only) outside AppData.
+ */
+function privateTempEnv() {
+  if (process.platform !== "win32") return undefined;
+  const dir = join(homedir(), ".sshmcp-test-tmp");
+  rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+  mkdirSync(dir, { recursive: true });
+  const acl = spawnSync(
+    "icacls",
+    [
+      dir,
+      "/inheritance:r",
+      "/grant:r",
+      `${userInfo().username}:(OI)(CI)F`,
+      "*S-1-5-18:(OI)(CI)F",
+      "*S-1-5-32-544:(OI)(CI)F",
+    ],
+    { stdio: "ignore" },
+  );
+  if (acl.status !== 0) return undefined;
+  return { ...process.env, TEMP: dir, TMP: dir, LOCALAPPDATA: dir };
+}
+const needsPrivateTemp = (name) => /unit tests|acceptance/iu.test(name);
+
 const results = [];
 for (const [name, command, commandArgs] of steps) {
   process.stdout.write(`\n▶ ${name}\n`);
   const started = Date.now();
   const run = spawnSync(command, commandArgs, {
     stdio: "inherit",
+    env: needsPrivateTemp(name) ? (privateTempEnv() ?? process.env) : process.env,
     // Only the pnpm shim needs a shell on Windows; node paths with spaces must not go through one.
     shell: process.platform === "win32" && /^pnpm(\.cmd)?$/.test(command),
   });
