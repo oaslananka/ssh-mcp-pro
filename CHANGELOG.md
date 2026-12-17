@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.30.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.29.0...ssh-mcp-pro-v1.30.0) (2026-12-17)
+
+
+### Features
+
+* simplify SSH MCP Pro setup, browser permissions and agent updates ([#549](https://github.com/oaslananka/ssh-mcp-pro/issues/549)) ([7850052](https://github.com/oaslananka/ssh-mcp-pro/commit/7850052808c7f5899350fd16847da91b5e48863a))
+
 ## [1.29.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.28.7...ssh-mcp-pro-v1.29.0) (2026-12-17)
 
 
