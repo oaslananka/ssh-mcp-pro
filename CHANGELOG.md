@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.32.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.31.1...ssh-mcp-pro-v1.32.0) (2026-12-17)
+
+
+### Features
+
+* **extension:** full browser and desktop control with repeatable hosted deploy ([#558](https://github.com/oaslananka/ssh-mcp-pro/issues/558)) ([4632163](https://github.com/oaslananka/ssh-mcp-pro/commit/4632163ec422a22596087f0ae24b1c1c27aac460))
+
 ## [1.31.1](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.31.0...ssh-mcp-pro-v1.31.1) (2026-12-17)
 
 
