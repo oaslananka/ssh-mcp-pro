@@ -161,18 +161,6 @@ function includeAgentTabs(manifest, target) {
     "background.js",
     'import "./direct/background.js";\n' + readFileSync("background.js", "utf8"),
   );
-  const native = readFileSync("popup.html", "utf8")
-    .replace("Local consent · No background access", "Local controls apply only to this tab")
-    .replace(
-      '<p class="intro">',
-      '<a class="btn btn-secondary" href="direct/popup.html">Agent tabs · Connect or manage</a><p class="intro">',
-    );
-  writeFileSync("popup.html", native);
-  const panel = readFileSync("direct/popup.html", "utf8").replace(
-    "<main>",
-    '<main><a href="../popup.html">Share an existing tab</a>',
-  );
-  writeFileSync("direct/popup.html", panel);
 }
 function buildSingleTarget(target, version, outputRoot, withDirect) {
   const isChromium = target === "chromium";

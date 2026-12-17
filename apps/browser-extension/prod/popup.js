@@ -1,5 +1,11 @@
 const api = globalThis.browser ?? globalThis.chrome;
 
+const directLink = document.getElementById("directLink");
+if (
+  directLink &&
+  api.runtime.getManifest?.().content_scripts?.some((s) => s.js.includes("direct/pair.js"))
+)
+  directLink.hidden = false;
 const agentPill = document.getElementById("agentPill");
 const shareState = document.getElementById("shareState");
 const tabDetail = document.getElementById("tabDetail");

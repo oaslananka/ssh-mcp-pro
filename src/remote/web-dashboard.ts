@@ -1,5 +1,6 @@
+import { dashboardDevices } from "./browser-device-list.js";
 import { saveConnectionDevices } from "./dashboard-connection-devices.js";
-import { manageBrowser, paired } from "./browser-profiles.js";
+import { manageBrowser } from "./browser-profiles.js";
 import { pairBrowser } from "./browser-pairing.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { dashboardPolicyInput } from "./desktop-support.js";
@@ -341,45 +342,11 @@ export class WebDashboardHandler {
       jsonResponse(res, 401, { error: "Authentication required" }, addNoStore());
       return;
     }
-    const agents = this.deps.store.listAgents(principal.userId);
-    const connections = this.deps.store.listUserOAuthConnections(principal.userId);
-    const enriched = agents.map((agent) => {
-      const sanitized = this.deps.agentHandler.describeAgent(agent);
-      const profile = paired(agent.id)
-        ? this.deps.store.browserProfiles.get(principal.userId, agent.id)
-        : undefined;
-      const isOnline = this.deps.agentHandler.isAgentOnline(agent.id);
-      return {
-        ...sanitized,
-        ...(profile ? { browserProfile: profile } : {}),
-        isLiveConnected: isOnline,
-        aiConnections: connections
-          .filter(
-            (connection) =>
-              connection.status === "active" && connection.deviceIds.includes(agent.id),
-          )
-          .map((connection) => ({
-            id: connection.id,
-            name: connection.clientName,
-            ...(profile?.computerId && connection.deviceIds.includes(profile.computerId)
-              ? {
-                  defaultBrowser:
-                    this.deps.store.browserProfiles.preferred(
-                      connection.id,
-                      profile.computerId,
-                      profile.family,
-                    ) === agent.id,
-                }
-              : {}),
-          })),
-        status: isOnline ? "online" : sanitized.status,
-      };
-    });
     jsonResponse(
       res,
       200,
       {
-        devices: enriched,
+        devices: dashboardDevices(this.deps.store, this.deps.agentHandler, principal),
         strictVisibility: this.deps.store.isStrictVisibilityEnabled(principal.userId),
       },
       addNoStore(),

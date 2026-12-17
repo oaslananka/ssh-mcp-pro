@@ -1,3 +1,15 @@
+function detectBrowser(api) {
+  if (api.runtime.getURL("").startsWith("moz-extension:")) return "Firefox";
+  const agent = navigator.userAgent;
+  if (agent.includes("Edg/")) return "Edge";
+  const brands = navigator.userAgentData?.brands;
+  if (
+    brands?.some((b) => b.brand === "Chromium") &&
+    !brands.some((b) => b.brand === "Google Chrome")
+  )
+    return "Chromium";
+  return agent.includes("Chrome/") ? "Chrome" : "Chromium";
+}
 // Isolated content script on the signed-in first-party dashboard only.
 (async () => {
   const api = globalThis.browser ?? globalThis.chrome;
@@ -29,18 +41,11 @@
       (me.user.displayName || me.user.email) +
       ". Your AI can use signed-in accounts in new tabs on sites you approve. Use a separate browser profile to isolate accounts. You can pause access at any time.",
   );
-  const family = api.runtime.getURL("").startsWith("moz-extension:")
-    ? "Firefox"
-    : navigator.userAgent.includes("Edg/")
-      ? "Edge"
-      : navigator.userAgent.includes("Chrome/")
-        ? "Chrome"
-        : "Chromium";
+  const family = detectBrowser(api);
   function choose(label, first) {
     const caption = element("label", label);
     const select = element("select", "");
-    select.id = "ssh-" + label.replaceAll(" ", "-");
-    caption.htmlFor = select.id;
+    caption.append(select);
     select.style.cssText = "display:block;width:100%;padding:8px;margin:4px 0 10px";
     select.add(new Option(first, ""));
     return select;
@@ -66,9 +71,18 @@
     "p",
     "Approved page text, links and actions can be sent directly through SSH MCP Pro to authorized AI apps. Each app needs browser access. Manage shared AI profiles in Connected AI Apps.",
   );
+  const familyChoice = choose("Browser family", family);
+  for (const name of ["Chrome", "Chromium", "Edge", "Firefox"]) {
+    if (name !== family) familyChoice.add(new Option(name, name));
+  }
   const field = element("input", "");
   field.setAttribute("aria-label", "Browser name");
   field.value = family + " " + crypto.randomUUID().slice(0, 5);
+  const suffix = field.value.slice(family.length);
+  familyChoice.onchange = () => {
+    if (["Chrome", "Chromium", "Edge", "Firefox"].some((name) => field.value === name + suffix))
+      field.value = (familyChoice.value || family) + suffix;
+  };
   field.maxLength = 64;
   field.style.cssText =
     "box-sizing:border-box;width:100%;padding:10px;border-radius:8px;border:1px solid #abc";
@@ -101,7 +115,7 @@
         headers: { "Content-Type": "application/json", "X-SSH-MCP-Dashboard": "1" },
         body: JSON.stringify({
           alias: field.value,
-          family,
+          family: familyChoice.value || family,
           computerId: computer.value,
           owner: me.user.id,
           publicKey,
@@ -121,7 +135,7 @@
       confirm.dataset.done = "yes";
       confirm.textContent = "Manage AI access";
       cancel.textContent = "Done";
-      field.disabled = computer.disabled = app.disabled = true;
+      familyChoice.disabled = field.disabled = computer.disabled = app.disabled = true;
       if (app.value) {
         const shared = await fetch("/api/dashboard/browser-profile", {
           method: "PUT",

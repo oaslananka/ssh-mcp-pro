@@ -1,4 +1,5 @@
-import { resolvePairedBrowser, paired } from "./browser-profiles.js";
+import { describeGrantedAgents } from "./browser-device-list.js";
+import { resolvePairedBrowser } from "./browser-profiles.js";
 import { browserOnlyPolicy } from "./browser-pairing.js";
 import { id, nowIso, randomToken, signEnvelope, type PemKeyPair } from "./crypto.js";
 import { asString, isRecord, safeError } from "./http-util.js";
@@ -140,30 +141,7 @@ export class RemoteAgentOperations {
     }
     if (tool === "list_agents") {
       const visible = this.visibleAgents(principal);
-      return {
-        agents: visible.map((agent) => {
-          const description = this.agentHandler.describeAgent(agent);
-          if (!paired(agent.id)) return description;
-          const { family, computerId } = this.store.browserProfiles.get(principal.userId, agent.id);
-          const computer = visible.find((item) => item.id === computerId);
-          return {
-            ...description,
-            browser_family: family,
-            ...(computer
-              ? {
-                  linked_computer: computer.alias,
-                  default_for_connection:
-                    !!principal.connectionId &&
-                    this.store.browserProfiles.preferred(
-                      principal.connectionId,
-                      computer.id,
-                      family,
-                    ) === agent.id,
-                }
-              : {}),
-          };
-        }),
-      };
+      return describeGrantedAgents(this.store, this.agentHandler, principal, visible);
     }
     if (tool === "create_enrollment_token") {
       return this.enrollment.prepareEnrollment(principal, args);

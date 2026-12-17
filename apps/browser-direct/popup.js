@@ -8,13 +8,17 @@ el("welcome").hidden = !!alias;
 el("controls").hidden = !alias;
 el("forget").hidden = !alias;
 el("alias").textContent = alias || "Browser workspace";
-async function status() {
-  try {
-    const data = await api.storage.session.get("status");
-    el("status").textContent = paused ? "Paused" : (data.status ?? "Not paired");
-  } catch {
-    el("status").textContent = "Unavailable";
-  }
+const nativeLink = el("nativeLink");
+nativeLink.hidden = location.pathname !== "/direct/popup.html";
+function status() {
+  return api.storage.session.get("status").then(
+    (data) => {
+      el("status").textContent = paused ? "Paused" : (data.status ?? "Not paired");
+    },
+    () => {
+      el("status").textContent = "Unavailable";
+    },
+  );
 }
 api.storage.onChanged.addListener(() => void status());
 await status();

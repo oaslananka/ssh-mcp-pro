@@ -62,3 +62,40 @@ describe("offline device recovery", () => {
     expect(render("win32", status, connected)).not.toContain("Recover connection");
   });
 });
+
+test("places each linked or independent browser exactly once and omits machine setup for browsers", () => {
+  const context = createContext({
+    activeTab: "devices",
+    devicesLoaded: true,
+    devicesError: "",
+    strictVisibilityEnabled: true,
+    shellToolsEnabled: false,
+    devicesList: [
+      {
+        id: "agt_browser_first",
+        alias: "Edge Work",
+        browserProfile: { family: "Edge", computerId: "agt_win" },
+        status: "online",
+        isLiveConnected: true,
+        aiConnections: [{ id: "c1", name: "Claude", defaultBrowser: true }],
+      },
+      { id: "agt_win", alias: "AMD2700X", status: "offline", host_metadata: { platform: "win32" } },
+      {
+        id: "agt_browser_second",
+        alias: "Personal",
+        browserProfile: { family: "Firefox", computerId: null },
+        status: "offline",
+      },
+    ],
+    escapeHtml: (value: unknown) => escapeHtml(String(value ?? "")),
+  });
+  new Script(DASHBOARD_PAGE_RENDER_SCRIPT).runInContext(context);
+  const html = new Script("renderTabContent()").runInContext(context) as string;
+  expect(html.split('class="device-entry"')).toHaveLength(4);
+  expect(html.indexOf("AMD2700X")).toBeLessThan(html.indexOf("Edge Work"));
+  expect(html.indexOf("Edge Work")).toBeLessThan(html.indexOf("Independent browsers"));
+  expect(html.indexOf("Independent browsers")).toBeLessThan(html.indexOf("Personal"));
+  expect(html).toContain("Default for Claude");
+  expect(html).toContain("Revoke computer and browsers");
+  expect(html).not.toContain("desktop-agt_browser_first");
+});

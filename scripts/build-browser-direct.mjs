@@ -1,9 +1,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
-import { fileURLToPath } from "node:url";
 import { storePackage, readPackageDirectory } from "./lib/browser-store.mjs";
 
-const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+const { version } = JSON.parse(readFileSync("package.json", "utf8"));
 const origin = "https://ssh-mcp-pro.oaslananka.dev";
 export function directManifest(target) {
   const firefox = target === "firefox";
@@ -43,17 +42,16 @@ export function directManifest(target) {
         }),
   };
 }
-const project = (path) => fileURLToPath(new URL("../" + path, import.meta.url));
 export function directFiles() {
-  const source = readFileSync(project("src/remote/browser-origins.ts"), "utf8");
+  const source = readFileSync("src/remote/browser-origins.ts", "utf8");
   return [
-    ...readPackageDirectory(project("apps/browser-direct")),
+    ...readPackageDirectory("apps/browser-direct"),
     { name: "origins.js", data: Buffer.from(stripTypeScriptTypes(source)) },
     {
       name: "page-bridge.js",
-      data: readFileSync(project("apps/browser-extension/prod/page-bridge.js")),
+      data: readFileSync("apps/browser-extension/prod/page-bridge.js"),
     },
-    ...readPackageDirectory(project("apps/browser-extension/icons")).map((file) => ({
+    ...readPackageDirectory("apps/browser-extension/icons").map((file) => ({
       ...file,
       name: "icons/" + file.name,
     })),

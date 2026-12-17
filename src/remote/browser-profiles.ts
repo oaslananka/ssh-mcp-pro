@@ -47,42 +47,11 @@ export function manageBrowser(
     throw safeError("AGENT_NOT_FOUND", "Browser unavailable", 404);
   const previous = store.browserProfiles.get(owner, browser.id);
   const link = checkedLink(store, owner, body.computerId, body.family ?? previous.family);
-  if (body.action === "share") {
-    const app = store
-      .listUserOAuthConnections(owner)
-      .find((c) => c.id === body.connectionId && c.status === "active");
-    if (!app || app.profileId || app.allDevices || app.deviceIds.length >= 100)
-      throw safeError("FORBIDDEN", "Manage this connection in Connected AI Apps", 409);
-    if (!app.deviceIds.includes(browser.id))
-      store.setOAuthConnectionDevices(
-        owner,
-        app.id,
-        [...app.deviceIds, browser.id],
-        new Date().toISOString(),
-      );
-    deps.audit({
-      userId: owner,
-      agentId: browser.id,
-      eventType: "ai_connection_devices_updated",
-      severity: "warn",
-      metadata: { connection_id: app.id, source: "browser_pairing" },
-    });
-    return { browserId: browser.id, shared: true };
-  }
+  if (body.action === "share") return shareBrowser(deps, browser, body.connectionId);
   if (body.action === "link") {
     store.browserProfiles.save(browser.id, link);
   } else if (body.action === "default") {
-    const connection = body.connectionId;
-    if (
-      !link.computerId ||
-      previous.computerId !== link.computerId ||
-      previous.family !== link.family ||
-      typeof connection !== "string" ||
-      !store.isDeviceGranted(owner, connection, browser.id) ||
-      !store.isDeviceGranted(owner, connection, link.computerId)
-    )
-      throw safeError("FORBIDDEN", "Share both devices with this connection first", 403);
-    store.browserProfiles.prefer(connection, link.computerId, link.family, browser.id);
+    setDefault(store, browser, body.connectionId, link, previous);
   } else throw safeError("FORBIDDEN", "Unknown browser action", 400);
   deps.audit({
     userId: owner,
@@ -169,4 +138,51 @@ function revokeGroup(
   for (const profile of profiles) deps.revokeAgent(principal, profile);
   deps.revokeAgent(principal, computer);
   return { revoked: true };
+}
+function shareBrowser(
+  deps: BrowserManagementDependencies,
+  browser: RemoteAgentRecord,
+  connectionId: unknown,
+) {
+  const { store } = deps;
+  const owner = browser.userId;
+  const app = store
+    .listUserOAuthConnections(owner)
+    .find((c) => c.id === connectionId && c.status === "active");
+  if (!app || app.profileId || app.allDevices || app.deviceIds.length >= 100)
+    throw safeError("FORBIDDEN", "Manage this connection in Connected AI Apps", 409);
+  if (!app.deviceIds.includes(browser.id))
+    store.setOAuthConnectionDevices(
+      owner,
+      app.id,
+      [...app.deviceIds, browser.id],
+      new Date().toISOString(),
+    );
+  deps.audit({
+    userId: owner,
+    agentId: browser.id,
+    eventType: "ai_connection_devices_updated",
+    severity: "warn",
+    metadata: { connection_id: app.id, source: "browser_pairing" },
+  });
+  return { browserId: browser.id, shared: true };
+}
+function setDefault(
+  store: RemoteStore,
+  browser: RemoteAgentRecord,
+  connection: unknown,
+  link: Link,
+  previous: Link,
+) {
+  const owner = browser.userId;
+  if (
+    !link.computerId ||
+    previous.computerId !== link.computerId ||
+    previous.family !== link.family ||
+    typeof connection !== "string" ||
+    !store.isDeviceGranted(owner, connection, browser.id) ||
+    !store.isDeviceGranted(owner, connection, link.computerId)
+  )
+    throw safeError("FORBIDDEN", "Share both devices with this connection first", 403);
+  store.browserProfiles.prefer(connection, link.computerId, link.family, browser.id);
 }
