@@ -120,6 +120,7 @@ export class ManagedProcessRegistry {
     agentId: string,
     args: Record<string, unknown>,
     stillAuthorized: () => boolean,
+    onChunk?: ((stream: "stdout" | "stderr", chunk: Buffer) => void) | undefined,
   ): Promise<{ process_id: string; status: SessionStatus; max_runtime_seconds: number }> {
     if (this.closed) throw denied("Agent process manager is closed");
     const command = args.command;
@@ -182,6 +183,11 @@ export class ManagedProcessRegistry {
     for (const stream of ["stdout", "stderr"] as const) {
       child[stream].on("data", (chunk: Buffer) => {
         this.append(session, stream, session.decoders[stream].write(chunk));
+        try {
+          onChunk?.(stream, chunk);
+        } catch {
+          // Live display errors must not disrupt managed process buffering.
+        }
       });
     }
     // Writing to a process that exits concurrently must not crash the agent.

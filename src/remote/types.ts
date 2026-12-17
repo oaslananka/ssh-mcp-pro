@@ -209,11 +209,24 @@ export interface AgentEnrollmentTokenRecord {
   createdAt: string;
 }
 
+export interface AgentRuntimeHealth {
+  automaticUpdates?: boolean | undefined;
+  updateChannel?: "stable" | undefined;
+  startupState?:
+    "verified" | "configured_unverified" | "disabled" | "recovery_required" | "unknown" | undefined;
+  migrationPhase?: string | undefined;
+  recoveryFrom?: string | undefined;
+  nextAction?: string | undefined;
+  windowsTaskEnabled?: boolean | undefined;
+  updatePendingReason?: "busy_deferred" | "check_pending" | undefined;
+}
+
 export interface AgentHostMetadata {
   hostname: string;
   os: string;
   arch: string;
   platform: string;
+  runtime_health?: AgentRuntimeHealth | undefined;
 }
 
 export interface ActionRecord {

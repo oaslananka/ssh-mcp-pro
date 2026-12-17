@@ -10,6 +10,7 @@ export interface ExecResult {
   stdout: string;
   stderr: string;
   truncated: boolean;
+  timedOut?: boolean;
   nextOffsetBytes?: number;
 }
 
@@ -38,7 +39,12 @@ function validateExecutable(command: string): AllowedExecutable {
 export function runCommand(
   command: AllowedExecutable,
   args: string[],
-  options: { cwd?: string | undefined; timeoutSeconds: number; maxOutputBytes: number },
+  options: {
+    cwd?: string | undefined;
+    timeoutSeconds: number;
+    maxOutputBytes: number;
+    onChunk?: ((stream: "stdout" | "stderr", chunk: Buffer) => void) | undefined;
+  },
 ): Promise<ExecResult> {
   const binary = validateExecutable(command);
   return new Promise((resolve) => {
@@ -76,12 +82,22 @@ export function runCommand(
       }
     }, options.timeoutSeconds * 1000);
 
-    child.stdout.on("data", (chunk: Buffer) =>
-      appendBoundedOutput(stdout, chunk, options.maxOutputBytes),
-    );
-    child.stderr.on("data", (chunk: Buffer) =>
-      appendBoundedOutput(stderr, chunk, options.maxOutputBytes),
-    );
+    child.stdout.on("data", (chunk: Buffer) => {
+      appendBoundedOutput(stdout, chunk, options.maxOutputBytes);
+      try {
+        options.onChunk?.("stdout", chunk);
+      } catch {
+        // Local live display must never disrupt command execution.
+      }
+    });
+    child.stderr.on("data", (chunk: Buffer) => {
+      appendBoundedOutput(stderr, chunk, options.maxOutputBytes);
+      try {
+        options.onChunk?.("stderr", chunk);
+      } catch {
+        // Local live display must never disrupt command execution.
+      }
+    });
     child.on("close", (code) => {
       clearTimeout(timeout);
       const out = finalizeBoundedOutput(stdout, options.maxOutputBytes);
@@ -91,6 +107,7 @@ export function runCommand(
         stdout: out.value.toString("utf8"),
         stderr: err.value.toString("utf8"),
         truncated: out.truncated || err.truncated,
+        ...(timedOut ? { timedOut: true } : {}),
       });
     });
     child.on("error", (error) => {

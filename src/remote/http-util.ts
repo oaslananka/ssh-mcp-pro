@@ -1,6 +1,7 @@
 import { createPublicKey } from "node:crypto";
 import { describeBrowserAccess } from "./browser-device-policy.js";
 import { describeDesktopAccess } from "./desktop-support.js";
+import { describeDeviceRuntimeHealth } from "./agent-runtime-health.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { URL } from "node:url";
 import { LATEST_PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS } from "@modelcontextprotocol/server";
@@ -209,6 +210,7 @@ export function sanitizeAgent(
       : undefined,
     desktop: describeDesktopAccess(agent),
     browser: describeBrowserAccess(agent),
+    runtime_health: describeDeviceRuntimeHealth(agent),
     last_seen_at: agent.lastSeenAt,
     created_at: agent.createdAt,
     updated_at: agent.updatedAt,
