@@ -18,7 +18,7 @@ import {
   type KeyChord,
   type ModifierKey,
 } from "./agent-desktop-keys.js";
-import type { DesktopSystem } from "./agent-desktop-system.js";
+import type { DesktopSystem } from "./agent-desktop-system-types.js";
 import type { DesktopToolName } from "./types.js";
 
 export type MouseButton = "left" | "right" | "middle";
@@ -433,7 +433,7 @@ export class DesktopController {
     return this.afterInput(args, "mouse_button", {
       action,
       button: which,
-      ...(point?.image ?? {}),
+      ...point?.image,
     });
   }
 
@@ -446,7 +446,7 @@ export class DesktopController {
     const simple = ["minimize", "maximize", "restore", "close"] as const;
     let operation: WindowOperation;
     let bounds: Rect | undefined;
-    if (simple.some((name) => name === action)) {
+    if ((simple as readonly unknown[]).includes(action)) {
       operation = action as WindowOperation;
     } else if (action === "move" || action === "resize" || action === "set_bounds") {
       operation = "set_bounds";

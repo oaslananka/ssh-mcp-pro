@@ -19,7 +19,7 @@ const RESULT_LIMIT = 100_000;
 const ENABLE_WAIT_MS = 1500;
 
 function reject(message) {
-  throw Error(message);
+  throw new Error(message);
 }
 
 function integerId(value, label) {
@@ -43,18 +43,33 @@ function remoteValue(item) {
   return item.description ?? item.type ?? "";
 }
 
+function push(state, entry) {
+  state.entries.push({ seq: ++state.seq, t: Date.now(), ...entry });
+  if (state.entries.length > MAX_ENTRIES) {
+    state.entries.shift();
+    state.dropped += 1;
+  }
+}
+
+function userAgentOverride(value) {
+  if (typeof value !== "string" || !/^[\x20-\x7e]{1,512}$/u.test(value))
+    reject("user_agent must be 1 to 512 printable ASCII characters");
+  return { userAgent: value };
+}
+
+function geolocationOverride(value) {
+  const place = value ?? {};
+  return {
+    latitude: number(place.latitude, "latitude", -90, 90),
+    longitude: number(place.longitude, "longitude", -180, 180),
+    accuracy: place.accuracy === undefined ? 50 : number(place.accuracy, "accuracy", 1, 100000),
+  };
+}
+
 export function createInspector(cdp) {
   const captures = new Map();
   // tabId -> names of the settings applied, so a reset undoes exactly those.
   const emulating = new Map();
-
-  function push(state, entry) {
-    state.entries.push({ seq: ++state.seq, t: Date.now(), ...entry });
-    if (state.entries.length > MAX_ENTRIES) {
-      state.entries.shift();
-      state.dropped += 1;
-    }
-  }
 
   function onEvent(tabId, method, params) {
     const state = captures.get(tabId);
@@ -310,17 +325,18 @@ export function createInspector(cdp) {
       });
     }
     if (args.user_agent !== undefined) {
-      if (typeof args.user_agent !== "string" || !/^[\x20-\x7e]{1,512}$/u.test(args.user_agent))
-        reject("user_agent must be 1 to 512 printable ASCII characters");
-      await send("user_agent", "Emulation.setUserAgentOverride", { userAgent: args.user_agent });
+      await send(
+        "user_agent",
+        "Emulation.setUserAgentOverride",
+        userAgentOverride(args.user_agent),
+      );
     }
     if (args.geolocation !== undefined) {
-      const place = args.geolocation ?? {};
-      await send("geolocation", "Emulation.setGeolocationOverride", {
-        latitude: number(place.latitude, "latitude", -90, 90),
-        longitude: number(place.longitude, "longitude", -180, 180),
-        accuracy: place.accuracy === undefined ? 50 : number(place.accuracy, "accuracy", 1, 100000),
-      });
+      await send(
+        "geolocation",
+        "Emulation.setGeolocationOverride",
+        geolocationOverride(args.geolocation),
+      );
     }
     if (args.color_scheme !== undefined) {
       if (args.color_scheme !== "light" && args.color_scheme !== "dark")
@@ -408,7 +424,7 @@ export function createInspector(cdp) {
       if (tool === "browser_pdf") return pdf(args);
       if (tool === "browser_emulate") return emulate(args);
       if (tool === "browser_evaluate") return evaluate(args);
-      return Promise.reject(Error("Not permitted"));
+      return Promise.reject(new Error("Not permitted"));
     },
     onEvent,
     forget(tabId) {

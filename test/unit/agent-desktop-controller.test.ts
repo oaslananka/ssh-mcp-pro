@@ -9,7 +9,7 @@ import {
   type MouseButton,
   type WindowOperation,
 } from "../../src/remote/agent-desktop.js";
-import type { DesktopSystem } from "../../src/remote/agent-desktop-system.js";
+import type { DesktopSystem } from "../../src/remote/agent-desktop-system-types.js";
 import {
   createDesktopBackend,
   isDesktopDisabledLocally,

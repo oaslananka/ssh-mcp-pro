@@ -53,11 +53,11 @@ const CDP_VERSION = "1.3";
 
 // Only properties the browser put on the API object itself; never Object.prototype members.
 function ownProperty(object, name) {
-  return Object.prototype.hasOwnProperty.call(object, name) ? object[name] : undefined;
+  return Object.hasOwn(object, name) ? object[name] : undefined;
 }
 
 function reject(message) {
-  throw Error(message);
+  throw new Error(message);
 }
 
 function integerId(value, label) {
@@ -199,7 +199,7 @@ export function createAdvanced(api) {
       if (tool === "browser_cdp") return callCdp(args);
       if (tool === "browser_close_tab") return closeTab(args);
       if (INSPECT_TOOLS.has(tool)) return inspector.run(tool, args);
-      return Promise.reject(Error("Not permitted"));
+      return Promise.reject(new Error("Not permitted"));
     },
     // Tabs we attached to must be released if the browser closes the session.
     forget,

@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { statSync } from "node:fs";
 import { join } from "node:path";
 import { desktopUnavailable } from "./agent-desktop.js";
+import type { DesktopSystem } from "./agent-desktop-system-types.js";
 import { sessionEnvironment } from "./agent-desktop-linux.js";
 import { findTrustedExecutable, requireExecutable, runHelper } from "./agent-desktop-process.js";
 
@@ -11,11 +12,6 @@ import { findTrustedExecutable, requireExecutable, runHelper } from "./agent-des
  * short-lived helper process started with an argument vector, never a shell;
  * text and targets reach PowerShell through the environment or stdin.
  */
-export interface DesktopSystem {
-  readClipboard(): Promise<string>;
-  writeClipboard(text: string): Promise<void>;
-  launch(target: string, args: string[]): Promise<void>;
-}
 
 const URL_TARGET = /^https?:\/\//iu;
 
@@ -83,7 +79,7 @@ const PS_WRITE =
 const PS_LAUNCH = [
   "$ErrorActionPreference = 'Stop'",
   "$list = @(); if ($env:SSH_MCP_LAUNCH_ARGS) { $list = @(ConvertFrom-Json $env:SSH_MCP_LAUNCH_ARGS) }",
-  "$quoted = @($list | ForEach-Object { '\"' + (([string]$_) -replace '\"', '\\\"') + '\"' })",
+  String.raw`$quoted = @($list | ForEach-Object { '"' + (([string]$_) -replace '"', '\"') + '"' })`,
   "if ($quoted.Count -gt 0) { Start-Process -FilePath $env:SSH_MCP_LAUNCH_TARGET -ArgumentList $quoted } else { Start-Process -FilePath $env:SSH_MCP_LAUNCH_TARGET }",
 ].join("; ");
 

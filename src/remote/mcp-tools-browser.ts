@@ -162,7 +162,7 @@ export const BROWSER_TOOL_DESCRIPTORS: Record<BrowserToolName, BrowserDescriptor
         namespace: { type: "string", enum: [...BROWSER_API_NAMESPACES] },
         method: {
           type: "string",
-          pattern: "^[A-Za-z][A-Za-z0-9]{0,63}(\\.[A-Za-z][A-Za-z0-9]{0,63}){0,2}$",
+          pattern: String.raw`^[A-Za-z][A-Za-z0-9]{0,63}(\.[A-Za-z][A-Za-z0-9]{0,63}){0,2}$`,
         },
         args: { type: "array", maxItems: 8 },
       },
@@ -176,7 +176,10 @@ export const BROWSER_TOOL_DESCRIPTORS: Record<BrowserToolName, BrowserDescriptor
     inputSchema: schema(
       {
         ...tabProps,
-        method: { type: "string", pattern: "^[A-Z][A-Za-z0-9]{0,63}\\.[a-z][A-Za-z0-9]{0,63}$" },
+        method: {
+          type: "string",
+          pattern: String.raw`^[A-Z][A-Za-z0-9]{0,63}\.[a-z][A-Za-z0-9]{0,63}$`,
+        },
         params: { type: "object" },
         keep_attached: { type: "boolean" },
       },

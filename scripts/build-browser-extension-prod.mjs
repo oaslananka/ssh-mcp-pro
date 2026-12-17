@@ -195,8 +195,9 @@ function includeAgentTabs(manifest, target) {
   manifest.action.default_title = "SSH MCP Pro";
   manifest.permissions = [...new Set([...manifest.permissions, ...direct.permissions])];
   manifest.host_permissions = direct.host_permissions;
+  // Match patterns for Full access, not connections: the browser asks the user before granting them.
   manifest.optional_host_permissions = [
-    ...new Set([...direct.optional_host_permissions, "https://*/*", "http://*/*"]),
+    ...new Set([...direct.optional_host_permissions, "https://*/*", "http://*/*"]), // NOSONAR
   ];
   manifest.optional_permissions = [
     ...new Set([...manifest.optional_permissions, ...FULL_CONTROL_OPTIONAL[target]]),
