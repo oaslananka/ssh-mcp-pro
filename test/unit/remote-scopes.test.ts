@@ -14,6 +14,20 @@ import {
 } from "../../src/remote/oauth-consent-scopes.js";
 
 describe("remote scope helpers", () => {
+  test("browser consent requires both requested scopes and never adds computer control", () => {
+    const request =
+      "agents:read agents:admin shell:exec files:read files:write desktop:control browser:read browser:control";
+    expect(resolveConsentScope(request, "browser")).toBe(
+      "agents:read browser:read browser:control",
+    );
+    expect(resolveConsentScope("browser:read browser:control", "browser")).toBe(
+      "browser:read browser:control",
+    );
+    expect(resolveConsentScope(request)).not.toContain("browser:");
+    for (const scope of ["", "agents:read", "browser:read", "browser:control"]) {
+      expect(() => resolveConsentScope(scope, "browser")).toThrow();
+    }
+  });
   test("omitted and empty scope do not grant log or file access", () => {
     expect(scopeList("")).toEqual(["hosts:read", "agents:read", "status:read"]);
     expect(scopeList("   ")).toEqual(scopeList(""));

@@ -40,15 +40,15 @@ el("forget").onclick = async () => {
   await Promise.all(sites.map((origin) => api.permissions.remove(perm(origin))));
   location.reload();
 };
-async function change(origin, enable) {
-  try {
-    const list = enable ? [...new Set([...sites, origin])] : sites.filter((s) => s !== origin);
-    await api.storage.local.set({ sites: list });
-    if (!enable) await api.permissions.remove(perm(origin));
-    location.reload();
-  } catch {
-    el("feedback").textContent = "Review site access in browser settings.";
-  }
+function change(origin, enable) {
+  const list = enable ? [...new Set([...sites, origin])] : sites.filter((s) => s !== origin);
+  return api.storage.local
+    .set({ sites: list })
+    .then(() => (enable ? undefined : api.permissions.remove(perm(origin))))
+    .then(() => location.reload())
+    .catch(() => {
+      el("feedback").textContent = "Review site access in browser settings.";
+    });
 }
 for (const origin of sites) {
   const li = document.createElement("li");

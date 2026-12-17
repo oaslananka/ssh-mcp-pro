@@ -118,7 +118,7 @@ export async function createChannel(pair, version, workspace, seen) {
     if (seen.has(message.nonce) || seen.size >= 1000) throw Error("Repeated request");
     seen.set(message.nonce, Date.parse(message.deadline));
   }
-  async function runRequest(message) {
+  function runRequest(message) {
     const result = {
       type: "action.result",
       action_id: message.action_id,
@@ -126,21 +126,22 @@ export async function createChannel(pair, version, workspace, seen) {
       started_at: now(),
       truncated: false,
     };
-    try {
-      const output = await workspace.execute(message, policy);
-      const stdout = JSON.stringify(output);
-      if (enc.encode(stdout).length > policy.maxOutputBytes) throw Error("Too large");
-      return seal({ ...result, finished_at: now(), status: "ok", exit_code: 0, stdout });
-    } catch {
-      return seal({
+    return Promise.resolve()
+      .then(() => workspace.execute(message, policy))
+      .then((output) => {
+        const stdout = JSON.stringify(output);
+        if (enc.encode(stdout).length > policy.maxOutputBytes) throw Error("Too large");
+        return { ...result, finished_at: now(), status: "ok", exit_code: 0, stdout };
+      })
+      .catch(() => ({
         ...result,
         finished_at: now(),
         status: "error",
         error_code: "POLICY_DENIED",
         message:
           "Open the extension to review a requested site, then retry with a new agent tab. Read the page again after navigation. Complete sensitive steps manually.",
-      });
-    }
+      }))
+      .then(seal);
   }
   return {
     hello: () =>

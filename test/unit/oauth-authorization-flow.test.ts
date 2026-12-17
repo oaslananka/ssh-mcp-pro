@@ -65,7 +65,7 @@ describe("OAuth browser authorization boundary", () => {
         code_challenge_method: "S256",
         state: "client-state",
         resource: config.mcpResourceUrl,
-        scope: "hosts:read shell:exec",
+        scope: "hosts:read shell:exec browser:read browser:control",
       }).toString();
       const consent = captureResponse();
       await flow.handleAuthorize(
@@ -73,6 +73,8 @@ describe("OAuth browser authorization boundary", () => {
         consent as unknown as ServerResponse,
       );
       expect(consent.statusCode).toBe(200);
+      expect(consent.body).toContain('name="grant_mode" value="browser"');
+      expect(consent.body).not.toContain('name="grant_mode" value="browser" checked');
       expect(consent.body).toContain("Read-only inspection (recommended)");
       expect(consent.body).toContain(
         '<input type="radio" name="device_access" value="current" checked>',

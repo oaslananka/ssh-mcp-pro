@@ -1,3 +1,11 @@
+function addConnections(app, apps) {
+  const inherited = [];
+  for (const c of apps.connections.filter((c) => c.status === "active")) {
+    if (c.allDevices) inherited.push(c.clientName);
+    else if (!c.profileId) app.add(new Option(c.clientName + " · " + c.id.slice(-6), c.id));
+  }
+  return inherited;
+}
 function detectBrowser(api) {
   if (api.runtime.getURL("").startsWith("moz-extension:")) return "Firefox";
   const agent = navigator.userAgent;
@@ -60,11 +68,7 @@ function detectBrowser(api) {
     "Grouping is a label you choose. It does not verify the computer or grant access.",
   );
   const app = choose("Share with AI connection", "No additional access");
-  const inherited = [];
-  for (const c of apps.connections.filter((c) => c.status === "active")) {
-    if (c.allDevices) inherited.push(c.clientName);
-    else if (!c.profileId) app.add(new Option(c.clientName + " · " + c.id.slice(-6), c.id));
-  }
+  const inherited = addConnections(app, apps);
   if (inherited.length)
     element("p", "Existing all-device grants include this profile: " + inherited.join(", "));
   element(
@@ -96,6 +100,18 @@ function detectBrowser(api) {
   const cancel = element("button", "Cancel");
   cancel.style.cssText = "border:0;background:white;color:#274155;padding:12px;cursor:pointer";
   cancel.onclick = () => modal.close();
+  const setBusy = (busy) => {
+    confirm.disabled = busy;
+    cancel.disabled = busy;
+    field.disabled =
+      computer.disabled =
+      app.disabled =
+      familyChoice.disabled =
+        busy || !!confirm.dataset.done;
+  };
+  modal.oncancel = (event) => {
+    if (confirm.disabled) event.preventDefault();
+  };
   confirm.onclick = async (event) => {
     if (!event.isTrusted || confirm.disabled) return;
     if (confirm.dataset.done) {
@@ -105,7 +121,7 @@ function detectBrowser(api) {
       else location.reload();
       return;
     }
-    confirm.disabled = true;
+    setBusy(true);
     try {
       const publicKey = await send("identity");
       if (!publicKey) throw Error("Open the extension to restart pairing.");
@@ -135,7 +151,7 @@ function detectBrowser(api) {
       confirm.dataset.done = "yes";
       confirm.textContent = "Manage AI access";
       cancel.textContent = "Done";
-      familyChoice.disabled = field.disabled = computer.disabled = app.disabled = true;
+
       if (app.value) {
         const shared = await fetch("/api/dashboard/browser-profile", {
           method: "PUT",
@@ -155,7 +171,7 @@ function detectBrowser(api) {
       await send("failed");
       feedback.textContent = error.message;
     } finally {
-      confirm.disabled = false;
+      setBusy(false);
     }
   };
   document.body.append(modal);

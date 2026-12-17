@@ -18,15 +18,16 @@ The authorization page asks two questions before you sign in:
   **Choose devices later** shares none until you select them under **Connected AI Apps**.
   Existing all-devices grants are unchanged.
 - **Access level:** **Read-only inspection** is the default, limited to requested
-  host, device, status, log and file read permissions. **Full access** grants
+  host, device, status, log and file read permissions. **Browser access** appears when
+  both browser scopes and broader permissions were requested. It grants browser
+  read and control plus device discovery only if requested. **Full access** grants
   every permission the app requested only when explicitly selected. If the app
   requests only elevated permissions, the user must explicitly approve them
   or leave without connecting. No unrequested permissions are added.
 
 Each device's permission profile still limits what any AI can do on it: full
 access cannot exceed a device set to **Read-only**. Browser control is optional
-and requires a compatible agent, native browser extension and explicit device
-permission. See [Browser control](browser-control.md) for setup and availability.
+and works with [agent tabs](browser-direct.md) or explicit local sharing through a compatible device agent. See [Browser control](browser-control.md) for setup and availability.
 Desktop control stays a per-device opt-in under **Devices**.
 
 Open **AI Setup** for connection instructions. **Connected AI Apps** groups

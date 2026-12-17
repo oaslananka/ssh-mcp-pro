@@ -17,7 +17,23 @@ export function reviewerConsentScope(requested: string): string | undefined {
   return reviewerScopes.length > 0 ? reviewerScopes.join(" ") : undefined;
 }
 
+/** Permit only explicitly requested browser operations and optional device discovery. */
+export function browserConsentScope(requested: string): string | undefined {
+  const scopes = scopeList(requested);
+  if (!scopes.includes("browser:read") || !scopes.includes("browser:control")) return undefined;
+  return [
+    ...(scopes.includes("agents:read") ? ["agents:read"] : []),
+    "browser:read",
+    "browser:control",
+  ].join(" ");
+}
+
 export function resolveConsentScope(requested: string, mode = "read_only"): string {
+  if (mode === "browser") {
+    const browser = browserConsentScope(requested);
+    if (!browser) throw safeError("INVALID_SCOPE", "Browser access was not requested", 400);
+    return browser;
+  }
   if (mode === "read_only") {
     const narrowed = readOnlyConsentScope(requested);
     if (!narrowed) {
