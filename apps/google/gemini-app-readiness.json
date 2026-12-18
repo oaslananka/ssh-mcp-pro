@@ -10,7 +10,7 @@
   "mcp": {
     "serverName": "io.github.oaslananka/ssh-mcp-pro",
     "packageName": "ssh-mcp-pro",
-    "version": "1.34.4",
+    "version": "1.35.0",
     "endpointPath": "/mcp",
     "transports": [
       "streamable-http",

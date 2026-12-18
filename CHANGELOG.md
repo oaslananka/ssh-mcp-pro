@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.35.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.34.4...ssh-mcp-pro-v1.35.0) (2026-12-18)
+
+
+### Features
+
+* add browser tools to SSH Device Inspector and simplify OAuth renewal ([#579](https://github.com/oaslananka/ssh-mcp-pro/issues/579)) ([92dc07e](https://github.com/oaslananka/ssh-mcp-pro/commit/92dc07e9a88161fde7bc6a0ced49aa1b1c6447d2))
+
 ## [1.34.4](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.34.3...ssh-mcp-pro-v1.34.4) (2026-12-18)
 
 

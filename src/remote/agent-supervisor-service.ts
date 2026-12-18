@@ -110,6 +110,7 @@ export async function runSupervisorService(
       try {
         await service.start();
         report("ready");
+        updates?.requestEarlyCheck?.();
         const exit = await observeConnected(service, signal, updates);
         if (signal.aborted && exit === null) break;
         if (exit?.code !== retryableTransportExitCode || exit.signal !== null)
