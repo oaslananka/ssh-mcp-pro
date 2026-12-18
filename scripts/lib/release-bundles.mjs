@@ -71,45 +71,63 @@ function requireFiles(files, names) {
   for (const name of names) if (!files.has(name)) throw new Error(`missing ${name}`);
 }
 
-/** Throws a descriptive error when an archive would not be accepted as packaged. */
-export function verifyBundle(kind, buffer, version) {
-  const files = readZip(buffer);
-  const names = [...files.keys()];
-  const stray = names.filter((name) =>
-    /(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini|__MACOSX)(\/|$)|\.\.|^\//u.test(name),
-  );
-  if (stray.length) throw new Error(`unexpected files: ${stray.join(", ")}`);
-  const manifestName =
-    kind === "claude-plugin"
-      ? ".claude-plugin/plugin.json"
-      : kind.includes("plugin")
-        ? "plugin.json"
-        : "manifest.json";
-  const manifest = json(files, manifestName);
-  if (manifest.version !== version)
-    throw new Error(`${manifestName} version ${manifest.version} != ${version}`);
-  if (kind.endsWith("-extension") || kind === "chrome-web-store") {
-    if (manifest.manifest_version !== 3) throw new Error("extension must be Manifest V3");
-    requireFiles(files, ["background.js", "popup.html", "icons/icon-128.png"]);
-    const pinned = typeof manifest.key === "string";
-    if (kind === "chrome-extension" && !pinned)
-      throw new Error("unpacked Chrome build must pin its ID");
-    if (kind === "chrome-web-store" && pinned)
-      throw new Error("store build must not contain `key`");
-    if (kind === "firefox-extension" && !manifest.browser_specific_settings?.gecko?.id)
-      throw new Error("Firefox build needs an add-on ID");
-  } else if (kind === "chatgpt-plugin") {
+const STRAY_ENTRY = /(^|\/)(\.DS_Store|Thumbs\.db|desktop\.ini|__MACOSX)(\/|$)|\.\.|^\//u;
+
+function extensionChecks(kind, files, manifest) {
+  requireFiles(files, ["background.js", "popup.html", "icons/icon-128.png"]);
+  if (manifest.manifest_version !== 3) throw new Error("extension must be Manifest V3");
+  const pinned = typeof manifest.key === "string";
+  if (kind === "chrome-extension" && !pinned)
+    throw new Error("unpacked Chrome build must pin its ID");
+  if (kind === "chrome-web-store" && pinned) throw new Error("store build must not contain `key`");
+  if (kind === "firefox-extension" && !manifest.browser_specific_settings?.gecko?.id) {
+    throw new Error("Firefox build needs an add-on ID");
+  }
+}
+
+const KIND_CHECKS = {
+  "chrome-extension": extensionChecks,
+  "chrome-web-store": extensionChecks,
+  "firefox-extension": extensionChecks,
+  "chatgpt-plugin": (_kind, files, manifest) => {
     requireFiles(files, ["plugin.json", "mcp.json", "assets/icon-512.png"]);
     if (manifest.name !== "ssh-mcp-pro") throw new Error("unexpected plugin name");
-  } else if (kind === "claude-plugin") {
+  },
+  "claude-plugin": (_kind, files) => {
     requireFiles(files, [".mcp.json", "README.md"]);
-    if (names.some((name) => name.startsWith("bin/")))
+    const names = [...files.keys()];
+    if (names.some((name) => name.startsWith("bin/"))) {
       throw new Error("claude.ai rejects a top-level bin/");
-    if (!names.some((name) => /^skills\/[^/]+\/SKILL\.md$/u.test(name)))
+    }
+    if (!names.some((name) => /^skills\/[^/]+\/SKILL\.md$/u.test(name))) {
       throw new Error("missing skills");
-  } else if (kind === "antigravity-plugin") {
+    }
+  },
+  "antigravity-plugin": (_kind, files) => {
     requireFiles(files, ["mcp_config.json", "assets/logo.png", "README.md"]);
+  },
+};
+
+const MANIFEST_FILE = {
+  "claude-plugin": ".claude-plugin/plugin.json",
+  "chatgpt-plugin": "plugin.json",
+  "antigravity-plugin": "plugin.json",
+};
+
+/** Throws a descriptive error when an archive would not be accepted as packaged. */
+export function verifyBundle(kind, buffer, version) {
+  const check = KIND_CHECKS[kind];
+  if (!check) throw new Error(`unknown bundle kind ${kind}`);
+  const files = readZip(buffer);
+  const names = [...files.keys()];
+  const stray = names.filter((name) => STRAY_ENTRY.test(name));
+  if (stray.length) throw new Error(`unexpected files: ${stray.join(", ")}`);
+  const manifestName = MANIFEST_FILE[kind] ?? "manifest.json";
+  const manifest = json(files, manifestName);
+  if (manifest.version !== version) {
+    throw new Error(`${manifestName} version ${manifest.version} != ${version}`);
   }
+  check(kind, files, manifest);
   return names.length;
 }
 

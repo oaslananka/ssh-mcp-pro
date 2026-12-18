@@ -1,3 +1,4 @@
+import { escape as escapeAsHtml } from "html-escaper";
 import { DASHBOARD_BRAND_FINGERPRINT } from "./web-dashboard-brand.js";
 
 /**
@@ -10,28 +11,20 @@ export interface LandingProviders {
   github: boolean;
 }
 
-export function landingHeroMarkup({ google, github }: LandingProviders): string {
-  return `<section class="landing-hero">
+const HERO_TOP = `<section class="landing-hero">
   <div class="landing-copy">
     <div class="eyebrow"><span class="mini-spark" aria-hidden="true"></span> ZERO-TRUST SSH CONTROL PLANE · MCP SERVER</div>
     <h1>Your machines. <em>Inside your AI chat.</em></h1>
     <p>Connect your workstations and servers to ChatGPT, Claude or Gemini with strict SSH Model Context Protocol access. Strict host-key checking, non-root enforcement, and tamper-evident audit logs.</p>
     <div class="auth-buttons">
-${
-  google
-    ? `<a href="/auth/login/google" class="auth-btn auth-btn-google">
+`;
+const HERO_GOOGLE = `<a href="/auth/login/google" class="auth-btn auth-btn-google">
         <span class="google-icon" aria-hidden="true">G</span> Continue with Google
-      </a>`
-    : ""
-}
-${
-  github
-    ? `<a href="/auth/login/github" class="auth-btn auth-btn-github">
+      </a>`;
+const HERO_GITHUB = `<a href="/auth/login/github" class="auth-btn auth-btn-github">
         <span class="github-icon" aria-hidden="true">⌘</span> Continue with GitHub
-      </a>`
-    : ""
-}
-    </div>
+      </a>`;
+const HERO_MIDDLE = `    </div>
     <div class="landing-specs" aria-label="Security specifications">
       <span class="spec-pill"><span class="spec-dot" aria-hidden="true"></span>Strict host-key check</span>
       <span class="spec-pill"><span class="spec-dot" aria-hidden="true"></span>Non-root isolation</span>
@@ -50,7 +43,8 @@ ${
     </div>
     <div class="stage-connector" aria-hidden="true"><span></span><i></i><span></span></div>
     <div class="stage-gateway">
-      <img src="/brand/ssh-mcp-pro-icon.png?v=${DASHBOARD_BRAND_FINGERPRINT}" width="64" height="64" alt="" aria-hidden="true">
+      <img src="/brand/ssh-mcp-pro-icon.png?v=`;
+const HERO_TAIL = `" width="64" height="64" alt="" aria-hidden="true">
       <div><strong>ssh-mcp-pro</strong><small>One secure connection. Your rules.</small></div>
       <span class="stage-shield" aria-label="Policy controlled">✓</span>
     </div>
@@ -66,9 +60,19 @@ ${
     </div>
   </div>
 </section>`;
+
+export function landingHeroAsHtml({ google, github }: LandingProviders): string {
+  return (
+    HERO_TOP +
+    (google ? HERO_GOOGLE : "") +
+    (github ? HERO_GITHUB : "") +
+    HERO_MIDDLE +
+    escapeAsHtml(DASHBOARD_BRAND_FINGERPRINT) +
+    HERO_TAIL
+  );
 }
 
-export const LANDING_ONBOARDING_MARKUP = `<section class="onboarding-section" aria-labelledby="start-heading">
+const ONBOARDING_HTML = `<section class="onboarding-section" aria-labelledby="start-heading">
   <div class="onboarding-section-head"><p class="eyebrow">INTEGRATION FLOW</p><h2 id="start-heading">Quick start: three steps to connected.</h2><p>Zero daemon compile required. Start from sign-in to verified AI execution in three minutes.</p></div>
   <div class="onboarding-steps">
     <article><span class="step-number">01</span><h3>Authenticate workspace</h3><p>Sign in with Google or GitHub to create an isolated cryptographic workspace with automatic keypair generation.</p></article>
@@ -77,4 +81,12 @@ export const LANDING_ONBOARDING_MARKUP = `<section class="onboarding-section" ar
   </div>
 </section>`;
 
-export const LANDING_LOCAL_MARKUP = `<section class="landing-local"><div><span class="landing-local-symbol" aria-hidden="true">⌘</span><div><h2>Prefer to stay local?</h2><p>Start your own local dashboard. Sign-in requires a Google or GitHub OAuth provider.</p></div></div><code>npx -y ssh-mcp-pro web</code></section>`;
+const LOCAL_HTML = `<section class="landing-local"><div><span class="landing-local-symbol" aria-hidden="true">⌘</span><div><h2>Prefer to stay local?</h2><p>Start your own local dashboard. Sign-in requires a Google or GitHub OAuth provider.</p></div></div><code>npx -y ssh-mcp-pro web</code></section>`;
+
+export function landingOnboardingAsHtml(): string {
+  return ONBOARDING_HTML;
+}
+
+export function landingLocalAsHtml(): string {
+  return LOCAL_HTML;
+}

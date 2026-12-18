@@ -12,9 +12,9 @@ import type { RemoteConfig } from "./types.js";
 import { BRAND_STYLES } from "./web-dashboard-brand-styles.js";
 import { EXPERIENCE_STYLES } from "./web-dashboard-experience-styles.js";
 import {
-  LANDING_LOCAL_MARKUP,
-  LANDING_ONBOARDING_MARKUP,
-  landingHeroMarkup,
+  landingHeroAsHtml,
+  landingLocalAsHtml,
+  landingOnboardingAsHtml,
 } from "./web-dashboard-landing.js";
 import { DASHBOARD_STYLES } from "./web-dashboard-styles.js";
 
@@ -175,7 +175,8 @@ function renderHomeAsHtml(page: PublicPage, config: PublicConfig): string {
   const fingerprintAsHtml = escapeAsHtml(DASHBOARD_BRAND_FINGERPRINT);
   const google = Boolean(config.googleClientId && config.googleClientSecret);
   const github = Boolean(config.githubClientId && config.githubClientSecret);
-  const learnAsHtml = page.sections.map(sectionAsHtml).join("");
+  let learnAsHtml = "";
+  for (const section of page.sections) learnAsHtml += sectionAsHtml(section);
   return (
     '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">\n<title>' +
     titleAsHtml +
@@ -198,12 +199,12 @@ function renderHomeAsHtml(page: PublicPage, config: PublicConfig): string {
     '</script></head>\n<body><a class="skip" href="#main">Skip to content</a>\n<header class="public-header"><a class="logo-area" href="/" aria-label="ssh-mcp-pro home"><img class="brand-mark" src="/brand/ssh-mcp-pro-icon.png?v=' +
     fingerprintAsHtml +
     '" width="46" height="46" alt=""><span><span class="brand-title">ssh-mcp-pro</span><span class="brand-sub">Your computers, connected to AI</span></span></a><div class="user-area"><a class="btn btn-outline btn-sm" href="/dashboard">Open workspace</a></div></header>\n<main id="main" class="container"><div class="landing-shell">' +
-    landingHeroMarkup({ google: google || !github, github: github || !google }) +
-    LANDING_ONBOARDING_MARKUP +
+    landingHeroAsHtml({ google: google || !github, github: github || !google }) +
+    landingOnboardingAsHtml() +
     '<section class="home-learn" aria-labelledby="learn-heading"><div class="onboarding-section-head"><p class="eyebrow">LEARN MORE</p><h2 id="learn-heading">How it works, and what stays under your control.</h2></div><div class="home-learn-grid">' +
     learnAsHtml +
     '</div><p class="home-links"><a href="/browser-setup">Browser sharing guide</a><a href="/glossary">Glossary</a><a href="https://github.com/oaslananka/ssh-mcp-pro/releases/latest">Downloads</a><a href="https://oaslananka.github.io/ssh-mcp-pro/">Documentation</a></p></section>' +
-    LANDING_LOCAL_MARKUP +
+    landingLocalAsHtml() +
     '</div></main>\n<footer class="site-footer"><span>ssh-mcp-pro · Designed for controlled remote operations</span><span><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/support">Support</a> · <a href="/openapi.json">API reference</a> · <a href="/sitemap.md">Sitemap</a> · <a href="' +
     markdownAsHtml +
     '">Markdown</a></span></footer>\n</body></html>'

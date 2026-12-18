@@ -1,15 +1,15 @@
 import {
-  LANDING_LOCAL_MARKUP,
-  LANDING_ONBOARDING_MARKUP,
-  landingHeroMarkup,
+  landingHeroAsHtml,
+  landingLocalAsHtml,
+  landingOnboardingAsHtml,
 } from "./web-dashboard-landing.js";
 
 export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
       return \`
         <div class="landing-shell">
-          ${landingHeroMarkup({ google: true, github: true })}
-          ${LANDING_ONBOARDING_MARKUP}
-          ${LANDING_LOCAL_MARKUP}
+          ${landingHeroAsHtml({ google: true, github: true })}
+          ${landingOnboardingAsHtml()}
+          ${landingLocalAsHtml()}
         </div>
       \`;
     }
