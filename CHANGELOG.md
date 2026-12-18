@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.34.2](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.34.1...ssh-mcp-pro-v1.34.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **extension:** recapture the Firefox store preview for the current package ([#572](https://github.com/oaslananka/ssh-mcp-pro/issues/572)) ([fada6c9](https://github.com/oaslananka/ssh-mcp-pro/commit/fada6c99ccc24804b24aba7317f6bec0b7f7e85f))
+* **mcp:** explain that get_agent_install_command only serves enrolled devices ([#570](https://github.com/oaslananka/ssh-mcp-pro/issues/570)) ([f641fa9](https://github.com/oaslananka/ssh-mcp-pro/commit/f641fa9854129ecc211a3b83a02fdbf47ff65cb7))
+
 ## [1.34.1](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.34.0...ssh-mcp-pro-v1.34.1) (2026-12-18)
 
 
