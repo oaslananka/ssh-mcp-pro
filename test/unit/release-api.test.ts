@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { createReleaseApi, loadReleaseAssets } from "../../scripts/lib/release-api.mjs";
+import { bundleChecksumName, bundleNames } from "../../scripts/lib/release-bundles.mjs";
 import { mkdtempSync, writeFileSync, rmSync, symlinkSync, unlinkSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -156,7 +157,16 @@ describe("release REST adapter", () => {
         );
       }
       writeFileSync(join(dir, names[2] + ".sigstore.json"), "{}");
-      expect(loadReleaseAssets(dir, "1.21.0")).toHaveLength(7);
+      const bundleLines = bundleNames("1.21.0").map((name) => {
+        const bytes = Buffer.from(name);
+        writeFileSync(join(dir, name), bytes);
+        return createHash("sha256").update(bytes).digest("hex") + "  " + name;
+      });
+      writeFileSync(join(dir, bundleChecksumName("1.21.0")), bundleLines.join("\n") + "\n");
+      expect(loadReleaseAssets(dir, "1.21.0")).toHaveLength(14);
+      writeFileSync(join(dir, bundleNames("1.21.0")[0]), "tampered");
+      expect(() => loadReleaseAssets(dir, "1.21.0")).toThrow("release bundles");
+      writeFileSync(join(dir, bundleNames("1.21.0")[0]), bundleNames("1.21.0")[0]);
       if (process.platform !== "win32") {
         const runtimeBundle = join(dir, names[2] + ".sigstore.json");
         unlinkSync(runtimeBundle);

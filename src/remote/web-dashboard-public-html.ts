@@ -9,6 +9,14 @@ import {
   type PublicSection,
 } from "./web-dashboard-public-content.js";
 import type { RemoteConfig } from "./types.js";
+import { BRAND_STYLES } from "./web-dashboard-brand-styles.js";
+import { EXPERIENCE_STYLES } from "./web-dashboard-experience-styles.js";
+import {
+  landingHeroAsHtml,
+  landingLocalAsHtml,
+  landingOnboardingAsHtml,
+} from "./web-dashboard-landing.js";
+import { DASHBOARD_STYLES } from "./web-dashboard-styles.js";
 
 type PublicConfig = Pick<
   RemoteConfig,
@@ -81,38 +89,6 @@ function sectionAsHtml(section: PublicSection): string {
   );
 }
 
-function signInAsHtml(config: PublicConfig): string {
-  const googleAsHtml =
-    config.googleClientId && config.googleClientSecret
-      ? '<a class="action primary" href="/auth/login/google">Continue with Google</a>'
-      : "";
-  const githubAsHtml =
-    config.githubClientId && config.githubClientSecret
-      ? '<a class="action" href="/auth/login/github">Continue with GitHub</a>'
-      : "";
-  return googleAsHtml + githubAsHtml || '<a class="action" href="/dashboard">Open workspace</a>';
-}
-
-const HOME_LEAD =
-  "Let ChatGPT, Claude or Gemini work on your own computers and servers, but only as far as you allow.";
-
-/** Plain-language summary shown above the detailed sections on the home page. */
-/** Static markup: no dynamic values are interpolated, so nothing needs escaping. */
-const HOME_INTRO_HTML =
-  '<ul class="points">' +
-  "<li>You choose what each device allows, and every action is logged.</li>" +
-  "<li>Start free with 10,000 tool calls per month.</li>" +
-  "</ul>" +
-  '<ol class="steps" aria-label="How to get started">' +
-  '<li><span class="step-no" aria-hidden="true">1</span><span><strong>Sign in</strong>With Google or GitHub. There is no password to create.</span></li>' +
-  '<li><span class="step-no" aria-hidden="true">2</span><span><strong>Add your computer</strong>Run one command on it and approve the request.</span></li>' +
-  '<li><span class="step-no" aria-hidden="true">3</span><span><strong>Connect your AI app</strong>Paste one link into ChatGPT, Claude or Gemini.</span></li>' +
-  "</ol>";
-
-function homeIntroAsHtml(): string {
-  return HOME_INTRO_HTML;
-}
-
 function serializeJsonLdAsHtml(page: PublicPage, canonical: string): string {
   // Public navigation only: never include dashboard users, device IDs, or OAuth state.
   const homeUrl = new URL("/", canonical).href;
@@ -140,6 +116,7 @@ function serializeJsonLdAsHtml(page: PublicPage, canonical: string): string {
 }
 
 export function renderPublicPageAsHtml(page: PublicPage, config: PublicConfig): string {
+  if (page.path === "/") return renderHomeAsHtml(page, config);
   const canonical = publicUrl(config, page.path);
   let sectionsAsHtml = "";
   for (const section of page.sections) sectionsAsHtml += sectionAsHtml(section);
@@ -149,10 +126,7 @@ export function renderPublicPageAsHtml(page: PublicPage, config: PublicConfig): 
   const canonicalAsHtml = escapeAsHtml(canonical);
   const markdownAsHtml = escapeAsHtml(markdownPath(page.path));
   const schemaAsHtml = serializeJsonLdAsHtml(page, canonical);
-  const actionsAsHtml =
-    page.path === "/"
-      ? signInAsHtml(config)
-      : '<a class="action primary" href="/dashboard">Open workspace</a>';
+  const actionsAsHtml = '<a class="action primary" href="/dashboard">Open workspace</a>';
   return (
     '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">\n<title>' +
     titleAsHtml +
@@ -177,11 +151,10 @@ export function renderPublicPageAsHtml(page: PublicPage, config: PublicConfig): 
     '" alt="" width="46" height="46"><span>ssh-mcp-pro</span></a><nav aria-label="Public navigation"><a href="/browser-setup">Browser sharing</a><a href="/glossary">Glossary</a><a href="/dashboard">Workspace</a></nav></header>\n<main id="main"><div class="hero"><p class="eyebrow">POLICY-CONTROLLED REMOTE ACCESS · MCP SERVER</p><h1>' +
     titleAsHtml +
     '</h1><p class="lead">' +
-    (page.path === "/" ? escapeAsHtml(HOME_LEAD) : descriptionAsHtml) +
+    descriptionAsHtml +
     '</p><div class="actions">' +
     actionsAsHtml +
     "</div>" +
-    (page.path === "/" ? homeIntroAsHtml() : "") +
     "</div>" +
     introAsHtml +
     '<div class="sections">' +
@@ -191,6 +164,71 @@ export function renderPublicPageAsHtml(page: PublicPage, config: PublicConfig): 
     '">Markdown</a></nav></footer>\n</body></html>'
   );
 }
+
+/** Home page: the same landing the signed-out workspace shows, plus the indexable explanations. */
+function renderHomeAsHtml(page: PublicPage, config: PublicConfig): string {
+  const canonical = publicUrl(config, page.path);
+  const titleAsHtml = escapeAsHtml(page.title);
+  const descriptionAsHtml = escapeAsHtml(page.description);
+  const canonicalAsHtml = escapeAsHtml(canonical);
+  const markdownAsHtml = escapeAsHtml(markdownPath(page.path));
+  const fingerprintAsHtml = escapeAsHtml(DASHBOARD_BRAND_FINGERPRINT);
+  const google = Boolean(config.googleClientId && config.googleClientSecret);
+  const github = Boolean(config.githubClientId && config.githubClientSecret);
+  let learnAsHtml = "";
+  for (const section of page.sections) learnAsHtml += sectionAsHtml(section);
+  return (
+    '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">\n<title>' +
+    titleAsHtml +
+    '</title><meta name="description" content="' +
+    descriptionAsHtml +
+    '"><meta name="theme-color" content="#10111F">\n<link rel="canonical" href="' +
+    canonicalAsHtml +
+    '"><meta property="og:title" content="' +
+    titleAsHtml +
+    '">\n<meta property="og:description" content="' +
+    descriptionAsHtml +
+    '"><meta property="og:url" content="' +
+    canonicalAsHtml +
+    '">\n<meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large">\n<link rel="alternate" type="text/markdown" href="' +
+    markdownAsHtml +
+    '"><link rel="describedby" href="/llms.txt">\n<link rel="icon" href="/favicon.ico?v=' +
+    fingerprintAsHtml +
+    '"><link rel="stylesheet" href="/public-home.css">\n<script type="application/ld+json">' +
+    serializeJsonLdAsHtml(page, canonical) +
+    '</script></head>\n<body><a class="skip" href="#main">Skip to content</a>\n<header class="public-header"><a class="logo-area" href="/" aria-label="ssh-mcp-pro home"><img class="brand-mark" src="/brand/ssh-mcp-pro-icon.png?v=' +
+    fingerprintAsHtml +
+    '" width="46" height="46" alt=""><span><span class="brand-title">ssh-mcp-pro</span><span class="brand-sub">Your computers, connected to AI</span></span></a><div class="user-area"><a class="btn btn-outline btn-sm" href="/dashboard">Open workspace</a></div></header>\n<main id="main" class="container"><div class="landing-shell">' +
+    landingHeroAsHtml({ google: google || !github, github: github || !google }) +
+    landingOnboardingAsHtml() +
+    '<section class="home-learn" aria-labelledby="learn-heading"><div class="onboarding-section-head"><p class="eyebrow">LEARN MORE</p><h2 id="learn-heading">How it works, and what stays under your control.</h2></div><div class="home-learn-grid">' +
+    learnAsHtml +
+    '</div><p class="home-links"><a href="/browser-setup">Browser sharing guide</a><a href="/glossary">Glossary</a><a href="https://github.com/oaslananka/ssh-mcp-pro/releases/latest">Downloads</a><a href="https://oaslananka.github.io/ssh-mcp-pro/">Documentation</a></p></section>' +
+    landingLocalAsHtml() +
+    '</div></main>\n<footer class="site-footer"><span>ssh-mcp-pro · Designed for controlled remote operations</span><span><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/support">Support</a> · <a href="/openapi.json">API reference</a> · <a href="/sitemap.md">Sitemap</a> · <a href="' +
+    markdownAsHtml +
+    '">Markdown</a></span></footer>\n</body></html>'
+  );
+}
+
+/** Stylesheet for the home page: the workspace theme plus the learn-more block. */
+export const PUBLIC_HOME_CSS =
+  DASHBOARD_STYLES +
+  "\n" +
+  BRAND_STYLES +
+  "\n" +
+  EXPERIENCE_STYLES +
+  `
+.skip{position:absolute;left:16px;top:-100px;background:#11141b;color:#f8fafc;padding:12px;z-index:10}.skip:focus{top:8px}
+.home-learn{border-top:1px solid #1a202c;padding:46px 0 40px}
+.home-learn-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px;margin-top:26px}
+.home-learn-grid section{background:#11141b;border:1px solid #1e2430;border-radius:15px;padding:24px}
+.home-learn-grid h2{font-size:18px;letter-spacing:-.02em;margin-bottom:10px}
+.home-learn-grid p{color:#8e9bb0;font-size:14px;margin:0 0 10px}
+.home-learn-grid .links{font-size:13px}
+.home-links{display:flex;flex-wrap:wrap;gap:10px 22px;margin-top:22px;font-weight:650}
+.home-links a,.home-learn-grid a{color:#58a6ff}
+`;
 
 export const PUBLIC_SITE_CSS = `
 :root{color-scheme:dark;--bg:#090a0d;--panel:#121720;--border:#283244;--text:#f0f4fa;--muted:#b1bfd1;--accent:#7dc5ff}
@@ -204,10 +242,6 @@ main{max-width:1220px;margin:auto;padding:0 clamp(20px,4vw,48px) 60px}.hero{padd
 .sections{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:18px}section{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:26px;overflow-wrap:anywhere}section h2{font-size:22px;line-height:1.3;margin:0 0 16px}section p,section li{color:var(--muted)}.links{margin-top:20px}footer{border-top:1px solid var(--border);border-bottom:0;font-size:14px;color:var(--muted)}
 header nav a{color:var(--muted);text-decoration:none;padding:6px 2px}header nav a:hover,header nav a:focus-visible{color:var(--text);text-decoration:underline}
 .action{padding:14px 24px;font-size:17px}.action:hover{filter:brightness(1.12)}
-.points{list-style:none;margin:30px 0 0;padding:0;display:flex;gap:10px 28px;flex-wrap:wrap;color:var(--muted)}.points li::before{content:"✓";color:#7be0c3;margin-right:9px;font-weight:800}
-.steps{list-style:none;margin:26px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:14px}.steps li{display:flex;gap:14px;align-items:flex-start;background:#121b27;border:1px solid var(--border);border-radius:14px;padding:18px}.steps strong{display:block;font-size:17px;color:var(--text)}.steps span+span{color:var(--muted);font-size:15px;line-height:1.5}
-.step-no{flex:none;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;background:#145bab;color:#fff;font-weight:800}
-.sections section:first-child{grid-column:1/-1}
 .skip{position:absolute;left:16px;top:-100px;background:var(--panel);padding:12px;z-index:10}.skip:focus{top:8px}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
 `;

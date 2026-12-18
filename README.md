@@ -78,6 +78,10 @@ Git tag aliases. Production deployments should prefer the digest-pinned
 reference recorded by the release workflow. See [Docker Usage](docs/docker.md)
 for the tag policy, digest-pinned examples, and registry verification steps.
 
+## Install from a release download
+
+Each release attaches ready-to-use ZIPs for the Chrome and Firefox extensions and the Claude, Antigravity and ChatGPT plugins, with checksums and provenance. See [Install from a release download](docs/installing-from-release.md).
+
 ## Cloud dashboard and AI connectors
 
 The optional [ssh-mcp-pro Cloud](https://ssh-mcp-pro.oaslananka.dev/) lets you sign in with Google or GitHub, enroll your own devices, and connect an OAuth-capable AI client to `https://ssh-mcp-pro.oaslananka.dev/mcp`. Your SSH private keys remain on your devices.
