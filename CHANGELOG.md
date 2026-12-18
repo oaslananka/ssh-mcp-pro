@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.34.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.33.0...ssh-mcp-pro-v1.34.0) (2026-12-18)
+
+
+### Features
+
+* **release:** attach verified extension and plugin ZIP bundles, premium public home page ([#564](https://github.com/oaslananka/ssh-mcp-pro/issues/564)) ([646f596](https://github.com/oaslananka/ssh-mcp-pro/commit/646f596294883d805eb14b772388dd836a96e435))
+
+
+### Bug Fixes
+
+* **extension:** drop unused store permissions; patch busybox and document agent sends ([#566](https://github.com/oaslananka/ssh-mcp-pro/issues/566)) ([84eb584](https://github.com/oaslananka/ssh-mcp-pro/commit/84eb5849b9eb840a632e1eebf7f307e42316cfa0))
+
 ## [1.33.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.32.0...ssh-mcp-pro-v1.33.0) (2026-12-17)
 
 
