@@ -548,6 +548,7 @@ describe("centralized AI profiles and post-login device selection", () => {
       expect(picker.status).toBe(200);
       expect(html).toContain("Renew an existing connection");
       expect(html).toContain(oldConnection.id);
+      expect(html).not.toContain("Choose connection");
       expect(html).toContain("New independent connection");
       const csrf = /name="confirm_token" value="([^"]+)"/.exec(html)?.[1]!;
       const renewalForm = new URLSearchParams({

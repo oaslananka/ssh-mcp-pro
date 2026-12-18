@@ -49,7 +49,7 @@ export function publicPages(
         {
           title: "Browser sharing",
           paragraphs: [
-            "In supported releases, Agent tabs connects a browser profile directly to your account. Choose which sites and AI apps may use new tabs. To share one existing tab instead, use the local device agent. Each mode has separate pause and stop controls.",
+            "In supported releases, Agent tabs connects a browser profile directly to your account. Choose which sites and AI apps may use new tabs. Full access also allows existing tabs. For single-tab sharing, use the local device agent. Each mode has separate pause and stop controls.",
           ],
           links: [{ label: "Browser sharing setup guide", href: "/browser-setup" }],
         },

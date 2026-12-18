@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync, existsSync } from "node:fs";
-import { compareOpenAIInventory } from "./lib/openai-inventory.mjs";
+import { compareOpenAIInventory, plannedBrowserTools } from "./lib/openai-inventory.mjs";
 import { validateAppReadiness } from "./lib/validate-app-readiness.mjs";
 
 validateAppReadiness({
@@ -114,7 +114,11 @@ if (flag !== undefined) {
     parseSnapshot(readFileSync("artifacts/openai-candidate.json", "utf8")),
   );
   console.log(JSON.stringify(diff, null, 2));
-  if (diff.missing.length || diff.added.length || diff.changed.length) {
+  if (
+    diff.missing.length ||
+    (diff.added.length && JSON.stringify(diff.added) !== JSON.stringify(plannedBrowserTools)) ||
+    diff.changed.length
+  ) {
     throw new Error("Review the inventory differences before reconnecting the published listing.");
   }
 }

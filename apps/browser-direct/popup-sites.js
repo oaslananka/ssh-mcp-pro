@@ -149,5 +149,5 @@ export function renderTestCardView(el, { paused, diag, hasExample, testPrompt })
     ? "Connected · Ready to test example.com"
     : "Connected · Test in your AI app";
   el("testBody").textContent =
-    `Live connection verified (existing tabs stay private). Ask your AI app: "${testPrompt}" — once it replies "Example Domain", your real end-to-end setup is verified.`;
+    `Live connection verified. Existing tabs require Full access. Ask your AI app: "${testPrompt}" — once it replies "Example Domain", your real end-to-end setup is verified.`;
 }

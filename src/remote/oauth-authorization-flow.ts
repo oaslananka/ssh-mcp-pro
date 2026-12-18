@@ -1,3 +1,4 @@
+import { displayOAuthClientName } from "./store-oauth-device-grants.js";
 import { consentPermissions } from "./oauth-access-options.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { escape as escapeHtml } from "html-escaper";
@@ -389,7 +390,7 @@ export class OAuthAuthorizationFlow {
       renderPostLoginDeviceSelectionPage(res, {
         transactionId: state,
         confirmToken,
-        clientLabel: clientName.length > 0 ? clientName : redirectHost,
+        clientLabel: displayOAuthClientName(clientName, redirectHost),
         redirectHost,
         devices: this.store.listAgents(userId),
         profiles: this.store.oauthProfiles.listProfiles(userId),
