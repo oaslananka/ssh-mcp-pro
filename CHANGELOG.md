@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.35.4](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.35.3...ssh-mcp-pro-v1.35.4) (2026-12-18)
+
+
+### Bug Fixes
+
+* **browser:** apply pending store updates during idle connection checks ([#590](https://github.com/oaslananka/ssh-mcp-pro/issues/590)) ([946158f](https://github.com/oaslananka/ssh-mcp-pro/commit/946158fe0110606db74c1be801a2d75726075e0a))
+
 ## [1.35.3](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.35.2...ssh-mcp-pro-v1.35.3) (2026-12-18)
 
 
