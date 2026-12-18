@@ -113,19 +113,12 @@ installation and a published standalone runtime. Linux uses /usr/bin/gh;
 Windows requires trusted gh on PATH. Ordinary manual setup remains
 available without this extra requirement.
 
-The opted-in native supervisor checks the official stable release every
-15â€“20 minutes while connected (a stable per-device offset spreads requests).
-Discovery or preparation failures double the interval up to 60 minutes;
-a successful check resets it. Automatic updates enter deterministic release
-waves: about 10% of opted-in devices during the first 24 hours after publication,
-50% during the next 24 hours, and all opted-in devices after 48 hours. Each
-device's enrollment identifier and release version determine its stable cohort
-locally; no identifiers are sent to the release provider. An invalid or future
-publication timestamp defers automatic staging. Eligibility is checked before
-downloading or reusing a staged candidate. Manual owner-directed staging is
-not subject to the waves. This time-based policy uses the device clock and
-official release publication time; it is not a fleet-wide health-based stop
-mechanism. The supervisor stages and verifies a newer artifact, waits
+The opted-in native supervisor schedules a stable release check five seconds
+after each authenticated connection, then every 15 to 20 minutes while online.
+A stable per-device offset spreads requests. Preparation failures double the
+interval up to 60 minutes. A successful check restores the normal interval.
+All opted-in devices are eligible at publication. Invalid or future publication
+times defer automatic staging before download or reuse. The supervisor stages and verifies a newer artifact, waits
 for accepted work to finish (defers when busy), and authenticates the
 new connection before committing the version. A failed trial restores
 the previous confirmed runtime; the same failed version is not retried
