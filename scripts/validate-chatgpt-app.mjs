@@ -23,12 +23,20 @@ const allowedAuthFields = new Set([
   "authorizationUrl",
   "tokenUrl",
   "registrationUrl",
+  "authorizationServerBase",
+  "resource",
+  "baseScopes",
+  "oidcEnabled",
 ]);
 if (
   auth?.authorizationUrl !== origin + "/oauth/authorize" ||
   auth.tokenUrl !== origin + "/oauth/token" ||
   auth.registrationUrl !== origin + "/oauth/register" ||
   auth.type !== "oauth" ||
+  auth.authorizationServerBase !== origin ||
+  auth.resource !== endpoint ||
+  auth.oidcEnabled !== false ||
+  JSON.stringify(auth.baseScopes) !== "[]" ||
   auth.client?.mode !== "dcr" ||
   Object.keys(auth.client).length !== 1 ||
   Object.keys(auth).some((key) => !allowedAuthFields.has(key)) ||
