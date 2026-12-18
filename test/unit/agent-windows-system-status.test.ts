@@ -5,6 +5,10 @@ import { generateEd25519PemKeyPair, verifyEnvelope } from "../../src/remote/cryp
 import { createAgentPolicy } from "../../src/remote/policy.js";
 import type { ActionRequestEnvelope } from "../../src/remote/types.js";
 
+vi.mock("node:fs/promises", async (original) => ({
+  ...(await original<typeof import("node:fs/promises")>()),
+  statfs: vi.fn(async () => ({ blocks: 10, bsize: 4096, bavail: 3 })),
+}));
 const native = vi.hoisted(() => ({ run: vi.fn() }));
 vi.mock("../../src/remote/agent-command-runner.js", async (original) => ({
   ...(await original<typeof import("../../src/remote/agent-command-runner.js")>()),
@@ -15,6 +19,12 @@ beforeEach(() => {
   Object.defineProperty(process, "platform", { configurable: true, value: "win32" });
   native.run.mockReset();
   native.run.mockRejectedValue(new Error("System status must not launch a shell"));
+  vi.spyOn(os, "uptime").mockReturnValue(120.9);
+  vi.spyOn(os, "homedir").mockReturnValue("C:\\Users\\fixture");
+  const cpu = (idle: number, user: number) => [
+    { model: "fixture", speed: 1000, times: { idle, user, sys: 0, nice: 0, irq: 0 } },
+  ];
+  vi.spyOn(os, "cpus").mockReturnValueOnce(cpu(10, 10)).mockReturnValue(cpu(85, 35));
   vi.spyOn(os, "hostname").mockReturnValue("fixture");
   vi.spyOn(os, "type").mockReturnValue("Windows_NT");
   vi.spyOn(os, "release").mockReturnValue("10.0.20348");
@@ -53,6 +63,11 @@ test("returns native Windows facts with the existing JSON fields and signed resu
       OsName: "Windows_NT",
       OsVersion: "10.0.20348",
       CsTotalPhysicalMemory: 8589934592,
+      UptimeSeconds: 120,
+      CpuUsagePercent: 25,
+      HomeDrive: "C:\\",
+      DiskTotalBytes: 40960,
+      DiskAvailableBytes: 12288,
     });
     expect(native.run).not.toHaveBeenCalled();
     expect(verifyEnvelope(result as unknown as Record<string, unknown>, key.publicKeyPem)).toBe(

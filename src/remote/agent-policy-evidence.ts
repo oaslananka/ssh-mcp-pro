@@ -74,18 +74,20 @@ export function createAppliedPolicyAck(
     !verified(challenge, serverPublicKey)
   )
     return null;
+  const version = policyIdentity.policy_version.safeParse(applied.version);
+  if (!version.success) return null;
   const ack: AppliedAck = {
     type: "policy.applied",
-    agent_id: agentId,
-    hello_nonce: helloNonce,
+    agent_id: challenge.agent_id,
+    hello_nonce: challenge.hello_nonce,
     challenge_nonce: challenge.nonce,
-    policy_version: applied.version,
+    policy_version: version.data,
     policy_digest: policyDigest(applied),
     issued_at: new Date(now).toISOString(),
     signature: "",
   };
   ack.signature = signEnvelope(ack, agentSigningKey);
-  return ack;
+  return ackSchema.parse(ack);
 }
 
 /** Only the two explicit challenge message forms can request an acknowledgement. */

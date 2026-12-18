@@ -208,7 +208,11 @@ export class RemoteControlPlane {
     if (new URL(this.config.publicBaseUrl).protocol === "https:") {
       res.setHeader("Strict-Transport-Security", "max-age=31536000");
     }
-    if (pathname === "/.well-known/oauth-protected-resource" && req.method === "GET") {
+    if (
+      req.method === "GET" &&
+      (pathname === "/.well-known/oauth-protected-resource" ||
+        pathname === "/.well-known/oauth-protected-resource/mcp")
+    ) {
       jsonResponse(res, 200, this.oauth.protectedResourceMetadata(), addNoStore());
       return true;
     }

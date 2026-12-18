@@ -1,3 +1,4 @@
+import { buildSignedAgentHello } from "../../src/remote/agent-ready-proof.js";
 import { expect, test } from "vitest";
 import { generateEd25519PemKeyPair, signEnvelope } from "../../src/remote/crypto.js";
 import { createAgentPolicy } from "../../src/remote/policy.js";
@@ -14,7 +15,28 @@ const now = Date.UTC(2026, 11, 2);
 const deviceId = "agt_fixture";
 const helloNonce = "hello-fixture-nonce-000000000";
 const original = createAgentPolicy("read-only");
+test("rejects unexpected local fields before sending the signed hello", () => {
+  const input = {
+    agentId: deviceId,
+    policy: original,
+    privateKeyPem: agent.privateKeyPem,
+    agentVersion: "1.0.0",
+    baseHost: { hostname: "fixture", os: "Windows_NT", arch: "x64", platform: "win32" },
+  };
+  expect(buildSignedAgentHello(input).agent_id).toBe(deviceId);
+  expect(() => buildSignedAgentHello({ ...input, agentId: "bad id\n" })).toThrow();
+  const baseHost = { ...input.baseHost, unexpected: "not wire data" };
+  expect(() => buildSignedAgentHello({ ...input, baseHost })).toThrow();
+});
 const updated = { ...createAgentPolicy("operations"), version: 2 };
+test.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, "3", {}])(
+  "rejects invalid local policy version %j",
+  (version) => {
+    const challenge = connection().challenge(original, controller.privateKeyPem, now);
+    expect(acknowledge(challenge, { ...original, version: version as number })).toBeNull();
+  },
+);
+
 const connection = () => new AgentPolicyEvidence(deviceId, helloNonce, agent.publicKeyPem);
 const acknowledge = (challenge: unknown, policy = original, at = now) =>
   createAppliedPolicyAck(

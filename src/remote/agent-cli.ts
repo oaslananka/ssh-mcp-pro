@@ -323,7 +323,6 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
           runtimeHealth,
         });
         readyTracker.recordHello(hello);
-        // codeql[js/file-access-to-http] Signed agent.hello only; never the saved key or token (SECURITY_DECISIONS.md).
         ws.send(JSON.stringify(hello));
         activity.event("info", "transport_open", "Transport open. Validating agent identity.");
         // An open socket is not an authenticated agent; wait for agent.ready.
@@ -346,7 +345,6 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
             readyTracker.helloNonce,
             executor.appliedPolicy,
           );
-          // codeql[js/file-access-to-http] Signed policy acknowledgement for the verified control plane only.
           if (ack) ws.send(JSON.stringify(ack));
           if (message.type === "agent.ready" && message.agent_id === config.agentId)
             sawReady = true;
