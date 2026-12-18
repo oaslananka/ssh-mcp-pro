@@ -212,6 +212,30 @@ export function renderPostLoginDeviceSelectionPage(
       ),
     ]),
   );
+  const transactionFields = [
+    el("input", { type: "hidden", name: "transaction", value: view.transactionId }),
+    el("input", { type: "hidden", name: "confirm_token", value: view.confirmToken }),
+  ];
+  const form = { method: "post", action: "/oauth/confirm-devices" };
+  const devices = single?.allDevices
+    ? "All current and future devices"
+    : activeDevices
+        .filter((device) => single?.deviceIds.includes(device.id))
+        .map((device) => device.alias)
+        .join(", ") || "No devices shared";
+  const reconnect = single
+    ? el("form", form, [
+        ...transactionFields,
+        el("input", { type: "hidden", name: "confirm_mode", value: "renew" }),
+        el("input", { type: "hidden", name: "replace_connection_id", value: single.id }),
+        el("strong", {}, [escapeText(single.clientName)]),
+        el("p", {}, [escapeText(devices), single.profileId ? " (shared profile)" : ""]),
+        el("p", {}, [
+          "Keep this device selection and use the permissions you just approved. The previous connection will be replaced after authorization succeeds.",
+        ]),
+        el("button", { type: "submit", class: "submit-btn" }, ["Reconnect"]),
+      ])
+    : "";
   const documentBody = [
     "<!doctype html>",
     el("html", { lang: "en" }, [
@@ -223,86 +247,82 @@ export function renderPostLoginDeviceSelectionPage(
       ]),
       el("body", {}, [
         el("main", { class: "card" }, [
-          el("h1", {}, [escapeText(`Choose devices for ${view.clientLabel}`)]),
-          el("p", {}, [
-            "Signed in. Select which of your devices ",
-            el("strong", {}, [escapeText(view.redirectHost)]),
-            " may access. Each device's own permission profile remains an upper bound.",
+          el("h1", {}, [
+            escapeText((single ? "Reconnect " : "Choose devices for ") + view.clientLabel),
           ]),
-          el("form", { method: "post", action: "/oauth/confirm-devices" }, [
-            el("input", { type: "hidden", name: "transaction", value: view.transactionId }),
-            el("input", { type: "hidden", name: "confirm_token", value: view.confirmToken }),
-            el("fieldset", { class: "permission-options" }, [
-              el("legend", {}, ["Connection and device access"]),
-              ...(reconnectOptions.length
-                ? [
-                    el("p", {}, [
-                      "To reconnect the same app, choose Renew. The device list below only applies to a new connection.",
-                    ]),
-                    radioOption(
-                      "confirm_mode",
-                      "renew",
-                      "Renew an existing connection",
-                      "Keeps its device access and shared profile. Its old credentials stop working only when the new authorization is exchanged successfully.",
-                      false,
-                      single
-                        ? [
-                            el("input", {
-                              type: "hidden",
+          el("p", {}, [
+            escapeText(view.redirectHost),
+            " can only use permissions allowed by each device.",
+          ]),
+          reconnect,
+          el(single ? "details" : "div", {}, [
+            ...(single
+              ? [
+                  el("summary", { style: "cursor:pointer;margin:18px 0" }, [
+                    "New independent connection",
+                  ]),
+                ]
+              : []),
+            el("form", form, [
+              ...transactionFields,
+              el("fieldset", { class: "permission-options" }, [
+                el("legend", {}, ["Connection and device access"]),
+                ...(reconnectOptions.length > 1
+                  ? [
+                      radioOption(
+                        "confirm_mode",
+                        "renew",
+                        "Reconnect",
+                        "Choose the connection to replace. Its device selection and shared profile will be kept.",
+                        false,
+                        [
+                          el(
+                            "select",
+                            {
+                              class: "profile-select",
                               name: "replace_connection_id",
-                              value: single.id,
-                            }),
-                            el("small", {}, [
-                              escapeText(single.clientName + " / " + single.id.slice(-8)),
-                            ]),
-                          ]
-                        : [
-                            el(
-                              "select",
-                              {
-                                class: "profile-select",
-                                name: "replace_connection_id",
-                                "aria-label": "Connection to renew",
-                              },
-                              [
-                                el("option", { value: "" }, ["Choose connection"]),
-                                ...reconnectOptions,
-                              ],
-                            ),
-                          ],
-                    ),
-                  ]
-                : []),
-              radioOption(
-                "confirm_mode",
-                "selected",
-                reconnectOptions.length
-                  ? "New independent connection · selected devices"
-                  : "Selected devices below",
-                "Only checked devices are shared. Future devices stay private until you allow them.",
-                reconnectOptions.length === 0,
-              ),
-              el("div", { class: "device-list" }, buildDeviceItems(activeDevices)),
-              radioOption(
-                "confirm_mode",
-                "all",
-                reconnectOptions.length
-                  ? "New independent connection · current and future devices"
-                  : "Current and future devices",
-                "Includes devices you add later. Change or revoke any time in your workspace.",
-              ),
-              ...buildProfileSelector(view.profiles),
-              radioOption(
-                "confirm_mode",
-                "later",
-                reconnectOptions.length
-                  ? "New independent connection · choose devices later"
-                  : "Choose devices later",
-                "Start with no shared devices until you pick them under Connected AI Apps.",
-              ),
-            ]),
-            el("button", { type: "submit", class: "submit-btn" }, [
-              escapeText(`Continue to ${view.clientLabel}`),
+                              "aria-label": "Connection to renew",
+                            },
+                            [
+                              el("option", { value: "" }, ["Choose connection"]),
+                              ...reconnectOptions,
+                            ],
+                          ),
+                        ],
+                      ),
+                    ]
+                  : []),
+                radioOption(
+                  "confirm_mode",
+                  "selected",
+                  reconnectOptions.length
+                    ? "New independent connection · selected devices"
+                    : "Selected devices below",
+                  "Only checked devices are shared. Future devices stay private until you allow them.",
+                  reconnectOptions.length <= 1,
+                ),
+                el("div", { class: "device-list" }, buildDeviceItems(activeDevices)),
+                radioOption(
+                  "confirm_mode",
+                  "all",
+                  reconnectOptions.length
+                    ? "New independent connection · current and future devices"
+                    : "Current and future devices",
+                  "Includes devices you add later. Change or revoke any time in your workspace.",
+                ),
+                ...buildProfileSelector(view.profiles),
+                radioOption(
+                  "confirm_mode",
+                  "later",
+                  reconnectOptions.length
+                    ? "New independent connection · choose devices later"
+                    : "Choose devices later",
+                  "Start with no shared devices until you pick them under Connected AI Apps.",
+                ),
+              ]),
+              el("button", { type: "submit", class: "submit-btn" }, [
+                escapeText(`Continue to ${view.clientLabel}`),
+              ]),
             ]),
           ]),
         ]),

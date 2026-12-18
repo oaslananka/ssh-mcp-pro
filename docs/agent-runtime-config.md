@@ -116,7 +116,11 @@ available without this extra requirement.
 The opted-in native supervisor schedules a stable release check five seconds
 after each authenticated connection, then every 15 to 20 minutes while online.
 A stable per-device offset spreads requests. Preparation failures double the
-interval up to 60 minutes. A successful check restores the normal interval.
+interval up to 60 minutes. If an active job prevents switching versions, the
+supervisor leaves that job running and checks again within five minutes.
+The dashboard distinguishes the saved preference from the active launch mode.
+A standalone process cannot apply supervised updates. Older agents that do not
+report their mode show an unconfirmed supervisor. A successful check restores the normal interval.
 All opted-in devices are eligible at publication. Invalid or future publication
 times defer automatic staging before download or reuse. The supervisor stages and verifies a newer artifact, waits
 for accepted work to finish (defers when busy), and authenticates the

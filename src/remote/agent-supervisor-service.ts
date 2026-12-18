@@ -31,7 +31,7 @@ export interface AutomaticUpdateCycle {
  * preparation failures back off without changing the selected runtime. */
 export function createAutomaticUpdateCycle(
   deviceId: string,
-  check: (signal: AbortSignal) => Promise<"normal" | "retry">,
+  check: (signal: AbortSignal) => Promise<"normal" | "retry" | "busy">,
   intervalMs?: number,
 ): AutomaticUpdateCycle {
   const base =
@@ -52,7 +52,8 @@ export function createAutomaticUpdateCycle(
       if (signal.aborted) return;
       const outcome = await check(signal);
       if (signal.aborted) return;
-      delayMs = outcome === "retry" ? Math.min(delayMs * 2, cap) : base;
+      if (outcome === "busy") delayMs = Math.min(base, 300_000);
+      else delayMs = outcome === "retry" ? Math.min(Math.max(base, delayMs) * 2, cap) : base;
     },
   };
 }
@@ -138,7 +139,7 @@ export async function checkAutomaticUpdate(
   stage: (version: string, failed: StagedReference | undefined) => Promise<StagedReference | null>,
   signal: AbortSignal,
   report: (message: string) => void,
-): Promise<"normal" | "retry"> {
+): Promise<"normal" | "retry" | "busy"> {
   let candidate: StagedReference | null;
   try {
     if (signal.aborted || !isEnabled()) return "normal";
@@ -159,7 +160,7 @@ export async function checkAutomaticUpdate(
         ? `Update deferred while busy (${candidate.version}); running work untouched`
         : "Update " + outcome + " " + candidate.version,
     );
-    return "normal";
+    return outcome === "deferred" ? "busy" : "normal";
   } catch (error) {
     if (!(error instanceof RuntimePreparationError)) throw error;
     report("Update preparation failed; current runtime retained");

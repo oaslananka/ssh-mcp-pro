@@ -546,7 +546,10 @@ describe("centralized AI profiles and post-login device selection", () => {
       );
       const html = await picker.text();
       expect(picker.status).toBe(200);
-      expect(html).toContain("Renew an existing connection");
+      expect(html).toContain(">Reconnect</button>");
+      expect(html).toContain('name="confirm_mode" value="renew"');
+      expect(html).toContain("<details>");
+      expect(html.match(/<form /gu)).toHaveLength(2);
       expect(html).toContain(oldConnection.id);
       expect(html).not.toContain("Choose connection");
       expect(html).toContain("New independent connection");

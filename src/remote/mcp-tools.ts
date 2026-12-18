@@ -476,6 +476,7 @@ export function listRemoteToolDescriptors(
       : name !== "browser_screenshot" &&
         !LEGACY_APP_SPECIFIC_TOOL_NAMES.has(name) &&
         allowed.has(TOOL_CAPABILITY_MAP[name]) &&
+        (TOOL_CAPABILITY_MAP[name] !== "browser.control" || allowed.has("browser.read")) &&
         (name !== "file_replace" || allowed.has("files.read")),
   ).map((name) => {
     const { title, ...descriptor } = descriptors[name];

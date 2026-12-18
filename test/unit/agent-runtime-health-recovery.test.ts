@@ -150,7 +150,7 @@ describe("agent runtime health, Windows startup repair scenario, and update defe
       new AbortController().signal,
       (msg) => messages.push(msg),
     );
-    expect(outcome).toBe("normal");
+    expect(outcome).toBe("busy");
     expect(messages.some((m) => m.includes("deferred while busy"))).toBe(true);
   });
 
@@ -273,4 +273,15 @@ describe("agent runtime health, Windows startup repair scenario, and update defe
       expect(lines.length).toBeGreaterThan(5);
     }
   });
+});
+
+test("reports launch mode independently of the saved update preference", () => {
+  for (const launchMode of ["supervised", "standalone"] as const) {
+    const agent = makeAgent();
+    const runtime_health = { automaticUpdates: true, launchMode };
+    const host = { hostname: "test", os: "Linux", arch: "x64", platform: "linux", runtime_health };
+    agent.hostMetadata = { ...agentHostMetadataSchema.parse(host), agentVersion: "1.35.2" };
+    expect(describeDeviceRuntimeHealth(agent)).toMatchObject(runtime_health);
+  }
+  expect(describeDeviceRuntimeHealth(makeAgent()).launchMode).toBeUndefined();
 });

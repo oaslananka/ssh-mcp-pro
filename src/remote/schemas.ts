@@ -19,6 +19,7 @@ const errorCodeSchema = z.enum(REMOTE_ERROR_CODES);
 
 const agentRuntimeHealthSchema = z
   .object({
+    launchMode: z.enum(["supervised", "standalone"]).optional(),
     automaticUpdates: z.boolean().optional(),
     updateChannel: z.literal("stable").optional(),
     startupState: z

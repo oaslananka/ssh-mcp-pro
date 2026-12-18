@@ -20,6 +20,9 @@ export const DASHBOARD_DEVICE_HEALTH_SCRIPT = `    function formatLastSeen(value
         return dev.agent_update_status === 'older_than_server' ? 'Manual · update available' : 'Unknown';
       }
       if (!health.automaticUpdates) return 'Off (manual updates)';
+      if (!dev.isLiveConnected) return 'Enabled · offline';
+      if (health.launchMode === 'standalone') return 'Paused · running without supervisor';
+      if (health.launchMode !== 'supervised') return 'Enabled · supervisor not confirmed';
       const pending = health.updatePendingReason === 'busy_deferred' ? ' · waiting for running job' : '';
       return 'On (' + (health.updateChannel || 'stable') + ')' + pending;
     }

@@ -2,6 +2,7 @@ import { readAgentUpdateStatus } from "./agent-update-status.js";
 import type { AgentRuntimeHealth, RemoteAgentRecord } from "./types.js";
 
 export interface DescribedDeviceHealth {
+  launchMode?: "supervised" | "standalone";
   automaticUpdates: boolean | null;
   updateChannel: "stable" | null;
   startupState: "verified" | "configured_unverified" | "disabled" | "recovery_required" | "unknown";
@@ -147,6 +148,7 @@ export function describeDeviceRuntimeHealth(agent: RemoteAgentRecord): Described
     health.nextAction === "recovery_required";
 
   const base: DescribedDeviceHealth = {
+    ...(health.launchMode ? { launchMode: health.launchMode } : {}),
     automaticUpdates: health.automaticUpdates ?? null,
     updateChannel: health.updateChannel ?? null,
     startupState: resolveStartupState(needsRecovery, windowsTaskDisabled, health.startupState),
