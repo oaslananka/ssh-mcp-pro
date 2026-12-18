@@ -1,3 +1,4 @@
+import { reviewerBrowserSamples } from "./reviewer-browser.js";
 import { requireKnownToolCapability } from "./mcp-tool-auth.js";
 import type { RemoteCapability, RemoteToolName } from "./types.js";
 // Keep the signed-in production contract intact. These extra names are
@@ -31,7 +32,7 @@ export function canInspectSample(
   name: RemoteToolName,
   grants: readonly RemoteCapability[],
 ): boolean {
-  if (!reviewerNames.has(name)) return false;
+  if (!reviewerNames.has(name) && !reviewerBrowserSamples.has(name)) return false;
   if (name === "list_hosts" || name === "list_agents" || name === "get_system_status")
     return grants.includes(requireKnownToolCapability(name));
   return (

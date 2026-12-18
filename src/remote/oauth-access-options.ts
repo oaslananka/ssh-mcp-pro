@@ -84,7 +84,7 @@ export function consentPermissions(
     return [
       el("p", {}, [el("span", { class: "badge" }, ["Review sandbox — synthetic data only"])]),
       el("p", {}, [
-        "All 23 tools use synthetic data. Changes and commands are simulated only. Real devices and actions are inaccessible.",
+        "All review tools use synthetic data. Changes and commands are simulated only. Real devices and actions are inaccessible.",
       ]),
       el("p", {}, [el("span", { class: "scope-preview" }, [escapeText(pendingScope)])]),
       readOnly,

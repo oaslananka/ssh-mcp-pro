@@ -77,6 +77,37 @@ const request = (tool, args = {}, extra = {}) => ({
 });
 const open = request("browser_navigate", { url, tab_id: 0 });
 describe("paired browser workspace", () => {
+  test("existing tabs require Full access, a matching grant and ongoing site permission", async () => {
+    const { workspace, local, tabs, setAppSites } = fixture();
+    const candidate = { id: 9, url, status: "complete", incognito: false };
+    tabs.get.mockImplementation(async (id) => ({ ...candidate, id }));
+    tabs.query = vi.fn(async () => [
+      candidate,
+      { ...candidate, id: 10, incognito: true },
+      { ...candidate, id: 11, url: "chrome://settings" },
+      { ...candidate, id: 12, url: "https://blocked.test" },
+    ]);
+    const run = (tool, args = {}, extra = {}) =>
+      workspace.execute(request(tool, args, extra), policy);
+    expect((await run("browser_list_tabs")).tabs).toEqual([]);
+    expect(tabs.query).not.toHaveBeenCalled();
+    local.fullAccess = true;
+    tabs.get.mockImplementation(async (id) => ({
+      ...candidate,
+      id,
+      url: id === 12 ? "https://blocked.test" : url,
+    }));
+    expect((await run("browser_list_tabs")).tabs.map((t) => t.tab_id)).toEqual([9]);
+    const activate = (extra = {}) => run("browser_activate_tab", { tab_id: 9 }, extra);
+    await expect(activate({ grant_revision: 2 })).rejects.toThrow();
+    await expect(activate()).resolves.toMatchObject({ activated: true });
+    setAppSites([]);
+    await expect(activate()).rejects.toThrow();
+    setAppSites([url]);
+    local.fullAccess = false;
+    await expect(activate()).rejects.toThrow();
+    expect(tabs.update).toHaveBeenCalledTimes(1);
+  });
   test("optional origins, no all-tab or native access", () => {
     for (const target of ["firefox", "chromium"]) {
       const manifest = directManifest(target);

@@ -88,7 +88,7 @@ describe("remote MCP tool descriptors", () => {
   test("limits reviewers to the explicit sample catalog regardless of extra grants", () => {
     const tools = listRemoteToolDescriptors(REMOTE_CAPABILITIES, "demo");
 
-    expect(tools).toHaveLength(23);
+    expect(tools).toHaveLength(32);
     expect(listRemoteToolDescriptors(["shell.exec"], "demo")).toEqual([]);
     expect(listRemoteToolDescriptors(["agents.read"], "demo").map((t) => t.name)).toEqual([
       "list_agents",

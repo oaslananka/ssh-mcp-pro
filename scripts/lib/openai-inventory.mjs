@@ -28,6 +28,18 @@ const installed = [
   "update_agent_policy",
 ];
 
+export const plannedBrowserTools = [
+  "browser_activate_tab",
+  "browser_click",
+  "browser_close_tab",
+  "browser_list_tabs",
+  "browser_navigate",
+  "browser_press_keys",
+  "browser_read_page",
+  "browser_scroll",
+  "browser_type",
+];
+
 function indexInventory(snapshot) {
   const page = snapshot?.result ?? snapshot;
   if (snapshot?.error || page?.nextCursor != null || !Array.isArray(page?.tools)) {
@@ -51,8 +63,12 @@ function indexInventory(snapshot) {
 export function compareOpenAIInventory(baseline, candidate) {
   const before = indexInventory(baseline);
   const after = indexInventory(candidate);
-  if (before.size !== installed.length || installed.some((name) => !before.has(name))) {
-    throw new Error("Baseline must contain all 23 installed SSH Device Inspector tools.");
+  if (
+    ![installed, [...installed, ...plannedBrowserTools]].some(
+      (names) => before.size === names.length && names.every((name) => before.has(name)),
+    )
+  ) {
+    throw new Error("Expected a complete installed SSH Device Inspector inventory.");
   }
   const changed = [];
   for (const [name, oldTool] of before) {
@@ -64,7 +80,7 @@ export function compareOpenAIInventory(baseline, candidate) {
     if (fields.length) changed.push({ name, fields });
   }
   return {
-    missing: installed.filter((name) => !after.has(name)),
+    missing: [...before.keys()].filter((name) => !after.has(name)),
     added: [...after.keys()]
       .filter((name) => !before.has(name))
       .sort((left, right) => left.localeCompare(right, "en")),
