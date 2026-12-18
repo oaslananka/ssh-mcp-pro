@@ -1,3 +1,4 @@
+import { monitorStoreUpdates } from "./update.js";
 import { createSiteReview } from "./site-review.js";
 import { profile } from "./store.js";
 import { createChannel, identity } from "./wire.js";
@@ -19,6 +20,14 @@ let active,
   delay = 1000,
   retry;
 
+const updates = monitorStoreUpdates(api, () =>
+  Boolean(
+    globalThis.sshNativeSharing?.() ||
+    active?.review.current() ||
+    active?.workspace.hasOwnedTabs() ||
+    active?.socket.bufferedAmount,
+  ),
+);
 globalThis.sshSiteReview = () => !!active?.review.current();
 async function show(status) {
   await api.storage.session.set({ status });
@@ -119,7 +128,14 @@ async function connect() {
           await api.storage.local.set({ paused: true });
           return await show("Revoked");
         }
-        const reply = await channel.handle(msg);
+        const action = msg.type === "action.request";
+        if (action) updates.begin();
+        let reply;
+        try {
+          reply = await channel.handle(msg);
+        } finally {
+          if (action) updates.end();
+        }
         if (active !== current) return;
         current.alive = Date.now();
         if (reply) socket.send(JSON.stringify(reply));
@@ -272,10 +288,13 @@ async function handle(message, sender) {
 }
 api.runtime.onMessage.addListener((message, sender, respond) => {
   if (sender.url !== popupUrl && sender.url?.split(/[?#]/u)[0] !== dashboardUrl) return false;
-  handle(message, sender).then(
-    (value) => respond(value ?? null),
-    () => respond(null),
-  );
+  updates.begin();
+  handle(message, sender)
+    .finally(() => updates.end())
+    .then(
+      (value) => respond(value ?? null),
+      () => respond(null),
+    );
   return true;
 });
 api.tabs.onRemoved.addListener((id) => active?.workspace.forget(id));
