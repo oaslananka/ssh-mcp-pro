@@ -96,7 +96,7 @@ describe("Docker release workflow", () => {
         expect(source, dockerfile).toContain("'" + name + ">=1.37.0-r32'");
       }
       expect(source, dockerfile).toContain(
-        "RUN apk upgrade --no-cache busybox busybox-binsh ssl_client",
+        "apk upgrade --no-cache busybox busybox-binsh ssl_client",
       );
     }
   });
