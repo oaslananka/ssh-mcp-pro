@@ -56,6 +56,7 @@ Register-ScheduledTask -TaskName $name -TaskPath '\' -Action $action -Principal 
   assert.equal(stopped.state, "Disabled");
   assert.equal(stopped.enginePid, 0);
   maintenance.assertDisabledOriginal(stopped, original);
+  maintenance.assertRestartPolicy(stopped);
   assert.throws(() =>
     maintenance.assertDisabledOriginal(stopped, { ...original, definitionSha256: "0".repeat(64) }),
   );

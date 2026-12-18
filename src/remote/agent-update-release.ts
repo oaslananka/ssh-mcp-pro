@@ -359,6 +359,7 @@ export async function runAgentUpdateCommand(
   configPath: string,
 ) {
   switch (argv[1]) {
+    case "recover-windows-restart-policy":
     case "recover-windows-disabled-migration":
     case "recover-windows-migration":
       if (
@@ -370,6 +371,8 @@ export async function runAgentUpdateCommand(
         throw new Error(
           "Usage: ssh-mcp-pro-agent update " + argv[1] + " --maintenance INSTALLED_VERSION",
         );
+      if (argv[1] === "recover-windows-restart-policy")
+        return recoverWindowsDisabledOriginalMigration(configPath, argv[3], true);
       return argv[1] === "recover-windows-disabled-migration"
         ? recoverWindowsDisabledOriginalMigration(configPath, argv[3])
         : recoverWindowsPrecutoverMigration(configPath, argv[3]);

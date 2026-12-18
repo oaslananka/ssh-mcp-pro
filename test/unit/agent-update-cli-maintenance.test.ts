@@ -432,4 +432,10 @@ test("later Windows recovery has a separate explicit maintenance command", async
     await expect(runAgentUpdateCommand(argv, "1.28.1", config)).rejects.toThrow(/usage/i);
   }
   expect(deps.recoverDisabledOriginal).toHaveBeenCalledTimes(1);
+  await runAgentUpdateCommand(
+    ["update", "recover-windows-restart-policy", "--maintenance", "1.20.1"],
+    "1.34.3",
+    config,
+  );
+  expect(deps.recoverDisabledOriginal).toHaveBeenLastCalledWith(config, "1.20.1", true);
 });

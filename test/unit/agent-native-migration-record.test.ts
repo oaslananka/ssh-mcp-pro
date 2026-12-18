@@ -366,6 +366,34 @@ test.each([false, true])(
         resumeWindowsDisabledOriginalRecord(f.config, later, f.input, "9".repeat(64)),
       ).toThrow();
       expect(readNativeMigrationRecord(f.config)).toEqual(later);
+      const repair = () =>
+        resumeWindowsDisabledOriginalRecord(f.config, later, f.input, "9".repeat(64), true);
+      if (!restored) expect(repair).toThrow(/matching restored-task history/);
+      else {
+        expect(() =>
+          resumeWindowsDisabledOriginalRecord(
+            f.config,
+            later,
+            f.input,
+            { restoredDefinition: f.input.legacy.definition },
+            true,
+          ),
+        ).toThrow();
+        const repaired = repair();
+        for (const phase of [
+          "legacy_stopping",
+          "legacy_stopped",
+          "trial_starting",
+          "trial_stopping",
+          "trial_stopped",
+          "legacy_restoring",
+          "recovery_required",
+        ] as const)
+          repaired.advance(phase);
+        repaired.close();
+        expect(repair).toThrow(/already exists/);
+        expect(readNativeMigrationRecord(f.config)).toEqual(later);
+      }
     } finally {
       f.cleanup();
     }

@@ -114,7 +114,7 @@ Windows requires trusted gh on PATH. Ordinary manual setup remains
 available without this extra requirement.
 
 The opted-in native supervisor checks the official stable release every
-15–20 minutes while connected (a stable per-device offset spreads requests).
+15â€“20 minutes while connected (a stable per-device offset spreads requests).
 Discovery or preparation failures double the interval up to 60 minutes;
 a successful check resets it. Automatic updates enter deterministic release
 waves: about 10% of opted-in devices during the first 24 hours after publication,
@@ -324,7 +324,16 @@ verification; rollback never downloads replacement evidence. If fresh
 verification, retained integrity or task identity fails, the continuation is
 not consumed. Ordinary migration still requires its retained proof to verify
 before the migration record is created.
-A second continuation is refused. Do not manually re-enable the original task,
+Repeating that command is refused. If Windows reported 0x80041319 for missing
+RestartOnFailure Count after a restored-original continuation, the owner can use
+`ssh-mcp-pro-agent update recover-windows-restart-policy --maintenance 1.20.1`
+with the actual installed legacy version under the same maintenance conditions.
+This separate one-time operation requires the unchanged disabled original with
+the installer policy (999 attempts, one minute), matching restored-task history
+and the same enrollment and artifacts. It retains all earlier records and
+archives the failed attempt and disabled digest before task replacement.
+
+Do not manually re-enable the original task,
 delete the database or bypass the process scan. If it fails, stop and preserve
 the operation labels and recorded phase for diagnosis. A successful return alone
 does not establish browser native messaging readiness.

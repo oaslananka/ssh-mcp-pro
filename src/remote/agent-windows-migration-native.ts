@@ -173,6 +173,7 @@ interface MigrationOptions {
   timeoutMs?: number;
   recoverPrecutover?: boolean;
   recoverDisabledOriginal?: boolean;
+  restartRepair?: boolean;
 }
 /** Only the standard local task is exposed by the CLI. Alternate native
  * fixture names and verifier injection are for isolated integration tests. */
@@ -201,6 +202,8 @@ export async function migrateWindowsLegacyTask(
   const legacy = options.legacy ?? standardLegacy(config);
   const original = maintenance.capture();
   assertLegacy(original, legacy.action, legacy.identity, legacyVersion, disabledOriginal);
+  if (options.restartRepair && (!disabledOriginal || original.enabled))
+    throw new Error("Restart policy repair requires the stopped disabled original");
   const restoredOriginal = disabledOriginal && original.enabled;
   function assertRecoveryTask(snapshot: WindowsTaskSnapshot) {
     if (!recovery) return;
@@ -215,6 +218,7 @@ export async function migrateWindowsLegacyTask(
       throw new Error("Recovery requires the exact unchanged original Windows task");
     if (disabledOriginal && !restoredOriginal) {
       maintenance.assertDisabledOriginal(snapshot, recovery.legacy);
+      if (options.restartRepair) maintenance.assertRestartPolicy(snapshot);
     } else if (
       snapshot.state !== "Ready" ||
       !snapshot.enabled ||
@@ -397,6 +401,7 @@ export async function migrateWindowsLegacyTask(
               restoredOriginal
                 ? { restoredDefinition: snapshot.definition }
                 : snapshot.definitionSha256,
+              options.restartRepair,
             );
           } else {
             record = recovery
@@ -500,9 +505,14 @@ export function recoverWindowsPrecutoverMigration(configPath: string, legacyVers
 }
 
 /** Distinct explicit owner continuation of the verified stopped original task. */
-export function recoverWindowsDisabledOriginalMigration(configPath: string, legacyVersion: string) {
+export function recoverWindowsDisabledOriginalMigration(
+  configPath: string,
+  legacyVersion: string,
+  restartRepair = false,
+) {
   const recovery = readNativeMigrationRecord(configPath);
   return migrateWindowsLegacyTask(configPath, legacyVersion, recovery.baseline, {
     recoverDisabledOriginal: true,
+    restartRepair,
   });
 }

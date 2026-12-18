@@ -211,6 +211,12 @@ switch($req.operation){
  }
  'check-write' {Assert-TaskWriteAccess}
  'check-disabled-original' {Assert-DisabledOriginal}
+ 'check-restart' {
+  $task=Require-Expected
+  Assert-Stopped $task
+  if($task.Settings.RestartCount -ne 999 -or $task.Settings.RestartInterval -cne 'PT1M'){throw 'Unexpected installer restart policy'}
+  'confirmed'
+ }
  'stop' {Stop-Exact}
  'replace' {
   $task=Require-Expected
@@ -311,6 +317,10 @@ export function createWindowsTaskMaintenance(name = "ssh-mcp-pro-agent") {
         throw new Error(
           "Current Windows token lacks task maintenance rights; use an authorized local administrator session",
         );
+    },
+    assertRestartPolicy(snapshot: WindowsTaskSnapshot) {
+      if (operation("check-restart", snapshot.definitionSha256) !== "confirmed")
+        throw new Error("Installer restart policy could not be verified");
     },
     assertDisabledOriginal(
       snapshot: WindowsTaskSnapshot,
