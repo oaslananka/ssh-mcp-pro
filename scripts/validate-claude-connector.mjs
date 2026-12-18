@@ -18,6 +18,15 @@ const plugin = JSON.parse(readFileSync("apps/claude/claude-plugin.json", "utf8")
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 
 const hosted = JSON.parse(readFileSync("apps/claude/plugin/.claude-plugin/plugin.json", "utf8"));
+if (
+  hosted.icon !== "./.claude-plugin/icon.png" ||
+  !existsSync("apps/claude/plugin/.claude-plugin/icon.png") ||
+  existsSync("apps/claude/plugin/icon.png")
+) {
+  throw new Error(
+    "Keep the directory icon in .claude-plugin/icon.png and reference it from plugin.json.",
+  );
+}
 const remote = JSON.parse(readFileSync("apps/claude/plugin/.mcp.json", "utf8"));
 const readiness = JSON.parse(readFileSync("apps/claude/connector-readiness.json", "utf8"));
 const endpoint = "https://ssh-mcp-pro.oaslananka.dev/mcp";
