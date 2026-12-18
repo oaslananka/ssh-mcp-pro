@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.35.1](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.35.0...ssh-mcp-pro-v1.35.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **agent:** check stable releases on connection without rollout delays ([#582](https://github.com/oaslananka/ssh-mcp-pro/issues/582)) ([c759366](https://github.com/oaslananka/ssh-mcp-pro/commit/c759366d161e00237b01a27a48aacd58c41b2cbc))
+* **claude:** keep the listing logo outside the plugin archive ([#585](https://github.com/oaslananka/ssh-mcp-pro/issues/585)) ([37c94f9](https://github.com/oaslananka/ssh-mcp-pro/commit/37c94f972a60f59d7721c794350e2a7b5780f9b7))
+* **claude:** place the directory icon in .claude-plugin ([#583](https://github.com/oaslananka/ssh-mcp-pro/issues/583)) ([7f0dcde](https://github.com/oaslananka/ssh-mcp-pro/commit/7f0dcde62f9b460b3d6b09ef13b1a753aa3da85a))
+
 ## [1.35.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.34.4...ssh-mcp-pro-v1.35.0) (2026-12-18)
 
 
