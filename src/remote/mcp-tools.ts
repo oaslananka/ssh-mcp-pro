@@ -1,7 +1,7 @@
 import { canInspectSample } from "./reviewer-catalog.js";
-import { toolSecuritySchemes } from "./mcp-tool-auth.js";
+import { requireKnownToolCapability, toolSecuritySchemes } from "./mcp-tool-auth.js";
 import type { RemoteCapability, RemotePrincipal, RemoteToolName } from "./types.js";
-import { REMOTE_TOOLS, TOOL_CAPABILITY_MAP } from "./types.js";
+import { REMOTE_TOOLS } from "./types.js";
 import { BROWSER_TOOL_DESCRIPTORS } from "./mcp-tools-browser.js";
 import { buildRemoteToolAnnotations, type ToolAnnotations } from "./mcp-tool-annotations.js";
 import { ACTION_OUTPUT_SCHEMA, REMOTE_OUTPUT_SCHEMAS } from "./mcp-tool-output.js";
@@ -470,21 +470,20 @@ export function listRemoteToolDescriptors(
 ): RemoteToolDescriptor[] {
   const allowed = new Set(capabilities);
   const reviewerOnly = provider === "demo";
-  return REMOTE_TOOLS.filter((name) =>
-    reviewerOnly
-      ? canInspectSample(name, capabilities)
-      : name !== "browser_screenshot" &&
-        !LEGACY_APP_SPECIFIC_TOOL_NAMES.has(name) &&
-        allowed.has(TOOL_CAPABILITY_MAP[name]) &&
-        (TOOL_CAPABILITY_MAP[name] !== "browser.control" || allowed.has("browser.read")) &&
-        (name !== "file_replace" || allowed.has("files.read")),
-  ).map((name) => {
+  return REMOTE_TOOLS.filter((name) => {
+    if (reviewerOnly) return canInspectSample(name, capabilities);
+    if (name === "browser_screenshot" || LEGACY_APP_SPECIFIC_TOOL_NAMES.has(name)) return false;
+    const capability = requireKnownToolCapability(name);
+    if (capability === "browser.control" && !allowed.has("browser.read")) return false;
+    if (name === "file_replace" && !allowed.has("files.read")) return false;
+    return allowed.has(capability);
+  }).map((name) => {
     const { title, ...descriptor } = descriptors[name];
     const securitySchemes = toolSecuritySchemes(name);
     return {
       name,
       title,
-      capability: TOOL_CAPABILITY_MAP[name],
+      capability: requireKnownToolCapability(name),
       outputSchema: REMOTE_OUTPUT_SCHEMAS[name] ?? ACTION_OUTPUT_SCHEMA,
       annotations: buildRemoteToolAnnotations(name, title),
       securitySchemes,
