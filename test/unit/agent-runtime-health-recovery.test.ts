@@ -40,6 +40,14 @@ function makeAgent(overrides: Partial<RemoteAgentRecord> = {}): RemoteAgentRecor
   };
 }
 
+/** Mirrors the dashboard command: pinned npx release plus the installed legacy package version. */
+function expectedWindowsRecoveryCommand(subcommand: string, agentVersion: string): string {
+  return (
+    `npx --yes --package ssh-mcp-pro@${agentVersion} ssh-mcp-pro-agent update ${subcommand} ` +
+    '--maintenance (Get-Content "$env:APPDATA\\npm\\node_modules\\ssh-mcp-pro\\package.json" | ConvertFrom-Json).version'
+  );
+}
+
 describe("agent runtime health, Windows startup repair scenario, and update deferral", () => {
   test("surfaces exact online-but-disabled Windows startup recovery scenario without falsely marking startup verified", () => {
     const agent = makeAgent({
@@ -72,7 +80,7 @@ describe("agent runtime health, Windows startup repair scenario, and update defe
     expect(described.primaryAction).toEqual({
       id: "repair_startup",
       label: "Repair startup",
-      command: "ssh-mcp-pro-agent update recover-windows-disabled-migration --maintenance 1.29.0",
+      command: expectedWindowsRecoveryCommand("recover-windows-disabled-migration", "1.29.0"),
     });
 
     const sanitized = sanitizeAgent(agent);
@@ -188,7 +196,9 @@ describe("agent runtime health, Windows startup repair scenario, and update defe
         },
       }),
     );
-    expect(winPrecutover.primaryAction?.command).toContain("recover-windows-migration");
+    expect(winPrecutover.primaryAction?.command).toBe(
+      expectedWindowsRecoveryCommand("recover-windows-migration", "1.29.0"),
+    );
 
     // Online & offline Linux recovery
     const linuxOnline = describeDeviceRuntimeHealth(

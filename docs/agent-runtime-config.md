@@ -282,7 +282,11 @@ ssh-mcp-pro-agent update migration-status
 ssh-mcp-pro-agent update recover-windows-migration --maintenance 1.20.1
 ~~~
 
-Replace the example version with the installed legacy version. The retry
+Replace the example version with the installed legacy version. The dashboard's
+"Repair startup" command does this for you: it runs the recovery command from the
+connected agent's pinned npm release and reads the legacy version from
+`%APPDATA%\npm\node_modules\ssh-mcp-pro\package.json` in PowerShell. The value must be
+the installed legacy package's version, not the version of the agent that is connected. The retry
 requires the exact preserved staged artifact, verified reconstructed fallback,
 unchanged enrollment, effective task permissions and exclusive maintenance
 with no known or ambiguous agent process. It atomically retains the original
