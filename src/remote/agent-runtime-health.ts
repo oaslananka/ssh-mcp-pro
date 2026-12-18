@@ -31,6 +31,30 @@ function emptyDeviceHealth(): DescribedDeviceHealth {
   };
 }
 
+/**
+ * The Windows recovery commands take the version of the *installed legacy npm
+ * package*, which is not the version of the agent that is currently connected
+ * (an auto-updated or npx-run agent can be newer). PowerShell reads it from the
+ * package itself so the operator sees exactly what is being confirmed.
+ */
+const LEGACY_PACKAGE_VERSION_EXPRESSION =
+  '(Get-Content "$env:APPDATA\\npm\\node_modules\\ssh-mcp-pro\\package.json" | ConvertFrom-Json).version';
+
+/**
+ * The legacy npm install may predate the recovery commands, so run them with
+ * the connected agent's own published release instead of the global binary.
+ */
+function windowsRecoveryCommand(subcommand: string, agentVersion: string): string {
+  return [
+    "npx --yes --package",
+    `ssh-mcp-pro@${agentVersion}`,
+    "ssh-mcp-pro-agent update",
+    subcommand,
+    "--maintenance",
+    LEGACY_PACKAGE_VERSION_EXPRESSION,
+  ].join(" ");
+}
+
 function computeRepairCommand(
   isWindows: boolean,
   health: AgentRuntimeHealth,
@@ -39,9 +63,9 @@ function computeRepairCommand(
 ): string {
   if (!isWindows) return "ssh-mcp-pro-agent update status";
   if (health.recoveryFrom === "legacy_restoring" || windowsTaskDisabled) {
-    return `ssh-mcp-pro-agent update recover-windows-disabled-migration --maintenance ${version}`;
+    return windowsRecoveryCommand("recover-windows-disabled-migration", version);
   }
-  return `ssh-mcp-pro-agent update recover-windows-migration --maintenance ${version}`;
+  return windowsRecoveryCommand("recover-windows-migration", version);
 }
 
 function computeRepairWarning(isWindows: boolean, isOnline: boolean): string {
