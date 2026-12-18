@@ -42,7 +42,7 @@ $name=$env:SSH_MCP_FIXTURE
 if(Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue){throw 'Fixture already exists'}
 $action=New-ScheduledTaskAction -Execute 'cmd.exe' -Argument '/d /c exit 0'
 $principal=New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
-$settings=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew
+$settings=New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1)
 Register-ScheduledTask -TaskName $name -TaskPath '\' -Action $action -Principal $principal -Settings $settings|Out-Null
 `);
   created = true;
@@ -82,6 +82,9 @@ Register-ScheduledTask -TaskName $name -TaskPath '\' -Action $action -Principal 
   const after = maintenance.capture();
   assert.deepEqual(after.action, action);
   assert.equal(after.enabled, false);
+  const replacedXml = Buffer.from(after.definition, "base64").toString("utf8");
+  assert.match(replacedXml, /<Count>999<\/Count>/u);
+  assert.match(replacedXml, /<Interval>PT1M<\/Interval>/u);
   assert.equal(after.enginePid, 0);
   assert.throws(() => maintenance.assertDisabledOriginal(after, original));
   console.log(

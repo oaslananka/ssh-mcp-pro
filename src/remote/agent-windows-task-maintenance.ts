@@ -217,7 +217,14 @@ switch($req.operation){
   Assert-Stopped $task
   $action=ConvertFrom-Json $env:SSH_MCP_TASK_REPLACEMENT
   $new=New-ScheduledTaskAction -Execute $action.execute -Argument $action.arguments
-  $settings=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -StartWhenAvailable -MultipleInstances IgnoreNew
+  # Set-ScheduledTask can retain the old RestartOnFailure interval without
+  # its required Count (0x80041319). Carry both values across together.
+  $restart=@{}
+  if($task.Settings.RestartCount -gt 0){
+   $restart.RestartCount=$task.Settings.RestartCount
+   $restart.RestartInterval=[Xml.XmlConvert]::ToTimeSpan($task.Settings.RestartInterval)
+  }
+  $settings=New-ScheduledTaskSettingsSet @restart -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -StartWhenAvailable -MultipleInstances IgnoreNew
   $settings.Enabled=$false
   Set-ScheduledTask -TaskName $name -TaskPath '\' -Action $new -Settings $settings | Out-Null
   $after=Current-Task
