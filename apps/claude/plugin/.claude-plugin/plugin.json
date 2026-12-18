@@ -10,7 +10,6 @@
   "homepage": "https://ssh-mcp-pro.oaslananka.dev",
   "repository": "https://github.com/oaslananka/ssh-mcp-pro",
   "license": "AGPL-3.0-only",
-  "icon": "./.claude-plugin/icon.png",
   "documentationUrl": "https://github.com/oaslananka/ssh-mcp-pro#readme",
   "supportUrl": "https://ssh-mcp-pro.oaslananka.dev/support",
   "privacyPolicyUrl": "https://ssh-mcp-pro.oaslananka.dev/privacy",

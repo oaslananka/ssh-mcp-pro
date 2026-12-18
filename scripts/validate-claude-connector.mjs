@@ -18,14 +18,13 @@ const plugin = JSON.parse(readFileSync("apps/claude/claude-plugin.json", "utf8")
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 
 const hosted = JSON.parse(readFileSync("apps/claude/plugin/.claude-plugin/plugin.json", "utf8"));
+// The directory manages the listing logo independently from the hosted package.
 if (
-  hosted.icon !== "./.claude-plugin/icon.png" ||
-  !existsSync("apps/claude/plugin/.claude-plugin/icon.png") ||
+  "icon" in hosted ||
+  existsSync("apps/claude/plugin/.claude-plugin/icon.png") ||
   existsSync("apps/claude/plugin/icon.png")
 ) {
-  throw new Error(
-    "Keep the directory icon in .claude-plugin/icon.png and reference it from plugin.json.",
-  );
+  throw new Error("Keep the listing logo outside the hosted Claude package.");
 }
 const remote = JSON.parse(readFileSync("apps/claude/plugin/.mcp.json", "utf8"));
 const readiness = JSON.parse(readFileSync("apps/claude/connector-readiness.json", "utf8"));
