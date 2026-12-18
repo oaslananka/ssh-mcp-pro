@@ -166,6 +166,17 @@ export class RemoteMcpRequestHandler {
   ): Promise<void> {
     const method = asString(body.method) ?? "";
     const rpcId = body.id ?? null;
+    // Streamable HTTP acknowledges notifications without a JSON-RPC response.
+    if (
+      method === "notifications/initialized" &&
+      body.jsonrpc === "2.0" &&
+      !Object.hasOwn(body, "id") &&
+      (body.params === undefined || isRecord(body.params))
+    ) {
+      res.writeHead(202);
+      res.end();
+      return;
+    }
     if (method === "initialize") {
       this.handleLegacyInitialize(res, body, rpcId);
       return;

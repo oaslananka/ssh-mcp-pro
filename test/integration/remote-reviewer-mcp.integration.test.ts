@@ -150,6 +150,19 @@ describe("OpenAI reviewer sandbox browser authentication", () => {
           return JSON.parse(result.response.body) as Record<string, unknown>;
         };
 
+        const initialized = { jsonrpc: "2.0", method: "notifications/initialized" };
+        const acknowledged = await dispatch(
+          controlPlane,
+          jsonBodyRequest("POST", "/mcp", initialized, {
+            ...authorization,
+            "mcp-protocol-version": "2025-11-25",
+          }),
+          "/mcp",
+        );
+        expect(acknowledged.response.statusCode).toBe(202);
+        expect(acknowledged.response.body).toBe("");
+        expect(await mcpCall(initialized.method)).toMatchObject({ error: { code: -32601 } });
+
         const toolList = await mcpCall("tools/list");
         const tools = (toolList.result as { tools: Array<{ name: string }> }).tools;
         expect(new Set(tools.map((t) => t.name)).size).toBe(32);
