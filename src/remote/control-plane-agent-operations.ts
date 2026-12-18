@@ -4,7 +4,7 @@ import { browserOnlyPolicy } from "./browser-pairing.js";
 import { id, nowIso, randomToken, signEnvelope, type PemKeyPair } from "./crypto.js";
 import { asString, isRecord, safeError } from "./http-util.js";
 import { requireKnownToolCapability } from "./mcp-tool-auth.js";
-import { canInspectSample } from "./mcp-tools.js";
+import { canInspectSample } from "./reviewer-catalog.js";
 import { reviewerDemoToolResult } from "./reviewer-demo-fixtures.js";
 import { mergeCustomPolicy } from "./policy.js";
 import { safeStoredActionArgs, safeStoredActionResult } from "./action-record-sanitize.js";
