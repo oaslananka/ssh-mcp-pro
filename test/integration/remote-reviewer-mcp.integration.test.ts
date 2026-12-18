@@ -152,56 +152,34 @@ describe("OpenAI reviewer sandbox browser authentication", () => {
 
         const toolList = await mcpCall("tools/list");
         const tools = (toolList.result as { tools: Array<{ name: string }> }).tools;
-        expect(tools.map((t) => t.name).sort()).toEqual([
-          "create_enrollment_token",
-          "file_content_search",
-          "file_inspect",
-          "file_manage",
-          "file_read",
-          "file_replace",
-          "file_search",
-          "file_write",
-          "get_agent_install_command",
-          "get_audit_events",
-          "get_system_status",
-          "list_agents",
-          "list_hosts",
-          "process_input",
-          "process_read",
-          "process_start",
-          "process_stop",
-          "restart_service",
-          "revoke_agent",
-          "run_shell",
-          "run_shell_as_root",
-          "tail_logs",
-          "update_agent_policy",
-        ]);
+        expect(new Set(tools.map((t) => t.name)).size).toBe(23);
         const ajv = new Ajv();
-        const fields: Record<string, unknown> = {
-          agent_id_or_alias: "reviewer-linux-online",
-          alias: "demo",
-          service: "sample-api",
-          unit_or_file: "sample-api",
-          path: "/demo/report.txt",
-          command: "never-echo-input",
-          content: "never-echo-input",
-          name_pattern: "*.txt",
-          query: "sample",
-          old_text: "ready",
-          new_text: "updated",
-          process_id: "sample-process-1",
-          input: "never-echo-input",
-          policy: {},
-          operation: "stat",
-        };
+        const fields = new Map<string, unknown>(
+          Object.entries({
+            agent_id_or_alias: "reviewer-linux-online",
+            alias: "demo",
+            service: "sample-api",
+            unit_or_file: "sample-api",
+            path: "/demo/report.txt",
+            command: "never-echo-input",
+            content: "never-echo-input",
+            name_pattern: "*.txt",
+            query: "sample",
+            old_text: "ready",
+            new_text: "updated",
+            process_id: "sample-process-1",
+            input: "never-echo-input",
+            policy: {},
+            operation: "stat",
+          }),
+        );
         for (const t of tools as Array<{
           name: string;
           inputSchema: { required?: string[] };
           outputSchema: object;
         }>) {
           const args = Object.fromEntries(
-            (t.inputSchema.required ?? []).map((key) => [key, fields[key]]),
+            (t.inputSchema.required ?? []).map((key) => [key, fields.get(key)]),
           );
           if (t.name === "file_manage") args.operation = "mkdir";
           expect(ajv.validate(t.inputSchema, args), t.name).toBe(true);

@@ -1,4 +1,4 @@
-import { toolSecuritySchemes } from "./mcp-tool-auth.js";
+import { requireKnownToolCapability, toolSecuritySchemes } from "./mcp-tool-auth.js";
 import type { RemoteCapability, RemotePrincipal, RemoteToolName } from "./types.js";
 import { REMOTE_TOOLS, TOOL_CAPABILITY_MAP } from "./types.js";
 import { BROWSER_TOOL_DESCRIPTORS } from "./mcp-tools-browser.js";
@@ -492,7 +492,7 @@ export function canInspectSample(
 ): boolean {
   if (!reviewerNames.has(name)) return false;
   if (name === "list_hosts" || name === "list_agents" || name === "get_system_status")
-    return grants.includes(TOOL_CAPABILITY_MAP[name]);
+    return grants.includes(requireKnownToolCapability(name));
   return (
     grants.includes("agents.read") &&
     grants.includes("hosts.read") &&

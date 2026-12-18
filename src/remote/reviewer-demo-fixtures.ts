@@ -192,7 +192,7 @@ export function reviewerDemoToolResult(
     process_input: { process_id: processId, would_accept: true },
     process_stop: { process_id: processId, state: "stopped" },
   };
-  const preview = previews[tool];
+  const preview = new Map(Object.entries(previews)).get(tool);
   if (!preview) throw safeError("INVALID_SCOPE", "Unknown sample tool", 403);
   return {
     ...sample,
