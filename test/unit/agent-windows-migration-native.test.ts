@@ -101,6 +101,7 @@ function fixture() {
     capture: vi.fn(() => ({ ...state })),
     assertWriteAccess: vi.fn(),
     assertDisabledOriginal: vi.fn(),
+    assertRestartPolicy: vi.fn(),
     stop: vi.fn((_snapshot: unknown, _identity?: unknown) => {
       state = { ...state, enabled: false, state: "Disabled", enginePid: 0 };
     }),
@@ -352,7 +353,7 @@ test.each([
   expect(f.maintenance.stop).not.toHaveBeenCalled();
 });
 
-function disabledRecoveryFixture() {
+function disabledRecoveryFixture(restartRepair = false) {
   const f = fixture();
   const prior = {
     deviceId: device,
@@ -384,10 +385,68 @@ function disabledRecoveryFixture() {
       migrateWindowsLegacyTask(f.config, version, baseline, {
         ...f.options,
         recoverDisabledOriginal: true,
+        restartRepair,
         scan,
       }),
   };
 }
+test("restart repair checks the installer policy before preserving or selecting a task", async () => {
+  const f = disabledRecoveryFixture(true);
+  await expect(f.recover()).resolves.toMatchObject({ migration: "migrated" });
+  expect(f.maintenance.assertRestartPolicy).toHaveBeenCalledBefore(native.resumeDisabledRecord);
+  expect(native.resumeDisabledRecord).toHaveBeenCalledWith(
+    f.config,
+    f.prior,
+    expect.anything(),
+    "9".repeat(64),
+    true,
+  );
+});
+test("restart repair refuses a changed policy before preserving or selecting a task", async () => {
+  const f = disabledRecoveryFixture(true);
+  f.maintenance.assertRestartPolicy.mockImplementation(() => {
+    throw new Error("policy mismatch");
+  });
+  await expect(f.recover()).rejects.toThrow(/policy mismatch/);
+  expect(native.resumeDisabledRecord).not.toHaveBeenCalled();
+  expect(f.maintenance.replace).not.toHaveBeenCalled();
+});
+test("archives an exactly restored stopped task before disabling and rechecking it", async () => {
+  const f = disabledRecoveryFixture();
+  f.change({
+    enabled: true,
+    state: "Ready",
+    enginePid: 0,
+    definition: "b2xk",
+    definitionSha256: "f".repeat(64),
+  });
+  await expect(f.recover()).resolves.toMatchObject({ migration: "migrated" });
+  expect(native.resumeDisabledRecord).toHaveBeenCalledWith(
+    f.config,
+    f.prior,
+    expect.anything(),
+    {
+      restoredDefinition: "b2xk",
+    },
+    false,
+  );
+  expect(native.resumeDisabledRecord).toHaveBeenCalledBefore(f.maintenance.stop);
+  expect(f.maintenance.stop).toHaveBeenCalledBefore(f.maintenance.assertDisabledOriginal);
+  expect(f.maintenance.assertDisabledOriginal).toHaveBeenCalledBefore(f.maintenance.replace);
+});
+test("refuses changed enabled XML before consuming the continuation", async () => {
+  const f = disabledRecoveryFixture();
+  f.change({
+    enabled: true,
+    state: "Ready",
+    enginePid: 0,
+    definition: "bmV3",
+    definitionSha256: "f".repeat(64),
+  });
+  await expect(f.recover()).rejects.toThrow(/exact unchanged/);
+  expect(native.resumeDisabledRecord).not.toHaveBeenCalled();
+  expect(f.maintenance.stop).not.toHaveBeenCalled();
+});
 test("disabled-original recovery archives the previous enabled definition, not the current disabled XML", async () => {
   const f = disabledRecoveryFixture();
   await expect(f.recover()).resolves.toMatchObject({ migration: "migrated" });
@@ -405,6 +464,7 @@ test("disabled-original recovery archives the previous enabled definition, not t
       }),
     }),
     "9".repeat(64),
+    false,
   );
   expect(native.resumeRecord).not.toHaveBeenCalled();
   expect(native.record).not.toHaveBeenCalled();

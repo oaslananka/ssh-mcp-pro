@@ -110,6 +110,14 @@ export function canonicalJson(value: unknown): string {
   if (Array.isArray(value)) {
     return `[${value.map((item) => canonicalJson(item)).join(",")}]`;
   }
+  return canonicalObject(value);
+}
+
+/** Signed envelopes must be JSON objects, never a scalar or an array. */
+export function canonicalObject(value: unknown): string {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new TypeError("Expected a JSON object");
+  }
   const entries = Object.entries(value as Record<string, unknown>)
     .filter(([, entryValue]) => entryValue !== undefined)
     .sort(([left], [right]) => {
@@ -129,7 +137,7 @@ export function signEnvelope<T extends Record<string, unknown>>(
 ): string {
   const unsigned = { ...envelope };
   delete unsigned.signature;
-  return nodeSign(null, Buffer.from(canonicalJson(unsigned)), privateKey).toString("base64url");
+  return nodeSign(null, Buffer.from(canonicalObject(unsigned)), privateKey).toString("base64url");
 }
 
 export function verifyEnvelope(
@@ -144,7 +152,7 @@ export function verifyEnvelope(
   }
   return nodeVerify(
     null,
-    Buffer.from(canonicalJson(unsigned)),
+    Buffer.from(canonicalObject(unsigned)),
     publicKey,
     Buffer.from(signature, "base64url"),
   );

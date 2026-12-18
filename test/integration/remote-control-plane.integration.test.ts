@@ -371,6 +371,18 @@ describe("remote control plane and outbound agent flow", () => {
         `${baseUrl}/.well-known/oauth-protected-resource`,
       );
 
+      const resourcePath = baseUrl + "/.well-known/oauth-protected-resource";
+      const rootMetadata = await fetch(resourcePath);
+      const scopedMetadata = await fetch(resourcePath + "/mcp");
+      expect(scopedMetadata.status).toBe(200);
+      expect(scopedMetadata.headers.get("cache-control")).toContain("no-store");
+      const metadata = await scopedMetadata.json();
+      expect(metadata).toEqual(await rootMetadata.json());
+      expect(metadata).toMatchObject({
+        resource: baseUrl + "/mcp",
+        authorization_servers: [baseUrl],
+      });
+
       const enrollment = await jsonFetch(`${baseUrl}/api/agents/enrollment-tokens`, {
         method: "POST",
         headers: { Authorization: `Bearer ${accessToken}` },

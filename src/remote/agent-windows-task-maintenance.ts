@@ -211,13 +211,26 @@ switch($req.operation){
  }
  'check-write' {Assert-TaskWriteAccess}
  'check-disabled-original' {Assert-DisabledOriginal}
+ 'check-restart' {
+  $task=Require-Expected
+  Assert-Stopped $task
+  if($task.Settings.RestartCount -ne 999 -or $task.Settings.RestartInterval -cne 'PT1M'){throw 'Unexpected installer restart policy'}
+  'confirmed'
+ }
  'stop' {Stop-Exact}
  'replace' {
   $task=Require-Expected
   Assert-Stopped $task
   $action=ConvertFrom-Json $env:SSH_MCP_TASK_REPLACEMENT
   $new=New-ScheduledTaskAction -Execute $action.execute -Argument $action.arguments
-  $settings=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -StartWhenAvailable -MultipleInstances IgnoreNew
+  # Set-ScheduledTask can retain the old RestartOnFailure interval without
+  # its required Count (0x80041319). Carry both values across together.
+  $restart=@{}
+  if($task.Settings.RestartCount -gt 0){
+   $restart.RestartCount=$task.Settings.RestartCount
+   $restart.RestartInterval=[Xml.XmlConvert]::ToTimeSpan($task.Settings.RestartInterval)
+  }
+  $settings=New-ScheduledTaskSettingsSet @restart -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -StartWhenAvailable -MultipleInstances IgnoreNew
   $settings.Enabled=$false
   Set-ScheduledTask -TaskName $name -TaskPath '\' -Action $new -Settings $settings | Out-Null
   $after=Current-Task
@@ -304,6 +317,10 @@ export function createWindowsTaskMaintenance(name = "ssh-mcp-pro-agent") {
         throw new Error(
           "Current Windows token lacks task maintenance rights; use an authorized local administrator session",
         );
+    },
+    assertRestartPolicy(snapshot: WindowsTaskSnapshot) {
+      if (operation("check-restart", snapshot.definitionSha256) !== "confirmed")
+        throw new Error("Installer restart policy could not be verified");
     },
     assertDisabledOriginal(
       snapshot: WindowsTaskSnapshot,

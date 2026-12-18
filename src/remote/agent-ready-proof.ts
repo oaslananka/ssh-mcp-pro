@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { nowIso, randomToken, signEnvelope, verifyEnvelope } from "./crypto.js";
-import { parseControlPlaneEnvelope } from "./schemas.js";
+import { parseAgentHelloEnvelope, parseControlPlaneEnvelope } from "./schemas.js";
 import type {
   AgentHelloEnvelope,
   AgentHostMetadata,
@@ -117,7 +117,11 @@ export function buildSignedAgentHello(params: {
 }): AgentHelloEnvelope {
   const hello: AgentHelloEnvelope = {
     type: "agent.hello",
-    agent_id: params.agentId,
+    agent_id: z
+      .string()
+      .max(256)
+      .regex(/^[a-zA-Z0-9_-]+$/u)
+      .parse(params.agentId),
     timestamp: nowIso(),
     nonce: params.nonce ?? randomToken(16),
     capabilities: Object.entries(params.policy.capabilities)
@@ -131,7 +135,8 @@ export function buildSignedAgentHello(params: {
     signature: "",
   };
   hello.signature = signEnvelope(hello as unknown as Record<string, unknown>, params.privateKeyPem);
-  return hello;
+  // Validate the complete signed wire object before any local metadata leaves the agent.
+  return parseAgentHelloEnvelope(hello);
 }
 
 export function parseVerifiedControlPlaneEnvelope(

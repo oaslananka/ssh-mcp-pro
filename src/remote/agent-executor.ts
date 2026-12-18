@@ -3,6 +3,8 @@ import { runCommand, type AllowedExecutable, type ExecResult } from "./agent-com
 import { inspectComputerFile, manageComputerFile } from "./agent-file-operations.js";
 import { access } from "node:fs/promises";
 import os from "node:os";
+import { windowsHealth } from "./agent-windows-health.js";
+
 import {
   appendBoundedOutput,
   finalizeBoundedOutput,
@@ -292,7 +294,7 @@ export class AgentExecutor {
     }
   }
 
-  private getSystemStatus(timeoutSeconds: number): Promise<ExecResult> {
+  private async getSystemStatus(timeoutSeconds: number): Promise<ExecResult> {
     if (process.platform === "win32") {
       // Basic host facts do not require a shell, module loading or WMI.
       const result = Buffer.from(
@@ -301,17 +303,18 @@ export class AgentExecutor {
           OsName: os.type(),
           OsVersion: os.release(),
           CsTotalPhysicalMemory: os.totalmem(),
+          ...(await windowsHealth()),
         }),
       );
       const stdout: OutputAccumulator = { bytes: 0, chunks: [], truncated: false };
       appendBoundedOutput(stdout, result, this.policy.maxOutputBytes);
       const bounded = finalizeBoundedOutput(stdout, this.policy.maxOutputBytes);
-      return Promise.resolve({
+      return {
         exitCode: 0,
         stdout: bounded.value.toString("utf8"),
         stderr: "",
         truncated: bounded.truncated,
-      });
+      };
     }
     const command = [
       "uname -a",

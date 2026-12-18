@@ -5,6 +5,7 @@ import { SignJWT } from "jose";
 import { describe, expect, test } from "vitest";
 import {
   canonicalJson,
+  canonicalObject,
   ensurePemKeyPair,
   generateEd25519PemKeyPair,
   hashSecret,
@@ -58,6 +59,10 @@ describe("remote crypto helpers", () => {
       z: 1,
     });
     expect(canonicalJson(payload)).toBe(expected);
+    expect(canonicalObject(payload)).toBe(expected);
+    expect(() => canonicalObject([payload])).toThrow(TypeError);
+    expect(() => canonicalObject(null)).toThrow(TypeError);
+    expect(() => canonicalObject("text")).toThrow(TypeError);
   });
 
   test("canonical JSON sorts keys by code-unit order independently of locale", () => {
