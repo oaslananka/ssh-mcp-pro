@@ -61,6 +61,8 @@ describe("remote crypto helpers", () => {
     expect(canonicalJson(payload)).toBe(expected);
     expect(canonicalObject(payload)).toBe(expected);
     expect(() => canonicalObject([payload])).toThrow(TypeError);
+    expect(() => canonicalObject(null)).toThrow(TypeError);
+    expect(() => canonicalObject("text")).toThrow(TypeError);
   });
 
   test("canonical JSON sorts keys by code-unit order independently of locale", () => {

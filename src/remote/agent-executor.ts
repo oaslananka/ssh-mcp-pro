@@ -309,12 +309,12 @@ export class AgentExecutor {
       const stdout: OutputAccumulator = { bytes: 0, chunks: [], truncated: false };
       appendBoundedOutput(stdout, result, this.policy.maxOutputBytes);
       const bounded = finalizeBoundedOutput(stdout, this.policy.maxOutputBytes);
-      return Promise.resolve({
+      return {
         exitCode: 0,
         stdout: bounded.value.toString("utf8"),
         stderr: "",
         truncated: bounded.truncated,
-      });
+      };
     }
     const command = [
       "uname -a",

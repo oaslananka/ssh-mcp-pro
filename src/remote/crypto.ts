@@ -114,8 +114,8 @@ export function canonicalJson(value: unknown): string {
 }
 
 /** Signed envelopes must be JSON objects, never a scalar or an array. */
-export function canonicalObject(value: object): string {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
+export function canonicalObject(value: unknown): string {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new TypeError("Expected a JSON object");
   }
   const entries = Object.entries(value as Record<string, unknown>)
