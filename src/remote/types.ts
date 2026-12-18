@@ -210,6 +210,7 @@ export interface AgentEnrollmentTokenRecord {
 }
 
 export interface AgentRuntimeHealth {
+  launchMode?: "supervised" | "standalone" | undefined;
   automaticUpdates?: boolean | undefined;
   updateChannel?: "stable" | undefined;
   startupState?:

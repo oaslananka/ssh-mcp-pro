@@ -120,7 +120,7 @@ export class RemoteMcpRequestHandler {
       res.end();
       return;
     }
-    if (req.method !== "POST") {
+    if (req.method !== "POST" && !req.headers.authorization) {
       this.sendUnauthorized(res);
       return;
     }
@@ -132,6 +132,13 @@ export class RemoteMcpRequestHandler {
       principal = await this.authenticate(req);
     } catch {
       this.sendUnauthorized(res);
+      return;
+    }
+    // Authenticated clients may probe for a standalone SSE stream.
+    // A 401 here would incorrectly challenge a valid grant.
+    if (req.method !== "POST") {
+      res.writeHead(405, { Allow: "POST, OPTIONS" });
+      res.end();
       return;
     }
     const body = await readJson(req);
@@ -175,6 +182,15 @@ export class RemoteMcpRequestHandler {
     ) {
       res.writeHead(202);
       res.end();
+      return;
+    }
+    if (
+      method === "ping" &&
+      body.jsonrpc === "2.0" &&
+      (typeof rpcId === "string" || Number.isSafeInteger(rpcId)) &&
+      (body.params === undefined || isRecord(body.params))
+    ) {
+      jsonResponse(res, 200, { jsonrpc: "2.0", id: rpcId, result: {} });
       return;
     }
     if (method === "initialize") {

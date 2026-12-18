@@ -155,3 +155,18 @@ test("a terminal activation failure is propagated instead of becoming an automat
   await expect(cycle.check(new AbortController().signal)).rejects.toThrow(/uncertain rollback/);
   expect(cycle.intervalMs).toBe(100);
 });
+
+test("a busy agent checks again within five minutes and retains normal failure backoff", async () => {
+  const check = vi
+    .fn<() => Promise<"normal" | "retry" | "busy">>()
+    .mockResolvedValueOnce("busy")
+    .mockResolvedValueOnce("retry")
+    .mockResolvedValueOnce("normal");
+  const cycle = createAutomaticUpdateCycle("agt_busy", check);
+  const base = cycle.intervalMs;
+  const signal = new AbortController().signal;
+  for (const expected of [300_000, base * 2, base]) {
+    await cycle.check(signal);
+    expect(cycle.intervalMs).toBe(expected);
+  }
+});

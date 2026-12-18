@@ -150,6 +150,14 @@ describe("OpenAI reviewer sandbox browser authentication", () => {
           return JSON.parse(result.response.body) as Record<string, unknown>;
         };
 
+        const stream = await dispatch(
+          controlPlane,
+          request("GET", "/mcp", { ...authorization, accept: "text/event-stream" }),
+          "/mcp",
+        );
+        expect(stream.response.statusCode).toBe(405);
+        expect(stream.response.body).toBe("");
+
         const initialized = { jsonrpc: "2.0", method: "notifications/initialized" };
         const acknowledged = await dispatch(
           controlPlane,
@@ -162,6 +170,25 @@ describe("OpenAI reviewer sandbox browser authentication", () => {
         expect(acknowledged.response.statusCode).toBe(202);
         expect(acknowledged.response.body).toBe("");
         expect(await mcpCall(initialized.method)).toMatchObject({ error: { code: -32601 } });
+
+        for (const version of ["2025-03-26", "2025-06-18", "2025-11-25"]) {
+          for (const id of [0, "health"]) {
+            const ping = await dispatch(
+              controlPlane,
+              jsonBodyRequest(
+                "POST",
+                "/mcp",
+                { jsonrpc: "2.0", id, method: "ping" },
+                { ...authorization, "mcp-protocol-version": version },
+              ),
+              "/mcp",
+            );
+            expect(ping.response.statusCode).toBe(200);
+            expect(JSON.parse(ping.response.body)).toEqual({ jsonrpc: "2.0", id, result: {} });
+          }
+        }
+        expect(await mcpCall("ping", {})).toMatchObject({ result: {} });
+        expect(await mcpCall("unknown")).toMatchObject({ error: { code: -32601 } });
 
         const toolList = await mcpCall("tools/list");
         const tools = (toolList.result as { tools: Array<{ name: string }> }).tools;

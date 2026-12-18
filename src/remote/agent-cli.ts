@@ -312,6 +312,9 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
         const runtimeHealth = omitRuntimeHealth
           ? undefined
           : collectLocalAgentRuntimeHealth(configPath(), installedPackageVersion());
+        if (runtimeHealth) {
+          runtimeHealth.launchMode = state?.supervised ? "supervised" : "standalone";
+        }
         sentRuntimeHealth = Boolean(runtimeHealth);
         const hello = buildSignedAgentHello({
           agentId: config.agentId,
