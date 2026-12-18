@@ -93,7 +93,7 @@ describe("Docker release workflow", () => {
       const dockerfile = "Dockerfile";
       const source = readText(dockerfile);
       for (const name of ["busybox", "busybox-binsh", "ssl_client"]) {
-        expect(source, dockerfile).toContain("'" + name + ">=1.37.0-r32'");
+        expect(source, dockerfile).toContain("'" + name + ">=1.38.0-r10'");
       }
     }
   });

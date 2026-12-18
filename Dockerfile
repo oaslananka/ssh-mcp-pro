@@ -3,7 +3,7 @@
 FROM node@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS alpine-patched
 # Keep the pinned base digest while applying Alpine's patched runtime libraries.
 # Fail closed if a fix is unavailable; keep build/runtime aligned.
-RUN apk add --no-cache 'zlib>=1.3.2-r1' 'musl>=1.2.6-r3' 'musl-utils>=1.2.6-r3' 'libssl3>=3.5.9-r1' 'libcrypto3>=3.5.9-r1' 'busybox>=1.37.0-r32' 'busybox-binsh>=1.37.0-r32' 'ssl_client>=1.37.0-r32'
+RUN apk add --no-cache 'zlib>=1.3.2-r1' 'musl>=1.2.6-r3' 'musl-utils>=1.2.6-r3' 'libssl3>=3.5.9-r1' 'libcrypto3>=3.5.9-r1' 'busybox>=1.38.0-r10' 'busybox-binsh>=1.38.0-r10' 'ssl_client>=1.38.0-r10'
 
 FROM alpine-patched AS build
 WORKDIR /app
