@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { bundleChecksumName, bundleNames } from "./release-bundles.mjs";
 
 export function createReleaseApi({ repo, token, fetcher = fetch }) {
   if (repo !== "oaslananka/ssh-mcp-pro" || !token)
@@ -93,9 +94,13 @@ export function loadReleaseAssets(dir, version) {
   const pkg = "ssh-mcp-pro-" + version + ".tgz";
   const runtime = "ssh-mcp-pro-agent-" + version + ".mjs";
   const checksummed = [pkg, "sbom.cdx.json", runtime];
+  const bundles = bundleNames(version);
+  const bundleChecksums = bundleChecksumName(version);
   const names = [
     ...checksummed.flatMap((name) => [name, name + ".sha256"]),
     runtime + ".sigstore.json",
+    ...bundles,
+    bundleChecksums,
   ];
   const assets = names.map((name) => {
     const path = join(dir, name);
@@ -121,6 +126,18 @@ export function loadReleaseAssets(dir, version) {
     if (!byName.get(name + ".sha256").bytes.equals(Buffer.from(expected))) {
       throw new Error("Checksum does not match exact release asset: " + name);
     }
+  }
+  const bundleLines = byName
+    .get(bundleChecksums)
+    .bytes.toString("utf8")
+    .split("\n")
+    .filter(Boolean)
+    .sort();
+  const expectedBundleLines = bundles
+    .map((name) => byName.get(name).digest.slice("sha256:".length) + "  " + name)
+    .sort();
+  if (bundleLines.join("\n") !== expectedBundleLines.join("\n")) {
+    throw new Error("Checksum does not match exact release bundles");
   }
   return assets;
 }

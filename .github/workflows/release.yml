@@ -121,6 +121,17 @@ jobs:
         run: |
           set -euo pipefail
           cp "$BUNDLE_PATH" "artifacts/ssh-mcp-pro-agent-${VERSION}.mjs.sigstore.json"
+      - name: Build ready-to-upload extension and plugin bundles
+        if: ${{ steps.detect.outputs.candidate == 'true' }}
+        run: |
+          set -euo pipefail
+          node scripts/build-release-bundles.mjs --out artifacts
+          rm -rf artifacts/browser-extension
+      - name: Attest extension and plugin bundles before release creation
+        if: ${{ steps.detect.outputs.candidate == 'true' }}
+        uses: actions/attest-build-provenance@0f67c3f4856b2e3261c31976d6725780e5e4c373
+        with:
+          subject-checksums: artifacts/ssh-mcp-pro-bundles-${{ steps.detect.outputs.version }}.sha256
       - name: Preserve verified release artifacts for publication
         if: ${{ steps.detect.outputs.candidate == 'true' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -201,6 +212,14 @@ jobs:
             --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
             --source-digest "$GITHUB_SHA" --source-ref refs/heads/main \
             --deny-self-hosted-runners --predicate-type https://slsa.dev/provenance/v1
+
+          (cd artifacts && sha256sum -c "ssh-mcp-pro-bundles-${RELEASE_VERSION}.sha256")
+          for BUNDLE in artifacts/ssh-mcp-pro-*-"${RELEASE_VERSION}".zip; do
+            gh attestation verify "$BUNDLE" --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+              --source-digest "$GITHUB_SHA" --source-ref refs/heads/main \
+              --deny-self-hosted-runners --predicate-type https://slsa.dev/provenance/v1
+          done
 
           PACKAGE_FILE="artifacts/ssh-mcp-pro-${RELEASE_VERSION}.tgz"
           gh attestation verify "$PACKAGE_FILE" --repo "$GITHUB_REPOSITORY" \
