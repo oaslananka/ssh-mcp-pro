@@ -37,8 +37,7 @@ function emptyDeviceHealth(): DescribedDeviceHealth {
  * (an auto-updated or npx-run agent can be newer). PowerShell reads it from the
  * package itself so the operator sees exactly what is being confirmed.
  */
-const LEGACY_PACKAGE_VERSION_EXPRESSION =
-  '(Get-Content "$env:APPDATA\\npm\\node_modules\\ssh-mcp-pro\\package.json" | ConvertFrom-Json).version';
+const LEGACY_PACKAGE_VERSION_EXPRESSION = String.raw`(Get-Content "$env:APPDATA\npm\node_modules\ssh-mcp-pro\package.json" | ConvertFrom-Json).version`;
 
 /**
  * The legacy npm install may predate the recovery commands, so run them with
