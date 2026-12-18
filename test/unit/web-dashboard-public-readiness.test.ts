@@ -144,7 +144,10 @@ describe("public discovery and representation boundaries", () => {
         const document = parse(html.body);
         expect(elements(document, "h1")).toHaveLength(1);
         expect(elements(document, "main")).toHaveLength(1);
-        expect(textContent(elements(document, "h1")[0]!)).toBe(page.title);
+        // The home page leads with the product headline; its <title> stays the indexable page title.
+        expect(textContent(elements(document, "h1")[0]!)).toBe(
+          page.path === "/" ? "Your machines. Inside your AI chat." : page.title,
+        );
         const main = textContent(elements(document, "main")[0]!);
         expect(main.length / html.body.length).toBeGreaterThan(0.1);
         for (const section of page.sections) {

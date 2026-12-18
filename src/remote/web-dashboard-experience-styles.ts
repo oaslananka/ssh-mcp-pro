@@ -516,4 +516,8 @@ ${DEVICE_WIZARD_STYLES}/* Product stage & terminal preview */
   .barchart-bar{width:32px}
   .product-stage{padding:18px 14px 14px}
 }
+/* The hero override above must not undo the single-column layout on narrow screens. */
+@media(max-width:1080px) {
+  .landing-hero{grid-template-columns:minmax(0,1fr)}
+}
 `;

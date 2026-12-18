@@ -11,7 +11,11 @@ import {
   type PublicPage,
 } from "./web-dashboard-public-content.js";
 import { publicOpenApi } from "./web-dashboard-public-api.js";
-import { PUBLIC_SITE_CSS, renderPublicPageAsHtml } from "./web-dashboard-public-html.js";
+import {
+  PUBLIC_HOME_CSS,
+  PUBLIC_SITE_CSS,
+  renderPublicPageAsHtml,
+} from "./web-dashboard-public-html.js";
 import { escape as escapeAsHtml } from "html-escaper";
 
 type Representation = "html" | "markdown" | undefined;
@@ -218,6 +222,7 @@ const PUBLIC_PATHS = new Set([
   "/AGENTS.md",
   "/openapi.json",
   "/public-site.css",
+  "/public-home.css",
 ]);
 
 /** Only fixed, explicitly public resources can enter this handler. */
@@ -322,6 +327,9 @@ function serveDiscoveryFile(
       return true;
     case "/openapi.json":
       send(req, res, "application/json", () => JSON.stringify(publicOpenApi(config), null, 2));
+      return true;
+    case "/public-home.css":
+      send(req, res, "text/css", () => PUBLIC_HOME_CSS);
       return true;
     case "/public-site.css":
       send(req, res, "text/css", () => PUBLIC_SITE_CSS);
