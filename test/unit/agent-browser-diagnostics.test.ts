@@ -199,6 +199,7 @@ describe("owner-local browser bridge opt-in and diagnostics", TIMEOUT, () => {
       (frame) => {
         verifiedFrames.push(frame);
       },
+      join(dir, "browser-host"),
     );
     expect(verifiedOk).toBe(false);
     const messages: Record<string, unknown>[] = [];
@@ -222,6 +223,7 @@ describe("owner-local browser bridge opt-in and diagnostics", TIMEOUT, () => {
       (frame) => {
         unknownFrames.push(frame);
       },
+      join(dir, "browser-host"),
     );
     expect(unknownOk).toBe(false);
     expect(unknownFrames).toHaveLength(0);

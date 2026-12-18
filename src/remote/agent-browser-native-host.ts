@@ -203,6 +203,7 @@ export async function runBrowserNativeHostWithDiagnostics(
     new Promise<void>((resolve) => {
       process.stdout.write(frame, () => resolve());
     }),
+  hostBaseDir?: string,
 ): Promise<boolean> {
   try {
     await runBrowserNativeHost(callerArgs, configFile, input, (frame) => {
@@ -213,6 +214,7 @@ export async function runBrowserNativeHostWithDiagnostics(
     if (validatedNativeCaller(callerArgs)) {
       const reason = diagnoseUnavailableBridge(configFile, {
         packageVersion: installedPackageVersion(),
+        hostBaseDir,
       });
       await output(
         encodeNativeMessage({
