@@ -145,7 +145,7 @@ requested WebExtension API exists.
 
 | Tool | What it does |
 | --- | --- |
-| `browser_api` | Calls a WebExtension API method (tabs, windows, tabGroups, cookies, downloads, history, bookmarks, sessions, scripting and more) and returns its JSON result. Events and the `management` calls that remove or disable extensions are refused. |
+| `browser_api` | Calls a WebExtension API method (tabs, windows, tabGroups, cookies, history, bookmarks, sessions, scripting and more) and returns its JSON result. Events and the `management` calls that remove or disable extensions are refused. |
 | `browser_close_tab` | Closes a tab. |
 | `browser_cdp` | Sends any Chrome DevTools Protocol command to a tab, except commands that would end the whole browser. |
 | `browser_evaluate` | Runs a JavaScript expression in a page and returns its JSON value. A thrown error comes back as data. |

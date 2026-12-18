@@ -466,8 +466,11 @@ describe("production extension deterministic packaging", () => {
       expect(manifest.permissions.includes("debugger")).toBe(target === "chromium");
       // Everything else full control needs is asked for once, together, when the person opts in.
       expect(manifest.optional_permissions).toEqual(
-        expect.arrayContaining(["nativeMessaging", "tabs", "cookies", "downloads", "history"]),
+        expect.arrayContaining(["nativeMessaging", "tabs", "cookies", "history"]),
       );
+      // Unused permissions are rejected by the Chrome Web Store, so they must not be requested.
+      expect(manifest.optional_permissions).not.toContain("downloads");
+      expect(manifest.optional_permissions).not.toContain("notifications");
       expect(manifest.optional_permissions).not.toContain("debugger");
       expect(manifest.host_permissions).toEqual(["https://ssh-mcp-pro.oaslananka.dev/*"]);
       expect(manifest.optional_host_permissions).toEqual(["https://*/*", "http://*/*"]);
