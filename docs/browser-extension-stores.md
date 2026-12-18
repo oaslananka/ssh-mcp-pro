@@ -169,3 +169,14 @@ Official references (AMO version and privacy endpoints rechecked 2026-12-15):
 [AMO API authentication](https://mozilla.github.io/addons-server/topics/api/auth.html),
 [AMO add-on submission API](https://mozilla.github.io/addons-server/topics/api/addons.html),
 [Firefox data collection consent](https://extensionworkshop.com/documentation/develop/firefox-builtin-data-consent/).
+
+### Applying downloaded updates
+
+A paired Chromium extension may keep a background worker alive with heartbeats.
+On browsers with runtime context inspection, a store update notification schedules
+a reload on a connection alarm after at least one quiet minute. Active requests,
+native sharing, pairing, pending site approval, agent-owned tabs, open extension
+views and unsent socket data postpone the reload. The browser remains responsible
+for downloading and validating the package. No new permission is required.
+Already installed builds without this handler still depend on the browser's usual
+idle period or restart for the first update.

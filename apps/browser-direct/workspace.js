@@ -334,6 +334,7 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
   }
   return {
     execute,
+    hasOwnedTabs: () => owned.size > 0,
     changed,
     forget,
     stop() {
