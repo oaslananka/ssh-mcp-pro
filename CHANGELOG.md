@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.34.3](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.34.2...ssh-mcp-pro-v1.34.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* **agent:** make the dashboard Windows repair command use the legacy package version ([#573](https://github.com/oaslananka/ssh-mcp-pro/issues/573)) ([f844423](https://github.com/oaslananka/ssh-mcp-pro/commit/f8444236ee8b8d7a63c5fbe063e3c906562ee872))
+* **agent:** validate signed evidence, report Windows health and support scoped OAuth discovery ([#575](https://github.com/oaslananka/ssh-mcp-pro/issues/575)) ([0d17aac](https://github.com/oaslananka/ssh-mcp-pro/commit/0d17aacc80c54680adcb42afea523db3ddbd8862))
+
 ## [1.34.2](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.34.1...ssh-mcp-pro-v1.34.2) (2026-12-18)
 
 
