@@ -104,7 +104,8 @@ describe("supply-chain policy", () => {
         /node@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f/gu,
       ) ?? [],
     ).toHaveLength(1);
-    expect(dockerfile).toContain("RUN apk add --no-cache 'zlib>=1.3.2-r1'");
+    expect(dockerfile).toContain("RUN apk add --no-cache \\\n");
+    expect(dockerfile).toContain("'zlib>=1.3.2-r1'");
     expect(dockerfile).toContain("FROM alpine-patched AS build");
     expect(dockerfile).toContain("FROM alpine-patched AS runtime");
     expect(dockerfile).not.toContain(
