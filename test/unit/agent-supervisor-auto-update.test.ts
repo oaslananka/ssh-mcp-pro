@@ -36,17 +36,20 @@ test("does not check while disconnected, and resumes checking after authenticate
   const update = vi.fn(async () => {
     controller.abort();
   });
+  const requestEarlyCheck = vi.fn();
   await runSupervisorService(
     service,
     controller.signal,
     () => {},
     async () => {},
     {
+      requestEarlyCheck,
       check: update,
       intervalMs: 1,
     },
   );
   expect(service.start).toHaveBeenCalledTimes(2);
+  expect(requestEarlyCheck).toHaveBeenCalledTimes(1);
   expect(update).toHaveBeenCalledTimes(1);
 });
 

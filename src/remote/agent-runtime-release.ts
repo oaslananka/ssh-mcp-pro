@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { lstatSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { z } from "zod";
@@ -124,26 +123,14 @@ async function retainReleaseCandidate(
   return { ...staged, runtimeProvenance: "verified" as const };
 }
 
-/** Owner-opted-in devices enter deterministic release waves. No new service,
- * device identifier disclosure or randomized retries. Manual staging is unaffected.
- * Local clock and trusted release publication metadata determine eligibility;
- * this is not a telemetry-driven fleet stop mechanism. */
+/** All opted-in devices can stage a stable release once published. */
 export function automaticRolloutEligible(
-  deviceId: string,
+  _deviceId: string,
   release: { offeredVersion: string; publishedAt: string },
   now = Date.now(),
 ): boolean {
   const age = now - Date.parse(release.publishedAt);
-  if (!Number.isFinite(age) || age < 0) return false;
-  const day = 24 * 60 * 60 * 1000;
-  if (age >= 2 * day) return true;
-  const fraction = age < day ? 0.1 : 0.5;
-  const bucket =
-    createHash("sha256")
-      .update(JSON.stringify([deviceId, release.offeredVersion]))
-      .digest()
-      .readUInt32BE(0) / 0x100000000;
-  return bucket < fraction;
+  return Number.isFinite(age) && age >= 0;
 }
 
 /** A stable offer is selected before downloading. Failed exact candidates
