@@ -388,6 +388,36 @@ function disabledRecoveryFixture() {
       }),
   };
 }
+test("archives an exactly restored stopped task before disabling and rechecking it", async () => {
+  const f = disabledRecoveryFixture();
+  f.change({
+    enabled: true,
+    state: "Ready",
+    enginePid: 0,
+    definition: "b2xk",
+    definitionSha256: "f".repeat(64),
+  });
+  await expect(f.recover()).resolves.toMatchObject({ migration: "migrated" });
+  expect(native.resumeDisabledRecord).toHaveBeenCalledWith(f.config, f.prior, expect.anything(), {
+    restoredDefinition: "b2xk",
+  });
+  expect(native.resumeDisabledRecord).toHaveBeenCalledBefore(f.maintenance.stop);
+  expect(f.maintenance.stop).toHaveBeenCalledBefore(f.maintenance.assertDisabledOriginal);
+  expect(f.maintenance.assertDisabledOriginal).toHaveBeenCalledBefore(f.maintenance.replace);
+});
+test("refuses changed enabled XML before consuming the continuation", async () => {
+  const f = disabledRecoveryFixture();
+  f.change({
+    enabled: true,
+    state: "Ready",
+    enginePid: 0,
+    definition: "bmV3",
+    definitionSha256: "f".repeat(64),
+  });
+  await expect(f.recover()).rejects.toThrow(/exact unchanged/);
+  expect(native.resumeDisabledRecord).not.toHaveBeenCalled();
+  expect(f.maintenance.stop).not.toHaveBeenCalled();
+});
 test("disabled-original recovery archives the previous enabled definition, not the current disabled XML", async () => {
   const f = disabledRecoveryFixture();
   await expect(f.recover()).resolves.toMatchObject({ migration: "migrated" });

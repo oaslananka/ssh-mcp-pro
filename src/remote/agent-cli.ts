@@ -17,7 +17,7 @@ import {
   agentActivityLogPath,
   showAgentActivityLogs,
 } from "./agent-activity-log.js";
-import { nowIso } from "./crypto.js";
+import { canonicalJson, nowIso } from "./crypto.js";
 import {
   prepareAgentEnrollmentKey,
   assertWindowsEnrollmentStorage,
@@ -323,7 +323,8 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
           runtimeHealth,
         });
         readyTracker.recordHello(hello);
-        ws.send(JSON.stringify(hello));
+        // Use the same canonical encoding as the signature for validated protocol evidence.
+        ws.send(canonicalJson(hello));
         activity.event("info", "transport_open", "Transport open. Validating agent identity.");
         // An open socket is not an authenticated agent; wait for agent.ready.
       };
@@ -345,7 +346,7 @@ async function runAgent(state?: AgentRuntimeState, flags: string[] = []): Promis
             readyTracker.helloNonce,
             executor.appliedPolicy,
           );
-          if (ack) ws.send(JSON.stringify(ack));
+          if (ack) ws.send(canonicalJson(ack));
           if (message.type === "agent.ready" && message.agent_id === config.agentId)
             sawReady = true;
           if (

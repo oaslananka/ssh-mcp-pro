@@ -233,7 +233,7 @@ export function resumeWindowsPrecutoverRecord(
 }
 
 /** Owner-directed continuation only after the prior pre-cutover retry reached
- * legacy_restoring and left the exact original task disabled. The native
+ * legacy_restoring with the stopped original task disabled or exactly restored. The native
  * adapter proves that XML and exclusive stopped state before invoking this
  * transaction. Both failure records remain immutable; a second continuation
  * is refused even if the native state returns to the same phase. */
@@ -241,11 +241,11 @@ export function resumeWindowsDisabledOriginalRecord(
   configPath: string,
   expected: MigrationState,
   input: MigrationInput,
-  disabledDefinitionSha256: string,
+  observation: string | { restoredDefinition: string },
 ) {
   const proposed = inputSchema.parse(input);
   validateDefinition(proposed.legacy);
-  const observedDigest = digest.parse(disabledDefinitionSha256);
+  const observedDigest = typeof observation === "string" ? digest.parse(observation) : null;
   const { config, directory, file } = paths(configPath);
   checkDatabase(directory, file, true);
   const db = new DatabaseSync(file);
@@ -267,6 +267,8 @@ export function resumeWindowsDisabledOriginalRecord(
         !current.legacy.enabled ||
         !current.legacy.reconstructedFallback ||
         observedDigest === current.legacy.definitionSha256 ||
+        (typeof observation !== "string" &&
+          observation.restoredDefinition !== current.legacy.definition) ||
         !isDeepStrictEqual(current, expected) ||
         !isDeepStrictEqual(originalInput, proposed)
       )
@@ -290,11 +292,12 @@ export function resumeWindowsDisabledOriginalRecord(
         proposed,
       );
       db.exec(
-        "CREATE TABLE windows_disabled_original_recovery (id INTEGER PRIMARY KEY CHECK (id = 1), previous_state TEXT NOT NULL, disabled_definition_sha256 TEXT NOT NULL)",
+        "CREATE TABLE windows_disabled_original_recovery (id INTEGER PRIMARY KEY CHECK (id = 1), previous_state TEXT NOT NULL, disabled_definition_sha256 TEXT, restored_definition_sha256 TEXT, CHECK ((disabled_definition_sha256 IS NULL) <> (restored_definition_sha256 IS NULL)))",
       );
-      db.prepare("INSERT INTO windows_disabled_original_recovery VALUES (1, ?, ?)").run(
+      db.prepare("INSERT INTO windows_disabled_original_recovery VALUES (1, ?, ?, ?)").run(
         JSON.stringify(current),
         observedDigest,
+        observedDigest === null ? current.legacy.definitionSha256 : null,
       );
       db.prepare("UPDATE native_migration SET state = ? WHERE id = 1").run(
         JSON.stringify({ ...current, phase: "preserved", recoveryFrom: null }),

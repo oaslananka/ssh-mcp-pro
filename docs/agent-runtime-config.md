@@ -300,8 +300,8 @@ refuses, inspect the reported condition before taking any further action.
 
 A separate later-phase recovery command is available only if the recorded
 pre-cutover retry failed from `legacy_restoring`, the previous failure history
-is intact, and the original task is now stopped and disabled. Its exported XML
-must match the saved original except for the enablement setting; changed actions,
+is intact, and the original task is stopped. An enabled task must match the saved XML exactly.
+For a disabled task only the enablement setting may differ. Changed actions,
 principals, triggers or any other setting are refused. This is not a general retry
 or a means to clear a failed trial or active supervisor.
 
@@ -314,7 +314,7 @@ Use a separately verified release CLI and the actual legacy installed version,
 from a local authorized elevated session of the same enrolled user when needed.
 Establish exclusive maintenance first. The command re-verifies the preserved
 stage, fallback, enrollment and task write rights, archives the second failure
-and the disabled task digest atomically, then follows the native transaction.
+and the observed task digest atomically, then follows the native transaction.
 Explicit Windows recovery is online: before preserving a continuation, it
 reacquires independently verified provenance for the exact recorded fallback
 artifact and source commit, without modifying the original reconstruction or
