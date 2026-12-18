@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.34.4](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.34.3...ssh-mcp-pro-v1.34.4) (2026-12-18)
+
+
+### Bug Fixes
+
+* **mcp:** preserve all 23 listed tools in the synthetic reviewer sandbox ([#576](https://github.com/oaslananka/ssh-mcp-pro/issues/576)) ([ad341c0](https://github.com/oaslananka/ssh-mcp-pro/commit/ad341c0518f0eda81f5859dcd9e599c2ce04c157))
+
 ## [1.34.3](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.34.2...ssh-mcp-pro-v1.34.3) (2026-12-18)
 
 
