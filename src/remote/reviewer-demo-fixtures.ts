@@ -102,5 +102,114 @@ export function reviewerDemoToolResult(
       },
     };
   }
-  throw safeError("INVALID_SCOPE", "Reviewer sandbox only supports synthetic read-only tools", 403);
+  const sample = { sample_data: true, source: "synthetic" };
+  if (tool === "create_enrollment_token")
+    return {
+      ...sample,
+      alias: "reviewer-linux-demo",
+      dashboard_url: "https://example.invalid/review",
+      next_step: "Simulation only. No enrollment link or token was issued.",
+      requires_confirmation: true,
+    };
+  const selector =
+    typeof args.agent_id_or_alias === "string" ? args.agent_id_or_alias.trim().toLowerCase() : "";
+  const device = SAMPLE_AGENTS.find((a) => a.alias === selector || a.id === selector);
+  if (tool === "get_audit_events" && args.agent_id_or_alias === undefined)
+    return {
+      ...sample,
+      events: [
+        {
+          action: "sample_device_online",
+          alias: "reviewer-linux-online",
+          created_at: SAMPLE_STATUS_AT,
+          synthetic: true,
+        },
+      ],
+    };
+  if (!device) throw safeError("AGENT_NOT_FOUND", "Sample device not found", 404);
+  if (tool === "get_audit_events")
+    return {
+      ...sample,
+      events: [
+        {
+          action: "sample_device_seen",
+          alias: device.alias,
+          created_at: device.lastSeenAt,
+          synthetic: true,
+        },
+      ],
+    };
+  if (tool === "get_agent_install_command")
+    return {
+      ...sample,
+      agent_id: device.id,
+      alias: device.alias,
+      commands: { notice: "Sample only. No installer or credentials issued." },
+      token_recoverable: false,
+    };
+  if (tool === "update_agent_policy" || tool === "revoke_agent")
+    return {
+      ...sample,
+      agent: {
+        ...sanitizeAgent(device),
+        synthetic: true,
+        preview:
+          tool === "revoke_agent" ? "Would revoke sample access" : "Would update the sample policy",
+        applied: false,
+      },
+    };
+  if (device.status !== "online") throw safeError("AGENT_OFFLINE", "Sample device is offline", 409);
+
+  // No caller-provided command, path or content is interpreted or echoed.
+  const processId = "sample-process-1";
+  if (
+    (tool === "process_read" || tool === "process_stop" || tool === "process_input") &&
+    args.process_id !== processId
+  )
+    throw safeError("POLICY_DENIED", "Use sample-process-1 from the simulated process start", 403);
+  const previews: Partial<Record<RemoteToolName, unknown>> = {
+    tail_logs: ["09:00 sample-api started", "09:01 health check passed"],
+    restart_service: { service: "sample-api", would_restart: true },
+    file_search: { matches: ["/demo/report.txt", "/demo/notes.txt"] },
+    file_content_search: { matches: [{ path: "/demo/report.txt", line: 1, text: "sample ready" }] },
+    file_read: { path: "/demo/report.txt", content: "sample ready\n" },
+    file_write: { path: "/demo/report.txt", would_write: true },
+    file_replace: {
+      path: "/demo/report.txt",
+      would_replace: 1,
+      before: "sample ready",
+      after: "sample updated",
+    },
+    file_inspect:
+      args.operation === "list"
+        ? { entries: ["notes.txt", "report.txt"] }
+        : { type: "file", size: 13 },
+    file_manage: { path: "/demo/report.txt", preview: "Sample file operation", would_change: 1 },
+    run_shell: { stdout: "reviewer-linux-online", executed: false },
+    run_shell_as_root: { stdout: "sample service healthy", executed: false, elevated: false },
+    process_start: { process_id: processId, state: "running" },
+    process_read: { process_id: processId, output: "sample job 50% complete", cursor: 1 },
+    process_input: { process_id: processId, would_accept: true },
+    process_stop: { process_id: processId, state: "stopped" },
+  };
+  const preview = previews[tool];
+  if (!preview) throw safeError("INVALID_SCOPE", "Unknown sample tool", 403);
+  return {
+    ...sample,
+    action: {
+      synthetic: true,
+      status: "ok",
+      executed: false,
+      applied: false,
+      exit_code: 0,
+      stdout:
+        "SYNTHETIC SAMPLE DATA: no command was executed or change applied.\n" +
+        JSON.stringify(preview),
+      stderr: "",
+      started_at: SAMPLE_STATUS_AT,
+      finished_at: SAMPLE_STATUS_AT,
+      truncated: false,
+      preview,
+    },
+  };
 }

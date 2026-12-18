@@ -1,3 +1,4 @@
+import Ajv from "ajv/dist/2020.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -151,11 +152,66 @@ describe("OpenAI reviewer sandbox browser authentication", () => {
 
         const toolList = await mcpCall("tools/list");
         const tools = (toolList.result as { tools: Array<{ name: string }> }).tools;
-        expect(tools.map((tool) => tool.name)).toEqual([
-          "list_hosts",
-          "list_agents",
+        expect(tools.map((t) => t.name).sort()).toEqual([
+          "create_enrollment_token",
+          "file_content_search",
+          "file_inspect",
+          "file_manage",
+          "file_read",
+          "file_replace",
+          "file_search",
+          "file_write",
+          "get_agent_install_command",
+          "get_audit_events",
           "get_system_status",
+          "list_agents",
+          "list_hosts",
+          "process_input",
+          "process_read",
+          "process_start",
+          "process_stop",
+          "restart_service",
+          "revoke_agent",
+          "run_shell",
+          "run_shell_as_root",
+          "tail_logs",
+          "update_agent_policy",
         ]);
+        const ajv = new Ajv();
+        const fields: Record<string, unknown> = {
+          agent_id_or_alias: "reviewer-linux-online",
+          alias: "demo",
+          service: "sample-api",
+          unit_or_file: "sample-api",
+          path: "/demo/report.txt",
+          command: "never-echo-input",
+          content: "never-echo-input",
+          name_pattern: "*.txt",
+          query: "sample",
+          old_text: "ready",
+          new_text: "updated",
+          process_id: "sample-process-1",
+          input: "never-echo-input",
+          policy: {},
+          operation: "stat",
+        };
+        for (const t of tools as Array<{
+          name: string;
+          inputSchema: { required?: string[] };
+          outputSchema: object;
+        }>) {
+          const args = Object.fromEntries(
+            (t.inputSchema.required ?? []).map((key) => [key, fields[key]]),
+          );
+          if (t.name === "file_manage") args.operation = "mkdir";
+          expect(ajv.validate(t.inputSchema, args), t.name).toBe(true);
+          const reply = await mcpCall("tools/call", { name: t.name, arguments: args });
+          const data = (reply.result as { structuredContent: Record<string, unknown> })
+            .structuredContent;
+          expect(data, t.name).toMatchObject({ sample_data: true, source: "synthetic" });
+          expect(ajv.validate(t.outputSchema, data), t.name).toBe(true);
+          expect(JSON.stringify(data)).not.toMatch(/owner-production-device|never-echo-input/);
+        }
 
         const hostsCall = await mcpCall("tools/call", { name: "list_hosts", arguments: {} });
         const hosts = (hostsCall.result as { structuredContent: Record<string, unknown> })
@@ -203,7 +259,7 @@ describe("OpenAI reviewer sandbox browser authentication", () => {
         });
         expect(deniedTool.result).toMatchObject({
           isError: true,
-          structuredContent: { error: { code: "INVALID_SCOPE" } },
+          structuredContent: { error: { code: "AGENT_NOT_FOUND" } },
         });
 
         const overScopedPrincipal: RemotePrincipal = {
@@ -227,8 +283,18 @@ describe("OpenAI reviewer sandbox browser authentication", () => {
             agent_id_or_alias: "owner-production-device",
             command: "id",
           }),
-        ).rejects.toMatchObject({ code: "INVALID_SCOPE" });
+        ).rejects.toMatchObject({ code: "AGENT_NOT_FOUND" });
 
+        for (const name of ["browser_screenshot", "desktop_screenshot", "docker_ps"]) {
+          const blocked = await mcpCall("tools/call", {
+            name,
+            arguments: { agent_id_or_alias: "reviewer-linux-online" },
+          });
+          expect(blocked.result).toMatchObject({
+            isError: true,
+            structuredContent: { error: { code: "INVALID_SCOPE" } },
+          });
+        }
         expect(listAgentsSpy).not.toHaveBeenCalled();
         expect(getAgentByAliasSpy).not.toHaveBeenCalled();
         expect(listAuditSpy).not.toHaveBeenCalled();

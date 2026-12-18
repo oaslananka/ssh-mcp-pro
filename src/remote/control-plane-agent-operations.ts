@@ -4,7 +4,7 @@ import { browserOnlyPolicy } from "./browser-pairing.js";
 import { id, nowIso, randomToken, signEnvelope, type PemKeyPair } from "./crypto.js";
 import { asString, isRecord, safeError } from "./http-util.js";
 import { requireKnownToolCapability } from "./mcp-tool-auth.js";
-import { REVIEWER_DEMO_TOOL_NAMES } from "./mcp-tools.js";
+import { canInspectSample } from "./mcp-tools.js";
 import { reviewerDemoToolResult } from "./reviewer-demo-fixtures.js";
 import { mergeCustomPolicy } from "./policy.js";
 import { safeStoredActionArgs, safeStoredActionResult } from "./action-record-sanitize.js";
@@ -54,17 +54,13 @@ export class RemoteAgentOperations {
       !this.oauth.isReviewerEnabled() ||
       principal.provider !== "demo" ||
       principal.userId !== REVIEWER_DEMO_USER_ID ||
-      !REVIEWER_DEMO_TOOL_NAMES.has(tool)
+      !canInspectSample(tool, principal.capabilities)
     ) {
       throw safeError(
         "INVALID_SCOPE",
         "Reviewer sandbox only supports synthetic read-only tools",
         403,
       );
-    }
-    const capability = requireKnownToolCapability(tool);
-    if (!hasCapability(principal.capabilities, capability)) {
-      throw safeError("INVALID_SCOPE", `Scope does not grant ${capability}`, 403);
     }
     return reviewerDemoToolResult(tool, args);
   }

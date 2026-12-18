@@ -20,6 +20,7 @@ const SYNTHETIC_OUTPUT_PROPERTIES = {
 const enrollmentHandoff = {
   type: "object",
   properties: {
+    ...SYNTHETIC_OUTPUT_PROPERTIES,
     alias: { type: "string" },
     dashboard_url: { type: "string" },
     next_step: { type: "string" },

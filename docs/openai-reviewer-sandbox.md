@@ -66,20 +66,9 @@ The reviewer grant is restricted to the intersection of the requested scopes and
 - `agents:read`
 - `status:read`
 
-The reviewer MCP listing exposes exactly these three tools:
+With all three read scopes, the sandbox exposes the same 23 tool descriptors as the installed OpenAI listing. It preserves production risk annotations and OAuth requirements. A partial grant exposes only the corresponding basic inspection tools. Neither additional scopes nor a sample request can authorize production dispatch.
 
-- `list_hosts`
-- `list_agents`
-- `get_system_status`
-
-The sample tenant contains two deterministic synthetic devices:
-
-- `reviewer-linux-online` — online sample device.
-- `reviewer-linux-offline` — offline sample device.
-
-Every successful sample response includes `sample_data: true` and `source: "synthetic"`. The online status response also identifies its action as synthetic and explicitly says that no command was executed. Requesting status for the offline sample returns `AGENT_OFFLINE`; an unknown sample alias returns `AGENT_NOT_FOUND`.
-
-Reviewer requests are intercepted before production agent lookups and action dispatch. They do not read or write production agent, action, or audit records and cannot enroll, administer, restart, write files, run shell commands, or use sudo.
+The sample tenant contains two synthetic devices, `reviewer-linux-online` and `reviewer-linux-offline`. Every successful response includes `sample_data: true` and `source: "synthetic"`. All previews are stateless. Use the online alias, sample path `/demo/report.txt`, service `sample-api` and process ID `sample-process-1`. Commands, file contents and process input are never executed or echoed. The enrollment example cannot issue a token or open a real confirmation link.
 
 ## Disable and acceptance
 
@@ -87,17 +76,8 @@ Remove either reviewer environment variable and restart/redeploy the control pla
 
 ## Test the isolated inspection flow
 
-**Never use this three-tool sandbox to reconnect or rescan the existing 23-tool listing.** It cannot verify the remaining 20 operations. Keep it separate from the published connection. Use an isolated development connection and a clean browser session for these checks.
-
-1. Sign in using the dedicated reviewer credentials.
-2. Connect the isolated development client and confirm the consent screen grants only the three scopes above.
-3. Confirm the tool list contains exactly the three sample-inspection tools.
-4. Inspect both sample devices and retrieve status for the online device.
-5. Confirm the offline and unknown aliases return their expected errors.
-6. Confirm no write, shell, sudo, service, enrollment, policy, or administrative tool is available or callable.
-7. Disable reviewer configuration and confirm existing reviewer access and refresh fail closed.
-8. Confirm the owner's existing ChatGPT grant and production devices are unchanged.
-
-For the existing listing, use a separate test tenant with isolated test devices capable of exercising the intended operations. Compare its complete authenticated tool inventory with the saved one using the [package preflight](../apps/chatgpt/README.md#compare-the-existing-listing). Do not attach owner devices or widen the synthetic demo grant. Stop if any published operation is missing or a changed contract has not been reviewed. Complete this check before a production deployment because the host may rescan automatically.
-
-Keep the OpenAI app draft unsubmitted and unpublished until live reviewer acceptance and the genuine, accessible video walkthrough are complete. Do not fabricate a walkthrough or claim a portal acceptance result based only on local tests.
+1. Use the sample sign-in and confirm only the three read scopes above.
+2. Compare all 23 descriptors against the installed catalog before submitting. Stop if the scan adds or drops tools. Verify the review identity before consenting.
+3. Inspect both sample devices and call each tool with valid example input. Confirm every result is labeled synthetic and that no production actions, enrollment, audit or agent records are touched.
+4. Confirm offline status returns AGENT_OFFLINE and unknown devices return AGENT_NOT_FOUND. Verify browser, desktop and legacy Docker tools remain unavailable.
+5. Test revocation in an isolated test instance. Keep the review account available for scheduled review scans.

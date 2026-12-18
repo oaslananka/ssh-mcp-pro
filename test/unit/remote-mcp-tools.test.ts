@@ -85,15 +85,17 @@ describe("remote MCP tool descriptors", () => {
     }
   });
 
-  test("limits reviewer descriptors to the three synthetic read-only tools even with broader capabilities", () => {
+  test("limits reviewers to the explicit sample catalog regardless of extra grants", () => {
     const tools = listRemoteToolDescriptors(REMOTE_CAPABILITIES, "demo");
 
-    expect(tools.map((tool) => tool.name)).toEqual([
-      "list_hosts",
+    expect(tools).toHaveLength(23);
+    expect(listRemoteToolDescriptors(["shell.exec"], "demo")).toEqual([]);
+    expect(listRemoteToolDescriptors(["agents.read"], "demo").map((t) => t.name)).toEqual([
       "list_agents",
-      "get_system_status",
     ]);
-    for (const tool of tools) {
+    for (const tool of tools.filter((t) =>
+      ["list_agents", "list_hosts", "get_system_status"].includes(t.name),
+    )) {
       expect(tool.outputSchema.properties).toEqual(
         expect.objectContaining({
           sample_data: { type: "boolean" },
