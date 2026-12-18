@@ -17,6 +17,7 @@ export function requireKnownToolCapability(tool: RemoteToolName): RemoteCapabili
 function toolScopes(name: RemoteToolName, operation?: unknown): RemoteScope[] {
   const capability = requireKnownToolCapability(name);
   const scopes = REMOTE_SCOPES.filter((scope) => scopesGrantCapability([scope], capability));
+  if (capability === "browser.control") scopes.push("browser:read");
   // Copying reads the source as well as writing the destination.
   if (name === "file_replace" || (name === "file_manage" && operation === "copy")) {
     scopes.push("files:read");

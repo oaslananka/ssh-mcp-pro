@@ -64,7 +64,7 @@ export const BROWSER_TOOL_DESCRIPTORS: Record<BrowserToolName, BrowserDescriptor
   browser_list_tabs: {
     title: "List Approved Browser Tabs",
     description:
-      "List tabs opened by this AI connection in a paired browser, or locally shared tabs on a native device.",
+      "List this connection's agent tabs or locally shared tabs. With Full access in a paired browser, also list permitted non-private HTTPS tabs. Read a page again for fresh references after listing.",
     inputSchema: schema(base, ["agent_id_or_alias"]),
   },
   browser_screenshot: {
@@ -81,7 +81,7 @@ export const BROWSER_TOOL_DESCRIPTORS: Record<BrowserToolName, BrowserDescriptor
   },
   browser_activate_tab: {
     title: "Activate Approved Browser Tab",
-    description: "Bring an approved agent tab or a locally shared tab to the foreground.",
+    description: "Bring a permitted browser tab to the foreground.",
     inputSchema: schema(tabProps, tabRequired),
   },
   browser_navigate: {
@@ -142,7 +142,7 @@ export const BROWSER_TOOL_DESCRIPTORS: Record<BrowserToolName, BrowserDescriptor
   browser_close_tab: {
     title: "Close Browser Tab",
     description:
-      "Close a tab in the paired browser. Needs the profile's Full access switch (extension popup). Use browser_api with namespace tabs and method query to find tab ids.",
+      "Close a tab in the paired browser. Needs the profile's Full access switch (extension popup). Use browser_list_tabs to find permitted tab IDs before closing.",
     inputSchema: schema(tabProps, tabRequired),
   },
   browser_api: {
@@ -301,7 +301,10 @@ const integer = { type: "integer" };
 const boolean = { type: "boolean" };
 const success = { const: true };
 function browserResult(properties: Record<string, unknown>): Record<string, unknown> {
-  return schema({ device: string, ...properties }, ["device", ...Object.keys(properties)]);
+  return schema(
+    { device: string, sample_data: { const: true }, source: { const: "synthetic" }, ...properties },
+    ["device", ...Object.keys(properties)],
+  );
 }
 
 export const BROWSER_OUTPUT_SCHEMAS: Partial<Record<BrowserToolName, Record<string, unknown>>> = {

@@ -59,10 +59,13 @@ function describeAction(tool, args) {
 
 export function createWorkspace(api, page, allowed, requestSite = async () => {}) {
   const owned = new Map();
+  // Existing tabs are visible only after a Full access listing for this grant.
+  const listed = new Map();
   const advanced = createAdvanced(api);
   let stopped = false;
   function forget(tabId) {
     owned.delete(tabId);
+    listed.delete(tabId);
     advanced.forget(tabId);
   }
   // Names and hosts only; arguments and page content never reach this log.
@@ -102,7 +105,7 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
     }
   }
   function changed(tabId, change, tab) {
-    const entry = owned.get(tabId);
+    const entry = owned.get(tabId) ?? listed.get(tabId);
     if (!entry) return;
     if (change.url || change.status === "loading") entry.token = null;
     try {
@@ -115,7 +118,7 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
   }
   async function listTabs(grant, current, policy) {
     const tabs = [];
-    for (const [id, item] of owned) {
+    for (const [id, item] of [...owned, ...listed]) {
       if (item.grant !== grant) continue;
       try {
         const { entry, tab } = await current(id);
@@ -199,21 +202,59 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
       active();
       return origin;
     }
+    async function fullAccess() {
+      const state = await api.storage.local.get(["fullAccess", "paused"]);
+      active();
+      return (
+        state.fullAccess === true &&
+        !state.paused &&
+        policy.capabilities["browser.control"] === true
+      );
+    }
+    async function refreshTabs() {
+      listed.clear();
+      if (!(await fullAccess())) return;
+      const candidates = await api.tabs.query({ status: "complete" });
+      active();
+      for (const tab of candidates) {
+        if (
+          owned.has(tab.id) ||
+          tab.incognito !== false ||
+          tab.pendingUrl ||
+          !Number.isSafeInteger(tab.id) ||
+          tab.id <= 0 ||
+          !tab.url
+        )
+          continue;
+        try {
+          listed.set(tab.id, { site: site(tab.url), grant, token: null });
+        } catch {
+          // Restricted and non-HTTPS tabs are never listed.
+        }
+      }
+    }
     async function current(id) {
-      const entry = owned.get(id);
+      const external = !owned.has(id);
+      const entry = owned.get(id) ?? listed.get(id);
       requireAccess(entry && entry.grant === grant);
+      if (external) requireAccess(await fullAccess());
       const tab = await api.tabs.get(id);
       requireAccess(
         !tab.incognito &&
           !tab.pendingUrl &&
           tab.status === "complete" &&
           (await check(tab.url)) === entry.site &&
-          owned.get(id) === entry,
+          (external
+            ? tab.incognito === false && listed.get(id) === entry && (await fullAccess())
+            : owned.get(id) === entry),
       );
       return { entry, tab };
     }
     active();
-    if (tool === "browser_list_tabs") return listTabs(grant, current, policy);
+    if (tool === "browser_list_tabs") {
+      await refreshTabs();
+      return listTabs(grant, current, policy);
+    }
     const id = args.tab_id;
     requireAccess(Number.isSafeInteger(id) && id >= 0);
     if (tool === "browser_navigate") {
@@ -298,6 +339,7 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
     stop() {
       stopped = true;
       owned.clear();
+      listed.clear();
     },
   };
 }

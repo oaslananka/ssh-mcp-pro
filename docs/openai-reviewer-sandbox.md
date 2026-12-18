@@ -66,7 +66,7 @@ The reviewer grant is restricted to the intersection of the requested scopes and
 - `agents:read`
 - `status:read`
 
-With all three read scopes, the sandbox exposes the same 23 tool descriptors as the installed OpenAI listing. It preserves production risk annotations and OAuth requirements. A partial grant exposes only the corresponding basic inspection tools. Neither additional scopes nor a sample request can authorize production dispatch.
+With all three read scopes, the sandbox exposes the 23 installed tools plus nine browser tools for listing, reading, activating, navigating, clicking, typing, keyboard navigation, scrolling and closing tabs. Use reviewer-linux-online with browser default and tab_id 1 for static examples. No actual browser is opened. It preserves production risk annotations and OAuth requirements. A partial grant exposes only the corresponding basic inspection tools. Neither additional scopes nor a sample request can authorize production dispatch.
 
 The sample tenant contains two synthetic devices, `reviewer-linux-online` and `reviewer-linux-offline`. Every successful response includes `sample_data: true` and `source: "synthetic"`. All previews are stateless. Use the online alias, sample path `/demo/report.txt`, service `sample-api` and process ID `sample-process-1`. Commands, file contents and process input are never executed or echoed. The enrollment example cannot issue a token or open a real confirmation link.
 
@@ -77,7 +77,7 @@ Remove either reviewer environment variable and restart/redeploy the control pla
 ## Test the isolated inspection flow
 
 1. Use the sample sign-in and confirm only the three read scopes above.
-2. Compare all 23 descriptors against the installed catalog before submitting. Stop if the scan adds or drops tools. Verify the review identity before consenting.
+2. Compare all 23 descriptors against the installed catalog before submitting. Expect only the nine documented browser additions and no removals. Verify the review identity before consenting.
 3. Inspect both sample devices and call each tool with valid example input. Confirm every result is labeled synthetic and that no production actions, enrollment, audit or agent records are touched.
 4. Confirm offline status returns AGENT_OFFLINE and unknown devices return AGENT_NOT_FOUND. Verify browser, desktop and legacy Docker tools remain unavailable.
 5. Test revocation in an isolated test instance. Keep the review account available for scheduled review scans.

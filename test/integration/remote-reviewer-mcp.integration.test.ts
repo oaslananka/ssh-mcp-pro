@@ -152,11 +152,18 @@ describe("OpenAI reviewer sandbox browser authentication", () => {
 
         const toolList = await mcpCall("tools/list");
         const tools = (toolList.result as { tools: Array<{ name: string }> }).tools;
-        expect(new Set(tools.map((t) => t.name)).size).toBe(23);
+        expect(new Set(tools.map((t) => t.name)).size).toBe(32);
         const ajv = new Ajv();
         const fields = new Map<string, unknown>(
           Object.entries({
             agent_id_or_alias: "reviewer-linux-online",
+            browser: "default",
+            tab_id: 1,
+            ref: "r1",
+            key: "Tab",
+            delta_y: 100,
+            url: "https://example.invalid/demo",
+            text: "never-echo-input",
             alias: "demo",
             service: "sample-api",
             unit_or_file: "sample-api",

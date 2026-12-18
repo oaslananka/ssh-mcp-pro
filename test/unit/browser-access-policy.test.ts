@@ -63,7 +63,7 @@ describe("browser control draft security boundary", () => {
     ).toThrow(expect.objectContaining({ code: "POLICY_DENIED" }));
   });
 
-  test("browser tools require explicit browser capabilities and stay hidden from demo reviewers", () => {
+  test("browser tools require explicit browser capabilities and restrict reviewers to sample interactions", () => {
     expect(
       listRemoteToolDescriptors(["hosts.read", "system.read", "files.read"]).filter((tool) =>
         tool.name.startsWith("browser_"),
@@ -73,7 +73,7 @@ describe("browser control draft security boundary", () => {
       listRemoteToolDescriptors(REMOTE_CAPABILITIES, "demo").filter((tool) =>
         tool.name.startsWith("browser_"),
       ),
-    ).toEqual([]);
+    ).toHaveLength(9);
     expect(listRemoteToolDescriptors(["browser.read"]).map((tool) => tool.name)).toEqual([
       "browser_list_tabs",
       "browser_read_page",
@@ -81,6 +81,12 @@ describe("browser control draft security boundary", () => {
     expect(
       listRemoteToolDescriptors(["browser.read", "browser.control"]).map((tool) => tool.name),
     ).toEqual(BROWSER_TOOLS.filter((name) => name !== "browser_screenshot"));
+    const controls = listRemoteToolDescriptors(["browser.read", "browser.control"]).find(
+      (t) => t.name === "browser_click",
+    );
+    expect(controls?.securitySchemes).toEqual([
+      { type: "oauth2", scopes: ["browser:control", "browser:read"] },
+    ]);
     const ajv = new Ajv();
     for (const name of BROWSER_TOOLS) {
       expect(ajv.validateSchema(BROWSER_TOOL_DESCRIPTORS[name].inputSchema), name).toBe(true);

@@ -198,6 +198,7 @@ export function renderPostLoginDeviceSelectionPage(
 ): void {
   const activeDevices = view.devices.filter((device) => device.status !== "revoked");
   const reconnectCandidates = view.reconnectCandidates ?? [];
+  const single = reconnectCandidates.length === 1 ? reconnectCandidates[0] : undefined;
   const reconnectOptions = reconnectCandidates.map((connection) =>
     el("option", { value: connection.id }, [
       escapeText(
@@ -236,7 +237,7 @@ export function renderPostLoginDeviceSelectionPage(
               ...(reconnectOptions.length
                 ? [
                     el("p", {}, [
-                      "Choose renewal only for the same AI integration. A new independent connection leaves existing connections unchanged.",
+                      "To reconnect the same app, choose Renew. The device list below only applies to a new connection.",
                     ]),
                     radioOption(
                       "confirm_mode",
@@ -244,17 +245,31 @@ export function renderPostLoginDeviceSelectionPage(
                       "Renew an existing connection",
                       "Keeps its device access and shared profile. Its old credentials stop working only when the new authorization is exchanged successfully.",
                       false,
-                      [
-                        el(
-                          "select",
-                          {
-                            class: "profile-select",
-                            name: "replace_connection_id",
-                            "aria-label": "Connection to renew",
-                          },
-                          [el("option", { value: "" }, ["Choose connection"]), ...reconnectOptions],
-                        ),
-                      ],
+                      single
+                        ? [
+                            el("input", {
+                              type: "hidden",
+                              name: "replace_connection_id",
+                              value: single.id,
+                            }),
+                            el("small", {}, [
+                              escapeText(single.clientName + " / " + single.id.slice(-8)),
+                            ]),
+                          ]
+                        : [
+                            el(
+                              "select",
+                              {
+                                class: "profile-select",
+                                name: "replace_connection_id",
+                                "aria-label": "Connection to renew",
+                              },
+                              [
+                                el("option", { value: "" }, ["Choose connection"]),
+                                ...reconnectOptions,
+                              ],
+                            ),
+                          ],
                     ),
                   ]
                 : []),
