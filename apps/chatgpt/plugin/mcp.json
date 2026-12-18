@@ -14,6 +14,10 @@
             "client": {
               "mode": "dcr"
             },
+            "authorizationServerBase": "https://ssh-mcp-pro.oaslananka.dev",
+            "resource": "https://ssh-mcp-pro.oaslananka.dev/mcp",
+            "baseScopes": [],
+            "oidcEnabled": false,
             "defaultScopes": [
               "hosts:read",
               "agents:read",
