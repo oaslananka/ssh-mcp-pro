@@ -13,35 +13,8 @@ const published = Date.parse(publishedAt);
 const day = 24 * 60 * 60 * 1000;
 const release = { offeredVersion: "1.20.0", publishedAt };
 const ids = Array.from({ length: 1000 }, (_, i) => "agt_rollout_" + i);
-function bucket(id: string, version: string) {
-  return (
-    createHash("sha256")
-      .update(JSON.stringify([id, version]))
-      .digest()
-      .readUInt32BE(0) / 0x100000000
-  );
-}
-test("automatic rollout is stable per device and release, expands by age, and never regresses between waves", () => {
-  const first = ids.filter((id) => automaticRolloutEligible(id, release, published));
-  const second = ids.filter((id) => automaticRolloutEligible(id, release, published + day));
-  expect(first).toEqual(ids.filter((id) => bucket(id, release.offeredVersion) < 0.1));
-  expect(second).toEqual(ids.filter((id) => bucket(id, release.offeredVersion) < 0.5));
-  expect(first.length).toBeGreaterThan(0);
-  expect(second.length).toBeGreaterThan(first.length);
-  expect(second.length).toBeLessThan(ids.length);
-  expect(first.every((id) => second.includes(id))).toBe(true);
-  expect(ids.every((id) => automaticRolloutEligible(id, release, published + 2 * day))).toBe(true);
-  expect(ids.filter((id) => automaticRolloutEligible(id, release, published + day - 1))).toEqual(
-    first,
-  );
-  expect(
-    ids.filter((id) => automaticRolloutEligible(id, release, published + 2 * day - 1)),
-  ).toEqual(second);
-  expect(
-    ids.filter((id) =>
-      automaticRolloutEligible(id, { ...release, offeredVersion: "1.20.1" }, published),
-    ),
-  ).not.toEqual(first);
+test("every enrolled device is eligible at publication", () => {
+  expect(ids.every((id) => automaticRolloutEligible(id, release, published))).toBe(true);
 });
 test("an invalid or future publication time never opens an automatic rollout", () => {
   expect(automaticRolloutEligible("agt_fixture", release, published - 1)).toBe(false);
@@ -51,7 +24,7 @@ test("an invalid or future publication time never opens an automatic rollout", (
   expect(automaticRolloutEligible("agt_fixture", release, NaN)).toBe(false);
 });
 
-test("ineligible or failed cohorts do not download or reuse a staged artifact; owner-directed staging remains available", async () => {
+test("future or failed releases do not download or reuse a staged artifact; owner-directed staging remains available", async () => {
   const root = privateLeaseFixture("ssh-rollout-stage-");
   try {
     const config = join(root, "agent.json");
@@ -90,14 +63,17 @@ test("ineligible or failed cohorts do not download or reuse a staged artifact; o
       expect(digest).toBe(sha);
       expect(commit).toBe(source);
     });
-    const early = ids.find((id) => bucket(id, version) < 0.1)!;
-    const deferred = ids.find((id) => bucket(id, version) >= 0.5)!;
+    const early = ids[0]!;
+    const deferred = ids[1]!;
+    const validTime = metadata.published_at;
+    metadata.published_at = new Date(Date.now() + day).toISOString();
     const automatic = (
       id: string,
       failed?: { version: string; sha256: string; sourceSha: string },
       installed = "1.19.3",
     ) => stageAutomaticRuntime(config, installed, failed, id, fetcher, verify);
     expect(await automatic(deferred)).toBeNull();
+    metadata.published_at = validTime;
     expect(await automatic(early, { version, sha256: sha, sourceSha: source })).toBeNull();
     expect(await automatic(early, undefined, version)).toBeNull();
     expect(existsSync(join(root, "updates"))).toBe(false);
@@ -109,8 +85,10 @@ test("ineligible or failed cohorts do not download or reuse a staged artifact; o
     expect(manual.runtimeProvenance).toBe("verified");
     fetcher.mockClear();
     verify.mockClear();
+    metadata.published_at = new Date(Date.now() + day).toISOString();
     expect(await automatic(deferred)).toBeNull();
     expect(verify).not.toHaveBeenCalled();
+    metadata.published_at = validTime;
     expect(await automatic(early)).toMatchObject({
       version,
       sha256: sha,
