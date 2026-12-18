@@ -159,7 +159,15 @@ export class RemoteAgentOperations {
       return this.enrollment.prepareEnrollment(principal, args);
     }
     if (tool === "get_agent_install_command") {
-      const agent = this.requireAgent(principal, args);
+      const agent = this.resolveAgent(principal.userId, asString(args.agent_id_or_alias) ?? "");
+      if (!agent) {
+        throw safeError(
+          "AGENT_NOT_FOUND",
+          "Agent not found. This tool only returns commands for enrolled devices; to add a new device call create_enrollment_token and approve it in the dashboard.",
+          404,
+        );
+      }
+      this.requireVisibleAgent(principal, agent);
       if (agent.id.startsWith("agt_browser_")) {
         throw safeError("UNSUPPORTED_PLATFORM", "Manage this browser in the extension", 409);
       }

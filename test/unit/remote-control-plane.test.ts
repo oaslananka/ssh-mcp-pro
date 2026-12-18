@@ -1951,6 +1951,7 @@ describe("remote control plane remote-agent contracts", () => {
         harness.callRemoteTool(principal(["agents.admin"]), "get_agent_install_command", {}),
       ).rejects.toMatchObject({
         code: "AGENT_NOT_FOUND",
+        message: expect.stringContaining("create_enrollment_token"),
       });
       await expect(
         harness.callRemoteTool(principal(["hosts.read"]), "update_agent_policy", {

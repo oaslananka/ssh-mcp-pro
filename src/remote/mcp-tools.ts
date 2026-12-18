@@ -75,7 +75,8 @@ const descriptors: Record<
   },
   get_agent_install_command: {
     title: "Get Device Install Command",
-    description: "Return npm-based install/run commands for a pending or enrolled agent.",
+    description:
+      "Return npm-based install and run commands for a device that is already enrolled. It does not create devices or tokens: to add a new device, call create_enrollment_token and approve it in the dashboard.",
     inputSchema: {
       type: "object",
       required: ["agent_id_or_alias"],
