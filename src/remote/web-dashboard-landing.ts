@@ -11,20 +11,20 @@ export interface LandingProviders {
   github: boolean;
 }
 
-const HERO_TOP = `<section class="landing-hero">
+const HERO_TOP_HTML = `<section class="landing-hero">
   <div class="landing-copy">
     <div class="eyebrow"><span class="mini-spark" aria-hidden="true"></span> ZERO-TRUST SSH CONTROL PLANE · MCP SERVER</div>
     <h1>Your machines. <em>Inside your AI chat.</em></h1>
     <p>Connect your workstations and servers to ChatGPT, Claude or Gemini with strict SSH Model Context Protocol access. Strict host-key checking, non-root enforcement, and tamper-evident audit logs.</p>
     <div class="auth-buttons">
 `;
-const HERO_GOOGLE = `<a href="/auth/login/google" class="auth-btn auth-btn-google">
+const HERO_GOOGLE_HTML = `<a href="/auth/login/google" class="auth-btn auth-btn-google">
         <span class="google-icon" aria-hidden="true">G</span> Continue with Google
       </a>`;
-const HERO_GITHUB = `<a href="/auth/login/github" class="auth-btn auth-btn-github">
+const HERO_GITHUB_HTML = `<a href="/auth/login/github" class="auth-btn auth-btn-github">
         <span class="github-icon" aria-hidden="true">⌘</span> Continue with GitHub
       </a>`;
-const HERO_MIDDLE = `    </div>
+const HERO_MIDDLE_HTML = `    </div>
     <div class="landing-specs" aria-label="Security specifications">
       <span class="spec-pill"><span class="spec-dot" aria-hidden="true"></span>Strict host-key check</span>
       <span class="spec-pill"><span class="spec-dot" aria-hidden="true"></span>Non-root isolation</span>
@@ -44,7 +44,7 @@ const HERO_MIDDLE = `    </div>
     <div class="stage-connector" aria-hidden="true"><span></span><i></i><span></span></div>
     <div class="stage-gateway">
       <img src="/brand/ssh-mcp-pro-icon.png?v=`;
-const HERO_TAIL = `" width="64" height="64" alt="" aria-hidden="true">
+const HERO_TAIL_HTML = `" width="64" height="64" alt="" aria-hidden="true">
       <div><strong>ssh-mcp-pro</strong><small>One secure connection. Your rules.</small></div>
       <span class="stage-shield" aria-label="Policy controlled">✓</span>
     </div>
@@ -62,15 +62,16 @@ const HERO_TAIL = `" width="64" height="64" alt="" aria-hidden="true">
 </section>`;
 
 const FINGERPRINT_AS_HTML = escapeAsHtml(DASHBOARD_BRAND_FINGERPRINT);
-const HERO_BASE_TOP = HERO_TOP;
-const HERO_BASE_BOTTOM = HERO_MIDDLE + FINGERPRINT_AS_HTML + HERO_TAIL;
-const HERO_BOTH = HERO_BASE_TOP + HERO_GOOGLE + HERO_GITHUB + HERO_BASE_BOTTOM;
-const HERO_GOOGLE_ONLY = HERO_BASE_TOP + HERO_GOOGLE + HERO_BASE_BOTTOM;
-const HERO_GITHUB_ONLY = HERO_BASE_TOP + HERO_GITHUB + HERO_BASE_BOTTOM;
+const HERO_BASE_TOP_HTML = HERO_TOP_HTML;
+const HERO_BASE_BOTTOM_HTML = HERO_MIDDLE_HTML + FINGERPRINT_AS_HTML + HERO_TAIL_HTML;
+const HERO_BOTH_HTML =
+  HERO_BASE_TOP_HTML + HERO_GOOGLE_HTML + HERO_GITHUB_HTML + HERO_BASE_BOTTOM_HTML;
+const HERO_GOOGLE_ONLY_HTML = HERO_BASE_TOP_HTML + HERO_GOOGLE_HTML + HERO_BASE_BOTTOM_HTML;
+const HERO_GITHUB_ONLY_HTML = HERO_BASE_TOP_HTML + HERO_GITHUB_HTML + HERO_BASE_BOTTOM_HTML;
 
 export function landingHeroAsHtml({ google, github }: LandingProviders): string {
-  if (google && github) return HERO_BOTH;
-  return google ? HERO_GOOGLE_ONLY : HERO_GITHUB_ONLY;
+  if (google && github) return HERO_BOTH_HTML;
+  return google ? HERO_GOOGLE_ONLY_HTML : HERO_GITHUB_ONLY_HTML;
 }
 
 const ONBOARDING_HTML = `<section class="onboarding-section" aria-labelledby="start-heading">
