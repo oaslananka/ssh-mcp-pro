@@ -30,10 +30,19 @@ describe("OpenAI listing inventory preflight", () => {
     });
   });
 
-  test("detects the twenty removals from a sandbox scan even if its capabilities are broad", () => {
-    expect(demo.tools).toHaveLength(3);
-    expect(compareOpenAIInventory(reference, demo).missing).toHaveLength(20);
-    expect(() => compareOpenAIInventory(demo, demo)).toThrow(/23 installed/u);
+  test("matches the complete listing using only three reviewer read grants", () => {
+    const limited = {
+      tools: listRemoteToolDescriptors(["hosts.read", "agents.read", "system.read"], "demo"),
+    };
+    expect(compareOpenAIInventory(reference, limited)).toEqual({
+      missing: [],
+      added: [],
+      changed: [],
+    });
+    expect(demo).toEqual(limited);
+    expect(
+      compareOpenAIInventory(reference, { tools: limited.tools.slice(0, 3) }).missing,
+    ).toHaveLength(20);
   });
 
   test("rejects incomplete pages and duplicate results", () => {

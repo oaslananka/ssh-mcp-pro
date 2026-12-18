@@ -64,7 +64,7 @@ Use complete authenticated `tools/list` JSON exports from the installed connecti
 node scripts/validate-chatgpt-app.mjs --compare-tools
 ```
 
-The comparison checks the 23 installed names and reports added, missing and changed descriptors, including input and output schemas, annotations, OAuth scopes and UI metadata. A nonzero exit requires review. An unchanged inventory alone cannot establish that the tools work. Exercise each operation against disposable test devices, verify account isolation and record the results. Keep the three-tool sandbox separate. Using that account to refresh the existing listing would omit 20 tools.
+The comparison checks the 23 installed names and reports added, missing and changed descriptors, including input and output schemas, annotations, OAuth scopes and UI metadata. A nonzero exit requires review. An unchanged inventory alone cannot establish that the tools work. Exercise each operation against disposable test devices, verify account isolation and record the results. The reviewer account now provides explicitly synthetic previews for the 23 listed tools with the three default inspection scopes. Verify that the scan contains all 23 names and disclose the simulation to reviewers. Production device tests remain separate.
 
 The MCP enrollment tool now returns a dashboard link for owner confirmation. Review the changed response with clients before rollout. Device signatures, replay nonces and internal action identifiers stay on the server.
 

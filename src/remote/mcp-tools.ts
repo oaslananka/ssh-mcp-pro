@@ -1,3 +1,4 @@
+import { canInspectSample } from "./reviewer-catalog.js";
 import { toolSecuritySchemes } from "./mcp-tool-auth.js";
 import type { RemoteCapability, RemotePrincipal, RemoteToolName } from "./types.js";
 import { REMOTE_TOOLS, TOOL_CAPABILITY_MAP } from "./types.js";
@@ -459,12 +460,6 @@ const LEGACY_APP_SPECIFIC_TOOL_NAMES = new Set<RemoteToolName>([
   "docker_restart",
 ]);
 
-export const REVIEWER_DEMO_TOOL_NAMES: ReadonlySet<RemoteToolName> = new Set([
-  "list_hosts",
-  "list_agents",
-  "get_system_status",
-]);
-
 export function remoteToolAnnotations(name: RemoteToolName): ToolAnnotations {
   return buildRemoteToolAnnotations(name, descriptors[name].title);
 }
@@ -475,13 +470,13 @@ export function listRemoteToolDescriptors(
 ): RemoteToolDescriptor[] {
   const allowed = new Set(capabilities);
   const reviewerOnly = provider === "demo";
-  return REMOTE_TOOLS.filter(
-    (name) =>
-      (!reviewerOnly || REVIEWER_DEMO_TOOL_NAMES.has(name)) &&
-      name !== "browser_screenshot" &&
-      !LEGACY_APP_SPECIFIC_TOOL_NAMES.has(name) &&
-      allowed.has(TOOL_CAPABILITY_MAP[name]) &&
-      (name !== "file_replace" || allowed.has("files.read")),
+  return REMOTE_TOOLS.filter((name) =>
+    reviewerOnly
+      ? canInspectSample(name, capabilities)
+      : name !== "browser_screenshot" &&
+        !LEGACY_APP_SPECIFIC_TOOL_NAMES.has(name) &&
+        allowed.has(TOOL_CAPABILITY_MAP[name]) &&
+        (name !== "file_replace" || allowed.has("files.read")),
   ).map((name) => {
     const { title, ...descriptor } = descriptors[name];
     const securitySchemes = toolSecuritySchemes(name);

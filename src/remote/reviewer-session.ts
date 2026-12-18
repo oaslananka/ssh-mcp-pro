@@ -338,7 +338,7 @@ export class ReviewerSessionHandler {
         '<div class="field"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>',
         '<button class="button" type="submit">Continue to sample environment</button>',
         "</form>",
-        '<p class="note">The reviewer account can inspect sample devices and synthetic system status only. It cannot access real hosts, production records, or execute commands.</p>',
+        '<p class="note">All 23 tools use synthetic samples. Changes are simulated and never persist. It cannot access real hosts, production records, or execute commands.</p>',
         "</main></body></html>",
       ].join(""),
       [this.csrfCookie(csrf)],
