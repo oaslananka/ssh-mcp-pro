@@ -61,15 +61,16 @@ const HERO_TAIL = `" width="64" height="64" alt="" aria-hidden="true">
   </div>
 </section>`;
 
+const FINGERPRINT_AS_HTML = escapeAsHtml(DASHBOARD_BRAND_FINGERPRINT);
+const HERO_BASE_TOP = HERO_TOP;
+const HERO_BASE_BOTTOM = HERO_MIDDLE + FINGERPRINT_AS_HTML + HERO_TAIL;
+const HERO_BOTH = HERO_BASE_TOP + HERO_GOOGLE + HERO_GITHUB + HERO_BASE_BOTTOM;
+const HERO_GOOGLE_ONLY = HERO_BASE_TOP + HERO_GOOGLE + HERO_BASE_BOTTOM;
+const HERO_GITHUB_ONLY = HERO_BASE_TOP + HERO_GITHUB + HERO_BASE_BOTTOM;
+
 export function landingHeroAsHtml({ google, github }: LandingProviders): string {
-  return (
-    HERO_TOP +
-    (google ? HERO_GOOGLE : "") +
-    (github ? HERO_GITHUB : "") +
-    HERO_MIDDLE +
-    escapeAsHtml(DASHBOARD_BRAND_FINGERPRINT) +
-    HERO_TAIL
-  );
+  if (google && github) return HERO_BOTH;
+  return google ? HERO_GOOGLE_ONLY : HERO_GITHUB_ONLY;
 }
 
 const ONBOARDING_HTML = `<section class="onboarding-section" aria-labelledby="start-heading">
