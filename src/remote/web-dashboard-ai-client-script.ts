@@ -34,11 +34,15 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
       return Array.from(groups.values()).sort((a, b) => a.name.localeCompare(b.name)).map(group => {
         const count = group.connections.length;
         const renewable = group.connections.filter(c => Number(c.renewableGrants) > 0).length;
-        const browserReady = group.connections.filter(c =>
-          Array.isArray(c.scopes) && (c.scopes.includes('browser:read') || c.scopes.includes('browser:control'))).length;
-        const readinessLabel = browserReady > 0
-          ? 'Browser ready · ' + browserReady + ' of ' + count
-          : 'Device access only · no browser scope';
+        const browserControl = group.connections.filter(c =>
+          Array.isArray(c.scopes) && c.scopes.includes('browser:read') && c.scopes.includes('browser:control')).length;
+        const browserReadOnly = group.connections.filter(c =>
+          Array.isArray(c.scopes) && c.scopes.includes('browser:read') && !c.scopes.includes('browser:control')).length;
+        const readinessLabel = browserControl > 0
+          ? 'Browser read & control · ' + browserControl + ' of ' + count
+          : browserReadOnly > 0
+            ? 'Browser read only · ' + browserReadOnly + ' of ' + count
+            : 'Device access only · no browser read scope';
         return '<details class="card ai-provider-group"><summary><span><strong>' +
           escapeHtml(group.name) + '</strong><small>' + count + (count === 1 ? ' connection' : ' connections') +
           ' · ' + renewable + ' renewable · ' + readinessLabel + '</small></span></summary>' +
@@ -169,14 +173,22 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
       const saveBtn = assignedProfile ? '' : '<button class="btn btn-primary btn-sm" type="button" ' +
         'onclick="saveAiConnectionDevices(' + i + ')"' + (devicesError ? ' disabled' : '') + '>Save device access</button>';
       const scopes = Array.isArray(connection.scopes) ? connection.scopes : [];
-      const hasBrowserScope = scopes.includes('browser:read') || scopes.includes('browser:control');
+      const hasBrowserRead = scopes.includes('browser:read');
+      const hasBrowserControl = hasBrowserRead && scopes.includes('browser:control');
+      const controlWithoutRead = !hasBrowserRead && scopes.includes('browser:control');
+      const hasSharedBrowserProfile = allDevices ||
+        devicesList.some(d => d.status !== 'revoked' && (d.id.startsWith('agt_browser_') || d.browser?.read) && selected.has(d.id));
       const isRestoredLabel = connection.clientName === 'Restored ChatGPT Connector';
       const displayName = isRestoredLabel ? 'ChatGPT connection' : connection.clientName;
       const scopeSummary = scopes.length === 0
         ? 'Scopes recorded on next refresh'
-        : hasBrowserScope
-          ? 'Browser ready'
-          : 'Device read only · browser permission missing';
+        : hasBrowserControl
+          ? (hasSharedBrowserProfile ? 'Browser read & control' : 'Browser scopes granted · share a browser profile')
+          : hasBrowserRead
+            ? (hasSharedBrowserProfile ? 'Browser read only · cannot open new tabs' : 'Browser read scope · share a browser profile')
+            : controlWithoutRead
+              ? 'Browser read scope missing · reconnect to enable browser tools'
+              : 'Device read only · browser permission missing';
       return '<article class="card ai-connection-card"><div class="ai-connection-top"><div><h3>' +
         escapeHtml(displayName) + '</h3>' + renderAiHosts(connection) +
         '</div><span class="status-pill' + (Number(connection.renewableGrants) > 0 ? ' online' : '') + '">' +
@@ -185,9 +197,13 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
         '<p class="ai-connection-id">' + escapeHtml(scopeSummary) + ' · ' +
         (allDevices ? 'All devices allowed (includes new browser profiles)' : selected.size + ' device(s) allowed') +
         (sameRegistration > 1 ? ' · ' + sameRegistration + ' connections using this registration' : '') + '</p>' +
-        (!hasBrowserScope && scopes.length > 0
-          ? '<p class="ai-profile-note">This connection only has device scopes (' + escapeHtml(scopes.join(', ')) + '). It cannot control browser tabs unless authorized with browser scopes.</p>'
-          : '') +
+        (!hasBrowserRead && scopes.length > 0
+          ? '<p class="ai-profile-note">' + (controlWithoutRead
+            ? 'This connection has browser:control without browser:read, so no browser tools are listed. Reconnect with both scopes.'
+            : 'This connection only has device scopes (' + escapeHtml(scopes.join(', ')) + '). It cannot use browser tabs unless authorized with browser:read and browser:control.') + '</p>'
+          : hasBrowserRead && !hasBrowserControl
+            ? '<p class="ai-profile-note">Read-only browser access: can read eligible tabs, but cannot open new tabs or interact without browser:control.</p>'
+            : '') +
         '<details class="ai-connection-history"><summary>Technical details · Connection ' + escapeHtml(connection.id.slice(-8)) + '</summary>' +
         '<p class="ai-profile-note">' + (isRestoredLabel ? 'Technical client record: Restored ChatGPT Connector (recovered OAuth registration; does not mean a second account sign-in).<br>' : '') +
         'Scopes: ' + escapeHtml(scopes.length ? scopes.join(' · ') : 'Not reported') +

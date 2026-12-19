@@ -1,9 +1,8 @@
 # Example Codex MCP configuration for ssh-mcp-pro.
 
-[[mcp_servers]]
-name = "ssh-mcp-pro"
+[mcp_servers.ssh-mcp-pro]
 command = "npx"
 args = ["ssh-mcp-pro"]
 
-[mcp_servers.env]
+[mcp_servers.ssh-mcp-pro.env]
 SSH_MCP_TRANSPORT = "stdio"

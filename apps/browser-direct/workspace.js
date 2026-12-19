@@ -116,7 +116,18 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
       forget(tabId);
     }
   }
-  async function listTabs(grant, current, policy) {
+  function buildEmptyTabsNextStep(fullAccessEnabled, canOpen) {
+    if (fullAccessEnabled) {
+      return canOpen
+        ? "No eligible public HTTPS tabs are open (internal pages, extension stores, dashboard, and private windows are excluded). Open a public HTTPS test page such as https://example.com/ or call browser_navigate with tab_id 0."
+        : "No eligible public HTTPS tabs are open. Open a permitted public HTTPS page in this browser profile to read it.";
+    }
+    return canOpen
+      ? "No agent tabs are open yet in this session. Call browser_navigate with tab_id 0 and a permitted public HTTPS URL such as https://example.com/."
+      : "No permitted tabs are open for this read-only connection.";
+  }
+
+  async function listTabs(grant, current, policy, fullAccessEnabled) {
     const tabs = [];
     for (const [id, item] of [...owned, ...listed]) {
       if (item.grant !== grant) continue;
@@ -134,7 +145,15 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
         // Skip closed or loading tabs.
       }
     }
-    return { tabs };
+    const accessMode = fullAccessEnabled ? "full_access" : "agent_tabs";
+    if (tabs.length > 0) return { tabs, access_mode: accessMode };
+    const canOpen = policy.capabilities["browser.control"] === true;
+    return {
+      tabs,
+      access_mode: accessMode,
+      empty_reason: fullAccessEnabled ? "no_eligible_tabs" : "no_agent_tabs_yet",
+      next_step: buildEmptyTabsNextStep(fullAccessEnabled, canOpen),
+    };
   }
   async function executeBasic(request, policy) {
     const { tool, args, connection_id: connection, grant_revision: revision } = request;
@@ -252,8 +271,9 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
     }
     active();
     if (tool === "browser_list_tabs") {
+      const fullAccessEnabled = await fullAccess();
       await refreshTabs();
-      return listTabs(grant, current, policy);
+      return listTabs(grant, current, policy, fullAccessEnabled);
     }
     const id = args.tab_id;
     requireAccess(Number.isSafeInteger(id) && id >= 0);

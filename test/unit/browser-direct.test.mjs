@@ -133,11 +133,19 @@ describe("paired browser workspace", () => {
     await expect(run(request("browser_read_page", { tab_id: 9 }))).rejects.toThrow();
     expect(tabs.get).not.toHaveBeenCalled();
     for (const grant of [{ connection_id: "other" }, { grant_revision: 2 }]) {
-      await expect(run(request("browser_list_tabs", {}, grant))).resolves.toEqual({ tabs: [] });
+      await expect(run(request("browser_list_tabs", {}, grant))).resolves.toMatchObject({
+        tabs: [],
+        access_mode: "agent_tabs",
+        empty_reason: "no_agent_tabs_yet",
+      });
     }
     expect((await run(request("browser_list_tabs"))).tabs).toHaveLength(1);
     workspace.changed(17, { url: "https://elsewhere.test" });
-    await expect(run(request("browser_list_tabs"))).resolves.toEqual({ tabs: [] });
+    await expect(run(request("browser_list_tabs"))).resolves.toMatchObject({
+      tabs: [],
+      access_mode: "agent_tabs",
+      empty_reason: "no_agent_tabs_yet",
+    });
     await run(open);
     local.paused = true;
     await expect(run(open)).rejects.toThrow();
@@ -159,11 +167,17 @@ describe("paired browser workspace", () => {
     await first.execute(open, policy);
     first.stop();
     const next = start();
-    await expect(next.execute(request("browser_list_tabs"), policy)).resolves.toEqual({ tabs: [] });
+    await expect(next.execute(request("browser_list_tabs"), policy)).resolves.toMatchObject({
+      tabs: [],
+      access_mode: "agent_tabs",
+    });
     await next.execute(open, policy);
     expect(prompt).toHaveBeenCalledOnce();
     next.changed(17, { status: "complete" }, {});
-    await expect(next.execute(request("browser_list_tabs"), policy)).resolves.toEqual({ tabs: [] });
+    await expect(next.execute(request("browser_list_tabs"), policy)).resolves.toMatchObject({
+      tabs: [],
+      access_mode: "agent_tabs",
+    });
   });
   test.each(["paused", "stopped", "removed", "no browser permission"])(
     "checks access after site approval (%s)",
