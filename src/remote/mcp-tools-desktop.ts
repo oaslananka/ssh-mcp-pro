@@ -17,8 +17,24 @@ const coordinate = (axis: "x" | "y", purpose: string) => ({
   type: "integer",
   minimum: 0,
   maximum: 20000,
-  description: `${purpose} ${axis} in pixels of the latest desktop_screenshot image.`,
+  description: `${purpose} ${axis} in pixels of the latest FULL desktop_screenshot image (zoomed region screenshots do not change click coordinates).`,
 });
+
+const idempotencyKey = {
+  type: "string",
+  minLength: 1,
+  maxLength: 128,
+  description:
+    "Optional caller-supplied deduplication key so retrying an uncertain call does not trigger a second input side effect.",
+};
+
+const screenshotIdRef = {
+  type: "string",
+  minLength: 1,
+  maxLength: 128,
+  description:
+    "Optional screenshot_id from the latest full desktop_screenshot; stale IDs are rejected before clicking.",
+};
 
 const screenshotAfter = {
   type: "boolean",
@@ -46,6 +62,8 @@ const modifiers = {
 const GEOMETRY_SCHEMA = {
   type: "object",
   properties: {
+    screenshot_id: { type: "string" },
+    coordinate_space: { type: "string", enum: ["full_screenshot"] },
     display: { type: "integer" },
     image_width: { type: "integer" },
     image_height: { type: "integer" },
@@ -62,6 +80,15 @@ const INPUT_OUTPUT_SCHEMA: Record<string, unknown> = {
   properties: {
     device: { type: "string" },
     performed: { type: "string" },
+    action_performed: { type: "boolean" },
+    verification: { type: "string", enum: ["verified", "failed", "unknown"] },
+    retry_action: { type: "boolean" },
+    deduplicated: { type: "boolean" },
+    verification_error: {
+      type: "object",
+      properties: { code: { type: "string" }, message: { type: "string" } },
+    },
+    next_step: { type: "string" },
     detail: { type: "object" },
     screenshot: GEOMETRY_SCHEMA,
   },
@@ -173,6 +200,8 @@ export const DESKTOP_TOOL_DESCRIPTORS: Record<DesktopToolName, DesktopDescriptor
         button: { type: "string", enum: ["left", "right", "middle"], default: "left" },
         clicks: { type: "integer", minimum: 1, maximum: 3, default: 1 },
         modifiers,
+        screenshot_id: screenshotIdRef,
+        idempotency_key: idempotencyKey,
         screenshot_after: screenshotAfter,
         settle_ms: settleMs,
       },
@@ -248,6 +277,7 @@ export const DESKTOP_TOOL_DESCRIPTORS: Record<DesktopToolName, DesktopDescriptor
       properties: {
         agent_id_or_alias: agentSelector,
         text: { type: "string", minLength: 1, maxLength: 4000 },
+        idempotency_key: idempotencyKey,
         screenshot_after: screenshotAfter,
         settle_ms: settleMs,
       },
@@ -271,6 +301,7 @@ export const DESKTOP_TOOL_DESCRIPTORS: Record<DesktopToolName, DesktopDescriptor
           pattern: String.raw`^\S+$`,
         },
         repeat: { type: "integer", minimum: 1, maximum: 50, default: 1 },
+        idempotency_key: idempotencyKey,
         screenshot_after: screenshotAfter,
         settle_ms: settleMs,
       },

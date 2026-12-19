@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   DEFAULT_MAX_HEIGHT,
   DEFAULT_MAX_WIDTH,
@@ -18,6 +19,11 @@ import {
   type KeyChord,
   type ModifierKey,
 } from "./agent-desktop-keys.js";
+import {
+  DesktopIdempotencyStore,
+  buildFailedVerificationResult,
+  buildVerifiedInputResult,
+} from "./agent-desktop-verification.js";
 import type { DesktopSystem } from "./agent-desktop-system-types.js";
 import type { DesktopToolName } from "./types.js";
 
@@ -171,7 +177,9 @@ const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  */
 export class DesktopController {
   private readonly geometries = new Map<number, ScreenshotGeometry>();
+  private readonly screenshotIds = new Map<number, string>();
   private readonly captureOptions = new Map<number, Record<string, unknown>>();
+  private readonly idempotency = new DesktopIdempotencyStore();
   private activeDisplay = 0;
 
   constructor(
@@ -184,6 +192,23 @@ export class DesktopController {
   }
 
   async execute(
+    tool: DesktopToolName,
+    args: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    const idempotencyKey =
+      typeof args.idempotency_key === "string" && args.idempotency_key.length > 0
+        ? `${tool}:${args.idempotency_key.slice(0, 128)}`
+        : undefined;
+    if (idempotencyKey) {
+      const cached = this.idempotency.get(idempotencyKey);
+      if (cached) return { ...cached, deduplicated: true, retry_action: false };
+    }
+    const result = await this.executeUnchecked(tool, args);
+    if (idempotencyKey) this.idempotency.remember(idempotencyKey, result);
+    return result;
+  }
+
+  private async executeUnchecked(
     tool: DesktopToolName,
     args: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
@@ -259,9 +284,21 @@ export class DesktopController {
     return geometry;
   }
 
-  private async point(xValue: unknown, yValue: unknown) {
+  private async point(xValue: unknown, yValue: unknown, expectedScreenshotId?: unknown) {
     const x = integer(xValue, "x", 0, 20000);
     const y = integer(yValue, "y", 0, 20000);
+    if (expectedScreenshotId !== undefined) {
+      const currentId = this.screenshotIds.get(this.activeDisplay);
+      if (
+        typeof expectedScreenshotId !== "string" ||
+        !currentId ||
+        expectedScreenshotId !== currentId
+      ) {
+        throw denied(
+          "Stale or unknown screenshot_id; take a new desktop_screenshot before clicking.",
+        );
+      }
+    }
     const geometry = await this.geometry();
     if (x >= geometry.imageWidth || y >= geometry.imageHeight) {
       throw denied(
@@ -318,6 +355,17 @@ export class DesktopController {
       source = zoomSource(await this.geometry(), region as number[]);
     }
     const encoded = await this.encode(source, maxWidth, maxHeight, format, quality);
+    if (
+      region !== undefined &&
+      (source.width < display.width || source.height < display.height) &&
+      encoded.width === display.width &&
+      encoded.height === display.height
+    ) {
+      throw desktopUnavailable(
+        "The desktop backend returned an uncropped full-screen image for the requested region.",
+      );
+    }
+    const screenshotId = randomUUID();
     const geometry: ScreenshotGeometry = {
       display,
       source,
@@ -327,6 +375,7 @@ export class DesktopController {
     if (region === undefined) {
       this.activeDisplay = index;
       this.geometries.set(index, geometry);
+      this.screenshotIds.set(index, screenshotId);
       this.captureOptions.set(index, {
         max_width: maxWidth,
         max_height: maxHeight,
@@ -337,6 +386,8 @@ export class DesktopController {
     const cursor = await this.backend.cursor().catch(() => undefined);
     return {
       screenshot: {
+        screenshot_id: screenshotId,
+        coordinate_space: "full_screenshot",
         display: index,
         displays: (await this.displays()).length,
         image_width: encoded.width,
@@ -388,7 +439,7 @@ export class DesktopController {
   }
 
   private async click(args: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const point = await this.point(args.x, args.y);
+    const point = await this.point(args.x, args.y, args.screenshot_id);
     const which = button(args.button);
     const clicks = integer(args.clicks, "clicks", 1, 3, 1);
     const modifiers = parseModifiers(args.modifiers);
@@ -534,7 +585,14 @@ export class DesktopController {
     const settle = optionalInteger(args.settle_ms, "settle_ms", 0, 5000) ?? 350;
     await delay(settle);
     const options = this.captureOptions.get(this.activeDisplay) ?? {};
-    const shot = await this.screenshot({ ...options, display: this.activeDisplay });
-    return { performed, detail, ...shot };
+    try {
+      const shot = await this.screenshot({ ...options, display: this.activeDisplay });
+      return buildVerifiedInputResult(performed, detail, shot);
+    } catch (error) {
+      return buildFailedVerificationResult(performed, detail, error) as unknown as Record<
+        string,
+        unknown
+      >;
+    }
   }
 }

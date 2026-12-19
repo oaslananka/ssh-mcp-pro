@@ -155,28 +155,111 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
     }
 
     let setupWatchTimer = null;
-    function watchSetupConnection() {
-      const statusEl = document.getElementById('setupWatchStatus');
-      if (statusEl) {
-        statusEl.hidden = false;
-        statusEl.textContent = 'Command copied. Waiting for your device to finish setup and connect…';
+    let setupWatchInFlight = false;
+    function stopSetupWatch() {
+      if (setupWatchTimer !== null) clearInterval(setupWatchTimer);
+      setupWatchTimer = null;
+      setupWatchInFlight = false;
+    }
+    function setSetupWatchContent(text, showRetry) {
+      const el = document.getElementById('setupWatchStatus');
+      if (!el) return;
+      el.hidden = false;
+      if (showRetry && typeof el.innerHTML === 'string') {
+        el.innerHTML = escapeHtml(text) +
+          ' <button type="button" class="btn btn-outline btn-sm" onclick="watchSetupConnection()">Check again</button>' +
+          ' <button type="button" class="btn btn-outline btn-sm" onclick="switchTab(\\'devices\\')">Open Enrolled Devices</button>';
+      } else {
+        el.textContent = text;
       }
-      clearInterval(setupWatchTimer);
-      const baselineIds = new Set(devicesList.filter(d => d.isLiveConnected).map(d => d.id));
+    }
+    function watchSetupConnection(expectedAgentId) {
+      stopSetupWatch();
+      const targetId = typeof expectedAgentId === 'string' && expectedAgentId ? expectedAgentId : null;
+      setSetupWatchContent(
+        targetId
+          ? 'Waiting for enrollment ' + targetId + ' to connect…'
+          : 'Command copied. Run it on the target device and approve the browser link to bind the new device ID. Previously enrolled devices coming back online are ignored.',
+        false,
+      );
+      // Record ALL known device IDs (online, offline, pending, revoked) so an existing device reconnecting is never mistaken for a new setup.
+      const baselineAllIds = new Set(devicesList.map(d => d.id));
       let polls = 0;
+      let consecutiveErrors = 0;
       setupWatchTimer = setInterval(async () => {
-        polls += 1;
-        if (polls > 36 || activeTab !== 'add-device') {
-          clearInterval(setupWatchTimer);
+        if (setupWatchInFlight) return;
+        if (activeTab !== 'add-device') {
+          stopSetupWatch();
           return;
         }
-        const ok = await loadDevices();
-        if (!ok) return;
-        const newlyOnline = devicesList.find(d => d.isLiveConnected && !baselineIds.has(d.id));
-        const el = document.getElementById('setupWatchStatus');
-        if (newlyOnline && el) {
-          clearInterval(setupWatchTimer);
-          el.textContent = newlyOnline.alias + ' is now online and verified.';
+        polls += 1;
+        if (polls > 36) {
+          stopSetupWatch();
+          setSetupWatchContent(
+            targetId
+              ? 'Device ' + targetId + ' is not online yet after 3 minutes. Check the installer output, or create a fresh enrollment if the code expired.'
+              : 'No new device connected after 3 minutes. Existing devices are unchanged. Check the terminal output, or recover an existing device from Enrolled Devices.',
+            true,
+          );
+          return;
+        }
+        setupWatchInFlight = true;
+        try {
+          const res = await fetch('/api/dashboard/devices', { cache: 'no-store' });
+          if (activeTab !== 'add-device') {
+            stopSetupWatch();
+            return;
+          }
+          if (res.status === 401) {
+            stopSetupWatch();
+            setSetupWatchContent('Your dashboard session expired. Sign in again to verify setup.', false);
+            return;
+          }
+          if (!res.ok) throw new Error('Device API unavailable');
+          const data = await res.json();
+          if (!Array.isArray(data.devices)) throw new Error('Invalid device list');
+          devicesList = data.devices;
+          if (typeof data.strictVisibility === 'boolean') strictVisibilityEnabled = data.strictVisibility;
+          devicesError = '';
+          consecutiveErrors = 0;
+          if (targetId) {
+            const matched = devicesList.find(d => d.id === targetId);
+            if (matched?.status === 'revoked') {
+              stopSetupWatch();
+              setSetupWatchContent('Registration ' + targetId + ' was revoked. Start a fresh enrollment to connect.', false);
+              return;
+            }
+            if (matched?.isLiveConnected) {
+              stopSetupWatch();
+              const sharedCount = Array.isArray(matched.aiConnections) ? matched.aiConnections.length : 0;
+              const shareNote = sharedCount > 0
+                ? ' Shared with ' + sharedCount + ' AI connection(s). Verify from your AI app.'
+                : ' Not yet shared with an AI app — new devices are not added automatically; share it under Connected AI Apps.';
+              setSetupWatchContent(matched.alias + ' (' + matched.id + ') heartbeat is online.' + shareNote, false);
+            }
+            return;
+          }
+          const newlyRegistered = devicesList.filter(d => !baselineAllIds.has(d.id) && d.isLiveConnected && d.status !== 'revoked');
+          if (newlyRegistered.length === 1) {
+            stopSetupWatch();
+            const created = newlyRegistered[0];
+            const sharedCount = Array.isArray(created.aiConnections) ? created.aiConnections.length : 0;
+            const shareNote = sharedCount > 0
+              ? ' Shared with ' + sharedCount + ' AI connection(s).'
+              : ' Not yet shared with an AI app — open Connected AI Apps to share it explicitly.';
+            setSetupWatchContent('New device ' + created.alias + ' (' + created.id + ') connected (live heartbeat).' + shareNote, false);
+          } else if (newlyRegistered.length > 1) {
+            stopSetupWatch();
+            const labels = newlyRegistered.map(d => d.alias + ' (' + d.id + ')').join(', ');
+            setSetupWatchContent('Multiple new devices connected concurrently: ' + labels + '. Open Enrolled Devices to confirm each device and share it with an AI app.', true);
+          }
+        } catch {
+          consecutiveErrors += 1;
+          if (consecutiveErrors >= 3) {
+            setSetupWatchContent('Connection check temporarily unavailable (retrying…). Your devices have not changed.', false);
+          }
+        } finally {
+          setupWatchInFlight = false;
         }
       }, 5000);
     }
