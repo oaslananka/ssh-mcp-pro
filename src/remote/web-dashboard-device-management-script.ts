@@ -161,6 +161,9 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
       setupWatchTimer = null;
       setupWatchInFlight = false;
     }
+    function openEnrolledDevicesTab() {
+      switchTab('devices');
+    }
     function setSetupWatchContent(text, showRetry) {
       const el = document.getElementById('setupWatchStatus');
       if (!el) return;
@@ -168,7 +171,7 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
       if (showRetry && typeof el.innerHTML === 'string') {
         el.innerHTML = escapeHtml(text) +
           ' <button type="button" class="btn btn-outline btn-sm" onclick="watchSetupConnection()">Check again</button>' +
-          ' <button type="button" class="btn btn-outline btn-sm" onclick="switchTab(\\'devices\\')">Open Enrolled Devices</button>';
+          ' <button type="button" class="btn btn-outline btn-sm" onclick="openEnrolledDevicesTab()">Open Enrolled Devices</button>';
       } else {
         el.textContent = text;
       }

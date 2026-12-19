@@ -13,111 +13,37 @@ import {
   type Rect,
   type ScreenshotGeometry,
 } from "./agent-desktop-geometry.js";
-import {
-  parseKeyChord,
-  parseModifiers,
-  type KeyChord,
-  type ModifierKey,
-} from "./agent-desktop-keys.js";
+import { parseKeyChord, parseModifiers } from "./agent-desktop-keys.js";
 import {
   DesktopIdempotencyStore,
   buildFailedVerificationResult,
   buildVerifiedInputResult,
+  runClipboardAction,
+  runLaunchAction,
 } from "./agent-desktop-verification.js";
-import type { DesktopSystem } from "./agent-desktop-system-types.js";
+import {
+  fromHelperWindow,
+  type DesktopBackend,
+  type DesktopCapture,
+  type DesktopSystem,
+  type DesktopWindow,
+  type HelperWindow,
+  type ImageFormat,
+  type MouseButton,
+  type WindowOperation,
+} from "./agent-desktop-system-types.js";
 import type { DesktopToolName } from "./types.js";
 
-export type MouseButton = "left" | "right" | "middle";
-export type ImageFormat = "jpeg" | "png";
-/** Window operations a backend performs; move and resize arrive as set_bounds in screen pixels. */
-export type WindowOperation = "minimize" | "maximize" | "restore" | "close" | "set_bounds";
-
-export interface DesktopCapture {
-  data: Buffer;
-  mimeType: "image/jpeg" | "image/png";
-}
-
-export interface DesktopWindow {
-  id: string;
-  title: string;
-  app: string;
-  pid?: number | undefined;
-  bounds: Rect;
-  focused: boolean;
-  minimized: boolean;
-}
-
-/** A window as the macOS and Windows helpers report it. */
-export interface HelperWindow {
-  id: string;
-  title: string;
-  app: string;
-  pid: number;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  focused: boolean;
-  minimized: boolean;
-}
-
-export function fromHelperWindow(w: HelperWindow): DesktopWindow {
-  return {
-    id: w.id,
-    title: w.title,
-    app: w.app,
-    pid: w.pid,
-    bounds: { x: w.x, y: w.y, width: w.width, height: w.height },
-    focused: w.focused,
-    minimized: w.minimized,
-  };
-}
-
-/** One operating-system integration. Coordinates are absolute input-space units. */
-export interface DesktopBackend {
-  readonly name: string;
-  displays(): Promise<DisplayBounds[]>;
-  capture(
-    source: Rect,
-    size: { width: number; height: number },
-    format: ImageFormat,
-    quality: number,
-  ): Promise<DesktopCapture>;
-  cursor(): Promise<{ x: number; y: number } | undefined>;
-  move(x: number, y: number): Promise<void>;
-  click(
-    x: number,
-    y: number,
-    button: MouseButton,
-    clicks: number,
-    modifiers: ModifierKey[],
-  ): Promise<void>;
-  drag(
-    from: { x: number; y: number },
-    to: { x: number; y: number },
-    button: MouseButton,
-    modifiers: ModifierKey[],
-  ): Promise<void>;
-  /** Positive dy scrolls down, positive dx scrolls right, in wheel notches. */
-  scroll(
-    at: { x: number; y: number } | undefined,
-    dx: number,
-    dy: number,
-    modifiers: ModifierKey[],
-  ): Promise<void>;
-  typeText(text: string): Promise<void>;
-  pressKeys(chord: KeyChord, repeat: number): Promise<void>;
-  listWindows(): Promise<DesktopWindow[]>;
-  focusWindow(id: string): Promise<boolean>;
-  /** Press or release one mouse button, moving to `at` first when given. */
-  mouseButton(
-    action: "down" | "up",
-    at: { x: number; y: number } | undefined,
-    button: MouseButton,
-  ): Promise<void>;
-  windowAction(id: string, operation: WindowOperation, bounds?: Rect): Promise<boolean>;
-  dispose(): void;
-}
+export {
+  fromHelperWindow,
+  type DesktopBackend,
+  type DesktopCapture,
+  type DesktopWindow,
+  type HelperWindow,
+  type ImageFormat,
+  type MouseButton,
+  type WindowOperation,
+};
 
 /** Raw bytes of one image; base64 must stay below the 1 MiB agent WebSocket frame. */
 
@@ -212,50 +138,49 @@ export class DesktopController {
     tool: DesktopToolName,
     args: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
-    switch (tool) {
-      case "desktop_screenshot":
-        return this.screenshot(args);
-      case "desktop_list_windows":
-        return { windows: await this.windows() };
-      case "desktop_focus_window":
-        return this.afterInput(args, "focus_window", await this.focus(args));
-      case "desktop_click":
-        return this.click(args);
-      case "desktop_move_mouse": {
-        const point = await this.point(args.x, args.y);
-        await this.backend.move(point.screen.x, point.screen.y);
-        return this.afterInput(args, "move_mouse", { x: point.image.x, y: point.image.y });
-      }
-      case "desktop_drag":
-        return this.drag(args);
-      case "desktop_scroll":
-        return this.scroll(args);
-      case "desktop_type_text": {
-        const text = args.text;
-        if (typeof text !== "string" || text.length === 0 || text.length > 4000) {
-          throw denied("text must contain 1 to 4000 characters");
-        }
-        await this.backend.typeText(text);
-        return this.afterInput(args, "type_text", { characters: [...text].length });
-      }
-      case "desktop_press_keys": {
-        const chord = parseKeyChord(args.keys);
-        const repeat = integer(args.repeat, "repeat", 1, 50, 1);
-        await this.backend.pressKeys(chord, repeat);
-        return this.afterInput(args, "press_keys", {
-          keys: [...chord.modifiers, chord.key].join("+"),
-          repeat,
-        });
-      }
-      case "desktop_mouse_button":
-        return this.mouseButton(args);
-      case "desktop_window_control":
-        return this.windowControl(args);
-      case "desktop_clipboard":
-        return this.clipboard(args);
-      case "desktop_launch_app":
-        return this.launch(args);
+    const handlers: Record<DesktopToolName, () => Promise<Record<string, unknown>>> = {
+      desktop_screenshot: () => this.screenshot(args),
+      desktop_list_windows: async () => ({ windows: await this.windows() }),
+      desktop_focus_window: async () =>
+        this.afterInput(args, "focus_window", await this.focus(args)),
+      desktop_click: () => this.click(args),
+      desktop_move_mouse: () => this.moveMouse(args),
+      desktop_drag: () => this.drag(args),
+      desktop_scroll: () => this.scroll(args),
+      desktop_type_text: () => this.typeText(args),
+      desktop_press_keys: () => this.pressKeys(args),
+      desktop_mouse_button: () => this.mouseButton(args),
+      desktop_window_control: () => this.windowControl(args),
+      desktop_clipboard: () => runClipboardAction(this.requireSystem(), args),
+      desktop_launch_app: async () =>
+        this.afterInput(args, "launch_app", await runLaunchAction(this.requireSystem(), args)),
+    };
+    return handlers[tool]();
+  }
+
+  private async moveMouse(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const point = await this.point(args.x, args.y);
+    await this.backend.move(point.screen.x, point.screen.y);
+    return this.afterInput(args, "move_mouse", { x: point.image.x, y: point.image.y });
+  }
+
+  private async typeText(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const text = args.text;
+    if (typeof text !== "string" || text.length === 0 || text.length > 4000) {
+      throw denied("text must contain 1 to 4000 characters");
     }
+    await this.backend.typeText(text);
+    return this.afterInput(args, "type_text", { characters: [...text].length });
+  }
+
+  private async pressKeys(args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const chord = parseKeyChord(args.keys);
+    const repeat = integer(args.repeat, "repeat", 1, 50, 1);
+    await this.backend.pressKeys(chord, repeat);
+    return this.afterInput(args, "press_keys", {
+      keys: [...chord.modifiers, chord.key].join("+"),
+      repeat,
+    });
   }
 
   private async displays(): Promise<DisplayBounds[]> {
@@ -536,38 +461,6 @@ export class DesktopController {
       height = Math.round(integer(args.height, "height", 50, 20000) * scaleY);
     }
     return { x, y, width, height };
-  }
-
-  private async clipboard(args: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const system = this.requireSystem();
-    if (args.action === "read") {
-      const text = (await system.readClipboard()).slice(0, 100_000);
-      return { performed: "clipboard_read", detail: { characters: [...text].length }, text };
-    }
-    if (args.action !== "write") throw denied("action must be read or write");
-    const text = args.text;
-    if (typeof text !== "string" || text.length > 100_000) {
-      throw denied("text must be a string of at most 100000 characters");
-    }
-    await system.writeClipboard(text);
-    return { performed: "clipboard_write", detail: { characters: [...text].length } };
-  }
-
-  private async launch(args: Record<string, unknown>): Promise<Record<string, unknown>> {
-    const target = args.target;
-    if (typeof target !== "string" || target.length === 0 || target.length > 1024) {
-      throw denied("target must contain 1 to 1024 characters");
-    }
-    const list = args.args ?? [];
-    if (
-      !Array.isArray(list) ||
-      list.length > 32 ||
-      !list.every((item) => typeof item === "string" && item.length <= 1024)
-    ) {
-      throw denied("args must be at most 32 strings of up to 1024 characters");
-    }
-    await this.requireSystem().launch(target, list as string[]);
-    return this.afterInput(args, "launch_app", { target, args: list.length });
   }
 
   private requireSystem(): DesktopSystem {

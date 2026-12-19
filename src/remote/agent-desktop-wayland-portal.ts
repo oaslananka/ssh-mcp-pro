@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
-import { readFile } from "node:fs/promises";
 import { randomBytes } from "node:crypto";
+import { createReadStream, lstatSync } from "node:fs";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { desktopUnavailable } from "./agent-desktop.js";
 import { findTrustedExecutable, runHelper } from "./agent-desktop-process.js";
@@ -37,21 +38,76 @@ export function isFullImageRect(
 }
 
 /**
- * Parse a `gdbus monitor` / `org.freedesktop.portal.Request.Response` line for
+ * Parse a `gdbus` / `org.freedesktop.portal.Request.Response` line for
  * Screenshot portal result code and URI.
  * Response codes per XDG Desktop Portal spec: 0 = success, 1 = cancelled, 2 = other/denied.
  */
-export function parsePortalScreenshotResponse(output: string):
-  | {
-      responseCode: number;
-      uri?: string;
-    }
-  | undefined {
+export function parsePortalScreenshotResponse(
+  output: string,
+): { responseCode: number; uri?: string } | undefined {
   const codeMatch = /\(uint32\s+(\d+),/u.exec(output);
   if (!codeMatch) return undefined;
   const responseCode = Number(codeMatch[1]);
   const uriMatch = /'uri':\s*<'(file:\/\/[^']+)'>/u.exec(output);
   return { responseCode, ...(uriMatch?.[1] ? { uri: uriMatch[1] } : {}) };
+}
+
+function readBoundedPortalImage(uri: string, maxBytes = 25 * 1024 * 1024): Promise<Buffer> {
+  const filePath = path.resolve(fileURLToPath(uri));
+  const stat = lstatSync(filePath);
+  if (!stat.isFile() || stat.size > maxBytes) {
+    throw desktopUnavailable("Portal screenshot file is invalid or exceeds size limit.");
+  }
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    const stream = createReadStream(filePath);
+    stream.on("data", (chunk: Buffer | string) => {
+      chunks.push(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+    });
+    stream.once("error", () =>
+      reject(desktopUnavailable("Could not read portal screenshot file.")),
+    );
+    stream.once("end", () => resolve(Buffer.concat(chunks)));
+  });
+}
+
+function buildPortalOptionsArg(token: string): string {
+  return "{'handle_token': <'" + token + "'>, 'interactive': <false>}";
+}
+
+async function invokePortalScreenshot(
+  gdbus: string,
+  env: NodeJS.ProcessEnv,
+  timeoutMs: number,
+): Promise<string> {
+  const token = "sshmcp_" + randomBytes(8).toString("hex");
+  try {
+    const out = await runHelper(
+      gdbus,
+      [
+        "call",
+        "--session",
+        "--dest",
+        "org.freedesktop.portal.Desktop",
+        "--object-path",
+        "/org/freedesktop/portal/desktop",
+        "--method",
+        "org.freedesktop.portal.Screenshot.Screenshot",
+        "",
+        buildPortalOptionsArg(token),
+      ],
+      { env, timeoutMs },
+    );
+    return out.toString("utf8");
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    if (/AccessDenied|Cancelled|NotAllowed/iu.test(detail)) {
+      throw new PortalUserDeniedError(
+        "Desktop screenshot was denied or cancelled by the user in XDG Desktop Portal.",
+      );
+    }
+    throw desktopUnavailable(`XDG Desktop Portal Screenshot call failed: ${detail}`);
+  }
 }
 
 /**
@@ -72,49 +128,17 @@ export async function captureViaXdgPortal(
   if (!gdbus) {
     throw desktopUnavailable("gdbus is not installed; cannot query XDG Desktop Portal Screenshot.");
   }
-  const token = `sshmcp_${randomBytes(8).toString("hex")}`;
-  let callOutput: string;
-  try {
-    callOutput = (
-      await runHelper(
-        gdbus,
-        [
-          "call",
-          "--session",
-          "--dest",
-          "org.freedesktop.portal.Desktop",
-          "--object-path",
-          "/org/freedesktop/portal/desktop",
-          "--method",
-          "org.freedesktop.portal.Screenshot.Screenshot",
-          "",
-          `{'handle_token': <'${token}'>, 'interactive': <false>}`,
-        ],
-        { env, timeoutMs },
-      )
-    ).toString("utf8");
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    if (/AccessDenied|Cancelled|NotAllowed/iu.test(detail)) {
-      throw new PortalUserDeniedError(
-        "Desktop screenshot was denied or cancelled by the user in XDG Desktop Portal.",
-      );
-    }
-    throw desktopUnavailable(`XDG Desktop Portal Screenshot call failed: ${detail}`);
-  }
-
+  const callOutput = await invokePortalScreenshot(gdbus, env, timeoutMs);
   const parsed = parsePortalScreenshotResponse(callOutput);
-  if (parsed) {
-    if (parsed.responseCode === 1 || parsed.responseCode === 2) {
-      throw new PortalUserDeniedError(
-        parsed.responseCode === 1
-          ? "Desktop screenshot was cancelled by the user in XDG Desktop Portal."
-          : "Desktop screenshot was denied by XDG Desktop Portal.",
-      );
-    }
-    if (parsed.responseCode === 0 && parsed.uri) {
-      return readFile(fileURLToPath(parsed.uri));
-    }
+  if (parsed?.responseCode === 1 || parsed?.responseCode === 2) {
+    throw new PortalUserDeniedError(
+      parsed.responseCode === 1
+        ? "Desktop screenshot was cancelled by the user in XDG Desktop Portal."
+        : "Desktop screenshot was denied by XDG Desktop Portal.",
+    );
+  }
+  if (parsed?.responseCode === 0 && parsed.uri) {
+    return readBoundedPortalImage(parsed.uri);
   }
   throw desktopUnavailable(
     "XDG Desktop Portal returned a request handle without an inline screenshot URI; use a portal-capable capture helper or approve interactive portal capture.",

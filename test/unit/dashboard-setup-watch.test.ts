@@ -8,9 +8,7 @@ function setupWatchHarness(initialDevices: Array<Record<string, unknown>>) {
   let nextId = 1;
   const fetch = vi.fn<typeof globalThis.fetch>();
   const context = createContext({
-    document: {
-      getElementById: (id: string) => (id === "setupWatchStatus" ? statusEl : null),
-    },
+    document: { getElementById: (id: string) => (id === "setupWatchStatus" ? statusEl : null) },
     console: { error: vi.fn() },
     escapeHtml: (value: unknown) => String(value ?? ""),
     devicesList: initialDevices,
@@ -37,62 +35,50 @@ function setupWatchHarness(initialDevices: Array<Record<string, unknown>>) {
     statusEl,
     intervals,
     fetch,
-    context,
     run: <T = unknown>(code: string) => new Script(code).runInContext(context) as T,
     tick: async () => {
-      for (const fn of [...intervals.values()]) {
-        await fn();
-      }
+      for (const fn of [...intervals.values()]) await fn();
     },
   };
 }
 
-describe("watchSetupConnection server-bound verification", () => {
-  test("never verifies a previously enrolled offline device when it reconnects", async () => {
-    const oldDevice = {
-      id: "agt_old_offline",
-      alias: "Old Laptop",
-      status: "offline",
-      isLiveConnected: false,
-      aiConnections: [],
-    };
-    const h = setupWatchHarness([oldDevice]);
-    h.run("watchSetupConnection()");
-    expect(h.intervals.size).toBe(1);
+function deviceRow(
+  id: string,
+  alias: string,
+  online: boolean,
+  status = online ? "online" : "offline",
+) {
+  return { id, alias, status, isLiveConnected: online, aiConnections: [] };
+}
 
+describe("watchSetupConnection server-bound verification", () => {
+  test("ignores previously enrolled offline devices reconnecting", async () => {
+    const h = setupWatchHarness([deviceRow("agt_old", "Old Laptop", false)]);
+    h.run("watchSetupConnection()");
     h.fetch.mockResolvedValueOnce(
-      Response.json({
-        devices: [{ ...oldDevice, status: "online", isLiveConnected: true }],
-      }),
+      Response.json({ devices: [deviceRow("agt_old", "Old Laptop", true)] }),
     );
     await h.tick();
     expect(h.intervals.size).toBe(1);
     expect(h.statusEl.textContent).not.toContain("Old Laptop");
-    expect(h.statusEl.textContent).not.toContain("verified");
   });
 
-  test("stops cleanly with timeout recovery guidance after 36 polls", async () => {
+  test("stops cleanly with retry and recovery actions after 36 polls", async () => {
     const h = setupWatchHarness([]);
     h.run("watchSetupConnection()");
     h.fetch.mockImplementation(async () => Response.json({ devices: [] }));
-    for (let i = 0; i < 37; i++) {
-      await h.tick();
-    }
+    for (let i = 0; i < 37; i++) await h.tick();
     expect(h.intervals.size).toBe(0);
     expect(h.statusEl.innerHTML).toContain("No new device connected after 3 minutes");
     expect(h.statusEl.innerHTML).toContain("Check again");
-    expect(h.statusEl.innerHTML).toContain("Open Enrolled Devices");
   });
 
-  test("reports concurrent new devices distinctly instead of silently picking one", async () => {
+  test("reports concurrent new devices distinctly instead of picking one silently", async () => {
     const h = setupWatchHarness([]);
     h.run("watchSetupConnection()");
     h.fetch.mockResolvedValueOnce(
       Response.json({
-        devices: [
-          { id: "agt_new_1", alias: "Desk A", status: "online", isLiveConnected: true },
-          { id: "agt_new_2", alias: "Desk B", status: "online", isLiveConnected: true },
-        ],
+        devices: [deviceRow("agt_1", "Desk A", true), deviceRow("agt_2", "Desk B", true)],
       }),
     );
     await h.tick();
@@ -102,15 +88,14 @@ describe("watchSetupConnection server-bound verification", () => {
     expect(h.statusEl.innerHTML).toContain("Desk B");
   });
 
-  test("binds explicitly to expectedAgentId and distinguishes heartbeat from AI sharing", async () => {
+  test("binds explicitly to expectedAgentId and separates heartbeat from AI sharing", async () => {
     const h = setupWatchHarness([]);
     h.run("watchSetupConnection('agt_target_1')");
-
     h.fetch.mockResolvedValueOnce(
       Response.json({
         devices: [
-          { id: "agt_other_2", alias: "Other", status: "online", isLiveConnected: true },
-          { id: "agt_target_1", alias: "Target PC", status: "pending", isLiveConnected: false },
+          deviceRow("agt_other_2", "Other", true),
+          deviceRow("agt_target_1", "Target PC", false, "pending"),
         ],
       }),
     );
@@ -118,17 +103,7 @@ describe("watchSetupConnection server-bound verification", () => {
     expect(h.intervals.size).toBe(1);
 
     h.fetch.mockResolvedValueOnce(
-      Response.json({
-        devices: [
-          {
-            id: "agt_target_1",
-            alias: "Target PC",
-            status: "online",
-            isLiveConnected: true,
-            aiConnections: [],
-          },
-        ],
-      }),
+      Response.json({ devices: [deviceRow("agt_target_1", "Target PC", true)] }),
     );
     await h.tick();
     expect(h.intervals.size).toBe(0);

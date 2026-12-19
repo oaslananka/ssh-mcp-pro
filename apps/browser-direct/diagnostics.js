@@ -89,67 +89,93 @@ async function probeProfilePolicy(diag, techLines) {
 }
 
 function connectionSharesProfile(conn, agentId) {
-  if (conn.allDevices === true) return true;
-  if (!agentId) return true;
-  if (Array.isArray(conn.deviceIds)) return conn.deviceIds.includes(agentId);
-  return false;
+  if (conn.allDevices === true || !agentId) return true;
+  return Array.isArray(conn.deviceIds) && conn.deviceIds.includes(agentId);
+}
+
+function classifyConnection(conn, agentId, policyReadAllowed, policyControlAllowed) {
+  const scopes = Array.isArray(conn.scopes) ? conn.scopes : [];
+  const hasRead = scopes.includes("browser:read");
+  const hasControl = scopes.includes("browser:control");
+  if (!hasRead && !hasControl) return "noBrowserScope";
+  if (!connectionSharesProfile(conn, agentId)) return "unshared";
+  if (!hasRead) return "controlWithoutRead";
+  if (hasControl && policyReadAllowed && policyControlAllowed) return "readAndControl";
+  return policyReadAllowed ? "readOnly" : "policyBlocked";
 }
 
 export function evaluateBrowserReadiness({ diag, connections, profileDevice }) {
   const agentId = diag?.agentId ?? null;
   const activeApps = (connections ?? []).filter(
-    (c) =>
-      c.status === "active" &&
-      (c.renewableGrants === undefined || Number(c.renewableGrants) > 0),
+    (c) => c.status === "active" && (c.renewableGrants === undefined || Number(c.renewableGrants) > 0),
   );
   const policyRevoked = profileDevice?.status === "revoked";
-  const policyReadAllowed = profileDevice?.browser ? profileDevice.browser.read !== false : true;
-  const policyControlAllowed = profileDevice?.browser
-    ? profileDevice.browser.control !== false
-    : true;
+  const policyReadAllowed = profileDevice?.browser?.read !== false;
+  const policyControlAllowed = profileDevice?.browser?.control !== false;
 
-  let readAndControlApps = 0;
-  let readOnlyApps = 0;
-  let controlWithoutReadApps = 0;
-  let unsharedBrowserApps = 0;
-  let noBrowserScopeApps = 0;
-
+  const counts = {
+    readAndControl: 0,
+    readOnly: 0,
+    controlWithoutRead: 0,
+    unshared: 0,
+    noBrowserScope: 0,
+    policyBlocked: 0,
+  };
   for (const conn of activeApps) {
-    const scopes = Array.isArray(conn.scopes) ? conn.scopes : [];
-    const hasReadScope = scopes.includes("browser:read");
-    const hasControlScope = scopes.includes("browser:control");
-    if (!hasReadScope && !hasControlScope) {
-      noBrowserScopeApps += 1;
-      continue;
-    }
-    if (!connectionSharesProfile(conn, agentId)) {
-      unsharedBrowserApps += 1;
-      continue;
-    }
-    if (!hasReadScope && hasControlScope) {
-      controlWithoutReadApps += 1;
-      continue;
-    }
-    if (hasReadScope && hasControlScope && policyReadAllowed && policyControlAllowed) {
-      readAndControlApps += 1;
-    } else if (hasReadScope && policyReadAllowed) {
-      readOnlyApps += 1;
-    }
+    counts[classifyConnection(conn, agentId, policyReadAllowed, policyControlAllowed)] += 1;
   }
-
+  const activePolicy = !policyRevoked && policyReadAllowed;
   return {
     activeApps: activeApps.length,
     policyRevoked,
     policyReadAllowed,
     policyControlAllowed,
-    readAndControlApps,
-    readOnlyApps,
-    controlWithoutReadApps,
-    unsharedBrowserApps,
-    noBrowserScopeApps,
-    canReadTabs: !policyRevoked && policyReadAllowed && (readAndControlApps > 0 || readOnlyApps > 0),
-    canOpenTabs: !policyRevoked && policyReadAllowed && policyControlAllowed && readAndControlApps > 0,
+    readAndControlApps: counts.readAndControl,
+    readOnlyApps: counts.readOnly,
+    controlWithoutReadApps: counts.controlWithoutRead,
+    unsharedBrowserApps: counts.unshared,
+    noBrowserScopeApps: counts.noBrowserScope,
+    canReadTabs: activePolicy && (counts.readAndControl > 0 || counts.readOnly > 0),
+    canOpenTabs: activePolicy && policyControlAllowed && counts.readAndControl > 0,
   };
+}
+
+function describeReadinessCheck(readiness) {
+  if (readiness.policyRevoked) {
+    return ["Action needed", "This browser profile was revoked in the dashboard"];
+  }
+  if (!readiness.policyReadAllowed) {
+    return ["Action needed", "Browser access is turned off for this profile in the dashboard"];
+  }
+  if (readiness.readAndControlApps > 0) {
+    return [
+      "OK",
+      `${readiness.readAndControlApps} AI connection(s) can read and open/control tabs on this profile`,
+    ];
+  }
+  if (readiness.readOnlyApps > 0) {
+    return [
+      "Attention",
+      `${readiness.readOnlyApps} AI connection(s) have read-only browser access (cannot open new tabs without browser:control)`,
+    ];
+  }
+  if (readiness.controlWithoutReadApps > 0) {
+    return [
+      "Action needed",
+      `${readiness.controlWithoutReadApps} AI connection(s) have browser:control without browser:read (no browser tools exposed)`,
+    ];
+  }
+  if (readiness.unsharedBrowserApps > 0) {
+    return [
+      "Action needed",
+      `${readiness.unsharedBrowserApps} AI connection(s) have browser scopes on other profiles, not this profile`,
+    ];
+  }
+  const missingMsg =
+    readiness.noBrowserScopeApps > 0
+      ? `${readiness.noBrowserScopeApps} AI connection(s) only have device access (missing browser:read and browser:control)`
+      : "No active AI connection found yet";
+  return ["Action needed", missingMsg];
 }
 
 async function probeAiBrowserScopes(diag, techLines) {
@@ -164,56 +190,7 @@ async function probeAiBrowserScopes(diag, techLines) {
       connections: appsData.connections ?? [],
       profileDevice,
     });
-    if (readiness.policyRevoked) {
-      return { readiness, check: ["Action needed", "This browser profile was revoked in the dashboard"] };
-    }
-    if (!readiness.policyReadAllowed) {
-      return {
-        readiness,
-        check: ["Action needed", "Browser access is turned off for this profile in the dashboard"],
-      };
-    }
-    if (readiness.readAndControlApps > 0) {
-      return {
-        readiness,
-        check: [
-          "OK",
-          `${readiness.readAndControlApps} AI connection(s) can read and open/control tabs on this profile`,
-        ],
-      };
-    }
-    if (readiness.readOnlyApps > 0) {
-      return {
-        readiness,
-        check: [
-          "Attention",
-          `${readiness.readOnlyApps} AI connection(s) have read-only browser access (cannot open new tabs without browser:control)`,
-        ],
-      };
-    }
-    if (readiness.controlWithoutReadApps > 0) {
-      return {
-        readiness,
-        check: [
-          "Action needed",
-          `${readiness.controlWithoutReadApps} AI connection(s) have browser:control without browser:read (no browser tools exposed)`,
-        ],
-      };
-    }
-    if (readiness.unsharedBrowserApps > 0) {
-      return {
-        readiness,
-        check: [
-          "Action needed",
-          `${readiness.unsharedBrowserApps} AI connection(s) have browser scopes on other profiles, not this profile`,
-        ],
-      };
-    }
-    const missingMsg =
-      readiness.noBrowserScopeApps > 0
-        ? `${readiness.noBrowserScopeApps} AI connection(s) only have device access (missing browser:read and browser:control)`
-        : "No active AI connection found yet";
-    return { readiness, check: ["Action needed", missingMsg] };
+    return { readiness, check: describeReadinessCheck(readiness) };
   } catch (error) {
     const detail = error instanceof Error && error.message ? error.message : "error";
     techLines.push(`GET /api/dashboard/ai-clients -> ${detail}`);
@@ -221,63 +198,70 @@ async function probeAiBrowserScopes(diag, techLines) {
   }
 }
 
-function summarizeNextStep(diag, serverDiagnosis, readiness) {
+function summarizeTransportBlock(diag, serverDiagnosis) {
   if (!diag?.paired) {
     return ["Browser not paired", "Next step: Click Connect browser to link this profile."];
   }
   if (diag.paused) {
     return ["Access paused", "Next step: Click Resume access to accept AI tab requests."];
   }
-  if (serverDiagnosis === "network") {
-    return ["Server unreachable", "Next step: Check your internet connection or VPN, then retry."];
-  }
-  if (serverDiagnosis === "server_outdated") {
-    return [
+  const serverBlocks = {
+    network: ["Server unreachable", "Next step: Check your internet connection or VPN, then retry."],
+    server_outdated: [
       "Server update required",
       "Next step: Update the SSH MCP Pro server so browser pairing endpoints are available.",
-    ];
-  }
-  if (serverDiagnosis === "unauthorized") {
-    return [
+    ],
+    unauthorized: [
       "Sign-in required",
       "Next step: Open Manage access and sign in to verify your AI connections.",
-    ];
-  }
+    ],
+  };
+  if (serverBlocks[serverDiagnosis]) return serverBlocks[serverDiagnosis];
   if (!diag.wsConnected) {
     return [
       "Reconnecting browser",
       "Next step: Wait a few seconds for the live socket, or click Pause and Resume.",
     ];
   }
-  if (!readiness || (!readiness.canReadTabs && !readiness.canOpenTabs)) {
-    if (readiness?.policyRevoked) {
-      return [
-        "Browser profile revoked",
-        "Next step: Remove this profile record and pair again from Manage access.",
-      ];
-    }
-    if (readiness && !readiness.policyReadAllowed) {
-      return [
-        "Browser access off",
-        "Next step: Open Manage access and turn on browser access for this profile.",
-      ];
-    }
-    if (readiness?.controlWithoutReadApps > 0) {
-      return [
-        "Browser read permission missing",
-        "Next step: Reconnect your AI app with both browser:read and browser:control scopes; control alone does not expose browser tools.",
-      ];
-    }
-    if (readiness?.unsharedBrowserApps > 0) {
-      return [
-        "Profile not shared with AI app",
-        "Next step: Open Manage access → Connected AI Apps and share this browser profile with your AI connection.",
-      ];
-    }
+  return null;
+}
+
+function summarizePermissionBlock(readiness) {
+  if (readiness?.policyRevoked) {
     return [
-      "AI browser permission missing",
-      "Next step: Open Manage access and connect or select an AI connection that has browser access for this profile.",
+      "Browser profile revoked",
+      "Next step: Remove this profile record and pair again from Manage access.",
     ];
+  }
+  if (readiness && !readiness.policyReadAllowed) {
+    return [
+      "Browser access off",
+      "Next step: Open Manage access and turn on browser access for this profile.",
+    ];
+  }
+  if (readiness?.controlWithoutReadApps > 0) {
+    return [
+      "Browser read permission missing",
+      "Next step: Reconnect your AI app with both browser:read and browser:control scopes; control alone does not expose browser tools.",
+    ];
+  }
+  if (readiness?.unsharedBrowserApps > 0) {
+    return [
+      "Profile not shared with AI app",
+      "Next step: Open Manage access → Connected AI Apps and share this browser profile with your AI connection.",
+    ];
+  }
+  return [
+    "AI browser permission missing",
+    "Next step: Open Manage access and connect or select an AI connection that has browser access for this profile.",
+  ];
+}
+
+function summarizeNextStep(diag, serverDiagnosis, readiness) {
+  const transportBlock = summarizeTransportBlock(diag, serverDiagnosis);
+  if (transportBlock) return transportBlock;
+  if (!readiness || (!readiness.canReadTabs && !readiness.canOpenTabs)) {
+    return summarizePermissionBlock(readiness);
   }
   if (!readiness.canOpenTabs) {
     return [

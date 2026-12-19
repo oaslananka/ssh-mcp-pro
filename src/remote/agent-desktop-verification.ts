@@ -1,7 +1,50 @@
+import type { DesktopSystem } from "./agent-desktop-system-types.js";
+
 /**
- * Verification and idempotency helpers for desktop input actions so a failed
- * post-action screenshot never hides an already-performed mouse/keyboard event.
+ * Verification, idempotency, and system-action helpers for desktop input actions so
+ * a failed post-action screenshot never hides an already-performed mouse/keyboard event.
  */
+
+function deniedInput(message: string): Error {
+  return Object.assign(new Error(message), { code: "POLICY_DENIED" as const });
+}
+
+export async function runClipboardAction(
+  system: DesktopSystem,
+  args: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
+  if (args.action === "read") {
+    const text = (await system.readClipboard()).slice(0, 100_000);
+    return { performed: "clipboard_read", detail: { characters: [...text].length }, text };
+  }
+  if (args.action !== "write") throw deniedInput("action must be read or write");
+  const text = args.text;
+  if (typeof text !== "string" || text.length > 100_000) {
+    throw deniedInput("text must be a string of at most 100000 characters");
+  }
+  await system.writeClipboard(text);
+  return { performed: "clipboard_write", detail: { characters: [...text].length } };
+}
+
+export async function runLaunchAction(
+  system: DesktopSystem,
+  args: Record<string, unknown>,
+): Promise<{ target: string; args: number }> {
+  const target = args.target;
+  if (typeof target !== "string" || target.length === 0 || target.length > 1024) {
+    throw deniedInput("target must contain 1 to 1024 characters");
+  }
+  const list = args.args ?? [];
+  if (
+    !Array.isArray(list) ||
+    list.length > 32 ||
+    !list.every((item) => typeof item === "string" && item.length <= 1024)
+  ) {
+    throw deniedInput("args must be at most 32 strings of up to 1024 characters");
+  }
+  await system.launch(target, list as string[]);
+  return { target, args: list.length };
+}
 
 export interface InputVerificationFailure {
   performed: string;

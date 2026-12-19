@@ -9,3 +9,6 @@ engines:
       # Launching a path the caller names is the purpose of desktop_launch_app,
       # so statSync with a non-literal path is intended in this one module.
       - "src/remote/agent-desktop-system.ts"
+      # Reading the file:// URI returned by XDG Desktop Portal Screenshot is the
+      # purpose of this module; paths are validated as bounded regular files.
+      - "src/remote/agent-desktop-wayland-portal.ts"
