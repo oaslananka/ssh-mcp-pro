@@ -7,6 +7,46 @@ export function publicOpenApi(config: Pick<RemoteConfig, "publicBaseUrl">): obje
     description: "JSON response",
     content: { "application/json": { schema: { type: "object", additionalProperties: true } } },
   };
+  const mcpMessage = {
+    post: {
+      operationId: "sendMcpMessage",
+      summary: "Send an authenticated MCP JSON-RPC request",
+      description:
+        "Use an MCP client implementing the supported protocol and its negotiated headers. Tool discovery and execution are scope and device-policy controlled.",
+      security: [{ bearerAuth: [] }],
+      requestBody: {
+        required: true,
+        content: {
+          "application/json": {
+            schema: {
+              type: "object",
+              required: ["jsonrpc", "method"],
+              properties: {
+                jsonrpc: { const: "2.0" },
+                method: { type: "string" },
+                id: { type: ["string", "number", "null"] },
+                params: { type: "object", additionalProperties: true },
+              },
+              additionalProperties: true,
+            },
+          },
+        },
+      },
+      responses: {
+        "200": {
+          description: "MCP result or JSON-RPC error",
+          content: {
+            "application/json": { schema: { type: "object", additionalProperties: true } },
+            "text/event-stream": { schema: { type: "string" } },
+          },
+        },
+        "202": { description: "Notification accepted without a result" },
+        "400": { description: "Invalid request" },
+        "401": { description: "Authentication required or invalid" },
+        "403": { description: "Access denied" },
+      },
+    },
+  };
   return {
     openapi: "3.1.0",
     info: {
@@ -21,6 +61,14 @@ export function publicOpenApi(config: Pick<RemoteConfig, "publicBaseUrl">): obje
         get: {
           operationId: "getProtectedResourceMetadata",
           summary: "Discover OAuth protected-resource metadata",
+          security: [],
+          responses: { "200": jsonResponse },
+        },
+      },
+      "/.well-known/oauth-protected-resource/mcp/inspect": {
+        get: {
+          operationId: "getInspectionProtectedResourceMetadata",
+          summary: "Discover OAuth protected-resource metadata for read-only inspection",
           security: [],
           responses: { "200": jsonResponse },
         },
@@ -41,44 +89,14 @@ export function publicOpenApi(config: Pick<RemoteConfig, "publicBaseUrl">): obje
           responses: { "200": jsonResponse },
         },
       },
-      "/mcp": {
+      "/mcp": mcpMessage,
+      "/mcp/inspect": {
         post: {
-          operationId: "sendMcpMessage",
-          summary: "Send an authenticated MCP JSON-RPC request",
+          ...mcpMessage.post,
+          operationId: "sendMcpInspectionMessage",
+          summary: "Send an MCP request limited to read-only device inspection",
           description:
-            "Use an MCP client implementing the supported protocol and its negotiated headers. Tool discovery and execution are scope and device-policy controlled.",
-          security: [{ bearerAuth: [] }],
-          requestBody: {
-            required: true,
-            content: {
-              "application/json": {
-                schema: {
-                  type: "object",
-                  required: ["jsonrpc", "method"],
-                  properties: {
-                    jsonrpc: { const: "2.0" },
-                    method: { type: "string" },
-                    id: { type: ["string", "number", "null"] },
-                    params: { type: "object", additionalProperties: true },
-                  },
-                  additionalProperties: true,
-                },
-              },
-            },
-          },
-          responses: {
-            "200": {
-              description: "MCP result or JSON-RPC error",
-              content: {
-                "application/json": { schema: { type: "object", additionalProperties: true } },
-                "text/event-stream": { schema: { type: "string" } },
-              },
-            },
-            "202": { description: "Notification accepted without a result" },
-            "400": { description: "Invalid request" },
-            "401": { description: "Authentication required or invalid" },
-            "403": { description: "Access denied" },
-          },
+            "Directory-facing resource. It never offers more than list_hosts, list_agents and get_system_status, whatever scopes the token carries. OAuth protected-resource metadata is published at /.well-known/oauth-protected-resource/mcp/inspect.",
         },
       },
     },

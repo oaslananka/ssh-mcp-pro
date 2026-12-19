@@ -1,6 +1,7 @@
 import { URL } from "node:url";
 import { id, nowIso } from "./crypto.js";
 import { isSafeRedirectUri, safeError, scopeList } from "./http-util.js";
+import { isKnownMcpResource } from "./mcp-resource.js";
 import type { RemoteStore } from "./store.js";
 import type { AuditEvent, OAuthClient, RemoteConfig } from "./types.js";
 
@@ -54,8 +55,8 @@ export class OAuthClientValidator {
     if (!codeChallenge || codeChallengeMethod !== "S256") {
       throw safeError("PKCE_VALIDATION_FAILED", "PKCE S256 is required");
     }
-    if (resource !== this.config.mcpResourceUrl) {
-      throw safeError("INVALID_TOKEN", "resource must match MCP resource URL");
+    if (!isKnownMcpResource(this.config, resource)) {
+      throw safeError("INVALID_TOKEN", "resource must match an MCP resource URL");
     }
     scopeList(scope);
   }

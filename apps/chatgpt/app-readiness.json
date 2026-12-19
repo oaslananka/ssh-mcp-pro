@@ -60,6 +60,7 @@
   "submission": {
     "dashboardConfigured": true,
     "publicHttpsMcpEndpoint": "https://ssh-mcp-pro.oaslananka.dev/mcp",
+    "inspectionMcpEndpoint": "https://ssh-mcp-pro.oaslananka.dev/mcp/inspect",
     "domainVerificationConfigured": false,
     "componentCspConfigured": true,
     "privacyPolicyReviewed": false,
@@ -87,8 +88,8 @@
         "fs_rmrf",
         "file_upload",
         "file_download",
-        "tunnel_open_local",
-        "tunnel_open_remote"
+        "tunnel_local_forward",
+        "tunnel_remote_forward"
       ],
       "annotations": {
         "readOnlyHint": true,

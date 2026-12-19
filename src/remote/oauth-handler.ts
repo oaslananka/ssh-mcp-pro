@@ -34,7 +34,8 @@ import type {
   RemoteScope,
   RemoteConfig,
 } from "./types.js";
-import { PUBLIC_REMOTE_SCOPES, REVIEWER_DEMO_USER_ID } from "./types.js";
+import { inspectResourceUrl, isKnownMcpResource, type McpProfile } from "./mcp-resource.js";
+import { DEFAULT_INSPECTION_SCOPES, PUBLIC_REMOTE_SCOPES, REVIEWER_DEMO_USER_ID } from "./types.js";
 import { jsonResponse } from "./util.js";
 
 export type { PendingAuthorize } from "./oauth-authorization-flow.js";
@@ -98,13 +99,14 @@ export class OAuthHandler {
   }
 
   /** GET /.well-known/oauth-protected-resource */
-  protectedResourceMetadata(): Record<string, unknown> {
+  protectedResourceMetadata(profile: McpProfile = "full"): Record<string, unknown> {
+    const inspect = profile === "inspect";
     return {
-      resource: this.config.mcpResourceUrl,
-      resource_name: "ssh-mcp-pro",
+      resource: inspect ? inspectResourceUrl(this.config) : this.config.mcpResourceUrl,
+      resource_name: inspect ? "ssh-mcp-pro read-only inspection" : "ssh-mcp-pro",
       authorization_servers: [this.config.publicBaseUrl],
       bearer_methods_supported: ["header"],
-      scopes_supported: PUBLIC_REMOTE_SCOPES,
+      scopes_supported: inspect ? DEFAULT_INSPECTION_SCOPES : PUBLIC_REMOTE_SCOPES,
     };
   }
 
@@ -392,6 +394,7 @@ export class OAuthHandler {
       user,
       scopes,
       codeRecord.connectionId ? { clientId, connectionId: codeRecord.connectionId } : undefined,
+      codeRecord.resource,
     );
     const refreshToken = client.grantTypes.includes("refresh_token") ? randomToken(32) : undefined;
     const refresh: OAuthRefreshTokenRecord | undefined = refreshToken
@@ -448,7 +451,7 @@ export class OAuthHandler {
       invalidGrant();
       return;
     }
-    if (old.clientId !== clientId || old.resource !== this.config.mcpResourceUrl) {
+    if (old.clientId !== clientId || !isKnownMcpResource(this.config, old.resource)) {
       invalidGrant();
       return;
     }
@@ -494,6 +497,7 @@ export class OAuthHandler {
       user,
       scopes,
       connection ? { clientId, connectionId: connection.id } : undefined,
+      old.resource,
     );
     const newRaw = randomToken(32);
     const successor: OAuthRefreshTokenRecord = {

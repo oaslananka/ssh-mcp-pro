@@ -6,4 +6,8 @@ Dedicated browser tabs require the SSH MCP Pro browser extension (no computer ap
 
 This workflow needs no shell access or file permissions by default. Existing grants may include additional tools. Review permissions in the dashboard before connecting. Keep device enrollment codes and SSH keys out of chat.
 
+## Data this plugin sends
+
+The plugin runs no local code and downloads nothing. Its only network destination is the hosted MCP server at `https://ssh-mcp-pro.oaslananka.dev/mcp`, reached over HTTPS after you sign in with OAuth. Tool requests carry the device alias you ask about. Responses contain only your own account's device list, host aliases and health measurements (OS, uptime, load, disk). SSH keys, passwords and command output are never requested by the read-only workflow. Revoke access at any time from the SSH MCP Pro dashboard.
+
 [Privacy](https://ssh-mcp-pro.oaslananka.dev/privacy) · [Terms](https://ssh-mcp-pro.oaslananka.dev/terms) · [Support](https://ssh-mcp-pro.oaslananka.dev/support)

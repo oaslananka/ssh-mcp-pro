@@ -8,6 +8,12 @@ For a plugin installation, upload a ZIP of the contents of [plugin/](plugin/) wi
 
 Check that the inspection grant discovers only `list_hosts`, `list_agents` and `get_system_status`. Ask which devices are online, then request status for a specific online device. Verify account isolation, consent, token refresh and reconnect in Claude. Existing grants can expose more tools. Keep the current permissions of unrelated connections intact.
 
+## Directory submission endpoint
+
+Submit the directory connector with `https://ssh-mcp-pro.oaslananka.dev/mcp/inspect`. This resource has its own OAuth protected-resource metadata and never offers more than `list_hosts`, `list_agents` and `get_system_status`, even when a token carries wider scopes. A token issued for it is rejected by `/mcp`. Reviewers therefore see the same three read-only tools whatever grant they approve, and every tool carries a title and read-only hints as the [review criteria](https://claude.com/docs/connectors/building/review-criteria) require. The plugin package keeps using `/mcp` because it also covers browser tabs and approved device operations.
+
+Claude serves MCP Apps from a sandbox host derived from the server URL. The server declares it in `_meta.ui.domain` for Claude clients only, as the first 32 hex characters of the SHA-256 of the URL followed by `.claudemcpcontent.com`.
+
 ## Local profile
 
 The legacy `claude-plugin.json` and the sibling `skills/` describe the local stdio profile. The local tools such as `ssh_hosts_list` and `ssh_policy_explain` have different names and inputs. Keep this profile separate from the hosted plugin. The repository root contains an independent Claude Code plugin.

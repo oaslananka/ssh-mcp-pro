@@ -29,6 +29,10 @@ The OpenAI host may request broader scopes discovered from the remote OAuth serv
 
 The hosted MCP server offers optional MCP Apps UI resources (`ui://ssh-mcp-pro/device-overview.html` and a desktop viewer). A host may not enable them, and a portable package does not prove that an **already published OpenAI listing** has been rescanned or upgraded. Verify authenticated connection, real host rendering, and the live tool inventory separately.
 
+## Read-only inspection resource
+
+`https://ssh-mcp-pro.oaslananka.dev/mcp/inspect` serves only `list_hosts`, `list_agents` and `get_system_status`, whatever scopes a token carries, with its own protected-resource metadata at `/.well-known/oauth-protected-resource/mcp/inspect`. Use it for a **new** listing whose reviewed tool inventory must stay read-only. OpenAI does not allow the MCP origin of a published listing to change between versions, and a different path changes the widget origin. Leave the existing listing on `/mcp` and keep its 23-tool inventory unchanged.
+
 ## Security Defaults
 
 - Use read-only inspection as the default profile.

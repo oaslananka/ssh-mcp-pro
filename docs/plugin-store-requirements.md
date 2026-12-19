@@ -10,6 +10,8 @@ Checked against the vendors' published documentation on 2026-12-17. Re-check the
 
 `pnpm run verify:local` runs all three validators.
 
+`pnpm run submit:kit` builds the verified upload ZIPs and a one-page checklist for all three; see [submission-kit.md](submission-kit.md).
+
 ## What the code already satisfies
 
 - Remote Streamable HTTP MCP endpoint at `https://ssh-mcp-pro.oaslananka.dev/mcp`, OAuth 2.0 with PKCE S256, Dynamic Client Registration, protected-resource metadata and `401` + `WWW-Authenticate` discovery. Any HTTPS redirect URI is accepted at registration, which covers `https://claude.ai/api/mcp/auth_callback`, the ChatGPT connector callbacks and both Antigravity callbacks (`https://antigravity.google/oauth-callback`, `https://antigravity.google.com/oauth/callback`).

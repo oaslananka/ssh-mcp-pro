@@ -236,6 +236,12 @@ ${AI_CLIENT_STYLES}</style>
           </main>
         </div>
       \`;
+      const activeNav = document.querySelector('.workspace-nav-item.active');
+      const navBar = activeNav && activeNav.parentElement;
+      if (navBar && navBar.scrollWidth > navBar.clientWidth) {
+        const offset = activeNav.getBoundingClientRect().left - navBar.getBoundingClientRect().left + navBar.scrollLeft;
+        navBar.scrollLeft = Math.max(0, offset - (navBar.clientWidth - activeNav.offsetWidth) / 2);
+      }
       if (activeTab === 'devices' && !devicesLoaded) loadDevices();
       if (activeTab === 'add-device') chooseInstallOS(selectedInstallOs);
       if (activeTab === 'ai-clients') loadAiClients();

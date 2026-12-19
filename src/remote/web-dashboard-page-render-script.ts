@@ -37,7 +37,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
         return computer ? parent===computer.id : !parent || !devicesList.some(d=>!isPairedBrowser(d) && d.id===parent);
       });
       if(!children.length && !computer)return '';
-      return \`<section class="linked-browsers" style="padding:10px 16px 12px 32px">
+      return \`<section class="linked-browsers">
         <strong>\${computer?'Browser profiles':'Independent browsers'}</strong> · <a href="/browser-setup" target="_blank" rel="noopener">Add browser</a>
         \${computer && children.length && computer.status!=='revoked' ? \`<button type="button" class="btn btn-outline btn-sm" data-id="\${escapeHtml(computer.id)}" onclick="revokeComputerGroup(this)">Revoke computer and browsers</button>\`:''}
         \${children.map(renderDeviceEntry).join('')}</section>\`;

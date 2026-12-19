@@ -1,5 +1,6 @@
 import { RemoteAgentOperations } from "./control-plane-agent-operations.js";
 import { RemoteMcpRequestHandler } from "./control-plane-mcp.js";
+import { MCP_INSPECT_PATH } from "./mcp-resource.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 import { URL } from "node:url";
@@ -100,6 +101,7 @@ export class RemoteControlPlane {
       config,
       (req) => this.authenticate(req),
       (principal, tool, args) => this.callRemoteTool(principal, tool, args),
+      (clientId) => this.store.getClient(clientId),
     );
     this.dashboard = new WebDashboardHandler({
       browserSigningKey: this.controlPlaneKeyPair.publicKeyPem,
@@ -208,13 +210,12 @@ export class RemoteControlPlane {
     if (new URL(this.config.publicBaseUrl).protocol === "https:") {
       res.setHeader("Strict-Transport-Security", "max-age=31536000");
     }
-    if (
-      req.method === "GET" &&
-      (pathname === "/.well-known/oauth-protected-resource" ||
-        pathname === "/.well-known/oauth-protected-resource/mcp")
-    ) {
-      jsonResponse(res, 200, this.oauth.protectedResourceMetadata(), addNoStore());
-      return true;
+    if (req.method === "GET") {
+      const metadata = this.protectedResourceMetadataFor(pathname);
+      if (metadata) {
+        jsonResponse(res, 200, metadata, addNoStore());
+        return true;
+      }
     }
     if (pathname === "/.well-known/oauth-authorization-server" && req.method === "GET") {
       jsonResponse(res, 200, this.oauth.authorizationServerMetadata(), addNoStore());
@@ -232,6 +233,10 @@ export class RemoteControlPlane {
         agent_connections_open: this.agentHandler.openConnectionCount,
         agent_connections_unauthenticated: this.agentHandler.unauthenticatedConnectionCount,
       });
+      return true;
+    }
+    if (pathname === MCP_INSPECT_PATH) {
+      await this.mcpHandler.handleMcp(req, res, "inspect");
       return true;
     }
     if (pathname === "/mcp") {
@@ -252,6 +257,20 @@ export class RemoteControlPlane {
       return true;
     }
     return false;
+  }
+
+  /** Protected-resource metadata for a well-known path, if the path names one. */
+  private protectedResourceMetadataFor(pathname: string): Record<string, unknown> | undefined {
+    if (
+      pathname === "/.well-known/oauth-protected-resource" ||
+      pathname === "/.well-known/oauth-protected-resource/mcp"
+    ) {
+      return this.oauth.protectedResourceMetadata();
+    }
+    if (pathname === `/.well-known/oauth-protected-resource${MCP_INSPECT_PATH}`) {
+      return this.oauth.protectedResourceMetadata("inspect");
+    }
+    return undefined;
   }
 
   handleUpgrade(

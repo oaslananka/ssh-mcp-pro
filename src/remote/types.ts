@@ -162,10 +162,13 @@ export interface OAuthRefreshTokenRecord {
   createdAt: string;
 }
 
+/** Which devices an OAuth connection may reach: none, the current set, listed devices or a shared profile. */
+export type OAuthDeviceConnectionSelection =
+  boolean | "current" | { deviceIds: string[] } | { profileId: string };
+
 /** Deferred connection grant; activation occurs only during code redemption. */
 export type OAuthConnectionIntent =
-  | { selection: import("./store-oauth-device-grants.js").OAuthDeviceConnectionSelection }
-  | { replaceConnectionId: string };
+  { selection: OAuthDeviceConnectionSelection } | { replaceConnectionId: string };
 
 export interface OAuthAuthorizationCode {
   connectionIntent?: OAuthConnectionIntent | undefined;
@@ -524,6 +527,8 @@ export interface RemotePrincipal {
   scopes: RemoteScope[];
   capabilities: RemoteCapability[];
   tokenId: string;
+  /** Protected resource the access token was issued for. */
+  audience?: string | undefined;
 }
 
 export interface RemoteConfig {

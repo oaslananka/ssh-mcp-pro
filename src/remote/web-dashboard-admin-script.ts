@@ -15,11 +15,22 @@ export const DASHBOARD_ADMIN_SCRIPT = `
     let adminNotice = '';
     let adminBusy = false;
     let adminSearchTimer = 0;
+    let adminListBusy = false;
+    let adminRequestSeq = 0;
     const ADMIN_PAGE_SIZE = 25;
 
     function adminDate(value) {
       if (!value) return 'Never';
       try { return new Date(value).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }); } catch (e) { return String(value); }
+    }
+
+    function adminProvider(provider) {
+      return provider === 'github' ? 'GitHub' : provider === 'google' ? 'Google' : String(provider || '');
+    }
+
+    function adminDay(value) {
+      if (!value) return 'Never';
+      try { return new Date(value).toLocaleDateString('en-GB', { dateStyle: 'medium' }); } catch (e) { return String(value); }
     }
 
     function adminRequest(url, method, body) {
@@ -34,21 +45,39 @@ export const DASHBOARD_ADMIN_SCRIPT = `
       });
     }
 
-    function loadAdmin() {
+    function setAdminListBusy(on) {
+      adminListBusy = on;
+      const box = document.getElementById('adminAccounts');
+      if (!box) return;
+      box.style.opacity = on ? '0.55' : '';
+      box.style.pointerEvents = on ? 'none' : '';
+      box.setAttribute('aria-busy', String(on));
+    }
+
+    // The account list is requested on every page or search change; the service
+    // totals only on the first load and on Refresh, so paging stays fast.
+    function loadAdmin(withOverview) {
       if (!currentUser || !currentUser.serviceOwner) return Promise.resolve();
       adminError = '';
+      const seq = ++adminRequestSeq;
       const query = '?query=' + encodeURIComponent(adminQuery) + '&limit=' + ADMIN_PAGE_SIZE + '&offset=' + adminOffset;
-      return Promise.all([
-        adminRequest('/api/dashboard/admin/users' + query),
-        adminRequest('/api/dashboard/usage')
-      ]).then(function (results) {
+      const jobs = [adminRequest('/api/dashboard/admin/users' + query)];
+      if (withOverview === true || !adminOverview) jobs.push(adminRequest('/api/dashboard/usage'));
+      if (adminLoaded) setAdminListBusy(true);
+      return Promise.all(jobs).then(function (results) {
+        if (seq !== adminRequestSeq) return;
         adminUsers = results[0].users || [];
         adminTotal = results[0].total || 0;
-        adminOverview = results[1];
+        if (results[1]) adminOverview = results[1];
         adminLoaded = true;
+        adminListBusy = false;
+        refreshAdminPanel();
       }).catch(function (error) {
+        if (seq !== adminRequestSeq) return;
+        adminListBusy = false;
         adminError = error.message || 'Could not load accounts';
-      }).then(function () { refreshAdminPanel(); });
+        refreshAdminPanel();
+      });
     }
 
     function refreshAdminPanel() {
@@ -69,8 +98,14 @@ export const DASHBOARD_ADMIN_SCRIPT = `
     }
 
     function adminPage(delta) {
-      adminOffset = Math.max(0, adminOffset + delta * ADMIN_PAGE_SIZE);
-      loadAdmin();
+      if (adminListBusy) return;
+      const next = Math.max(0, adminOffset + delta * ADMIN_PAGE_SIZE);
+      if (next === adminOffset || next >= Math.max(adminTotal, 1)) return;
+      adminOffset = next;
+      loadAdmin().then(function () {
+        const box = document.getElementById('adminAccounts');
+        if (box && box.scrollIntoView) box.scrollIntoView({ block: 'start' });
+      });
     }
 
     function openAdminUser(id, keepNotice) {
@@ -130,11 +165,11 @@ export const DASHBOARD_ADMIN_SCRIPT = `
       const suspended = !!d.suspendedAt;
       const isSelf = currentUser && d.id === currentUser.id;
       const rows = (d.deviceList || []).map(function (device) {
-        return '<tr><td>' + escapeHtml(device.alias) + '</td><td>' + escapeHtml(device.status) + '</td><td>' + escapeHtml(device.profile) + '</td><td>' + escapeHtml(adminDate(device.lastSeenAt)) + '</td></tr>';
+        return '<tr><td class="acct" data-label="Device">' + escapeHtml(device.alias) + '</td><td data-label="Status">' + escapeHtml(device.status) + '</td><td data-label="Profile">' + escapeHtml(device.profile) + '</td><td class="nowrap" data-label="Last seen">' + escapeHtml(adminDate(device.lastSeenAt)) + '</td></tr>';
       }).join('') || '<tr><td colspan="4">No devices</td></tr>';
       const events = (d.recentEvents || []).map(function (event) {
         const cls = event.severity === 'warn' ? 'badge-warn' : event.severity === 'error' ? 'badge-danger' : 'badge-blue';
-        return '<tr><td>' + escapeHtml(adminDate(event.createdAt)) + '</td><td>' + escapeHtml(String(event.eventType).replace(/_/g, ' ')) + '</td><td><span class="badge ' + cls + '">' + escapeHtml(event.severity) + '</span></td></tr>';
+        return '<tr><td class="nowrap" data-label="When">' + escapeHtml(adminDate(event.createdAt)) + '</td><td class="acct" data-label="Event">' + escapeHtml(String(event.eventType).replace(/_/g, ' ')) + '</td><td data-label="Severity"><span class="badge ' + cls + '">' + escapeHtml(event.severity) + '</span></td></tr>';
       }).join('') || '<tr><td colspan="3">No activity</td></tr>';
       const controls = isSelf
         ? '<p class="device-scope-note">This is your own account. It cannot be suspended or deleted here.</p>'
@@ -146,7 +181,7 @@ export const DASHBOARD_ADMIN_SCRIPT = `
           '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input id="adminConfirm" class="input" style="min-width:240px;flex:1" autocomplete="off" aria-label="Type the account name to confirm" placeholder="' + escapeHtml(d.label) + '"><button type="button" class="btn btn-danger btn-sm" onclick="adminAction(\\'delete\\')"' + (adminBusy ? ' disabled' : '') + '>Delete permanently</button></div></div></div>';
       return '<section class="card" id="adminDetail" style="margin-bottom:16px">' +
         '<div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start"><div><h3 style="margin:0 0 4px">' + escapeHtml(d.label) + '</h3>' +
-        '<p class="device-scope-note" style="margin:0">' + escapeHtml(d.provider) + ' · joined ' + escapeHtml(adminDate(d.createdAt)) + ' · last sign-in ' + escapeHtml(adminDate(d.lastLoginAt)) + '</p></div>' +
+        '<p class="device-scope-note" style="margin:0">' + escapeHtml(adminProvider(d.provider)) + ' · joined ' + escapeHtml(adminDate(d.createdAt)) + ' · last sign-in ' + escapeHtml(adminDate(d.lastLoginAt)) + '</p></div>' +
         '<div style="display:flex;gap:8px;align-items:center">' + (suspended ? '<span class="badge badge-warn">Suspended</span>' : '<span class="badge badge-blue">Active</span>') + '<button type="button" class="btn btn-outline btn-sm" onclick="closeAdminUser()">Close</button></div></div>' +
         (suspended ? '<p class="device-scope-note">Suspended ' + escapeHtml(adminDate(d.suspendedAt)) + (d.suspendedReason ? ' · ' + escapeHtml(d.suspendedReason) : '') + '</p>' : '') +
         (adminNotice ? '<p class="device-scope-note" role="status">' + escapeHtml(adminNotice) + '</p>' : '') +
@@ -154,14 +189,14 @@ export const DASHBOARD_ADMIN_SCRIPT = `
         '<div class="usage-stat"><div class="stat-label">Connected AI apps</div><strong>' + d.activeAiConnections + '</strong><small>Active connections</small></div>' +
         '<div class="usage-stat"><div class="stat-label">Tool calls · 30 days</div><strong>' + d.actionsLast30Days + '</strong><small>' + d.actions + ' all time</small></div>' +
         '<div class="usage-stat"><div class="stat-label">Last action</div><strong style="font-size:18px">' + escapeHtml(adminDate(d.lastActionAt)) + '</strong><small>Metadata only</small></div></div>' +
-        '<div class="usage-table-wrap"><table class="usage-table"><thead><tr><th>Device</th><th>Status</th><th>Profile</th><th>Last seen</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-        '<div class="usage-table-wrap" style="margin-top:14px"><table class="usage-table"><thead><tr><th>Recent activity</th><th>Event</th><th>Severity</th></tr></thead><tbody>' + events + '</tbody></table></div>' +
+        '<div class="usage-table-wrap"><table class="usage-table admin-table"><thead><tr><th>Device</th><th>Status</th><th>Profile</th><th>Last seen</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+        '<div class="usage-table-wrap" style="margin-top:14px"><table class="usage-table admin-table"><thead><tr><th>When</th><th>Event</th><th>Severity</th></tr></thead><tbody>' + events + '</tbody></table></div>' +
         controls + '</section>';
     }
 
     function renderAdminPanel() {
       if (!currentUser || !currentUser.serviceOwner) return '<div class="card" role="alert">Owner access required.</div>';
-      if (adminError) return '<div class="card feedback-error" role="alert"><h2>Could not load accounts</h2><p>' + escapeHtml(adminError) + '</p><button type="button" class="btn btn-primary" onclick="loadAdmin()">Retry</button></div>';
+      if (adminError) return '<div class="card feedback-error" role="alert"><h2>Could not load accounts</h2><p>' + escapeHtml(adminError) + '</p><button type="button" class="btn btn-primary" onclick="loadAdmin(true)">Retry</button></div>';
       if (!adminLoaded) return '<div class="card" role="status">Loading accounts…</div>';
       const n = function (value) { return new Intl.NumberFormat('en-US').format(Number(value || 0)); };
       const su = adminOverview || {};
@@ -175,17 +210,17 @@ export const DASHBOARD_ADMIN_SCRIPT = `
       }).join('');
       const rows = adminUsers.map(function (user) {
         const status = user.suspendedAt ? '<span class="badge badge-warn">Suspended</span>' : '<span class="badge badge-blue">Active</span>';
-        return '<tr style="cursor:pointer" tabindex="0" onclick="openAdminUser(\\'' + escapeHtml(user.id) + '\\')" onkeydown="if(event.key===\\'Enter\\')openAdminUser(\\'' + escapeHtml(user.id) + '\\')">' +
-          '<td>' + escapeHtml(user.label) + '</td><td>' + escapeHtml(user.provider) + '</td><td>' + status + '</td><td>' + n(user.devices) + '</td><td>' + n(user.actions) + '</td><td>' + escapeHtml(adminDate(user.lastLoginAt)) + '</td><td>' + escapeHtml(adminDate(user.createdAt)) + '</td></tr>';
-      }).join('') || '<tr><td colspan="7">No accounts match your search.</td></tr>';
+        return '<tr tabindex="0" title="Open account" onclick="openAdminUser(\\'' + escapeHtml(user.id) + '\\')" onkeydown="if(event.key===\\'Enter\\')openAdminUser(\\'' + escapeHtml(user.id) + '\\')">' +
+          '<td class="acct" data-label="Account">' + escapeHtml(user.label) + '<small>' + escapeHtml(adminProvider(user.provider)) + '</small></td><td data-label="Status">' + status + '</td><td class="num" data-label="Devices">' + n(user.devices) + '</td><td class="num" data-label="Tool calls">' + n(user.actions) + '</td><td class="nowrap" data-label="Last sign-in">' + escapeHtml(adminDay(user.lastLoginAt)) + '</td><td class="nowrap" data-label="Joined">' + escapeHtml(adminDay(user.createdAt)) + '</td></tr>';
+      }).join('') || '<tr><td colspan="6">No accounts match your search.</td></tr>';
       const first = adminTotal === 0 ? 0 : adminOffset + 1;
       const last = Math.min(adminTotal, adminOffset + adminUsers.length);
-      return '<section class="usage-head"><div><div class="eyebrow">Owner workspace</div><h2>Service overview</h2><p>Live service statistics. Only metadata is shown, never command output or file contents.</p></div>' +
-        '<button class="btn btn-outline btn-sm" type="button" onclick="loadAdmin()">Refresh</button></section>' +
+      return '<section class="usage-head"><div><h2 class="admin-section-title">Service overview</h2><p>Live service statistics. Only metadata is shown, never command output or file contents.</p></div>' +
+        '<button class="btn btn-outline btn-sm" type="button" onclick="loadAdmin(true)">Refresh</button></section>' +
         '<div class="usage-grid">' + stats + '</div>' + renderAdminDetail() +
-        '<section class="card" style="margin-top:16px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><h3 style="margin:0">Accounts</h3>' +
+        '<section class="card" id="adminAccounts" style="margin-top:16px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><h3 style="margin:0">Accounts</h3>' +
         '<input id="adminSearch" class="input" type="search" style="min-width:260px" placeholder="Search by email, name or ID" aria-label="Search accounts" value="' + escapeHtml(adminQuery) + '" oninput="adminSearchInput(this.value)"></div>' +
-        '<div class="usage-table-wrap"><table class="usage-table"><thead><tr><th>Account</th><th>Provider</th><th>Status</th><th>Devices</th><th>Tool calls</th><th>Last sign-in</th><th>Joined</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+        '<div class="usage-table-wrap"><table class="usage-table admin-table"><thead><tr><th>Account</th><th>Status</th><th class="num">Devices</th><th class="num">Tool calls</th><th>Last sign-in</th><th>Joined</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
         '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px"><span class="device-scope-note" style="margin:0">' + first + '–' + last + ' of ' + n(adminTotal) + '</span>' +
         '<span><button type="button" class="btn btn-outline btn-sm" onclick="adminPage(-1)"' + (adminOffset === 0 ? ' disabled' : '') + '>Previous</button> <button type="button" class="btn btn-outline btn-sm" onclick="adminPage(1)"' + (adminOffset + ADMIN_PAGE_SIZE >= adminTotal ? ' disabled' : '') + '>Next</button></span></div></section>';
     }

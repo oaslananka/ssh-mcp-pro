@@ -516,6 +516,60 @@ ${DEVICE_WIZARD_STYLES}/* Product stage & terminal preview */
   .barchart-bar{width:32px}
   .product-stage{padding:18px 14px 14px}
 }
+/* Consistency pass. The older teal palette in the brand layer still styled the
+   stat tiles, tables and dividers; use the workspace palette everywhere. */
+.usage-stat{background:var(--surface-raised);border:1px solid var(--border-soft);border-radius:14px;box-shadow:none}
+.usage-stat .stat-label{color:#b4bfd0}
+.usage-stat small{color:var(--text-secondary)}
+.usage-table th{color:var(--text-secondary);border-bottom-color:var(--border-soft)}
+.usage-table td{border-bottom-color:#1a202c}
+.usage-table tbody tr:last-child td{border-bottom:0}
+.admin-section-title{font-size:clamp(18px,2vw,22px);letter-spacing:-.03em;line-height:1.3}
+.linked-browsers{padding:10px 16px 12px 32px}
+
+/* Owner account tables: one line per row, numbers right-aligned, dates never wrap. */
+.usage-table.admin-table{min-width:0}
+.admin-table th,.admin-table td{vertical-align:middle}
+.admin-table th{white-space:nowrap}
+.admin-table .num{text-align:right;font-variant-numeric:tabular-nums}
+.admin-table .nowrap{white-space:nowrap}
+.admin-table td.acct{min-width:170px;max-width:340px;overflow-wrap:anywhere}
+.admin-table td.acct small{display:block;color:var(--text-secondary);font-size:12px}
+.admin-table tbody tr[tabindex]{cursor:pointer}
+#adminAccounts{transition:opacity .15s ease}
+
+/* Phones and narrow panes: stack each row as a labelled card instead of scrolling sideways. */
+@media(max-width:760px) {
+  .admin-table thead{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+  .admin-table,.admin-table tbody{display:block}
+  .admin-table tbody tr{display:block;padding:10px 2px;border-bottom:1px solid var(--border-soft)}
+  .admin-table tbody tr:last-child{border-bottom:0}
+  .admin-table tbody td{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;align-items:baseline;padding:5px 0;border:0;max-width:none;min-width:0}
+  .admin-table tbody td:not([data-label]){display:block}
+  .admin-table tbody td[data-label]::before{content:attr(data-label);color:var(--text-secondary);font-size:11px;font-weight:650;letter-spacing:.04em;text-transform:uppercase}
+  .admin-table .num{text-align:left}
+  .admin-table .nowrap{white-space:normal}
+  .admin-table tbody td.acct{display:block;font-weight:650;padding-bottom:6px}
+  .admin-table tbody td.acct::before{display:none}
+}
+
+/* Mobile workspace navigation: keep every tab reachable and Sign out visible. */
+@media(max-width:860px) {
+  .workspace-nav{scroll-snap-type:x proximity;padding-inline-end:40px;scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent)}
+  .workspace-nav::-webkit-scrollbar{display:none}
+  .workspace-nav-item{scroll-snap-align:center}
+  .workspace-sidebar{position:relative}
+  .workspace-sidebar .sidebar-bottom{display:block;position:absolute;top:14px;right:16px;margin:0;padding:0}
+  .sidebar-bottom .sidebar-usage-widget,.sidebar-bottom .sidebar-links,.sidebar-bottom .account-avatar,.sidebar-bottom .sidebar-account-text{display:none}
+  .sidebar-bottom .sidebar-account{padding:0}
+  .sidebar-signout{color:var(--text-secondary);font-size:13px;padding:10px 6px}
+}
+@media(max-width:640px) {
+  .device-info{align-items:flex-start;gap:12px}
+  .device-icon{width:42px;height:42px;font-size:22px}
+  .linked-browsers{padding-inline:16px}
+}
+
 /* The hero override above must not undo the single-column layout on narrow screens. */
 @media(max-width:1080px) {
   .landing-hero{grid-template-columns:minmax(0,1fr)}

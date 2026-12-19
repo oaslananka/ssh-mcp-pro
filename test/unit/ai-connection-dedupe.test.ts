@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { RemoteStore } from "../../src/remote/store.js";
+import { REVIEWER_DEMO_USER_ID } from "../../src/remote/types.js";
 
 function seed(store: RemoteStore, clientId: string, name: string, redirect: string) {
   const now = new Date().toISOString();
@@ -79,6 +80,44 @@ describe("AI connection de-duplication", () => {
       store.createOAuthConnection("github:2", "cli_chatgpt", now, true);
       expect(store.listUserOAuthConnections("github:1")).toHaveLength(1);
       expect(store.listUserOAuthConnections("github:2")).toHaveLength(1);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("keeps independent ChatGPT reviewer registrations renewable across sign-ins", () => {
+    const store = new RemoteStore(":memory:");
+    const now = new Date().toISOString();
+    const userId = REVIEWER_DEMO_USER_ID;
+    try {
+      store.upsertReviewerUser(now);
+      seed(store, "cli_scan", "ChatGPT", "https://chatgpt.com/connector/oauth/scan");
+      seed(store, "cli_test", "ChatGPT", "https://chatgpt.com/connector/oauth/test");
+      const connectionId = store.createOAuthConnection(userId, "cli_scan", now, false);
+      const grant = {
+        userId,
+        connectionId,
+        clientId: "cli_scan",
+        familyId: "review_family",
+        tokenHash: "first_hash",
+        scope: "hosts:read agents:read status:read",
+        resource: "https://example.com/mcp",
+        createdAt: now,
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      };
+      store.createRefreshToken(grant);
+      const otherId = store.createOAuthConnection(userId, "cli_test", now, false);
+      const next = { ...grant, tokenHash: "rotated_hash" };
+      expect(store.rotateRefreshToken(grant.tokenHash, grant.clientId, next, now)).toBe(true);
+      expect(store.getOAuthConnection(userId, connectionId)?.status).toBe("active");
+      expect(store.listUserOAuthConnections(userId)).toHaveLength(2);
+
+      // A sign-in to the same registration still replaces that registration alone.
+      store.createOAuthConnection(userId, "cli_scan", now, false);
+      expect(store.getOAuthConnection(userId, connectionId)).toBeUndefined();
+      expect(store.getRefreshTokenByHash(next.tokenHash)?.revokedAt).toBe(now);
+      expect(store.getOAuthConnection(userId, otherId)?.status).toBe("active");
+      expect(store.listUserOAuthConnections(userId)).toHaveLength(2);
     } finally {
       store.close();
     }
