@@ -51,7 +51,7 @@ interface Harness {
 /** Runs the real admin script against a stubbed page whose requests resolve on demand. */
 function harness(total: number): Harness {
   const calls: string[] = [];
-  const pending: Array<() => void> = [];
+  const pending = new Map<number, () => void>();
   const box = { style: {} as Record<string, string>, setAttribute() {}, scrollIntoView() {} };
   const context = vm.createContext({
     currentUser: { id: "owner", serviceOwner: true },
@@ -66,7 +66,7 @@ function harness(total: number): Harness {
     fetch: (url: string) => {
       calls.push(url);
       return new Promise((resolve) => {
-        pending.push(() => {
+        pending.set(calls.length - 1, () => {
           const offset = Number(new URL(url, "http://x").searchParams.get("offset") ?? 0);
           const body = url.includes("/admin/users")
             ? { users: [{ id: `u${offset}`, label: `user-${offset}` }], total }
@@ -79,7 +79,7 @@ function harness(total: number): Harness {
   vm.runInContext(DASHBOARD_ADMIN_SCRIPT, context);
   return {
     calls,
-    resolve: (index) => pending[index]?.(),
+    resolve: (index) => pending.get(index)?.(),
     run: (code) => vm.runInContext(code, context),
   };
 }
