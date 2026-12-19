@@ -2,7 +2,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import os from "node:os";
 import path from "node:path";
-import { Readable } from "node:stream";
 import { describe, expect, test } from "vitest";
 import { RemoteControlPlane } from "../../src/remote/control-plane.js";
 import { issueAccessToken, loadJwtKeyPair, nowIso } from "../../src/remote/crypto.js";
@@ -16,76 +15,23 @@ import {
   profileForResource,
 } from "../../src/remote/mcp-resource.js";
 import { REMOTE_SCOPES, type RemoteConfig, type RemoteScope } from "../../src/remote/types.js";
+import {
+  captureResponse,
+  jsonRequest,
+  request,
+  testConfig,
+} from "../helpers/web-dashboard-fixture.js";
 
 const INSPECTION_TOOLS = ["get_system_status", "list_agents", "list_hosts"];
 
-function testConfig(baseDir: string): RemoteConfig {
-  const publicBaseUrl = "http://127.0.0.1:3000";
-  return {
-    enabled: true,
-    publicBaseUrl,
-    mcpResourceUrl: `${publicBaseUrl}/mcp`,
-    databaseUrl: `file:${path.join(baseDir, "remote.db")}`,
-    githubCallbackUrl: `${publicBaseUrl}/oauth/callback/github`,
-    allowAllUsers: true,
-    allowedGitHubLogins: [],
-    allowedGitHubIds: [],
-    accessTokenTtlSeconds: 900,
-    authCodeTtlSeconds: 300,
-    enrollmentTokenTtlSeconds: 600,
-    controlPlaneSigningKeyPath: path.join(baseDir, "control-plane.json"),
-    jwtSigningKeyPath: path.join(baseDir, "jwt.json"),
-    agentWsPath: "/api/agents/connect",
-    maxActionTimeoutSeconds: 120,
-    maxOutputBytes: 200_000,
-    maxOAuthClients: 100,
-  };
-}
-
-interface Captured {
-  statusCode?: number;
-  headers?: Record<string, string>;
-  body: string;
-  writeHead(status: number, headers?: Record<string, string>): void;
-  setHeader(name: string, value: string): void;
-  getHeader(name: string): string | undefined;
-  end(body?: string): void;
-}
-
-function capture(): Captured {
-  return {
-    body: "",
-    writeHead(status, headers = {}) {
-      this.statusCode = status;
-      this.headers = { ...this.headers, ...headers };
-    },
-    setHeader(name, value) {
-      this.headers = { ...this.headers, [name]: value };
-    },
-    getHeader(name) {
-      const match = Object.entries(this.headers ?? {}).find(
-        ([key]) => key.toLowerCase() === name.toLowerCase(),
-      );
-      return match?.[1];
-    },
-    end(body = "") {
-      this.body = body;
-    },
-  };
-}
+type Captured = ReturnType<typeof captureResponse>;
 
 function post(url: string, body: Record<string, unknown>, token?: string): IncomingMessage {
-  const headers: Record<string, string> = { "content-type": "application/json" };
-  if (token) headers.authorization = `Bearer ${token}`;
-  return Object.assign(Readable.from([JSON.stringify(body)]), {
-    method: "POST",
-    url,
-    headers,
-  }) as IncomingMessage;
+  return jsonRequest("POST", url, body, token ? { authorization: `Bearer ${token}` } : {});
 }
 
 function get(url: string): IncomingMessage {
-  return Object.assign(Readable.from([]), { method: "GET", url, headers: {} }) as IncomingMessage;
+  return request("GET", url);
 }
 
 async function withPlane(
@@ -121,7 +67,7 @@ async function withPlane(
           )
         ).token,
       handle: async (req, pathname) => {
-        const res = capture();
+        const res = captureResponse();
         await plane.handleHttp(req, res as unknown as ServerResponse, pathname);
         return res;
       },
