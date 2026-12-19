@@ -42,6 +42,7 @@ function printHelp() {
     "  ssh-mcp-pro stdio       Start MCP server over stdio",
     "  ssh-mcp-pro http        Start Streamable HTTP server",
     "  ssh-mcp-pro web         Start the local dashboard at http://127.0.0.1:3000",
+    "  ssh-mcp-pro doctor      Run read-only local diagnostics (--json for JSON output)",
     "  ssh-mcp-pro --transport=http Start Streamable HTTP server",
     "  ssh-mcp-pro-agent enroll --server <url> --token <token> --alias <alias>",
     "  ssh-mcp-pro-agent run        Run the no-custody outbound agent",
@@ -90,6 +91,15 @@ async function main() {
   if (opts.version) {
     printVersion();
     process.exit(0);
+  }
+
+  if (opts.doctor) {
+    const { formatDoctorText, runDoctor } = await import("./doctor.js");
+    const report = runDoctor();
+    process.stdout.write(
+      opts.doctorJson ? `${JSON.stringify(report, null, 2)}\n` : formatDoctorText(report),
+    );
+    process.exit(report.ok ? 0 : 1);
   }
 
   if (opts.agentArgs) {

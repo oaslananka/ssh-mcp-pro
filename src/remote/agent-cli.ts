@@ -25,11 +25,11 @@ import {
 import { installedPackageVersion } from "./package-version.js";
 import { runAgentUpdateCommand } from "./agent-update-release.js";
 import { collectLocalAgentRuntimeHealth } from "./agent-runtime-health.js";
+import { printAgentUsage, printInstallServiceGuidance } from "./agent-cli-help.js";
 import {
-  printAgentUsage,
-  printInstallServiceGuidance,
-  printUninstallServiceGuidance,
-} from "./agent-cli-help.js";
+  createDefaultLifecycleDeps,
+  executeAgentServiceLifecycle,
+} from "./agent-service-lifecycle.js";
 import { acknowledgePolicyChallenge, policyDigest } from "./agent-policy-evidence.js";
 import {
   AgentReadyTracker,
@@ -481,10 +481,6 @@ function installService(): void {
   printInstallServiceGuidance(output, configPath(), config?.agentId);
 }
 
-function uninstallService(): void {
-  printUninstallServiceGuidance(output);
-}
-
 function printAgentVersion(): void {
   const version = installedPackageVersion();
   if (version === "unknown") {
@@ -527,11 +523,17 @@ export async function runAgentCli(argv: string[], state?: AgentRuntimeState): Pr
     case "logs":
       await showAgentActivityLogs(configPath(), argv.slice(1));
       break;
+    case "stop":
+    case "uninstall-service":
+    case "uninstall":
+      executeAgentServiceLifecycle(
+        command === "stop" ? "stop" : "uninstall-service",
+        argv.slice(1),
+        createDefaultLifecycleDeps(configPath(), keyPath(), output),
+      );
+      break;
     case "install-service":
       installService();
-      break;
-    case "uninstall-service":
-      uninstallService();
       break;
     case "help":
     case "--help":

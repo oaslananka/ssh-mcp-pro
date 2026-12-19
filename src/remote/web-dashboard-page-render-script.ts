@@ -215,7 +215,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
             </div>
 
             <p class="wizard-note">Choose the target computer's operating system. Run one command on that computer, then open its approval URL in a browser on the same device. For another device without a local browser, open the advanced option below.</p>
-            <details class="card" style="margin-bottom:14px;padding:10px 14px"><summary style="cursor:pointer;font-weight:600">What gets installed &amp; how to remove it</summary><p style="margin:8px 0 4px">Installs the lightweight SSH MCP Pro background agent under your user account. Desktop control and browser sharing start off by default. Copying the command does not mark the device connected — this page checks for the live agent automatically.</p><p style="margin:4px 0 0">Stop or uninstall anytime with <code>ssh-mcp-pro-agent uninstall-service</code>.</p></details>
+            <details class="card" style="margin-bottom:14px;padding:10px 14px"><summary style="cursor:pointer;font-weight:600">What gets installed &amp; how to remove it</summary><p style="margin:8px 0 4px">Installs the lightweight SSH MCP Pro background agent under your user account. Desktop control and browser sharing start off by default. Copying the command does not mark the device connected — this page checks for the live agent automatically.</p><p style="margin:4px 0 0">Preview stop/uninstall steps with <code>ssh-mcp-pro-agent uninstall-service</code> (apply with <code>--yes</code>, optionally <code>--purge-local</code>). Revoke cloud access separately under Devices.</p></details>
             <p id="setupWatchStatus" role="status" aria-live="polite" style="font-size:13px;color:var(--text-muted);margin-bottom:10px" hidden></p>
 
             <!-- Windows methods -->
@@ -265,7 +265,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 <div class="wizard-method-header">
                   <div class="wizard-method-title">Quick setup (manual updates)</div>
                 </div>
-                <p class="wizard-method-desc">Open Terminal on the new device and paste this command. Installs the agent and its background service.</p>
+                <p class="wizard-method-desc">Requires Node.js 22.24.0+ (24 or 26 LTS recommended). Install Node from <a href="https://nodejs.org/en/download" target="_blank" rel="noopener noreferrer">nodejs.org</a> or <code>brew install node@24</code> first, then paste this command in Terminal to install the agent and LaunchAgent.</p>
                 <div class="code-box">
                   <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy macOS setup command" onclick="copySnippet('cmdMacOneLiner')">Copy</button>
                   <span id="cmdMacOneLiner">\${escapeHtml(BROWSER_SETUP_COMMANDS.unix)}</span>
@@ -294,7 +294,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                   <div class="wizard-method-title">Automatic stable updates <span class="badge-recommended">Recommended</span></div>
                 </div>
                 <label style="display:flex;align-items:center;gap:8px;margin:6px 0 8px;font-size:13px"><input id="autoUpdateToggleLinux" type="checkbox" checked onchange="toggleSetupAutoUpdate('linux', this.checked)"> Automatically install stable updates</label>
-                <p class="wizard-method-desc">Install a verified self-updating Linux agent. Requires a user systemd session and GitHub CLI at /usr/bin/gh. Uncheck to install with manual updates instead.</p>
+                <p class="wizard-method-desc">Install a verified self-updating Linux agent. Requires a user systemd session and root-owned GitHub CLI (<code>/usr/bin/gh</code> or <code>/usr/local/bin/gh</code>). Uncheck to install with manual updates instead.</p>
                 <div class="code-box">
                   <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy Linux automatic update setup" onclick="copySnippet('cmdLinuxAuto')">Copy</button>
                   <span id="cmdLinuxAuto">\${escapeHtml(BROWSER_SETUP_COMMANDS.linuxAuto)}</span>
@@ -306,7 +306,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 <div class="wizard-method-header">
                   <div class="wizard-method-title">Quick setup (manual updates)</div>
                 </div>
-                <p class="wizard-method-desc">Open Terminal on the new device and paste this command. Installs the agent and its background service.</p>
+                <p class="wizard-method-desc">Requires Node.js 22.24.0+ (24 or 26 LTS recommended). Install Node from <a href="https://nodejs.org/en/download" target="_blank" rel="noopener noreferrer">nodejs.org</a> or <code>brew install node@24</code> first, then paste this command in Terminal to install the agent and LaunchAgent.</p>
                 <div class="code-box">
                   <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy Linux setup command" onclick="copySnippet('cmdLinuxOneLiner')">Copy</button>
                   <span id="cmdLinuxOneLiner">\${escapeHtml(BROWSER_SETUP_COMMANDS.unix)}</span>

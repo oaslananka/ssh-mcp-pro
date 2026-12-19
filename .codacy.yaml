@@ -12,3 +12,6 @@ engines:
       # Reading the file:// URI returned by XDG Desktop Portal Screenshot is the
       # purpose of this module; paths are validated as bounded regular files.
       - "src/remote/agent-desktop-wayland-portal.ts"
+      # Read-only doctor checks user home and workspace paths (known_hosts,
+      # ssh config, agent.json, .codex/config.example.toml) by design.
+      - "src/doctor.ts"
