@@ -20,6 +20,7 @@ import { listRemoteToolDescriptors } from "./mcp-tools.js";
 import type { RemoteConfig, RemotePrincipal, RemoteToolName } from "./types.js";
 import { REMOTE_ERROR_CODES, TOOL_CAPABILITY_MAP } from "./types.js";
 import { jsonResponse } from "./util.js";
+import { logger } from "../logging.js";
 import {
   DEVICE_OVERVIEW_RESOURCE_URI,
   createDeviceOverviewAppResource,
@@ -179,6 +180,12 @@ export class RemoteMcpRequestHandler {
       return;
     }
     const body = await readJson(req);
+    const params = isRecord(body.params) ? body.params : undefined;
+    logger.info("remote mcp call", {
+      profile,
+      rpc: asString(body.method)?.slice(0, 40),
+      tool: body.method === "tools/call" ? asString(params?.name)?.slice(0, 64) : undefined,
+    });
     const request = toMcpWebRequest(req, body);
     // The official SDK validates the modern request envelope, mirrored HTTP
     // headers, protocol version and output shape. Legacy clients retain their

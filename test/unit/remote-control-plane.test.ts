@@ -65,6 +65,7 @@ interface CapturedResponse {
   body: string;
   writeHead(status: number, headers?: Record<string, string>): void;
   setHeader(name: string, value: string): void;
+  once(): void;
   end(body?: string): void;
 }
 
@@ -78,6 +79,9 @@ function captureResponse(): CapturedResponse {
     },
     setHeader(name: string, value: string) {
       this.headers = { ...this.headers, [name]: value };
+    },
+    once() {
+      // Request observers subscribe to close; this stub never emits it.
     },
     end(body = "") {
       this.body = body;

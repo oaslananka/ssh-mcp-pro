@@ -1,6 +1,8 @@
 import { RemoteAgentOperations } from "./control-plane-agent-operations.js";
 import { RemoteMcpRequestHandler } from "./control-plane-mcp.js";
 import { MCP_INSPECT_PATH } from "./mcp-resource.js";
+import { describeTokenFailure, observeRequest } from "./request-log.js";
+import { logger } from "../logging.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 import { URL } from "node:url";
@@ -205,6 +207,7 @@ export class RemoteControlPlane {
   }
 
   async handleHttp(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
+    observeRequest(req, res, pathname);
     // Browsers only honor HSTS on authenticated HTTPS responses. Do not
     // impose HTTPS on intentionally HTTP-only localhost development servers.
     if (new URL(this.config.publicBaseUrl).protocol === "https:") {
@@ -461,11 +464,13 @@ export class RemoteControlPlane {
         }
       }
       return principal;
-    } catch {
+    } catch (error) {
+      const reason = describeTokenFailure(error);
+      logger.warn("remote token rejected", { reason });
       this.audit({
         eventType: "token_validation_failure",
         severity: "warn",
-        metadata: {},
+        metadata: { reason },
       });
       throw safeError("UNAUTHORIZED", "Missing or invalid bearer token", 401);
     }
