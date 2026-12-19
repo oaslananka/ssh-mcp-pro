@@ -193,6 +193,40 @@ describe("OpenAI reviewer sandbox browser authentication", () => {
         const toolList = await mcpCall("tools/list");
         const tools = (toolList.result as { tools: Array<{ name: string }> }).tools;
         expect(new Set(tools.map((t) => t.name)).size).toBe(32);
+
+        // The inspection resource never offers the reviewer catalog, only the
+        // three read-only inspection tools, and refuses every other tool.
+        const inspectCall = async (method: string, params?: Record<string, unknown>) => {
+          const result = await dispatch(
+            controlPlane,
+            jsonBodyRequest(
+              "POST",
+              "/mcp/inspect",
+              { jsonrpc: "2.0", id: randomToken(6), method, ...(params ? { params } : {}) },
+              authorization,
+            ),
+            "/mcp/inspect",
+          );
+          return result.response.body;
+        };
+        const inspectTools = (
+          JSON.parse(await inspectCall("tools/list")) as {
+            result: { tools: Array<{ name: string }> };
+          }
+        ).result.tools;
+        expect(inspectTools.map((t) => t.name).sort()).toEqual([
+          "get_system_status",
+          "list_agents",
+          "list_hosts",
+        ]);
+        const refused = await inspectCall("tools/call", {
+          name: "run_shell",
+          arguments: { agent_id_or_alias: "reviewer-linux-online", command: "id" },
+        });
+        expect(refused).toContain("not available on the inspection resource");
+        expect(
+          await inspectCall("tools/call", { name: "list_hosts", arguments: {} }),
+        ).not.toContain("not available on the inspection resource");
         const ajv = new Ajv();
         const fields = new Map<string, unknown>(
           Object.entries({

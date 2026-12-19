@@ -10,6 +10,7 @@ import {
 } from "./http-util.js";
 import {
   claudeSandboxDomain,
+  inspectResourceUrl,
   isClaudeClient,
   narrowPrincipalForProfile,
   protectedResourceMetadataUrl,
@@ -116,9 +117,18 @@ export class RemoteMcpRequestHandler {
     };
   }
 
+  /** True when the principal was narrowed to the read-only inspection resource. */
+  private onInspectionResource(principal: RemotePrincipal): boolean {
+    return principal.audience === inspectResourceUrl(this.config);
+  }
+
   private advertisedTools(principal: RemotePrincipal) {
     const { icons } = this.serverInfo();
-    return listRemoteToolDescriptors(principal.capabilities, principal.provider).map((tool) => ({
+    // The reviewer sandbox lists its whole synthetic catalog, which the
+    // inspection resource must never offer. Its capabilities already hold only
+    // the read-only scopes, so list by capability alone there.
+    const provider = this.onInspectionResource(principal) ? undefined : principal.provider;
+    return listRemoteToolDescriptors(principal.capabilities, provider).map((tool) => ({
       ...tool,
       icons,
     }));
@@ -349,7 +359,7 @@ export class RemoteMcpRequestHandler {
             throw safeError("INVALID_SCOPE", "Unknown tool", 400);
           }
           try {
-            const result = await this.callRemoteTool(
+            const result = await this.runTool(
               principal,
               name as RemoteToolName,
               rpc.params.arguments ?? {},
@@ -396,6 +406,21 @@ export class RemoteMcpRequestHandler {
     };
   }
 
+  /** Run a tool, refusing any the inspection resource does not advertise. */
+  private async runTool(
+    principal: RemotePrincipal,
+    name: RemoteToolName,
+    args: Record<string, unknown>,
+  ) {
+    if (
+      this.onInspectionResource(principal) &&
+      !this.advertisedTools(principal).some((tool) => tool.name === name)
+    ) {
+      throw safeError("INVALID_SCOPE", "Tool is not available on the inspection resource", 403);
+    }
+    return this.callRemoteTool(principal, name, args);
+  }
+
   private async handleMcpToolCall(
     principal: RemotePrincipal,
     body: Record<string, unknown>,
@@ -415,7 +440,7 @@ export class RemoteMcpRequestHandler {
     }
     let callResult: unknown;
     try {
-      callResult = await this.callRemoteTool(principal, name, args);
+      callResult = await this.runTool(principal, name, args);
     } catch (error) {
       // Same model-readable outcome as the modern path for policy, device and
       // platform failures; authentication failures stay protocol errors.
