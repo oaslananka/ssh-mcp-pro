@@ -59,6 +59,9 @@ export function captureResponse() {
   return {
     statusCode: 200,
     headers,
+    once() {
+      // Request observers subscribe to close; this stub never emits it.
+    },
     setHeader(name: string, value: string | string[]) {
       headers.set(name.toLowerCase(), value);
     },
