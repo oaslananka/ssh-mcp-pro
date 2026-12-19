@@ -205,18 +205,25 @@ function summarizeTransportBlock(diag, serverDiagnosis) {
   if (diag.paused) {
     return ["Access paused", "Next step: Click Resume access to accept AI tab requests."];
   }
-  const serverBlocks = {
-    network: ["Server unreachable", "Next step: Check your internet connection or VPN, then retry."],
-    server_outdated: [
-      "Server update required",
-      "Next step: Update the SSH MCP Pro server so browser pairing endpoints are available.",
+  const serverBlocks = new Map([
+    ["network", ["Server unreachable", "Next step: Check your internet connection or VPN, then retry."]],
+    [
+      "server_outdated",
+      [
+        "Server update required",
+        "Next step: Update the SSH MCP Pro server so browser pairing endpoints are available.",
+      ],
     ],
-    unauthorized: [
-      "Sign-in required",
-      "Next step: Open Manage access and sign in to verify your AI connections.",
+    [
+      "unauthorized",
+      [
+        "Sign-in required",
+        "Next step: Open Manage access and sign in to verify your AI connections.",
+      ],
     ],
-  };
-  if (serverBlocks[serverDiagnosis]) return serverBlocks[serverDiagnosis];
+  ]);
+  const blocked = serverBlocks.get(serverDiagnosis);
+  if (blocked) return blocked;
   if (!diag.wsConnected) {
     return [
       "Reconnecting browser",

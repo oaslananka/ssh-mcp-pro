@@ -138,24 +138,31 @@ export class DesktopController {
     tool: DesktopToolName,
     args: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
-    const handlers: Record<DesktopToolName, () => Promise<Record<string, unknown>>> = {
-      desktop_screenshot: () => this.screenshot(args),
-      desktop_list_windows: async () => ({ windows: await this.windows() }),
-      desktop_focus_window: async () =>
-        this.afterInput(args, "focus_window", await this.focus(args)),
-      desktop_click: () => this.click(args),
-      desktop_move_mouse: () => this.moveMouse(args),
-      desktop_drag: () => this.drag(args),
-      desktop_scroll: () => this.scroll(args),
-      desktop_type_text: () => this.typeText(args),
-      desktop_press_keys: () => this.pressKeys(args),
-      desktop_mouse_button: () => this.mouseButton(args),
-      desktop_window_control: () => this.windowControl(args),
-      desktop_clipboard: () => runClipboardAction(this.requireSystem(), args),
-      desktop_launch_app: async () =>
-        this.afterInput(args, "launch_app", await runLaunchAction(this.requireSystem(), args)),
-    };
-    return handlers[tool]();
+    const handlers = new Map<DesktopToolName, () => Promise<Record<string, unknown>>>([
+      ["desktop_screenshot", () => this.screenshot(args)],
+      ["desktop_list_windows", async () => ({ windows: await this.windows() })],
+      [
+        "desktop_focus_window",
+        async () => this.afterInput(args, "focus_window", await this.focus(args)),
+      ],
+      ["desktop_click", () => this.click(args)],
+      ["desktop_move_mouse", () => this.moveMouse(args)],
+      ["desktop_drag", () => this.drag(args)],
+      ["desktop_scroll", () => this.scroll(args)],
+      ["desktop_type_text", () => this.typeText(args)],
+      ["desktop_press_keys", () => this.pressKeys(args)],
+      ["desktop_mouse_button", () => this.mouseButton(args)],
+      ["desktop_window_control", () => this.windowControl(args)],
+      ["desktop_clipboard", () => runClipboardAction(this.requireSystem(), args)],
+      [
+        "desktop_launch_app",
+        async () =>
+          this.afterInput(args, "launch_app", await runLaunchAction(this.requireSystem(), args)),
+      ],
+    ]);
+    const handler = handlers.get(tool);
+    if (!handler) throw denied(`Unsupported desktop tool: ${tool}`);
+    return handler();
   }
 
   private async moveMouse(args: Record<string, unknown>): Promise<Record<string, unknown>> {
