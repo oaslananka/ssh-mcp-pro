@@ -425,12 +425,11 @@ ssh-copy-id user@server-ip
 - `~/.ssh/id_rsa`
 - `~/.ssh/id_ecdsa`
 
-#### Password Authentication
+#### Password Authentication (Discouraged; No Interactive Prompt)
 
-While supported, SSH key authentication is more secure:
-```bash
-# The tool will prompt for password when needed
-```
+`ssh-mcp-pro` runs non-interactively over MCP stdio/HTTP and **does not open an interactive password prompt**. Do **not** paste SSH passwords into AI chat or shell command history.
+
+Use verified SSH keys with `~/.ssh/known_hosts` and an SSH agent (`SSH_AUTH_SOCK` on Linux/macOS or OpenSSH Authentication Agent on Windows). If your terminal can run `ssh host` but a GUI MCP client fails, run `ssh-mcp-pro doctor` to compare `PATH`, `SSH_AUTH_SOCK`, and `~/.ssh/known_hosts` visibility between terminal and GUI environments.
 
 #### SSH Agent
 

@@ -48,21 +48,31 @@ function assertNpmTree(root: string, uid: number): void {
   }
 }
 
-export function assertTrustedSystemGh(): void {
+const TRUSTED_LINUX_GH_PATHS = ["/usr/bin/gh", "/usr/local/bin/gh"] as const;
+
+export function resolveTrustedSystemGh(): string {
   if (process.platform !== "linux") throw new Error("Trusted system GitHub CLI requires Linux");
-  try {
-    assertToolPath("/usr/bin/gh", 0, true);
-  } catch {
-    throw new Error("Trusted system GitHub CLI is required at /usr/bin/gh");
+  for (const candidate of TRUSTED_LINUX_GH_PATHS) {
+    try {
+      assertToolPath(candidate, 0, true);
+      return candidate;
+    } catch {
+      // Try next trusted root-owned system location.
+    }
   }
+  throw new Error("Trusted system GitHub CLI is required at /usr/bin/gh or /usr/local/bin/gh");
+}
+
+export function assertTrustedSystemGh(): void {
+  resolveTrustedSystemGh();
 }
 
 export const systemGhAttestationCommand: AttestationCommand = async (args, env) => {
-  assertTrustedSystemGh();
-  const clean: NodeJS.ProcessEnv = { ...env, PATH: "/usr/bin:/bin" };
+  const ghPath = resolveTrustedSystemGh();
+  const clean: NodeJS.ProcessEnv = { ...env, PATH: "/usr/local/bin:/usr/bin:/bin" };
   delete clean.SSL_CERT_FILE;
   delete clean.SSL_CERT_DIR;
-  const result = await promisify(execFile)("/usr/bin/gh", args, {
+  const result = await promisify(execFile)(ghPath, args, {
     env: clean,
     timeout: 60_000,
     maxBuffer: 4 * 1024 * 1024,

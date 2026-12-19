@@ -36,6 +36,20 @@
 
 ssh-mcp-pro is a secure Model Context Protocol (MCP) server for SSH automation. It lets MCP-capable clients open SSH sessions, inspect hosts, run guarded commands, manage files, transfer artifacts, create tunnels, and perform idempotent package or service work through policy-controlled tools.
 
+## Choose Your Path (First 3 Minutes)
+
+Pick only the path that matches your goal — you do not need Node.js or SSH just to connect a browser:
+
+| Goal | What gets installed | First safe check | Stop / remove |
+| --- | --- | --- | --- |
+| **Manage SSH servers from an IDE / CLI** | Local `ssh-mcp-pro` stdio MCP (`npx ssh-mcp-pro`) + existing SSH keys & `known_hosts` | `ssh-mcp-pro doctor` then `ssh_list_configured_hosts` -> `ssh_open_session` -> `os_detect` -> `ssh_close_session` | Remove MCP server entry from client config |
+| **Connect your computer to ChatGPT / Claude / Gemini** | Outbound user agent (`ssh-mcp-pro-agent`) + [Cloud dashboard](https://ssh-mcp-pro.oaslananka.dev/) | `list_agents` -> `get_system_status` on your online device | `ssh-mcp-pro-agent stop --yes` / `uninstall-service --yes` + revoke in dashboard |
+| **Use AI only in your browser** | Browser extension ([direct pairing](docs/browser-direct.md)); no local Node.js agent required | Approve `https://example.com/` and read its page title | Click **Pause access** or **Disconnect** in extension popup |
+| **Share one open tab with your local agent** | Local agent + native host + [browser extension](docs/browser-control.md) | Click **Start sharing** on one public HTTPS tab | Click **Stop sharing** in extension popup |
+| **View or control a desktop** | Local agent + explicit device desktop policy (off by default) + active OS GUI session | `desktop_screenshot` before any input action | Set Desktop access to **Off** in dashboard or `SSH_MCP_AGENT_DESKTOP=off` |
+
+Run `ssh-mcp-pro doctor` (or `ssh-mcp-pro doctor --json`) anytime for a read-only check of Node.js, SSH, agent enrollment, and desktop readiness.
+
 ## Prerequisites
 
 - Supported Node.js versions: 22 (22.24.0+), 24 (24.24.0+), or 26 (26.15.0+)
