@@ -1,7 +1,21 @@
 #!/usr/bin/env node
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, statSync } from "node:fs";
 import { compareOpenAIInventory, plannedBrowserTools } from "./lib/openai-inventory.mjs";
 import { validateAppReadiness } from "./lib/validate-app-readiness.mjs";
+
+function readPngDimensions(filePath) {
+  const bytes = readFileSync(filePath);
+  const sig = bytes.subarray(0, 8);
+  const expected = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  if (bytes.length < 24 || !sig.equals(expected)) {
+    throw new Error(`${filePath} must be a valid PNG image.`);
+  }
+  return {
+    width: bytes.readUInt32BE(16),
+    height: bytes.readUInt32BE(20),
+    sizeBytes: statSync(filePath).size,
+  };
+}
 
 validateAppReadiness({
   file: "apps/chatgpt/app-readiness.json",
@@ -15,6 +29,21 @@ const remote = JSON.parse(readFileSync("apps/chatgpt/plugin/mcp.json", "utf8"));
 const origin = "https://ssh-mcp-pro.oaslananka.dev";
 const endpoint = origin + "/mcp";
 const server = remote.mcpServers?.["ssh-mcp-pro"];
+// Layer 1: Base Agent Plugins 1.0.0 mcp.schema.json fields (type, url, optional headers).
+// Note: raw Agent Plugins 1.0.0 base mcp.schema.json does not define `extensions`;
+// OpenAI's ChatGPT extension adds `extensions["com.openai"].auth`, validated strictly below.
+const allowedBaseServerFields = new Set(["type", "url", "headers", "extensions"]);
+if (
+  remote.$schema !== "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json" ||
+  !server ||
+  Object.keys(server).some((key) => !allowedBaseServerFields.has(key)) ||
+  Object.keys(server.extensions ?? {}).some((key) => key !== "com.openai")
+) {
+  throw new Error(
+    "ChatGPT mcp.json must conform to Agent Plugins 1.0.0 base fields plus extensions['com.openai'] only.",
+  );
+}
+// Layer 2: Strict allowlist validation for OpenAI `extensions["com.openai"].auth`.
 const auth = server?.extensions?.["com.openai"]?.auth;
 const allowedAuthFields = new Set([
   "type",
@@ -76,27 +105,46 @@ if (
   );
 }
 
+const ui = bundle.extensions?.["com.openai"]?.interface;
+const defaultPrompts = ui?.defaultPrompt ?? [];
+const iconPath = "apps/chatgpt/plugin/assets/icon-512.png";
 if (
   bundle.name !== pkg.name ||
   bundle.version !== pkg.version ||
-  bundle.extensions?.["com.openai"]?.interface?.displayName !== "SSH MCP Pro" ||
-  bundle.extensions?.["com.openai"]?.interface?.displayName?.length > 30 ||
-  !bundle.extensions?.["com.openai"]?.interface?.shortDescription ||
-  bundle.extensions?.["com.openai"]?.interface?.shortDescription?.length > 30 ||
-  bundle.extensions?.["com.openai"]?.interface?.supportURL !==
-    "https://ssh-mcp-pro.oaslananka.dev/support" ||
-  bundle.extensions?.["com.openai"]?.interface?.category !== "Developer Tools" ||
+  ui?.displayName !== "SSH MCP Pro" ||
+  ui?.displayName?.length > 30 ||
+  !ui?.shortDescription ||
+  ui?.shortDescription?.length > 30 ||
+  !ui?.longDescription ||
+  ui?.longDescription?.length > 4000 ||
+  defaultPrompts.length === 0 ||
+  defaultPrompts.length > 3 ||
+  defaultPrompts.some(
+    (prompt) => typeof prompt !== "string" || prompt.length > 128 || prompt.includes("@"),
+  ) ||
+  ui?.supportURL !== "https://ssh-mcp-pro.oaslananka.dev/support" ||
+  ui?.category !== "Developer Tools" ||
   bundle.extensions?.["com.openai"]?.review?.test_cases?.positive?.length !== 5 ||
   bundle.extensions?.["com.openai"]?.review?.test_cases?.negative?.length !== 3 ||
-  bundle.extensions?.["com.openai"]?.interface?.privacyPolicyURL !==
-    "https://ssh-mcp-pro.oaslananka.dev/privacy" ||
+  ui?.privacyPolicyURL !== "https://ssh-mcp-pro.oaslananka.dev/privacy" ||
   server?.url !== endpoint ||
   server?.type !== "streamable-http" ||
   JSON.stringify(auth.defaultScopes) !==
     JSON.stringify(["hosts:read", "agents:read", "status:read"]) ||
-  !existsSync("apps/chatgpt/plugin/assets/icon-512.png")
+  !existsSync(iconPath)
 ) {
   throw new Error("Portable ChatGPT plugin identity, OAuth, or assets are not aligned.");
+}
+const iconMeta = readPngDimensions(iconPath);
+if (
+  iconMeta.width !== iconMeta.height ||
+  iconMeta.width < 48 ||
+  iconMeta.width > 4096 ||
+  iconMeta.sizeBytes > 5 * 1024 * 1024
+) {
+  throw new Error(
+    `ChatGPT plugin icon must be a square PNG between 48x48 and 4096x4096 under 5 MiB (got ${iconMeta.width}x${iconMeta.height}, ${iconMeta.sizeBytes} bytes).`,
+  );
 }
 if (JSON.stringify(bundle).toLowerCase().includes("sshautomator")) {
   throw new Error("Portable plugin must not advertise the legacy brand.");

@@ -1,7 +1,76 @@
 #!/usr/bin/env node
 import { isDeepStrictEqual } from "node:util";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
+import { extname, join } from "node:path";
 import { validateAppReadiness } from "./lib/validate-app-readiness.mjs";
+
+const CLAUDE_PLUGIN_LIMITS = {
+  maxFiles: 512,
+  maxFileBytes: 5 * 1024 * 1024,
+  maxTotalBytes: 256 * 1024 * 1024,
+  softTextFileBytes: 256 * 1024,
+};
+const OS_JUNK_NAMES = new Set([".DS_Store", "Thumbs.db", "desktop.ini", ".Spotlight-V100"]);
+const MEDIA_EXTENSIONS = new Set([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".woff",
+  ".woff2",
+  ".ttf",
+  ".otf",
+]);
+
+function checkClaudePluginTree(rootDir) {
+  const stack = [rootDir];
+  let fileCount = 0;
+  let totalBytes = 0;
+  const warnings = [];
+  while (stack.length > 0) {
+    const dir = stack.pop();
+    for (const entry of readdirSync(dir)) {
+      if (OS_JUNK_NAMES.has(entry)) {
+        throw new Error(`Remove OS metadata file from Claude plugin tree: ${join(dir, entry)}`);
+      }
+      const fullPath = join(dir, entry);
+      const stat = lstatSync(fullPath);
+      if (stat.isSymbolicLink()) {
+        throw new Error(`Claude plugin directory must not contain symlinks: ${fullPath}`);
+      }
+      if (stat.isDirectory()) {
+        stack.push(fullPath);
+        continue;
+      }
+      fileCount += 1;
+      totalBytes += stat.size;
+      if (stat.size > CLAUDE_PLUGIN_LIMITS.maxFileBytes) {
+        throw new Error(`Claude plugin file exceeds 5 MiB limit: ${fullPath}`);
+      }
+      const head = readFileSync(fullPath).subarray(0, 64).toString("utf8");
+      if (head.startsWith("version https://git-lfs.github.com/spec/v1")) {
+        throw new Error(`Claude plugin file must not be a Git LFS pointer: ${fullPath}`);
+      }
+      if (
+        stat.size >= CLAUDE_PLUGIN_LIMITS.softTextFileBytes &&
+        !MEDIA_EXTENSIONS.has(extname(entry).toLowerCase())
+      ) {
+        warnings.push(
+          `${fullPath} is ${stat.size} bytes (recommended < 256 KiB for non-media files)`,
+        );
+      }
+    }
+  }
+  if (
+    fileCount > CLAUDE_PLUGIN_LIMITS.maxFiles ||
+    totalBytes > CLAUDE_PLUGIN_LIMITS.maxTotalBytes
+  ) {
+    throw new Error(
+      `Claude plugin exceeds directory limits (${fileCount} files, ${totalBytes} bytes).`,
+    );
+  }
+  return { fileCount, totalBytes, warnings };
+}
 
 validateAppReadiness({
   file: "apps/claude/connector-readiness.json",
@@ -72,6 +141,10 @@ if (
   throw new Error("Required Claude skill markdown files do not exist.");
 }
 
+const tree = checkClaudePluginTree("apps/claude/plugin");
+for (const warning of tree.warnings) {
+  console.warn(`validate-claude-connector warning: ${warning}`);
+}
 console.log(
-  "validate-claude-connector: hosted and local metadata validated. Live OAuth requires a separate check.",
+  `validate-claude-connector: hosted and local metadata validated (${tree.fileCount} files, ${tree.totalBytes} bytes). Live OAuth requires a separate check.`,
 );

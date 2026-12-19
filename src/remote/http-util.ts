@@ -166,7 +166,8 @@ export function isSafeRedirectUri(uri: string): boolean {
       return true;
     }
     return (
-      parsed.protocol === "http:" && ["localhost", "127.0.0.1", "::1"].includes(parsed.hostname)
+      parsed.protocol === "http:" &&
+      ["localhost", "127.0.0.1", "::1", "[::1]"].includes(parsed.hostname)
     );
   } catch {
     return false;

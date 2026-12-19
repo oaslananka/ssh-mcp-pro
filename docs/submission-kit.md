@@ -22,6 +22,18 @@ A failing `ERROR` line means a portal would reject or fail to connect. `WARN` ma
 
 Give every platform the same reviewer sign-in (`/oauth/reviewer/login`, synthetic data, read-only scopes, no MFA) and the same review test cases. Submit directory listings with the read-only resource, `/mcp/inspect`, so the reviewed tool list is three read-only tools whatever a token carries. See [openai-reviewer-sandbox.md](openai-reviewer-sandbox.md) for the account.
 
+## Hosted MCP catalog matrix
+
+Tool counts below are verified directly against `listRemoteToolDescriptors` in `src/remote/mcp-tools.ts`:
+
+| Endpoint | Principal / Grant | Tool count | Notes |
+| --- | --- | --- | --- |
+| `/mcp/inspect` | Any token (strictly narrowed) | 3 | `list_hosts`, `list_agents`, `get_system_status` only |
+| `/mcp` | Normal account, default read-only scopes (`hosts:read agents:read status:read`) | 3 | Read-only device, host, and status inspection |
+| `/mcp` | Reviewer sandbox (`demo:openai-reviewer`, all 3 read scopes) | 32 | 23 installed tools + 9 static synthetic browser sample tools (no live browser/desktop/Docker execution) |
+| `/mcp` | Normal account, all public scopes, shell tools OFF | 46 | Files, services, processes, desktop, and browser tools gated by per-device policy |
+| `/mcp` | Normal account, all public scopes, shell tools ON | 52 | Adds account-gated shell/root tools when explicitly enabled |
+
 ## What stays manual
 
 Each portal has no public submission API, so these are typed by hand once: the verified publisher identity, the reviewer credentials, the demo video URL, categories and slug, and the Antigravity partner form. After the first approval most updates are automatic. OpenAI scans the server daily and applies tool changes after its checks; a Claude plugin submitted with the GitHub push webhook syncs from the repository. Only changed metadata or skills need a new upload.

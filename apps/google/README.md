@@ -9,12 +9,19 @@ Google currently restricts **custom Connected Apps** to personal Google Accounts
 To test when eligible:
 
 1. Open Gemini web → Settings → Connected Apps → Custom apps → Add a custom app.
-2. Enter https://ssh-mcp-pro.oaslananka.dev/mcp.
-3. Select Dynamic Client Registration, follow OAuth login, and approve minimal read-only scopes.
-4. Inspect @ssh-mcp-pro tool discovery, connector_status, host inspection, and denied writes using [Gemini Apps Developer Mode](https://gemini.google.com/devmode).
+2. Enter `https://ssh-mcp-pro.oaslananka.dev/mcp` (or `https://ssh-mcp-pro.oaslananka.dev/mcp/inspect` for strictly read-only inspection).
+3. Complete OAuth sign-in and approve minimal read-only scopes (`hosts:read`, `agents:read`, `status:read`).
+4. Inspect `@ssh-mcp-pro` hosted tool discovery (`list_hosts`, `list_agents`, `get_system_status`) and verify denied writes using [Gemini Apps Developer Mode](https://gemini.google.com/devmode). Do not confuse these hosted `/mcp` tools with the local stdio / Gemini CLI tools (`connector_status`, `ssh_hosts_list`, `ssh_policy_explain`, `ssh_host_inspect`, `ssh_mutation_plan`).
 5. Check that the connector is recorded under **AI clients** for the **same** authenticated account; revoke and verify refresh access is denied. Test multi-account isolation independently.
 
-The [Google Connected Apps Platform](https://developers.google.com/connected-apps) has a separate preview/developer-console and publication review workflow. A working custom URL does not establish a public Connected Apps directory listing.
+### Google Connected Apps Platform constraints
+
+The [Google Connected Apps Platform](https://developers.google.com/connected-apps) has a separate preview/developer-console and publication review workflow. A working custom URL does not establish a public Connected Apps directory listing. Key platform requirements to keep aligned:
+
+- **MCP protocol version**: Connected Apps currently supports up to MCP `2025-11-25` Streamable HTTP (which SSH MCP Pro negotiates automatically).
+- **Deterministic tool role**: SSH MCP Pro acts strictly as a deterministic SSH / device-control tool server rather than a nested autonomous agent.
+- **Domain verification**: Public Connected Apps review requires hosting `/.well-known/google-connected-apps` once assigned by the Google Connected Apps console (not yet provisioned; currently returns `404`).
+- **OAuth Persistent Linking**: Hosted SSH MCP Pro currently enforces rotating refresh tokens for public PKCE/DCR/CIMD clients (as required by OAuth 2.1, ChatGPT, and Claude). Supporting Google Persistent Linking without weakening public-client rotation requires registering a confidential OAuth client profile once Google Connected Apps console onboarding is granted.
 
 ## Gemini CLI extension
 
