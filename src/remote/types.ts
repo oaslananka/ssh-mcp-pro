@@ -527,6 +527,8 @@ export interface RemotePrincipal {
   scopes: RemoteScope[];
   capabilities: RemoteCapability[];
   tokenId: string;
+  /** Protected resource the access token was issued for. */
+  audience?: string | undefined;
 }
 
 export interface RemoteConfig {

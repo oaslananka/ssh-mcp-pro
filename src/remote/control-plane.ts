@@ -1,5 +1,6 @@
 import { RemoteAgentOperations } from "./control-plane-agent-operations.js";
 import { RemoteMcpRequestHandler } from "./control-plane-mcp.js";
+import { MCP_INSPECT_PATH } from "./mcp-resource.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 import { URL } from "node:url";
@@ -100,6 +101,7 @@ export class RemoteControlPlane {
       config,
       (req) => this.authenticate(req),
       (principal, tool, args) => this.callRemoteTool(principal, tool, args),
+      (clientId) => this.store.getClient(clientId),
     );
     this.dashboard = new WebDashboardHandler({
       browserSigningKey: this.controlPlaneKeyPair.publicKeyPem,
@@ -216,6 +218,13 @@ export class RemoteControlPlane {
       jsonResponse(res, 200, this.oauth.protectedResourceMetadata(), addNoStore());
       return true;
     }
+    if (
+      req.method === "GET" &&
+      pathname === `/.well-known/oauth-protected-resource${MCP_INSPECT_PATH}`
+    ) {
+      jsonResponse(res, 200, this.oauth.protectedResourceMetadata("inspect"), addNoStore());
+      return true;
+    }
     if (pathname === "/.well-known/oauth-authorization-server" && req.method === "GET") {
       jsonResponse(res, 200, this.oauth.authorizationServerMetadata(), addNoStore());
       return true;
@@ -232,6 +241,10 @@ export class RemoteControlPlane {
         agent_connections_open: this.agentHandler.openConnectionCount,
         agent_connections_unauthenticated: this.agentHandler.unauthenticatedConnectionCount,
       });
+      return true;
+    }
+    if (pathname === MCP_INSPECT_PATH) {
+      await this.mcpHandler.handleMcp(req, res, "inspect");
       return true;
     }
     if (pathname === "/mcp") {

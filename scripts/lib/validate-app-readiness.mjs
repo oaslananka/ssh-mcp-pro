@@ -78,6 +78,11 @@ export function validateAppReadiness({ file, displayName, profile, kind }) {
         /^https:\/\/[^\s/]+\/mcp$/u.test(submission.publicHttpsMcpEndpoint),
       displayName + " submission.publicHttpsMcpEndpoint must be an HTTPS MCP URL.",
     );
+    assertValid(
+      submission.inspectionMcpEndpoint === undefined ||
+        submission.inspectionMcpEndpoint === submission.publicHttpsMcpEndpoint + "/inspect",
+      displayName + " submission.inspectionMcpEndpoint must be the MCP URL plus /inspect.",
+    );
   }
 
   if (kind === "app") {

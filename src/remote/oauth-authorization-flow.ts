@@ -14,6 +14,8 @@ import type {
   OAuthAuthorizationCode,
   RemoteConfig,
 } from "./types.js";
+import { narrowScopesForProfile, profileForResource } from "./mcp-resource.js";
+import { parseScopes } from "./scopes.js";
 import { DEFAULT_INSPECTION_SCOPES, REVIEWER_DEMO_USER_ID } from "./types.js";
 import { continueBrowserNavigation } from "./oauth-browser-navigation.js";
 import {
@@ -107,8 +109,15 @@ export class OAuthAuthorizationFlow {
     const state = url.searchParams.get("state") ?? "";
     const resource = url.searchParams.get("resource") ?? this.config.mcpResourceUrl;
     const requestedScopes = url.searchParams.get("scope")?.trim() ?? "";
-    const scope =
+    const requestedOrDefault =
       requestedScopes.length > 0 ? requestedScopes : DEFAULT_INSPECTION_SCOPES.join(" ");
+    // The inspection resource can never be granted more than read-only
+    // inspection, even when a client asks for every advertised scope.
+    const scope =
+      profileForResource(this.config, resource) === "inspect"
+        ? narrowScopesForProfile(parseScopes(requestedOrDefault), "inspect").join(" ") ||
+          DEFAULT_INSPECTION_SCOPES.join(" ")
+        : requestedOrDefault;
 
     // An https client_id names a Client ID Metadata Document (CIMD).
     await this.clientMetadata.ensureClient(clientId);

@@ -8,6 +8,13 @@ import {
   safeError,
   readJson,
 } from "./http-util.js";
+import {
+  claudeSandboxDomain,
+  isClaudeClient,
+  narrowPrincipalForProfile,
+  protectedResourceMetadataUrl,
+  type McpProfile,
+} from "./mcp-resource.js";
 import { toolAuthChallenge } from "./mcp-tool-auth.js";
 import { listRemoteToolDescriptors } from "./mcp-tools.js";
 import type { RemoteConfig, RemotePrincipal, RemoteToolName } from "./types.js";
@@ -90,6 +97,7 @@ export class RemoteMcpRequestHandler {
       tool: RemoteToolName,
       args: Record<string, unknown>,
     ) => Promise<Record<string, unknown>>,
+    private readonly resolveClient?: (clientId: string) => { redirectUris: string[] } | undefined,
   ) {}
 
   private serverInfo() {
@@ -115,14 +123,18 @@ export class RemoteMcpRequestHandler {
     }));
   }
 
-  async handleMcp(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  async handleMcp(
+    req: IncomingMessage,
+    res: ServerResponse,
+    profile: McpProfile = "full",
+  ): Promise<void> {
     if (req.method === "OPTIONS") {
       res.writeHead(204);
       res.end();
       return;
     }
     if (req.method !== "POST" && !req.headers.authorization) {
-      this.sendUnauthorized(res);
+      this.sendUnauthorized(res, profile);
       return;
     }
     // Results and errors can contain account-specific data. Neither legacy
@@ -132,9 +144,21 @@ export class RemoteMcpRequestHandler {
     try {
       principal = await this.authenticate(req);
     } catch {
-      this.sendUnauthorized(res);
+      this.sendUnauthorized(res, profile);
       return;
     }
+    // A token issued for the inspection resource is not valid at the full
+    // endpoint. The inspection endpoint accepts either token but never offers
+    // more than read-only inspection.
+    if (
+      profile === "full" &&
+      principal.audience !== undefined &&
+      principal.audience !== this.config.mcpResourceUrl
+    ) {
+      this.sendUnauthorized(res, profile);
+      return;
+    }
+    principal = narrowPrincipalForProfile(principal, profile, this.config);
     // Authenticated clients may probe for a standalone SSE stream.
     // A 401 here would incorrectly challenge a valid grant.
     if (req.method !== "POST") {
@@ -408,12 +432,23 @@ export class RemoteMcpRequestHandler {
     });
   }
 
+  /** Claude needs a hash-derived sandbox host; other hosts keep the server origin. */
+  private sandboxDomain(principal: RemotePrincipal): string | undefined {
+    const redirectUris = principal.clientId
+      ? (this.resolveClient?.(principal.clientId)?.redirectUris ?? [])
+      : [];
+    return isClaudeClient(principal.clientId, redirectUris)
+      ? claudeSandboxDomain(principal.audience ?? this.config.mcpResourceUrl)
+      : undefined;
+  }
+
   private readAppResource(principal: RemotePrincipal, uri: unknown) {
+    const domain = this.sandboxDomain(principal);
     if (uri === DEVICE_OVERVIEW_RESOURCE_URI && principal.capabilities.includes("agents.read")) {
-      return createDeviceOverviewAppResource(this.config.publicBaseUrl);
+      return createDeviceOverviewAppResource(this.config.publicBaseUrl, domain);
     }
     if (uri === DESKTOP_VIEWER_RESOURCE_URI && principal.capabilities.includes("desktop.view")) {
-      return createDesktopViewerAppResource(this.config.publicBaseUrl);
+      return createDesktopViewerAppResource(this.config.publicBaseUrl, domain);
     }
     return undefined;
   }
@@ -447,13 +482,13 @@ export class RemoteMcpRequestHandler {
     return resources;
   }
 
-  private sendUnauthorized(res: ServerResponse): void {
+  private sendUnauthorized(res: ServerResponse, profile: McpProfile = "full"): void {
     jsonResponse(
       res,
       401,
       { error: "Missing or invalid bearer token" },
       {
-        "WWW-Authenticate": `Bearer resource_metadata="${this.config.publicBaseUrl}/.well-known/oauth-protected-resource"`,
+        "WWW-Authenticate": `Bearer resource_metadata="${protectedResourceMetadataUrl(this.config, profile)}"`,
       },
     );
   }

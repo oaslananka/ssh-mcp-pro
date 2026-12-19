@@ -247,7 +247,7 @@ const DEVICE_OVERVIEW_HTML = `<!doctype html>
 </body>
 </html>`;
 
-export function createDeviceOverviewAppResource(publicBaseUrl: string) {
+export function createDeviceOverviewAppResource(publicBaseUrl: string, sandboxDomain?: string) {
   const dashboardUrl = new URL("/dashboard", publicBaseUrl).toString();
   // Escape HTML delimiters even if a future configurable URL gains a path.
   const safeJson = JSON.stringify(dashboardUrl).replace(
@@ -260,7 +260,7 @@ export function createDeviceOverviewAppResource(publicBaseUrl: string) {
     text: DEVICE_OVERVIEW_HTML.replace("__DASHBOARD_JSON__", safeJson),
     _meta: {
       ui: {
-        domain: new URL(publicBaseUrl).origin,
+        domain: sandboxDomain ?? new URL(publicBaseUrl).origin,
         csp: { connectDomains: [], resourceDomains: [] },
         prefersBorder: true,
       },

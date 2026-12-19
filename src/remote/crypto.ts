@@ -18,6 +18,7 @@ import {
   type RemotePrincipal,
   type RemoteScope,
 } from "./types.js";
+import { inspectResourceUrl, isKnownMcpResource } from "./mcp-resource.js";
 import { capabilitiesFromScopes, isReviewerScopeSubset } from "./scopes.js";
 
 export interface PemKeyPair {
@@ -174,7 +175,11 @@ export async function issueAccessToken(
   user: TokenUserIdentity,
   scopes: RemoteScope[],
   connection?: { clientId: string; connectionId: string },
+  resource: string = config.mcpResourceUrl,
 ): Promise<{ token: string; tokenId: string; expiresAt: string }> {
+  if (!isKnownMcpResource(config, resource)) {
+    throw new TypeError("Unknown MCP resource");
+  }
   const issuedAt = Math.floor(Date.now() / 1000);
   const expiresAtSeconds = issuedAt + config.accessTokenTtlSeconds;
   const tokenId = id("tok");
@@ -208,7 +213,7 @@ export async function issueAccessToken(
     .setProtectedHeader({ alg: "EdDSA", kid: keyId(keyPair.publicKeyPem) })
     .setIssuer(config.publicBaseUrl)
     .setSubject(user.id)
-    .setAudience(config.mcpResourceUrl)
+    .setAudience(resource)
     .setJti(tokenId)
     .setIssuedAt(issuedAt)
     .setExpirationTime(expiresAtSeconds)
@@ -232,7 +237,7 @@ export async function verifyRemoteAccessToken(
   }
   const { payload } = await jwtVerify(token, keyPair.publicKey, {
     issuer: config.publicBaseUrl,
-    audience: config.mcpResourceUrl,
+    audience: [config.mcpResourceUrl, inspectResourceUrl(config)],
     algorithms: ["EdDSA"],
     requiredClaims: ["iss", "aud", "exp", "iat", "sub", "jti"],
   });
@@ -284,5 +289,6 @@ function principalFromPayload(payload: JWTPayload): RemotePrincipal {
     scopes: scopes as RemoteScope[],
     capabilities: capabilitiesFromScopes(scopes as RemoteScope[]),
     tokenId: String(payload.jti),
+    audience: typeof payload.aud === "string" ? payload.aud : payload.aud?.[0],
   };
 }

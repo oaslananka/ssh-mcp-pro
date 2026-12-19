@@ -174,14 +174,14 @@ body { padding: 10px calc(10px + var(--safe-right, 0px)) calc(10px + var(--safe-
 </body>
 </html>`;
 
-export function createDesktopViewerAppResource(publicBaseUrl: string) {
+export function createDesktopViewerAppResource(publicBaseUrl: string, sandboxDomain?: string) {
   return {
     uri: DESKTOP_VIEWER_RESOURCE_URI,
     mimeType: MCP_APP_MIME,
     text: DESKTOP_VIEWER_HTML,
     _meta: {
       ui: {
-        domain: new URL(publicBaseUrl).origin,
+        domain: sandboxDomain ?? new URL(publicBaseUrl).origin,
         csp: { connectDomains: [], resourceDomains: [] },
         prefersBorder: false,
       },

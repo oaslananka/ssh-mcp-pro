@@ -77,7 +77,7 @@
   },
   {
     "file": "src/remote/crypto.ts",
-    "anchor": "const token = extractBearerToken(authorization);\nif (!token) {\nthrow new Error(\"Missing bearer token\");\n}\nconst { payload } = await jwtVerify(token, keyPair.publicKey, {\nissuer: config.publicBaseUrl,\naudience: config.mcpResourceUrl,\nalgorithms: [\"EdDSA\"],\nrequiredClaims: [\"iss\", \"aud\", \"exp\", \"iat\", \"sub\", \"jti\"],"
+    "anchor": "const token = extractBearerToken(authorization);\nif (!token) {\nthrow new Error(\"Missing bearer token\");\n}\nconst { payload } = await jwtVerify(token, keyPair.publicKey, {\nissuer: config.publicBaseUrl,\naudience: [config.mcpResourceUrl, inspectResourceUrl(config)],\nalgorithms: [\"EdDSA\"],\nrequiredClaims: [\"iss\", \"aud\", \"exp\", \"iat\", \"sub\", \"jti\"],"
   },
   {
     "file": "src/remote/policy.ts",
