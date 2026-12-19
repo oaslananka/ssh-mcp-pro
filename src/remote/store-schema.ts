@@ -224,6 +224,14 @@ export function migrateRemoteStoreSchema(db: DatabaseSync): void {
   db.exec(
     "CREATE INDEX IF NOT EXISTS idx_oauth_refresh_connection ON oauth_refresh_tokens(connection_id, user_id)",
   );
+  // The owner's account list runs several per-user subqueries over these tables.
+  // Without these indexes every row of a page scans the whole table.
+  db.exec("CREATE INDEX IF NOT EXISTS idx_actions_user_issued ON actions(user_id, issued_at)");
+  db.exec("CREATE INDEX IF NOT EXISTS idx_actions_issued ON actions(issued_at)");
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_audit_events_user_type ON audit_events(user_id, event_type, created_at)",
+  );
+  db.exec("CREATE INDEX IF NOT EXISTS idx_users_created ON users(created_at)");
   const connectionColumns = new Set(
     (db.prepare("PRAGMA table_info(oauth_connections)").all() as Array<{ name: string }>).map(
       (column) => column.name,
