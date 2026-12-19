@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.36.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.35.5...ssh-mcp-pro-v1.36.0) (2026-12-19)
+
+
+### Features
+
+* **remote:** add a read-only inspection MCP resource and isolate reviewer registrations ([#594](https://github.com/oaslananka/ssh-mcp-pro/issues/594)) ([534dcd0](https://github.com/oaslananka/ssh-mcp-pro/commit/534dcd0248bf0f5d358b82dca7504d9aa2fe7e8e))
+
 ## [1.35.5](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.35.4...ssh-mcp-pro-v1.35.5) (2026-12-19)
 
 
