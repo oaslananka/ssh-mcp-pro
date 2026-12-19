@@ -5,6 +5,55 @@ import { isKnownMcpResource } from "./mcp-resource.js";
 import type { RemoteStore } from "./store.js";
 import type { AuditEvent, OAuthClient, RemoteConfig } from "./types.js";
 
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+function parseHttpLoopbackUrl(raw: string): URL | undefined {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return undefined;
+  }
+  if (
+    parsed.protocol !== "http:" ||
+    !LOOPBACK_HOSTS.has(parsed.hostname) ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    parsed.hash !== ""
+  ) {
+    return undefined;
+  }
+  return parsed;
+}
+
+/**
+ * RFC 8252 Section 7.3 loopback redirect URI matching:
+ * - Non-loopback, HTTPS, or pinned-port URIs require exact string equality.
+ * - A portless HTTP loopback URI (e.g. `http://localhost/callback` or
+ *   `http://127.0.0.1/callback`) also permits any explicit ephemeral port on
+ *   the exact same loopback host, path, and query string.
+ */
+export function matchesRegisteredRedirectUri(
+  registeredUris: readonly string[],
+  requestedUri: string,
+): boolean {
+  if (registeredUris.includes(requestedUri)) return true;
+  const requested = parseHttpLoopbackUrl(requestedUri);
+  if (!requested || requested.port === "") return false;
+  for (const registeredUri of registeredUris) {
+    const registered = parseHttpLoopbackUrl(registeredUri);
+    if (
+      registered?.port === "" &&
+      registered.hostname === requested.hostname &&
+      registered.pathname === requested.pathname &&
+      registered.search === requested.search
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function isRestorableClientId(clientId: string): boolean {
   if (!clientId.startsWith("cli_") || clientId.length === 4) return false;
   for (let index = 4; index < clientId.length; index++) {
@@ -40,13 +89,16 @@ export class OAuthClientValidator {
     let client = this.store.getClient(clientId);
     if (!client) {
       client = this.restoreChatGptClient(clientId, redirectUri);
-    } else if (!client.redirectUris.includes(redirectUri)) {
+    } else if (!matchesRegisteredRedirectUri(client.redirectUris, redirectUri)) {
       client = this.addChatGptRedirectUri(client, redirectUri) ?? client;
     }
     if (!client) {
       throw safeError("INVALID_CLIENT", "Unknown client_id");
     }
-    if (!client.redirectUris.includes(redirectUri) || !isSafeRedirectUri(redirectUri)) {
+    if (
+      !matchesRegisteredRedirectUri(client.redirectUris, redirectUri) ||
+      !isSafeRedirectUri(redirectUri)
+    ) {
       throw safeError("INVALID_REDIRECT_URI", "redirect_uri is not registered");
     }
     if (responseType !== "code") {

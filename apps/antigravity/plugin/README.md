@@ -4,11 +4,26 @@ Connect Antigravity to your SSH MCP Pro account to see which of your enrolled co
 
 ## Install
 
+Validate the hosted Antigravity plugin directly from the repository subfolder:
+
 ```powershell
-agy plugin install https://github.com/oaslananka/ssh-mcp-pro
+agy plugin validate https://github.com/oaslananka/ssh-mcp-pro/tree/main/apps/antigravity/plugin --strict
 ```
 
-The plugin lives in `apps/antigravity/plugin`. When Antigravity asks you to sign in, approve the GitHub or Google sign-in on the SSH MCP Pro page. Antigravity registers itself automatically (OAuth Dynamic Client Registration), so no client ID or secret is needed.
+Install the hosted plugin from a local checkout or extracted `ssh-mcp-pro-antigravity-plugin-<version>.zip` release bundle:
+
+```powershell
+agy plugin install ./apps/antigravity/plugin
+```
+
+> **Note:** Running `agy plugin install https://github.com/oaslananka/ssh-mcp-pro` against the repository root installs the root local stdio plugin (`.claude-plugin/plugin.json` -> `npx ssh-mcp-pro`), not this hosted HTTPS plugin in `apps/antigravity/plugin`.
+
+### OAuth authentication
+
+When Antigravity asks you to sign in, approve the GitHub or Google sign-in on the SSH MCP Pro page. No manual client ID or client secret is needed:
+
+- **Local Antigravity**: identifies itself with a Client ID Metadata Document (CIMD) at `https://antigravity.google/oauth/client-metadata.json` (`https://antigravity.google/oauth-callback`), which the hosted server verifies automatically.
+- **Remote Agents**: uses OAuth Dynamic Client Registration (DCR) or pre-registration with callback `https://antigravity.google.com/oauth/callback`.
 
 ## What it can do
 
