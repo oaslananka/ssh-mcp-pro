@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
+import { REVIEWER_DEMO_USER_ID } from "./types.js";
 
 export type OAuthDeviceConnectionSelection =
   boolean | "current" | { deviceIds: string[] } | { profileId: string };
@@ -178,6 +179,8 @@ function redirectHostSignature(redirectUris: string): string {
  * the same account, instead of stacking a duplicate entry per login. Two
  * registrations are the same client when they share a client id, or share a
  * display name and redirect hosts (AI clients re-register dynamically).
+ * The shared reviewer sandbox keeps distinct registrations independent. A scan
+ * and a private test can have the same display name and callback host.
  * Superseded credentials are revoked and their connection rows removed;
  * shared client registrations and audit records are untouched.
  */
@@ -205,7 +208,8 @@ function supersedeEquivalentConnections(
   const superseded = rows.filter(
     (row) =>
       row.clientId === clientId ||
-      (currentName !== "" &&
+      (userId !== REVIEWER_DEMO_USER_ID &&
+        currentName !== "" &&
         currentHosts !== "" &&
         displayOAuthClientName(row.name, "").toLowerCase() === currentName &&
         redirectHostSignature(row.uris) === currentHosts),
