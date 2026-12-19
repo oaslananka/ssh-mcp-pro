@@ -34,7 +34,7 @@ const HERO_MIDDLE_HTML = `    </div>
     <p class="landing-small-note">Already connected a device? Sign in with the same account to find it.</p>
     <p id="providerSetup" class="device-scope-note" role="status" hidden>Local sign-in is not configured yet. Configure a supported OAuth provider or use the <a href="https://ssh-mcp-pro.oaslananka.dev/">hosted dashboard</a>.</p>
   </div>
-  <div class="product-stage" aria-label="Illustration of ssh-mcp-pro connecting AI clients to your device. Not a live session.">
+  <div class="product-stage" aria-label="Illustration of SSH MCP Pro connecting AI clients to your device. Not a live session.">
     <div class="stage-overline">WORK WITH YOUR FAVORITE ASSISTANT</div>
     <div class="stage-clients">
       <div class="assistant-chip"><span class="assistant-mark gpt-mark" aria-hidden="true">✳</span> ChatGPT<span class="chip-status">OpenAI MCP</span></div>
@@ -45,7 +45,7 @@ const HERO_MIDDLE_HTML = `    </div>
     <div class="stage-gateway">
       <img src="/brand/ssh-mcp-pro-icon.png?v=`;
 const HERO_TAIL_HTML = `" width="64" height="64" alt="" aria-hidden="true">
-      <div><strong>ssh-mcp-pro</strong><small>One secure connection. Your rules.</small></div>
+      <div><strong>SSH MCP Pro</strong><small>One secure connection. Your rules.</small></div>
       <span class="stage-shield" aria-label="Policy controlled">✓</span>
     </div>
     <div class="stage-connector short" aria-hidden="true"><span></span><i></i><span></span></div>

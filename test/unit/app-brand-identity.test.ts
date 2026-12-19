@@ -34,10 +34,10 @@ describe("Cross-platform MCP app identity", () => {
     const mcp = JSON.parse(readFileSync(fileURLToPath(new URL("mcp.json", base)), "utf8"));
     expect(plugin.name).toBe("ssh-mcp-pro");
     const interfaceMetadata = plugin.extensions["com.openai"].interface;
-    expect(interfaceMetadata.displayName).toBe("SSH Device Inspector");
+    expect(interfaceMetadata.displayName).toBe("SSH MCP Pro");
     expect(interfaceMetadata.longDescription).toContain("SSH MCP Pro");
     expect(interfaceMetadata.longDescription).toContain("browser extension");
-    expect(interfaceMetadata.displayName).not.toMatch(/\bmcp\b/i);
+    expect(interfaceMetadata.displayName.toLowerCase().replaceAll(" ", "-")).toBe(plugin.name);
     expect(interfaceMetadata.displayName.length).toBeLessThanOrEqual(30);
     expect(interfaceMetadata.shortDescription.length).toBeLessThanOrEqual(30);
     expect(interfaceMetadata.shortDescription).toBe("Inspect SSH devices safely");
@@ -130,10 +130,18 @@ describe("Cross-platform MCP app identity", () => {
     const fullPath = fileURLToPath(new URL("../../" + file, import.meta.url));
     const manifest = JSON.parse(readFileSync(fullPath, "utf8"));
     const displayName = manifest.app?.name ?? manifest.connector?.name;
-    expect(displayName).toBe("ssh-mcp-pro");
+    expect(displayName).toBe("SSH MCP Pro");
     if (file.includes("/chatgpt/")) expect(manifest.app.icon).toBe("assets/brand/icon-512.png");
     expect(manifest.publishReady).toBe(false);
     expect(manifest.mcp.packageName).toBe("ssh-mcp-pro");
+  });
+
+  test("uses the product name in store metadata without changing the browser listing", () => {
+    const listing = JSON.parse(readFileSync("apps/browser-extension/store-metadata.json", "utf8"));
+    expect(listing.name["en-US"]).toBe("SSH MCP Pro");
+    expect(listing.slug).toBe("ssh-mcp-pro-browser-sharing");
+    const agy = JSON.parse(readFileSync("apps/antigravity/plugin/plugin.json", "utf8"));
+    expect(agy).toMatchObject({ name: "ssh-mcp-pro", displayName: "SSH MCP Pro" });
   });
 
   test("ships valid PNG brand icons across ChatGPT plugin, web brand assets, and browser extension", () => {

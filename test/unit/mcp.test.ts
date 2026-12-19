@@ -177,6 +177,7 @@ describe("SSHMCPServer", () => {
           protocolVersion: LATEST_PROTOCOL_VERSION,
           serverInfo: {
             name: packageMetadata.mcpName,
+            title: "SSH MCP Pro",
             version: packageMetadata.version,
           },
         }),

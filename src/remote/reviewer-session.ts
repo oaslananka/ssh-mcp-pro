@@ -320,7 +320,7 @@ export class ReviewerSessionHandler {
       [
         '<!doctype html><html lang="en"><head><meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
-        "<title>OpenAI reviewer sign in — ssh-mcp-pro</title>",
+        "<title>OpenAI reviewer sign in — SSH MCP Pro</title>",
         "<style>*,*::before,*::after{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#0b1220;color:#edf2f7;font-family:Inter,system-ui,sans-serif}.card{width:min(100%,440px);padding:32px;border:1px solid #29364a;border-radius:18px;background:#121d2e;box-shadow:0 24px 70px #0006}.eyebrow{display:inline-flex;padding:6px 10px;border:1px solid #315d53;border-radius:999px;background:#16372f;color:#a7f3d0;font-size:12px;font-weight:700;letter-spacing:.04em}.mark{display:grid;place-items:center;width:48px;height:48px;margin-bottom:22px;border-radius:14px;background:#1c2c43;color:#a8c7ff;font-size:24px}h1{margin:18px 0 8px;font-size:26px;letter-spacing:-.03em}p{color:#b6c2d2;font-size:14px;line-height:1.6}.field{display:grid;gap:7px;margin:18px 0}.field label{font-size:13px;font-weight:650;color:#dce6f3}.field input{width:100%;min-height:46px;padding:11px 13px;border:1px solid #3a4b62;border-radius:9px;background:#0b1422;color:#f8fafc;font:inherit}.field input:focus{outline:3px solid #3b82f655;border-color:#60a5fa}.button{width:100%;min-height:48px;margin-top:10px;border:0;border-radius:10px;background:#3978d6;color:#fff;font-size:15px;font-weight:700;cursor:pointer}.button:focus-visible{outline:3px solid #bfdbfe;outline-offset:3px}.note{margin:18px 0 0;padding-top:16px;border-top:1px solid #29364a;font-size:12px}.error{padding:10px 12px;border:1px solid #7f3d48;border-radius:8px;background:#3a1f2a;color:#fecdd3}</style>",
         '</head><body><main class="card" aria-labelledby="reviewer-title">',
         '<div class="mark" aria-hidden="true">⌘</div>',
@@ -354,11 +354,11 @@ export class ReviewerSessionHandler {
       [
         '<!doctype html><html lang="en"><head><meta charset="utf-8">',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
-        "<title>Reviewer session ready — ssh-mcp-pro</title>",
+        "<title>Reviewer session ready — SSH MCP Pro</title>",
         "<style>body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:#0b1220;color:#edf2f7;font-family:Inter,system-ui,sans-serif}.card{width:min(100%,440px);padding:32px;border:1px solid #29364a;border-radius:18px;background:#121d2e;text-align:center}.status{display:inline-flex;padding:6px 10px;border:1px solid #315d53;border-radius:999px;background:#16372f;color:#a7f3d0;font-size:12px;font-weight:700}h1{font-size:25px}p{color:#b6c2d2;font-size:14px;line-height:1.6}.button{min-height:44px;padding:0 18px;border:1px solid #42536b;border-radius:9px;background:#1b2a3f;color:#e8eef8;font-weight:650;cursor:pointer}</style>",
         '</head><body><main class="card"><span class="status">REVIEWER SESSION READY</span>',
         "<h1>You're signed in</h1>",
-        "<p>The OpenAI review sandbox is ready. Return to ChatGPT to continue reviewing SSH Device Inspector.</p>",
+        "<p>The OpenAI review sandbox is ready. Return to ChatGPT to continue reviewing SSH MCP Pro.</p>",
         "<p><strong>Only synthetic sample data is available.</strong> No production account, real device, or command execution is accessible.</p>",
         '<form method="post" action="/oauth/reviewer/logout">',
         ['<input type="hidden" name="csrf" value="', csrf, '">'].join(""),

@@ -22,7 +22,7 @@ export function renderDashboardHtml(
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>ssh-mcp-pro · Connect your devices to AI</title>
+  <title>SSH MCP Pro · Connect your devices to AI</title>
   <meta name="theme-color" content="#10111F">
   <meta name="description" content="Connect your own devices to ChatGPT, Claude and Gemini with controlled SSH MCP access.">
   <link rel="icon" type="image/x-icon" href="/favicon.ico?v=${DASHBOARD_BRAND_FINGERPRINT}">
@@ -39,9 +39,9 @@ ${AI_CLIENT_STYLES}</style>
 </head>
 <body>
   <header class="public-header">
-    <a class="logo-area" href="/" aria-label="ssh-mcp-pro home">
-      <img class="brand-mark" src="/brand/ssh-mcp-pro-icon.png?v=${DASHBOARD_BRAND_FINGERPRINT}" width="46" height="46" alt="ssh-mcp-pro">
-      <span><span class="brand-title">ssh-mcp-pro</span><span class="brand-sub">Your computers, connected to AI</span></span>
+    <a class="logo-area" href="/" aria-label="SSH MCP Pro home">
+      <img class="brand-mark" src="/brand/ssh-mcp-pro-icon.png?v=${DASHBOARD_BRAND_FINGERPRINT}" width="46" height="46" alt="SSH MCP Pro">
+      <span><span class="brand-title">SSH MCP Pro</span><span class="brand-sub">Your computers, connected to AI</span></span>
     </a>
     <div class="user-area" id="headerUserArea"></div>
   </header>
@@ -135,7 +135,7 @@ ${AI_CLIENT_STYLES}</style>
         return;
       }
       const pageMeta = {
-        devices: { title: 'Your devices', description: 'The computers and servers you have connected to ssh-mcp-pro.' },
+        devices: { title: 'Your devices', description: 'The computers and servers you have connected to SSH MCP Pro.' },
         'add-device': { title: 'Connect a device', description: 'Add a computer you own and choose what AI can do on it.' },
         clients: { title: 'AI Setup', description: 'Connect ChatGPT, Claude or another compatible AI app to your MCP endpoint.' },
         'ai-clients': { title: 'Connected AI Apps', description: 'Manage existing AI connections and their device access.' },
@@ -188,9 +188,9 @@ ${AI_CLIENT_STYLES}</style>
       root.innerHTML = \`
         <div class="workspace-shell">
           <aside class="workspace-sidebar">
-            <a href="/dashboard" class="sidebar-brand" aria-label="ssh-mcp-pro workspace">
-              <img src="/brand/ssh-mcp-pro-icon.png?v=${DASHBOARD_BRAND_FINGERPRINT}" alt="ssh-mcp-pro" width="46" height="46" class="brand-mark">
-              <span><strong>ssh-mcp-pro</strong><small>Cloud workspace</small></span>
+            <a href="/dashboard" class="sidebar-brand" aria-label="SSH MCP Pro workspace">
+              <img src="/brand/ssh-mcp-pro-icon.png?v=${DASHBOARD_BRAND_FINGERPRINT}" alt="SSH MCP Pro" width="46" height="46" class="brand-mark">
+              <span><strong>SSH MCP Pro</strong><small>Cloud workspace</small></span>
             </a>
             <p class="sidebar-label">WORKSPACE</p>
             <nav class="workspace-nav" aria-label="Workspace navigation">
@@ -437,7 +437,7 @@ ${DASHBOARD_ADMIN_SCRIPT}
       }
     }
   </script>
-  <footer class="site-footer"><span>ssh-mcp-pro · Designed for controlled remote operations</span><span><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="https://github.com/oaslananka/ssh-mcp-pro/issues" rel="noopener noreferrer">Support</a></span></footer>
+  <footer class="site-footer"><span>SSH MCP Pro · Designed for controlled remote operations</span><span><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="https://github.com/oaslananka/ssh-mcp-pro/issues" rel="noopener noreferrer">Support</a></span></footer>
 </body>
 </html>`;
 }

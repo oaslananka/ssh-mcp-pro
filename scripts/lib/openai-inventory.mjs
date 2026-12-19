@@ -68,7 +68,7 @@ export function compareOpenAIInventory(baseline, candidate) {
       (names) => before.size === names.length && names.every((name) => before.has(name)),
     )
   ) {
-    throw new Error("Expected a complete installed SSH Device Inspector inventory.");
+    throw new Error("Expected a complete installed SSH MCP Pro inventory.");
   }
   const changed = [];
   for (const [name, oldTool] of before) {

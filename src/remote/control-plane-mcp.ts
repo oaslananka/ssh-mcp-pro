@@ -95,6 +95,7 @@ export class RemoteMcpRequestHandler {
   private serverInfo() {
     return {
       name: REMOTE_MCP_SERVER_NAME,
+      title: "SSH MCP Pro",
       version: SERVER_VERSION,
       icons: [
         {

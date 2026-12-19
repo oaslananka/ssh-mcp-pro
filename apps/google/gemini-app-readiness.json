@@ -19,7 +19,7 @@
     "recommendedProductionTransport": "streamable-http"
   },
   "app": {
-    "name": "ssh-mcp-pro",
+    "name": "SSH MCP Pro",
     "description": "Secure SSH automation and infrastructure inspection for Gemini and Vertex AI agents.",
     "categories": [
       "Developer Tools",
@@ -29,7 +29,7 @@
     "defaultProfile": "gemini"
   },
   "connector": {
-    "name": "ssh-mcp-pro",
+    "name": "SSH MCP Pro",
     "runtimeProfile": "gemini",
     "credentialProviders": [
       "agent",

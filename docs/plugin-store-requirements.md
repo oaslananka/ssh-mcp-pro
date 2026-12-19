@@ -16,7 +16,7 @@ Checked against the vendors' published documentation on 2026-12-17. Re-check the
 - Every tool has a title and explicit `readOnlyHint`, `destructiveHint`, `openWorldHint` booleans (`src/remote/mcp-tool-annotations.ts`, covered by `test/unit/remote-mcp-tools.test.ts`). Tool names are well under 64 characters. There is no generic HTTP-style tool that mixes safe and unsafe methods.
 - Privacy policy, terms and support pages are served over HTTPS (`/privacy`, `/terms`, `/support`).
 - Claude plugin: name, version, author, description and license in the manifest, a README of 40+ words, a skill, no embedded credentials, remote `type: http` server.
-- ChatGPT plugin: display name 19/30 characters, subtitle 26/30, all four policy URLs, exactly 5 positive and 3 negative review test cases, one remote MCP server with `oauth` + `dcr`, no headers or secrets, `/.well-known/openai-apps-challenge` route for domain verification.
+- ChatGPT plugin: display name 11/30 characters, subtitle 26/30, all four policy URLs, exactly 5 positive and 3 negative review test cases, one remote MCP server with `oauth` + `dcr`, no headers or secrets, `/.well-known/openai-apps-challenge` route for domain verification.
 - Antigravity plugin: kebab-case `name`, `displayName`, 120-160 character description, `version`, bundled square logo, 3 suggested prompts, `author`, license, one remote server using Dynamic Client Registration, skill name equal to its folder.
 
 ## Steps only you can do (cannot be automated or verified from the repo)

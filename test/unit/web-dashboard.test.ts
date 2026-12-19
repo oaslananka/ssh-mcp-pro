@@ -196,7 +196,7 @@ describe("Web Dashboard and Multi-provider OAuth", () => {
         expect(res.body).toContain("ssh-mcp-pro");
         expect(res.getHeader("content-security-policy")).toContain("frame-ancestors 'none'");
         if (pathname === "/support") {
-          expect(res.body).toContain("ssh-mcp-pro Help and Support");
+          expect(res.body).toContain("SSH MCP Pro Help and Support");
           expect(res.body).toContain("github.com/oaslananka/ssh-mcp-pro/issues");
         }
       }

@@ -245,7 +245,7 @@ export class RemoteAgentOperations {
       ) {
         throw safeError(
           "CAPABILITY_DENIED",
-          "Shell tools are turned off for this account. The account owner can turn them on in the ssh-mcp-pro dashboard under Connected AI Apps.",
+          "Shell tools are turned off for this account. The account owner can turn them on in the SSH MCP Pro dashboard under Connected AI Apps.",
           403,
         );
       }

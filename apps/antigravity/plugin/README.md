@@ -1,4 +1,4 @@
-# SSH Device Control for Antigravity
+# SSH MCP Pro for Antigravity
 
 Connect Antigravity to your SSH MCP Pro account to see which of your enrolled computers are online, list the SSH host aliases you can use, and read uptime, load and disk usage from a device you choose.
 

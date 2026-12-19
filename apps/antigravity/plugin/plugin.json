@@ -1,7 +1,7 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "ssh-mcp-pro",
-  "displayName": "SSH Device Control",
+  "displayName": "SSH MCP Pro",
   "description": "Inspect your enrolled computers and SSH hosts from Antigravity: online status, uptime, load and disk, with read-only access by default.",
   "version": "1.35.4",
   "logo": "assets/logo.png",

@@ -58,7 +58,7 @@ describe("production popup selection", () => {
   });
   test("explains the companion and links to public setup without extra permissions", () => {
     const html = readFileSync("apps/browser-extension/prod/popup.html", "utf8");
-    expect(html).toContain(
+    expect(html.replace(/\s+/gu, " ")).toContain(
       "Share this tab with ChatGPT, Claude, Gemini or another connected AI assistant",
     );
     expect(html).toContain('href="https://ssh-mcp-pro.oaslananka.dev/browser-setup"');

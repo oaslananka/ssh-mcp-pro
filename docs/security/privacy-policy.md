@@ -1,8 +1,8 @@
-# Privacy Policy for ssh-mcp-pro
+# Privacy Policy for SSH MCP Pro
 
 Last updated: December 18, 2026
 
-This notice describes the hosted ssh-mcp-pro service at https://ssh-mcp-pro.oaslananka.dev and its locally installed open-source server. This notice does not replace the policies of AI host platforms.
+This notice describes the hosted SSH MCP Pro service at https://ssh-mcp-pro.oaslananka.dev and its locally installed open-source server. This notice does not replace the policies of AI host platforms.
 
 ## Data collected by the hosted service
 
@@ -18,7 +18,7 @@ SSH private keys, passwords, passphrases and API tokens should not be entered in
 
 ## Browser extension data handling
 
-**SSH MCP Pro Browser Sharing** offers two independent ways to share content with AI clients. Sharing starts off. Enabling one mode does not authorize the other.
+**SSH MCP Pro** offers two independent ways to share content with AI clients. Sharing starts off. Enabling one mode does not authorize the other.
 
 - **Agent tabs (optional).** After you choose Sign in and connect, confirm your account and grant access, the extension connects directly to the hosted service while your browser runs. Authorized AI apps can open tabs on approved sites and receive page text, URLs, titles, element labels and interaction results through the service. These tabs can use existing signed-in accounts. The site list applies to all AI connections authorized for this browser profile. By default each connection can control only the tabs it creates. When you turn on Full access, authorized AI apps can also list and interact with existing tabs. The standard tab list excludes private windows and is limited to permitted HTTPS sites. The extension stores a signing key, pairing details and site choices locally. The service stores the browser public key, label, family, optional computer association, app preferences and access records. The extension reads your account, devices and AI connections on the dashboard to show pairing choices. Existing grants covering future devices may include new profiles. Pause or disconnect in the extension and revoke or remove the profile under Devices.
 - **Share an existing tab.** This mode communicates with your local `ssh-mcp-pro-agent` over same-user OS native messaging. Your local agent relays approved tab information to the hosted service and authorized AI client.

@@ -501,7 +501,7 @@ export async function runAgentCli(argv: string[], state?: AgentRuntimeState): Pr
       break;
     case "remote":
       if (!existsSync(configPath())) {
-        output("ssh-mcp-pro: device is not enrolled yet. Starting browser setup...");
+        output("SSH MCP Pro: device is not enrolled yet. Starting browser setup...");
         await enroll(["--browser", ...argv.slice(1)]);
       }
       await runAgent(state, argv.slice(1));

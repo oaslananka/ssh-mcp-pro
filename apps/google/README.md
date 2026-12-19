@@ -1,4 +1,4 @@
-# ssh-mcp-pro · Gemini Apps, Connected Apps and Gemini CLI
+# SSH MCP Pro · Gemini Apps, Connected Apps and Gemini CLI
 
 ## Gemini Apps web (custom connected app)
 

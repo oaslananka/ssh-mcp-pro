@@ -56,7 +56,7 @@ function devPublicKey() {
 function buildManifest(target, version) {
   const base = {
     manifest_version: 3,
-    name: "SSH MCP Pro Browser Sharing",
+    name: "SSH MCP Pro",
     short_name: "SSH MCP Pro",
     version,
     description:
@@ -76,7 +76,7 @@ function buildManifest(target, version) {
       128: "icons/icon-128.png",
     },
     action: {
-      default_title: "SSH MCP Pro Browser Sharing",
+      default_title: "SSH MCP Pro",
       default_popup: "popup.html",
       default_icon: {
         16: "icons/icon-16.png",

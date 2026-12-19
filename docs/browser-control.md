@@ -68,7 +68,7 @@ Store users can start at the public [browser setup guide](https://ssh-mcp-pro.oa
 
 5. Ensure the AI connection has been granted the device (see [AI device access](ai-device-access.md)) and explicit OAuth scopes (`browser:read` and, for input, `browser:control`). Default read-only OAuth consent never includes browser scopes automatically.
 
-6. Open the **SSH MCP Pro Browser Sharing** extension popup on the exact tab you want to share, click **Start sharing**. Select **Read only** first if you do not want control. Sharing continues until paused, stopped, or invalidated; no session duration needs to be selected.
+6. Open the **SSH MCP Pro** extension popup on the exact tab you want to share, click **Start sharing**. Select **Read only** first if you do not want control. Sharing continues until paused, stopped, or invalidated; no session duration needs to be selected.
 
 Browser control requires agent version 1.25.0 or newer. Older agents keep working; the dashboard disables browser controls for them.
 
