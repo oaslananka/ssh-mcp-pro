@@ -66,8 +66,8 @@
       "fs_rmrf",
       "file_upload",
       "file_download",
-      "tunnel_open_local",
-      "tunnel_open_remote"
+      "tunnel_local_forward",
+      "tunnel_remote_forward"
     ],
     "annotations": {
       "readOnlyHint": true,
