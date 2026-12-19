@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.36.1](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.36.0...ssh-mcp-pro-v1.36.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* **oauth:** keep parallel reviewer sign-ins from revoking each other ([#596](https://github.com/oaslananka/ssh-mcp-pro/issues/596)) ([fcec177](https://github.com/oaslananka/ssh-mcp-pro/commit/fcec177ee17009d7e2cb775bc5b4559969e6418a))
+
 ## [1.36.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.35.5...ssh-mcp-pro-v1.36.0) (2026-12-19)
 
 
