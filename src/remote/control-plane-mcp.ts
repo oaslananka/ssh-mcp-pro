@@ -123,6 +123,35 @@ export class RemoteMcpRequestHandler {
     }));
   }
 
+  /**
+   * Authenticate and fit the principal to the resource. A token issued for the
+   * inspection resource is not valid at the full endpoint; the inspection
+   * endpoint accepts either token but never offers more than read-only
+   * inspection. Sends the 401 itself and returns undefined when refused.
+   */
+  private async authenticateForProfile(
+    req: IncomingMessage,
+    res: ServerResponse,
+    profile: McpProfile,
+  ): Promise<RemotePrincipal | undefined> {
+    let principal: RemotePrincipal;
+    try {
+      principal = await this.authenticate(req);
+    } catch {
+      this.sendUnauthorized(res, profile);
+      return undefined;
+    }
+    const wrongAudience =
+      profile === "full" &&
+      principal.audience !== undefined &&
+      principal.audience !== this.config.mcpResourceUrl;
+    if (wrongAudience) {
+      this.sendUnauthorized(res, profile);
+      return undefined;
+    }
+    return narrowPrincipalForProfile(principal, profile, this.config);
+  }
+
   async handleMcp(
     req: IncomingMessage,
     res: ServerResponse,
@@ -140,25 +169,8 @@ export class RemoteMcpRequestHandler {
     // Results and errors can contain account-specific data. Neither legacy
     // clients nor intermediaries may cache authenticated MCP responses.
     res.setHeader("Cache-Control", "no-store");
-    let principal: RemotePrincipal;
-    try {
-      principal = await this.authenticate(req);
-    } catch {
-      this.sendUnauthorized(res, profile);
-      return;
-    }
-    // A token issued for the inspection resource is not valid at the full
-    // endpoint. The inspection endpoint accepts either token but never offers
-    // more than read-only inspection.
-    if (
-      profile === "full" &&
-      principal.audience !== undefined &&
-      principal.audience !== this.config.mcpResourceUrl
-    ) {
-      this.sendUnauthorized(res, profile);
-      return;
-    }
-    principal = narrowPrincipalForProfile(principal, profile, this.config);
+    const principal = await this.authenticateForProfile(req, res, profile);
+    if (!principal) return;
     // Authenticated clients may probe for a standalone SSE stream.
     // A 401 here would incorrectly challenge a valid grant.
     if (req.method !== "POST") {
