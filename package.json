@@ -43,6 +43,7 @@
     "check:firefox-preview": "node scripts/check-firefox-preview.mjs",
     "capture:firefox-preview": "node scripts/capture-firefox-preview.mjs",
     "verify:local": "node scripts/verify-local.mjs",
+    "submit:kit": "node scripts/submission-kit.mjs",
     "build:browser-direct": "node scripts/build-browser-direct.mjs",
     "build:browser-extension": "node scripts/build-browser-extension-prod.mjs",
     "test:browser:acceptance": "node scripts/test-browser-e2e-acceptance.mjs",
