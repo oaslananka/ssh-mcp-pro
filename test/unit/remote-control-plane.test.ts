@@ -1058,7 +1058,11 @@ describe("remote control plane remote-agent contracts", () => {
           result: expect.objectContaining({
             protocolVersion: LATEST_PROTOCOL_VERSION,
             capabilities: { tools: {} },
-            serverInfo: expect.objectContaining({ name: "ssh-mcp-pro", icons }),
+            serverInfo: expect.objectContaining({
+              name: "ssh-mcp-pro",
+              title: "SSH MCP Pro",
+              icons,
+            }),
           }),
         }),
       );
@@ -1123,7 +1127,11 @@ describe("remote control plane remote-agent contracts", () => {
         expect.objectContaining({
           result: expect.objectContaining({
             protocolVersion: "2025-06-18",
-            serverInfo: expect.objectContaining({ name: "ssh-mcp-pro", icons }),
+            serverInfo: expect.objectContaining({
+              name: "ssh-mcp-pro",
+              title: "SSH MCP Pro",
+              icons,
+            }),
           }),
         }),
       );

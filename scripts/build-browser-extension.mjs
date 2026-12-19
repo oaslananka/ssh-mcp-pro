@@ -31,11 +31,11 @@ export function makePreviewManifest(engine, version) {
   }
   return {
     manifest_version: 3,
-    name: "SSH MCP Pro Browser Sharing Preview",
+    name: "SSH MCP Pro Preview",
     version,
     description: "Local interface preview. No browser access or agent pairing.",
     incognito: "not_allowed",
-    action: { default_popup: "consent.html", default_title: "Browser sharing preview" },
+    action: { default_popup: "consent.html", default_title: "SSH MCP Pro Preview" },
     content_security_policy: {
       extension_pages:
         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; connect-src 'none'; base-uri 'none'",

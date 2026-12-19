@@ -150,6 +150,17 @@ describe("release-bound AMO evidence", () => {
     });
     expect(calls).toHaveLength(3);
   });
+  test("renames the current listing in place without changing the slug or translated names", async () => {
+    const name = { ...metadata.name, tr: "Türkçe" };
+    const { io, calls } = fake([
+      listing({ name: { "en-US": "Previous name", tr: "Türkçe" } }),
+      {},
+      listing({ name }),
+    ]);
+    await ensureAmoListingMetadata(addon, manifest, metadata, env, io);
+    expect(JSON.parse(String(calls[1].init?.body))).toEqual({ name });
+    expect(calls[1].init?.method).toBe("PATCH");
+  });
   test("refuses a stale release before any listing update", async () => {
     const { io, calls } = fake([listing({ latest_listed_version: { version: "1.28.0" } })]);
     await expect(ensureAmoListingMetadata(addon, manifest, metadata, env, io)).rejects.toThrow(

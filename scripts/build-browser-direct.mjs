@@ -8,7 +8,7 @@ export function directManifest(target) {
   const firefox = target === "firefox";
   return {
     manifest_version: 3,
-    name: "SSH MCP Pro · Browser",
+    name: "SSH MCP Pro",
     version,
     description:
       "Pair this browser with SSH MCP Pro and use separate agent tabs on approved sites.",
@@ -18,7 +18,7 @@ export function directManifest(target) {
     content_scripts: [{ matches: [origin + "/dashboard*"], js: ["pair.js"] }],
     incognito: "not_allowed",
     icons: { 16: "icons/icon-16.png", 48: "icons/icon-48.png", 128: "icons/icon-128.png" },
-    action: { default_title: "SSH MCP Pro · Browser", default_popup: "popup.html" },
+    action: { default_title: "SSH MCP Pro", default_popup: "popup.html" },
     content_security_policy: {
       extension_pages:
         "script-src 'self'; object-src 'none'; connect-src wss://ssh-mcp-pro.oaslananka.dev; base-uri 'none'",

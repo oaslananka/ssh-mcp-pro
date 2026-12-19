@@ -21,7 +21,7 @@
     "recommendedProductionTransport": "streamable-http"
   },
   "app": {
-    "name": "ssh-mcp-pro",
+    "name": "SSH MCP Pro",
     "description": "Secure SSH inspection and policy-controlled planning through MCP.",
     "categories": [
       "Developer Tools",
@@ -40,7 +40,7 @@
     "protectedResourceMetadata": "/.well-known/oauth-protected-resource",
     "productionAuth": "oauth-jwks",
     "developmentAuth": "bearer",
-    "name": "ssh-mcp-pro"
+    "name": "SSH MCP Pro"
   },
   "security": {
     "readOnlyDefaultProfile": true,

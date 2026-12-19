@@ -29,7 +29,7 @@ export function continueBrowserNavigation(
       '<meta name="viewport" content="width=device-width, initial-scale=1">',
       "<title>",
       label,
-      " — ssh-mcp-pro</title>",
+      " — SSH MCP Pro</title>",
       '<meta http-equiv="refresh" content="0;url=',
       href,
       '">',

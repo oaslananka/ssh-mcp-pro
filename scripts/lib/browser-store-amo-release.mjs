@@ -207,7 +207,7 @@ export async function ensureAmoListingMetadata(addon, manifest, metadata, env, i
       "AMO listing metadata can only be synchronized by its latest listed release",
     );
   const changes = {};
-  const keys = ["summary", "description", "homepage", "developer_comments"];
+  const keys = ["name", "summary", "description", "homepage", "developer_comments"];
   for (const key of keys) {
     if (englishField(current[key]) !== metadata[key][ENGLISH]) {
       const translations = current[key]?.url ?? current[key];

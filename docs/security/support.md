@@ -1,4 +1,4 @@
-# ssh-mcp-pro Help and Support
+# SSH MCP Pro Help and Support
 
 Need help connecting ChatGPT, Claude or another MCP client, enrolling a device, or understanding access permissions? This is the public support page for ssh-mcp-pro.
 

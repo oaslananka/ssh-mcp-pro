@@ -19,7 +19,7 @@
   "extensions": {
     "com.openai": {
       "interface": {
-        "displayName": "SSH Device Inspector",
+        "displayName": "SSH MCP Pro",
         "shortDescription": "Inspect SSH devices safely",
         "longDescription": "Connect your SSH MCP Pro account to see which enrolled computers are online, list accessible SSH host aliases, and check uptime, load and disk usage. Inspection is read-only by default. Dedicated browser tabs require the SSH MCP Pro browser extension, computer controls require the local agent, and file, service, command or desktop operations require separate permissions and device policy approval.",
         "developerName": "Osman Aslan",

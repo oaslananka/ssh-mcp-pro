@@ -1,5 +1,5 @@
-<p align="center"><img src="assets/brand/icon-192.png" alt="ssh-mcp-pro icon" width="88" height="88" /></p>
-<h1 align="center">ssh-mcp-pro</h1>
+<p align="center"><img src="assets/brand/icon-192.png" alt="SSH MCP Pro icon" width="88" height="88" /></p>
+<h1 align="center">SSH MCP Pro</h1>
 
 <p align="center"><strong>Policy-controlled SSH automation for MCP clients</strong></p>
 

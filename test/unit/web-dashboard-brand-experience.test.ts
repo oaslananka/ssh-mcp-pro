@@ -334,9 +334,9 @@ describe("ssh-mcp-pro brand and first-use journey", () => {
     {
       area: "ssh-mcp-pro identity",
       markers: [
-        "<title>ssh-mcp-pro",
+        "<title>SSH MCP Pro",
         'src="/brand/ssh-mcp-pro-icon.png?v=',
-        'alt="ssh-mcp-pro"',
+        'alt="SSH MCP Pro"',
         'rel="icon"',
       ],
     },
@@ -429,7 +429,7 @@ describe("ssh-mcp-pro brand and first-use journey", () => {
         expect(response.getHeader("x-content-type-options"), route).toBe("nosniff");
         if (route === "/site.webmanifest") {
           const manifest = JSON.parse(response.body);
-          expect(manifest.name).toBe("ssh-mcp-pro");
+          expect(manifest.name).toBe("SSH MCP Pro");
           expect(manifest.icons[1].sizes).toBe("512x512");
         }
       }

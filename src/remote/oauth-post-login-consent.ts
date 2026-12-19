@@ -241,7 +241,7 @@ export function renderPostLoginDeviceSelectionPage(
     el("html", { lang: "en" }, [
       el("head", {}, [
         el("meta", { charset: "utf-8" }),
-        el("title", {}, ["Select devices · ssh-mcp-pro"]),
+        el("title", {}, ["Select devices · SSH MCP Pro"]),
         el("meta", { name: "viewport", content: "width=device-width, initial-scale=1" }),
         el("style", {}, [POST_LOGIN_CSS]),
       ]),

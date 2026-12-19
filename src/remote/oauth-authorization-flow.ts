@@ -238,7 +238,7 @@ export class OAuthAuthorizationFlow {
 
     res.end(
       [
-        '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Authorize ssh-mcp-pro</title>',
+        '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Authorize SSH MCP Pro</title>',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
         '<style>body{background:#0d1117;color:#e6edf3;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;}',
         ".card{background:#161b22;border:1px solid #30363d;border-radius:12px;padding:32px;max-width:440px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,0.5);text-align:center;}",
@@ -248,7 +248,7 @@ export class OAuthAuthorizationFlow {
         "</style></head><body>",
         '<div class="card">',
         '<div style="margin-bottom:16px;"><span style="font-size:32px;">🔐</span></div>',
-        "<h1>Authorize ssh-mcp-pro</h1>",
+        "<h1>Authorize SSH MCP Pro</h1>",
         '<p>Allow client at <strong style="color:#f0f6fc;">',
         hostname,
         "</strong> to access your account:</p>",

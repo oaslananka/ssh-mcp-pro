@@ -66,6 +66,7 @@ export class SSHMCPServer {
     this.mcpServer = new McpServer(
       {
         name: SERVER_NAME,
+        title: "SSH MCP Pro",
         version: SERVER_VERSION,
       },
       {

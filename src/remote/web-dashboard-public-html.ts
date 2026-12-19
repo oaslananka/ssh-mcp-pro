@@ -148,7 +148,7 @@ export function renderPublicPageAsHtml(page: PublicPage, config: PublicConfig): 
     schemaAsHtml +
     '</script></head>\n<body><a class="skip" href="#main">Skip to content</a>\n<header><a class="brand" href="/"><img src="/brand/ssh-mcp-pro-icon.png?v=' +
     escapeAsHtml(DASHBOARD_BRAND_FINGERPRINT) +
-    '" alt="" width="46" height="46"><span>ssh-mcp-pro</span></a><nav aria-label="Public navigation"><a href="/browser-setup">Browser sharing</a><a href="/glossary">Glossary</a><a href="/dashboard">Workspace</a></nav></header>\n<main id="main"><div class="hero"><p class="eyebrow">POLICY-CONTROLLED REMOTE ACCESS · MCP SERVER</p><h1>' +
+    '" alt="" width="46" height="46"><span>SSH MCP Pro</span></a><nav aria-label="Public navigation"><a href="/browser-setup">Browser sharing</a><a href="/glossary">Glossary</a><a href="/dashboard">Workspace</a></nav></header>\n<main id="main"><div class="hero"><p class="eyebrow">POLICY-CONTROLLED REMOTE ACCESS · MCP SERVER</p><h1>' +
     titleAsHtml +
     '</h1><p class="lead">' +
     descriptionAsHtml +
@@ -159,7 +159,7 @@ export function renderPublicPageAsHtml(page: PublicPage, config: PublicConfig): 
     introAsHtml +
     '<div class="sections">' +
     sectionsAsHtml +
-    '</div></main>\n<footer><span>ssh-mcp-pro · Open-source remote operations</span><nav aria-label="Documentation and legal"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a><a href="/openapi.json">API reference</a><a href="/sitemap.md">Documentation sitemap</a><a href="' +
+    '</div></main>\n<footer><span>SSH MCP Pro · Open-source remote operations</span><nav aria-label="Documentation and legal"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a><a href="/openapi.json">API reference</a><a href="/sitemap.md">Documentation sitemap</a><a href="' +
     markdownAsHtml +
     '">Markdown</a></nav></footer>\n</body></html>'
   );
@@ -196,16 +196,16 @@ function renderHomeAsHtml(page: PublicPage, config: PublicConfig): string {
     fingerprintAsHtml +
     '"><link rel="stylesheet" href="/public-home.css">\n<script type="application/ld+json">' +
     serializeJsonLdAsHtml(page, canonical) +
-    '</script></head>\n<body><a class="skip" href="#main">Skip to content</a>\n<header class="public-header"><a class="logo-area" href="/" aria-label="ssh-mcp-pro home"><img class="brand-mark" src="/brand/ssh-mcp-pro-icon.png?v=' +
+    '</script></head>\n<body><a class="skip" href="#main">Skip to content</a>\n<header class="public-header"><a class="logo-area" href="/" aria-label="SSH MCP Pro home"><img class="brand-mark" src="/brand/ssh-mcp-pro-icon.png?v=' +
     fingerprintAsHtml +
-    '" width="46" height="46" alt=""><span><span class="brand-title">ssh-mcp-pro</span><span class="brand-sub">Your computers, connected to AI</span></span></a><div class="user-area"><a class="btn btn-outline btn-sm" href="/dashboard">Open workspace</a></div></header>\n<main id="main" class="container"><div class="landing-shell">' +
+    '" width="46" height="46" alt=""><span><span class="brand-title">SSH MCP Pro</span><span class="brand-sub">Your computers, connected to AI</span></span></a><div class="user-area"><a class="btn btn-outline btn-sm" href="/dashboard">Open workspace</a></div></header>\n<main id="main" class="container"><div class="landing-shell">' +
     landingHeroAsHtml({ google: google || !github, github: github || !google }) +
     landingOnboardingAsHtml() +
     '<section class="home-learn" aria-labelledby="learn-heading"><div class="onboarding-section-head"><p class="eyebrow">LEARN MORE</p><h2 id="learn-heading">How it works, and what stays under your control.</h2></div><div class="home-learn-grid">' +
     learnAsHtml +
     '</div><p class="home-links"><a href="/browser-setup">Browser sharing guide</a><a href="/glossary">Glossary</a><a href="https://github.com/oaslananka/ssh-mcp-pro/releases/latest">Downloads</a><a href="https://oaslananka.github.io/ssh-mcp-pro/">Documentation</a></p></section>' +
     landingLocalAsHtml() +
-    '</div></main>\n<footer class="site-footer"><span>ssh-mcp-pro · Designed for controlled remote operations</span><span><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/support">Support</a> · <a href="/openapi.json">API reference</a> · <a href="/sitemap.md">Sitemap</a> · <a href="' +
+    '</div></main>\n<footer class="site-footer"><span>SSH MCP Pro · Designed for controlled remote operations</span><span><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/support">Support</a> · <a href="/openapi.json">API reference</a> · <a href="/sitemap.md">Sitemap</a> · <a href="' +
     markdownAsHtml +
     '">Markdown</a></span></footer>\n</body></html>'
   );
