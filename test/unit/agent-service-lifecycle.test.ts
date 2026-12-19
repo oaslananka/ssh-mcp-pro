@@ -115,5 +115,48 @@ describe("agent service stop and uninstall lifecycle", () => {
     const resMac = executeAgentServiceLifecycle("uninstall-service", ["--yes"], mac.deps);
     expect(resMac.actions[0]).toMatchObject({ target: plist, status: "done" });
     expect(mac.files.has(plist)).toBe(false);
+
+    // Missing plist/unit & JSON output & --dry-run preview override
+    const macMissing = createFakeDeps("darwin");
+    const macStop = executeAgentServiceLifecycle("stop", ["--yes", "--json"], macMissing.deps);
+    expect(macStop.actions[0]).toMatchObject({ status: "not_found" });
+    expect(JSON.parse(macMissing.lines[0] ?? "{}")).toMatchObject({ mode: "applied" });
+
+    const linuxPreview = createFakeDeps("linux");
+    const dry = executeAgentServiceLifecycle(
+      "stop",
+      ["--yes", "--dry-run", "--json"],
+      linuxPreview.deps,
+    );
+    expect(dry.mode).toBe("preview");
+    expect(JSON.parse(linuxPreview.lines[0] ?? "{}")).toMatchObject({ mode: "preview" });
+
+    const purgeMissing = createFakeDeps("linux");
+    const resPurge = executeAgentServiceLifecycle(
+      "uninstall-service",
+      ["--yes", "--purge-local"],
+      purgeMissing.deps,
+    );
+    expect(resPurge.localDataRemoved).toBe(false);
+    expect(resPurge.actions.some((a) => a.action === "remove-local-file")).toBe(true);
+  });
+
+  test("surfaces OS command errors cleanly during stop or uninstall", () => {
+    const win = createFakeDeps("win32", { existingTasks: ["ssh-mcp-pro-agent"] });
+    win.deps.run = (_cmd, args) =>
+      args[0] === "/Query"
+        ? { status: 0, stdout: "", stderr: "" }
+        : { status: 1, stdout: "", stderr: "access denied" };
+    const winRes = executeAgentServiceLifecycle("stop", ["--yes"], win.deps);
+    expect(winRes.actions[0]).toMatchObject({ status: "error", detail: "access denied" });
+    const winDel = executeAgentServiceLifecycle("uninstall-service", ["--yes"], win.deps);
+    expect(winDel.actions[0]).toMatchObject({ status: "error", detail: "access denied" });
+
+    const plist =
+      "/home/test user/Library/LaunchAgents/io.github.oaslananka.ssh-mcp-pro-agent.plist";
+    const mac = createFakeDeps("darwin", { existingFiles: [plist] });
+    mac.deps.run = () => ({ status: 1, stdout: "unload failed", stderr: "" });
+    const macStop = executeAgentServiceLifecycle("stop", ["--yes"], mac.deps);
+    expect(macStop.actions[0]).toMatchObject({ status: "error", detail: "unload failed" });
   });
 });
