@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.38.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.37.1...ssh-mcp-pro-v1.38.0) (2026-12-19)
+
+
+### Features
+
+* **cli:** unify Node 22.24+ installer policy, safe stop/uninstall, and doctor ([#604](https://github.com/oaslananka/ssh-mcp-pro/issues/604)) ([4d72ab6](https://github.com/oaslananka/ssh-mcp-pro/commit/4d72ab670ab8d912bd2ae9f9784f26aed921ed9b))
+
+
+### Bug Fixes
+
+* **oauth:** support RFC 8252 loopback dynamic ports and align platform kits ([#605](https://github.com/oaslananka/ssh-mcp-pro/issues/605)) ([73cf28b](https://github.com/oaslananka/ssh-mcp-pro/commit/73cf28bae8ddc0b2ab6afb950180ef6b5343c838))
+* **remote:** harden device watch, browser diagnostics, desktop actions, and Codex config ([#603](https://github.com/oaslananka/ssh-mcp-pro/issues/603)) ([0ec9d05](https://github.com/oaslananka/ssh-mcp-pro/commit/0ec9d055b6d546f37993941fad9f74cc36217379))
+
 ## [1.37.1](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.37.0...ssh-mcp-pro-v1.37.1) (2026-12-19)
 
 
