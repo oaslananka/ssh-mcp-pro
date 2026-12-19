@@ -69,7 +69,8 @@ export function assertTrustedSystemGh(): void {
 
 export const systemGhAttestationCommand: AttestationCommand = async (args, env) => {
   const ghPath = resolveTrustedSystemGh();
-  const clean: NodeJS.ProcessEnv = { ...env, PATH: "/usr/local/bin:/usr/bin:/bin" };
+  const safePath = ghPath === "/usr/bin/gh" ? "/usr/bin:/bin" : "/usr/local/bin:/usr/bin:/bin";
+  const clean: NodeJS.ProcessEnv = { ...env, PATH: safePath };
   delete clean.SSL_CERT_FILE;
   delete clean.SSL_CERT_DIR;
   const result = await promisify(execFile)(ghPath, args, {

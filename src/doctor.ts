@@ -185,7 +185,7 @@ function buildDesktopCheck(
     };
   }
   if (platform === "linux") {
-    const hasGui = Boolean(env.DISPLAY || env.WAYLAND_DISPLAY);
+    const hasGui = Boolean(env.DISPLAY ?? env.WAYLAND_DISPLAY);
     return {
       id: "desktop_session",
       scope: "desktop",
@@ -231,6 +231,38 @@ function buildCodexCheck(cwd: string): DiagnosticCheck | undefined {
   };
 }
 
+function buildNodeCheck(nodeEval: ReturnType<typeof evaluateNodeVersion>): DiagnosticCheck {
+  let status: DiagnosticStatus = "warn";
+  if (!nodeEval.ok) status = "fail";
+  else if (nodeEval.supportedMajor) status = "pass";
+  return {
+    id: "node_runtime",
+    scope: "runtime",
+    status,
+    error_code: nodeEval.ok ? null : "NODE_VERSION_UNSUPPORTED",
+    detail: nodeEval.reason,
+    next_step: nodeEval.nextStep ?? null,
+    safe_retry: true,
+  };
+}
+
+function buildAgentCheck(agent: DoctorReport["agent"]): DiagnosticCheck {
+  const enrolledDetail = `Enrolled as ${agent.alias ?? "unknown"} (${agent.profile ?? "unknown"} policy v${agent.policy_version ?? "?"}) targeting ${agent.server ?? "unknown"}`;
+  return {
+    id: "cloud_agent_enrollment",
+    scope: "agent",
+    status: agent.enrolled ? "pass" : "warn",
+    error_code: agent.enrolled ? null : "AGENT_NOT_ENROLLED",
+    detail: agent.enrolled
+      ? enrolledDetail
+      : "No local cloud agent enrollment found (optional for local SSH stdio or browser-only usage).",
+    next_step: agent.enrolled
+      ? "Confirm live heartbeat and AI app sharing in the dashboard."
+      : "Skip if using local SSH stdio or direct browser extension; otherwise enroll from the dashboard.",
+    safe_retry: true,
+  };
+}
+
 export function runDoctor(options: DoctorEnvironment = {}): DoctorReport {
   const platform = options.platform ?? process.platform;
   const nodeVersion = options.nodeVersion ?? process.versions.node;
@@ -245,36 +277,11 @@ export function runDoctor(options: DoctorEnvironment = {}): DoctorReport {
     path.join(homeDir, ".sshautomator", "agent.json");
 
   const nodeEval = evaluateNodeVersion(nodeVersion);
-  const nodeStatus: DiagnosticStatus = !nodeEval.ok
-    ? "fail"
-    : nodeEval.supportedMajor
-      ? "pass"
-      : "warn";
   const agent = readAgentSummary(agentConfigPath);
   const checks: DiagnosticCheck[] = [
-    {
-      id: "node_runtime",
-      scope: "runtime",
-      status: nodeStatus,
-      error_code: nodeEval.ok ? null : "NODE_VERSION_UNSUPPORTED",
-      detail: nodeEval.reason,
-      next_step: nodeEval.nextStep ?? null,
-      safe_retry: true,
-    },
+    buildNodeCheck(nodeEval),
     buildSshCheck(homeDir, platform, env, which),
-    {
-      id: "cloud_agent_enrollment",
-      scope: "agent",
-      status: agent.enrolled ? "pass" : "warn",
-      error_code: agent.enrolled ? null : "AGENT_NOT_ENROLLED",
-      detail: agent.enrolled
-        ? `Enrolled as ${agent.alias ?? "unknown"} (${agent.profile ?? "unknown"} policy v${agent.policy_version ?? "?"}) targeting ${agent.server ?? "unknown"}`
-        : "No local cloud agent enrollment found (optional for local SSH stdio or browser-only usage).",
-      next_step: agent.enrolled
-        ? "Confirm live heartbeat and AI app sharing in the dashboard."
-        : "Skip if using local SSH stdio or direct browser extension; otherwise enroll from the dashboard.",
-      safe_retry: true,
-    },
+    buildAgentCheck(agent),
     buildDesktopCheck(platform, wsl, env),
   ];
   const codexCheck = buildCodexCheck(cwd);

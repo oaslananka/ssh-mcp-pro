@@ -57,8 +57,8 @@ function defaultRun(command: string, args: string[]): LifecycleCommandResult {
   const res = spawnSync(command, args, { encoding: "utf8", timeout: 15_000 });
   return {
     status: res.status,
-    stdout: res.stdout ?? "",
-    stderr: res.stderr ?? "",
+    stdout: res.error ? "" : res.stdout,
+    stderr: res.error ? "" : res.stderr,
   };
 }
 
@@ -74,7 +74,9 @@ export function createDefaultLifecycleDeps(
     keyPath,
     run: defaultRun,
     exists: existsSync,
-    removeFile: (target) => rmSync(target, { force: true }),
+    removeFile: (target) => {
+      rmSync(target, { force: true });
+    },
     writeLine,
   };
 }
@@ -195,6 +197,85 @@ function stopOrRemoveLinux(
   return actions;
 }
 
+const CLOUD_UNLINK_NOTE =
+  "Cloud device unlink and OAuth revocation are separate: revoke or remove the device in the SSH MCP Pro dashboard.";
+
+function emitPreviewReport(
+  operation: "stop" | "uninstall-service",
+  targets: string[],
+  jsonOut: boolean,
+  deps: ServiceLifecycleDeps,
+): LifecycleActionReport {
+  const report: LifecycleActionReport = {
+    mode: "preview",
+    operation,
+    platform: deps.platform,
+    targets,
+    actions: targets.map((t) => ({ target: t, action: operation, status: "planned" })),
+    localDataRemoved: false,
+    cloudUnlinkNote: CLOUD_UNLINK_NOTE,
+  };
+  if (jsonOut) {
+    deps.writeLine(JSON.stringify(report, null, 2));
+    return report;
+  }
+  if (operation === "uninstall-service") {
+    printUninstallServiceGuidance(deps.writeLine, deps.platform);
+  }
+  deps.writeLine(`Preview only (${operation}): no services or files were modified.`);
+  for (const target of targets) deps.writeLine(`  - ${target}`);
+  deps.writeLine(`Run with --yes to apply: ssh-mcp-pro-agent ${operation} --yes`);
+  if (operation === "uninstall-service") {
+    deps.writeLine(
+      "Local enrollment files are preserved by default; add --purge-local to delete agent.json and keys.",
+    );
+  }
+  deps.writeLine(CLOUD_UNLINK_NOTE);
+  return report;
+}
+
+function runPlatformLifecycle(
+  deps: ServiceLifecycleDeps,
+  remove: boolean,
+): LifecycleActionReport["actions"] {
+  if (deps.platform === "win32") return stopOrRemoveWindows(deps, remove);
+  if (deps.platform === "darwin") return stopOrRemoveMacos(deps, remove);
+  return stopOrRemoveLinux(deps, remove);
+}
+
+function purgeLocalEnrollmentFiles(
+  deps: ServiceLifecycleDeps,
+  actions: LifecycleActionReport["actions"],
+): boolean {
+  let removed = false;
+  for (const file of [deps.configPath, deps.keyPath]) {
+    if (deps.exists(file)) {
+      deps.removeFile(file);
+      removed = true;
+      actions.push({ target: file, action: "remove-local-file", status: "done" });
+    } else {
+      actions.push({ target: file, action: "remove-local-file", status: "not_found" });
+    }
+  }
+  return removed;
+}
+
+function emitAppliedReport(
+  report: LifecycleActionReport,
+  jsonOut: boolean,
+  deps: ServiceLifecycleDeps,
+): void {
+  if (jsonOut) {
+    deps.writeLine(JSON.stringify(report, null, 2));
+    return;
+  }
+  deps.writeLine(`Completed ${report.operation} (idempotent):`);
+  for (const entry of report.actions) {
+    deps.writeLine(`  [${entry.status}] ${entry.target} (${entry.action})`);
+  }
+  deps.writeLine(report.cloudUnlinkNote);
+}
+
 export function executeAgentServiceLifecycle(
   operation: "stop" | "uninstall-service",
   argv: string[],
@@ -204,59 +285,10 @@ export function executeAgentServiceLifecycle(
   const purgeLocal = operation === "uninstall-service" && argv.includes("--purge-local");
   const jsonOut = argv.includes("--json");
   const targets = planTargets(deps, purgeLocal);
-  const cloudUnlinkNote =
-    "Cloud device unlink and OAuth revocation are separate: revoke or remove the device in the SSH MCP Pro dashboard.";
+  if (!apply) return emitPreviewReport(operation, targets, jsonOut, deps);
 
-  if (!apply) {
-    const report: LifecycleActionReport = {
-      mode: "preview",
-      operation,
-      platform: deps.platform,
-      targets,
-      actions: targets.map((t) => ({ target: t, action: operation, status: "planned" })),
-      localDataRemoved: false,
-      cloudUnlinkNote,
-    };
-    if (jsonOut) {
-      deps.writeLine(JSON.stringify(report, null, 2));
-    } else {
-      if (operation === "uninstall-service") {
-        printUninstallServiceGuidance(deps.writeLine, deps.platform);
-      }
-      deps.writeLine(`Preview only (${operation}): no services or files were modified.`);
-      for (const target of targets) deps.writeLine(`  - ${target}`);
-      deps.writeLine(`Run with --yes to apply: ssh-mcp-pro-agent ${operation} --yes`);
-      if (operation === "uninstall-service") {
-        deps.writeLine(
-          "Local enrollment files are preserved by default; add --purge-local to delete agent.json and keys.",
-        );
-      }
-      deps.writeLine(cloudUnlinkNote);
-    }
-    return report;
-  }
-
-  const remove = operation === "uninstall-service";
-  const actions =
-    deps.platform === "win32"
-      ? stopOrRemoveWindows(deps, remove)
-      : deps.platform === "darwin"
-        ? stopOrRemoveMacos(deps, remove)
-        : stopOrRemoveLinux(deps, remove);
-
-  let localDataRemoved = false;
-  if (purgeLocal) {
-    for (const file of [deps.configPath, deps.keyPath]) {
-      if (deps.exists(file)) {
-        deps.removeFile(file);
-        localDataRemoved = true;
-        actions.push({ target: file, action: "remove-local-file", status: "done" });
-      } else {
-        actions.push({ target: file, action: "remove-local-file", status: "not_found" });
-      }
-    }
-  }
-
+  const actions = runPlatformLifecycle(deps, operation === "uninstall-service");
+  const localDataRemoved = purgeLocal ? purgeLocalEnrollmentFiles(deps, actions) : false;
   const report: LifecycleActionReport = {
     mode: "applied",
     operation,
@@ -264,16 +296,8 @@ export function executeAgentServiceLifecycle(
     targets,
     actions,
     localDataRemoved,
-    cloudUnlinkNote,
+    cloudUnlinkNote: CLOUD_UNLINK_NOTE,
   };
-  if (jsonOut) {
-    deps.writeLine(JSON.stringify(report, null, 2));
-  } else {
-    deps.writeLine(`Completed ${operation} (idempotent):`);
-    for (const entry of actions) {
-      deps.writeLine(`  [${entry.status}] ${entry.target} (${entry.action})`);
-    }
-    deps.writeLine(cloudUnlinkNote);
-  }
+  emitAppliedReport(report, jsonOut, deps);
   return report;
 }

@@ -9,3 +9,6 @@ engines:
       # Launching a path the caller names is the purpose of desktop_launch_app,
       # so statSync with a non-literal path is intended in this one module.
       - "src/remote/agent-desktop-system.ts"
+      # Read-only doctor checks user home and workspace paths (known_hosts,
+      # ssh config, agent.json, .codex/config.example.toml) by design.
+      - "src/doctor.ts"

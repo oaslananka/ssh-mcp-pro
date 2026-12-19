@@ -33,7 +33,7 @@ describe("ssh-mcp-pro doctor", () => {
       JSON.stringify({
         alias: "workstation-1",
         server: "https://ssh-mcp-pro.oaslananka.dev",
-        privateKeyPem: "-----BEGIN PRIVATE KEY-----\nTOPSECRET\n-----END PRIVATE KEY-----",
+        privateKeyPem: "synthetic-private-key-material-TOPSECRET-redacted",
         policy: {
           profile: "read-only",
           version: 3,
