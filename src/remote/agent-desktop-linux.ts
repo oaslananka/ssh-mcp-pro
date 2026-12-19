@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
@@ -22,6 +21,13 @@ import {
   shellAssignments,
   xKeysym,
 } from "./agent-desktop-linux-parsing.js";
+import {
+  buildFfmpegCropArgs,
+  captureViaXdgPortal,
+  isFullImageRect,
+  isPortalUserDenied,
+  runHelperWithInput,
+} from "./agent-desktop-wayland-portal.js";
 
 /**
  * Linux integration. X11 sessions use xdotool (input, windows) and ImageMagick
@@ -141,24 +147,50 @@ export class LinuxDesktopBackend implements DesktopBackend {
     return [{ index: 0, x: 0, y: 0, width, height, primary: true }];
   }
 
-  private async rawWaylandCapture(): Promise<Buffer> {
-    const { env } = this.session();
-    const grim = findTrustedExecutable("grim");
-    if (grim) return runHelper(grim, ["-t", "png", "-"], { env });
-    const gnome = findTrustedExecutable("gnome-screenshot") ?? findTrustedExecutable("spectacle");
-    if (!gnome)
-      throw desktopUnavailable(
-        "Install grim (wlroots), gnome-screenshot or spectacle to capture a Wayland screen.",
-      );
+  private async captureToolToFile(tool: string, env: NodeJS.ProcessEnv): Promise<Buffer> {
     const dir = await mkdtemp(join(tmpdir(), "ssh-mcp-desktop-"));
     try {
       const file = join(dir, "screen.png");
-      const args = gnome.endsWith("spectacle") ? ["-b", "-n", "-f", "-o", file] : ["-f", file];
-      await runHelper(gnome, args, { env });
+      const args = tool.endsWith("spectacle") ? ["-b", "-n", "-f", "-o", file] : ["-f", file];
+      await runHelper(tool, args, { env });
       return await readFile(file);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  }
+
+  private async rawWaylandCapture(): Promise<Buffer> {
+    const { env } = this.session();
+    const candidates: Array<{ name: string; run: () => Promise<Buffer> }> = [];
+    const grim = findTrustedExecutable("grim");
+    if (grim)
+      candidates.push({ name: "grim", run: () => runHelper(grim, ["-t", "png", "-"], { env }) });
+    if (findTrustedExecutable("gdbus")) {
+      candidates.push({ name: "xdg-portal", run: () => captureViaXdgPortal(env) });
+    }
+    const gnome = findTrustedExecutable("gnome-screenshot");
+    if (gnome)
+      candidates.push({ name: "gnome-screenshot", run: () => this.captureToolToFile(gnome, env) });
+    const spectacle = findTrustedExecutable("spectacle");
+    if (spectacle)
+      candidates.push({ name: "spectacle", run: () => this.captureToolToFile(spectacle, env) });
+    if (candidates.length === 0) {
+      throw desktopUnavailable(
+        "Install grim (wlroots), gnome-screenshot, spectacle, or XDG Desktop Portal (gdbus) to capture a Wayland screen.",
+      );
+    }
+    let lastError: unknown;
+    for (const candidate of candidates) {
+      try {
+        return await candidate.run();
+      } catch (error) {
+        if (isPortalUserDenied(error)) throw error;
+        lastError = error;
+      }
+    }
+    throw lastError instanceof Error
+      ? lastError
+      : desktopUnavailable("Wayland screen capture failed across all available tools.");
   }
 
   private async captureWayland(
@@ -185,29 +217,52 @@ export class LinuxDesktopBackend implements DesktopBackend {
         format === "png" ? "png" : "jpeg",
       ];
       if (format !== "png") args.push("-q", String(quality));
-      return { data: await runHelper(grim, [...args, "-"], { env }), mimeType };
+      try {
+        return { data: await runHelper(grim, [...args, "-"], { env }), mimeType };
+      } catch {
+        // Compositors such as GNOME Mutter reject wlr-screencopy; fall back to portal/native tools.
+      }
     }
     const raw = await this.rawWaylandCapture();
-    if (!magick) return { data: raw, mimeType: "image/png" };
-    return {
-      data: await runHelperWithInput(
-        magick,
-        [
-          "-",
-          "-crop",
-          geometry,
-          "+repage",
-          "-resize",
-          resize,
-          "-quality",
-          String(quality),
-          imageType,
-        ],
-        raw,
-        env,
-      ),
-      mimeType,
-    };
+    if (magick) {
+      return {
+        data: await runHelperWithInput(
+          magick,
+          [
+            "-",
+            "-crop",
+            geometry,
+            "+repage",
+            "-resize",
+            resize,
+            "-quality",
+            String(quality),
+            imageType,
+          ],
+          raw,
+          env,
+        ),
+        mimeType,
+      };
+    }
+    const ffmpeg = findTrustedExecutable("ffmpeg");
+    if (ffmpeg) {
+      return {
+        data: await runHelperWithInput(
+          ffmpeg,
+          buildFfmpegCropArgs(source, size, format, quality),
+          raw,
+          env,
+        ),
+        mimeType,
+      };
+    }
+    if (!isFullImageRect(source, imageDimensions(raw))) {
+      throw desktopUnavailable(
+        "Region crop on Wayland requires grim, ImageMagick, or ffmpeg; refusing to return an uncropped full-screen image.",
+      );
+    }
+    return { data: raw, mimeType: "image/png" };
   }
 
   async capture(
@@ -531,31 +586,4 @@ export class LinuxDesktopBackend implements DesktopBackend {
   dispose(): void {
     // Each request is a short-lived helper process.
   }
-}
-
-function runHelperWithInput(
-  file: string,
-  args: string[],
-  input: Buffer,
-  env: NodeJS.ProcessEnv,
-): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(file, args, { env, stdio: ["pipe", "pipe", "ignore"] });
-    const chunks: Buffer[] = [];
-    const timer = setTimeout(() => {
-      child.kill();
-    }, 20_000);
-    child.stdout.on("data", (chunk: Buffer) => {
-      chunks.push(chunk);
-    });
-    child.once("error", () => {
-      reject(desktopUnavailable("Image conversion failed"));
-    });
-    child.once("close", (code) => {
-      clearTimeout(timer);
-      if (code === 0) resolve(Buffer.concat(chunks));
-      else reject(desktopUnavailable("Image conversion failed"));
-    });
-    child.stdin.end(input);
-  });
 }

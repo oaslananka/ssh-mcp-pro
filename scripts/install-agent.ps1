@@ -72,7 +72,7 @@ if ($AutoUpdate) {
     Die "An existing agent task requires maintenance migration; do not overwrite it."
   }
   if (-not (Get-Command gh.exe -CommandType Application -ErrorAction SilentlyContinue)) {
-    Die "Verified automatic updates require trusted GitHub CLI on PATH. Install it or choose manual setup."
+    Die "Verified automatic updates require GitHub CLI (gh.exe) on PATH. Install GitHub CLI (winget install GitHub.cli), rerun with -NoAutoUpdate for manual updates, or test in foreground with: npx.cmd --yes ssh-mcp-pro@latest remote --server $Server"
   }
 }
 
@@ -102,11 +102,16 @@ if (-not $nodeBin) {
 $npmCmd = (Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
 if (-not $npmCmd) { Die "npm.cmd was not found; install a supported Node.js release with npm" }
 
-# WebSocket is exposed as a global from Node 22.22+ (and all of 23/24+).
-$nodeMajor = [int](& $nodeBin -p "process.versions.node.split('.')[0]")
-$nodeMinor = [int](& $nodeBin -p "process.versions.node.split('.')[1]")
-if ($nodeMajor -lt 22 -or ($nodeMajor -eq 22 -and $nodeMinor -lt 22)) {
-  Die "Node $(& $nodeBin -v) is too old; install Node 22.22+ or 24/26 LTS"
+# Single Node support policy matching package.json engines.node (>=22.24.0; tested LTS majors 22, 24, 26).
+$nodeVersionParts = (& $nodeBin -p "process.versions.node.split('.').slice(0,3).join('.')").Trim().Split(".")
+$nodeMajor = [int]$nodeVersionParts[0]
+$nodeMinor = [int]$nodeVersionParts[1]
+$nodePatch = [int]$nodeVersionParts[2]
+if ($nodeMajor -lt 22 -or ($nodeMajor -eq 22 -and $nodeMinor -lt 24)) {
+  Die "Node $(& $nodeBin -v) is below the minimum supported 22.24.0; install Node 22.24.0+, 24 LTS, or 26 LTS"
+}
+if ($nodeMajor -notin @(22, 24, 26)) {
+  Write-Warning "install-agent: Node v$nodeMajor.$nodeMinor.$nodePatch is outside tested LTS majors (22, 24, 26)."
 }
 
 Write-Host "install-agent: installing ssh-mcp-pro@$Version globally"

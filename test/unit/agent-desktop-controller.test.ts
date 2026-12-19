@@ -464,4 +464,117 @@ describe("desktop controller: window, mouse button, clipboard and launch", () =>
       },
     );
   });
+
+  test("reports partial success with verification failed and retry_action false when post-input capture fails", async () => {
+    vi.useFakeTimers();
+    try {
+      const backend = new FakeBackend();
+      const controller = new DesktopController(backend);
+      await controller.execute("desktop_screenshot", {});
+      backend.oversizedCaptures = 20;
+
+      const clickPending = controller.execute("desktop_click", {
+        x: 20,
+        y: 30,
+        screenshot_after: true,
+        settle_ms: 50,
+      });
+      await vi.advanceTimersByTimeAsync(50);
+      const clickResult = await clickPending;
+      expect(clickResult).toMatchObject({
+        performed: "click",
+        action_performed: true,
+        verification: "failed",
+        retry_action: false,
+        verification_error: { code: "UNSUPPORTED_PLATFORM_OR_PRIVILEGE" },
+      });
+      expect(backend.calls.filter((c) => c[0] === "click")).toHaveLength(1);
+
+      const typePending = controller.execute("desktop_type_text", {
+        text: "once",
+        screenshot_after: true,
+        settle_ms: 10,
+      });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(await typePending).toMatchObject({
+        performed: "type_text",
+        action_performed: true,
+        verification: "failed",
+        retry_action: false,
+      });
+      expect(backend.calls.filter((c) => c[0] === "type")).toHaveLength(1);
+
+      const keyPending = controller.execute("desktop_press_keys", {
+        keys: "enter",
+        screenshot_after: true,
+        settle_ms: 10,
+      });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(await keyPending).toMatchObject({
+        performed: "press_keys",
+        action_performed: true,
+        verification: "failed",
+        retry_action: false,
+      });
+      expect(backend.calls.filter((c) => c[0] === "keys")).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("deduplicates repeated calls with the same idempotency_key while allowing distinct actions", async () => {
+    const backend = new FakeBackend();
+    const controller = new DesktopController(backend);
+    await controller.execute("desktop_screenshot", {});
+
+    const first = await controller.execute("desktop_click", {
+      x: 50,
+      y: 60,
+      idempotency_key: "submit-btn-1",
+    });
+    const duplicate = await controller.execute("desktop_click", {
+      x: 50,
+      y: 60,
+      idempotency_key: "submit-btn-1",
+    });
+    const secondLegitimate = await controller.execute("desktop_click", {
+      x: 50,
+      y: 60,
+      idempotency_key: "submit-btn-2",
+    });
+
+    expect(first).toMatchObject({ performed: "click" });
+    expect(duplicate).toMatchObject({
+      performed: "click",
+      deduplicated: true,
+      retry_action: false,
+    });
+    expect(secondLegitimate).toMatchObject({ performed: "click" });
+    expect(backend.calls.filter((c) => c[0] === "click")).toHaveLength(2);
+  });
+
+  test("rejects stale screenshot_id and refuses uncropped full-screen image for region request", async () => {
+    const backend = new FakeBackend();
+    const controller = new DesktopController(backend);
+    const shot1 = await controller.execute("desktop_screenshot", {});
+    const id1 = (shot1.screenshot as { screenshot_id: string }).screenshot_id;
+    expect(typeof id1).toBe("string");
+    await controller.execute("desktop_click", { x: 10, y: 10, screenshot_id: id1 });
+    await controller.execute("desktop_screenshot", {});
+    await denied(
+      controller.execute("desktop_click", { x: 10, y: 10, screenshot_id: id1 }),
+      /Stale or unknown screenshot_id/u,
+    );
+
+    const lyingBackend = new FakeBackend();
+    lyingBackend.capture = async () => ({
+      data: png(1920, 1080),
+      mimeType: "image/png",
+    });
+    const lyingController = new DesktopController(lyingBackend);
+    await lyingController.execute("desktop_screenshot", {});
+    await expect(
+      lyingController.execute("desktop_screenshot", { region: [0, 0, 300, 200], format: "png" }),
+    ).rejects.toMatchObject({ code: "UNSUPPORTED_PLATFORM_OR_PRIVILEGE" });
+  });
 });

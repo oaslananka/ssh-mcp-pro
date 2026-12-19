@@ -97,13 +97,24 @@ else
 fi
 [[ -n "$ALIAS" ]] || die "--alias must not be empty"
 
+if [[ "$(uname -s)" == "Linux" ]] && [[ -r /proc/sys/kernel/osrelease ]] && grep -qi microsoft /proc/sys/kernel/osrelease; then
+  echo "install-agent: WSL detected — this installs a Linux agent inside this WSL distro (not the Windows desktop). For Windows desktop control or always-on Windows uptime, run the Windows PowerShell installer on the Windows host." >&2
+fi
+
 if [[ "$AUTO_UPDATE" == "true" ]]; then
   [[ "$(uname -s)" == "Linux" && "$SCOPE" == "user" ]] ||
     die "--auto-update currently requires a Linux user systemd service"
-  [[ -x /usr/bin/gh ]] ||
-    die "Verified automatic updates require GitHub CLI at /usr/bin/gh. Install it from your distro or choose manual setup."
-  systemctl --user show --property=LoadState --property=ActiveState -- ssh-mcp-pro-agent.service >/dev/null ||
-    die "The Linux user systemd manager is unavailable. Use a regular user session, or the foreground setup."
+  GH_BIN=""
+  for candidate in /usr/bin/gh /usr/local/bin/gh; do
+    if [[ -x "$candidate" && ! -L "$candidate" ]]; then
+      GH_BIN="$candidate"
+      break
+    fi
+  done
+  [[ -n "$GH_BIN" ]] ||
+    die "Verified automatic updates require root-owned GitHub CLI at /usr/bin/gh or /usr/local/bin/gh. Install gh, re-run with --no-auto-update for manual updates, or test in foreground: npx --yes ssh-mcp-pro@latest remote --server '$SERVER'"
+  systemctl --user show --property=LoadState --property=ActiveState -- ssh-mcp-pro-agent.service >/dev/null 2>&1 ||
+    die "The Linux user systemd manager is unavailable. Use a regular user session, re-run with --no-auto-update on a systemd host, or test in foreground: npx --yes ssh-mcp-pro@latest remote --server '$SERVER'"
 fi
 
 # System installs must not execute a user-managed Node/npm as root.
@@ -137,11 +148,19 @@ if [[ "$BROWSER_ENROLL" == "true" || "$AUTO_UPDATE" == "true" ]]; then
 fi
 
 # User-mode Linux/WSL onboarding must work without a preinstalled Node.
-# Never auto-install a user-owned runtime in a root / system scope.
+# Never invoke Linux bootstrap on macOS or auto-install a user runtime in --system scope.
+node_meets_policy() {
+  local bin="$1"
+  "$bin" -e 'const [maj,min]=process.versions.node.split(".").map(Number);process.exit(maj>22 || (maj===22 && min>=24) ? 0 : 1)' >/dev/null 2>&1
+}
+
 if [[ "$SCOPE" == "user" ]] &&
    { ! command -v node >/dev/null 2>&1 ||
      ! command -v npm >/dev/null 2>&1 ||
-     ! node -e 'const v=process.versions.node.split(".").map(Number);process.exit(v[0]>22 || (v[0]===22 && v[1]>=22) ? 0 : 1)' >/dev/null 2>&1; }; then
+     ! node_meets_policy node; }; then
+    if [[ "$(uname -s)" == "Darwin" ]]; then
+      die "macOS requires Node.js 22.24.0+ (24 LTS or 26 LTS recommended) before running this installer. Install official Node.js from https://nodejs.org/en/download or run 'brew install node@24', open a new Terminal, and re-run this exact command."
+    fi
     # When pasted as curl | bash, BASH_SOURCE is empty. Never source a
     # helper from the caller's working directory in that case.
     HELPER=""
@@ -176,7 +195,7 @@ if [[ "$SCOPE" == "$SYSTEM_SCOPE" ]]; then
   [[ -n "$NODE_BIN" ]] || die "--system needs root-owned system Node.js under /usr or /opt (not a user-local runtime); install system Node.js and retry"
   [[ -n "$NPM_BIN" ]] || die "--system needs root-owned system npm under /usr or /opt (not a user-local npm); install system npm and retry"
 else
-  [[ -n "$NODE_BIN" ]] || die "node is not installed (need Node 22.22+ or 24+)"
+  [[ -n "$NODE_BIN" ]] || die "node is not installed (need Node 22.24.0+, 24 LTS, or 26 LTS)"
   [[ -n "$NPM_BIN" ]] || die "npm is not installed"
 fi
 if [[ "$SCOPE" == "user" ]]; then
@@ -209,11 +228,11 @@ if [[ "$SCOPE" == "$SYSTEM_SCOPE" ]]; then
   export PATH
 fi
 
-# WebSocket is available from Node 22.22+ and Node 24+.
+# Single Node support policy matching package.json engines.node (>=22.24.0; tested LTS majors 22, 24, 26).
 NODE_MAJOR="$("$NODE_BIN" -p 'process.versions.node.split(".")[0]')"
 NODE_MINOR="$("$NODE_BIN" -p 'process.versions.node.split(".")[1]')"
-if [[ "$NODE_MAJOR" -lt 22 ]] || { [[ "$NODE_MAJOR" -eq 22 ]] && [[ "$NODE_MINOR" -lt 22 ]]; }; then
-  die "Node $("$NODE_BIN" -v) is too old; install system Node 22.22+ or 24+ for --system"
+if [[ "$NODE_MAJOR" -lt 22 ]] || { [[ "$NODE_MAJOR" -eq 22 ]] && [[ "$NODE_MINOR" -lt 24 ]]; }; then
+  die "Node $("$NODE_BIN" -v) is below the minimum supported 22.24.0; install Node 22.24.0+, 24 LTS, or 26 LTS"
 fi
 
 NPM_GLOBAL_PREFIX="$("$NPM_BIN" prefix -g)" || die "could not resolve npm global prefix"

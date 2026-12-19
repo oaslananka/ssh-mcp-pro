@@ -61,10 +61,11 @@ jobs:
           python3 -m json.tool .mcp.json >/dev/null
           python3 -m json.tool .vscode/mcp.example.json >/dev/null
           python3 -m json.tool opencode.example.jsonc >/dev/null
-      - name: Validate skill references
+      - name: Validate skill references and Codex TOML
         run: |
           python3 - <<'PY'
           import json
+          import tomllib
           from pathlib import Path
           plugin = json.loads(Path('.claude-plugin/plugin.json').read_text())
           assert plugin.get('$schema') == 'https://anthropic.com/claude-code/plugin.schema.json'
@@ -79,7 +80,14 @@ jobs:
               assert mirror.is_file(), mirror
               assert f'name: {name}' in skill.read_text(), skill
               assert f'name: {name}' in mirror.read_text(), mirror
-          assert '[[mcp_servers]]' in Path('.codex/config.example.toml').read_text()
+          codex = tomllib.loads(Path('.codex/config.example.toml').read_text())
+          servers = codex.get('mcp_servers')
+          assert isinstance(servers, dict), f'expected [mcp_servers.<name>] map, got {type(servers)}'
+          srv = servers.get('ssh-mcp-pro')
+          assert isinstance(srv, dict), 'missing [mcp_servers.ssh-mcp-pro] table'
+          assert srv.get('command') == 'npx', srv
+          assert srv.get('args') == ['ssh-mcp-pro'], srv
+          assert srv.get('env', {}).get('SSH_MCP_TRANSPORT') == 'stdio', srv
           print('agent runtime config ok')
           PY
 

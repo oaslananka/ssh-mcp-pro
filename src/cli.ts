@@ -12,6 +12,8 @@ export interface CliOptions {
   unsupportedNoStdio: boolean;
   agentArgs?: string[];
   webDashboard?: boolean;
+  doctor?: boolean;
+  doctorJson?: boolean;
 }
 
 const VALUE_OPTIONS = new Map<
@@ -47,6 +49,10 @@ export function parseArgs(argv: string[]): CliOptions {
       continue;
     }
     switch (arg) {
+      case "doctor":
+        opts.doctor = true;
+        if (argv.slice(index + 1).includes("--json")) opts.doctorJson = true;
+        return opts;
       case "agent":
         opts.agentArgs = argv.slice(index + 1);
         return opts;

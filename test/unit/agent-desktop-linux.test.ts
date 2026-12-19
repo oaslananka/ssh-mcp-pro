@@ -283,7 +283,7 @@ describe("Linux desktop backend on Wayland", () => {
     expect(await backend.cursor()).toBeUndefined();
   });
 
-  test("falls back to gnome-screenshot or spectacle and converts with ImageMagick", async () => {
+  test("falls back to gnome-screenshot or spectacle, refuses uncropped regions without a converter, and converts with ImageMagick or ffmpeg", async () => {
     wayland();
     tools.add("gnome-screenshot");
     respond = (_tool, args) => {
@@ -292,10 +292,31 @@ describe("Linux desktop backend on Wayland", () => {
     };
     const backend = new LinuxDesktopBackend();
     expect(await backend.displays()).toMatchObject([{ width: 1024, height: 768 }]);
-    expect(await backend.capture(source, size, "png", 80)).toEqual({
+    // Full-screen capture works without ImageMagick/ffmpeg
+    expect(
+      await backend.capture(
+        { x: 0, y: 0, width: 1024, height: 768 },
+        { width: 1024, height: 768 },
+        "png",
+        80,
+      ),
+    ).toEqual({
       data: png(1024, 768),
       mimeType: "image/png",
     });
+    // Subregion capture without grim/ImageMagick/ffmpeg MUST fail closed rather than returning full screen
+    await expect(backend.capture(source, size, "png", 80)).rejects.toThrow(
+      /Region crop on Wayland requires/u,
+    );
+    // Subregion capture with ffmpeg succeeds cleanly
+    tools.add("ffmpeg");
+    expect(await backend.capture(source, size, "png", 80)).toEqual({
+      data: Buffer.from("converted"),
+      mimeType: "image/png",
+    });
+    expect(calls.at(-1)?.tool).toBe("ffmpeg");
+    tools.delete("ffmpeg");
+
     tools.delete("gnome-screenshot");
     tools.add("spectacle");
     tools.add("magick");
@@ -314,6 +335,37 @@ describe("Linux desktop backend on Wayland", () => {
     );
     tools.clear();
     await expect(new LinuxDesktopBackend().displays()).rejects.toThrow("Install grim");
+  });
+
+  test("falls back when grim fails on GNOME Wayland, but never bypasses XDG portal user denial", async () => {
+    wayland();
+    vi.stubEnv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus");
+    tools.add("grim");
+    tools.add("gdbus");
+    tools.add("gnome-screenshot");
+    respond = (tool, args) => {
+      if (tool === "grim") throw new Error("compositor doesn't support wlr-screencopy");
+      if (tool === "gdbus") return "('request-handle',)";
+      writeFileSync(args.at(-1) ?? "", png(1920, 1080));
+      return "";
+    };
+    const backend = new LinuxDesktopBackend();
+    expect(await backend.displays()).toEqual([
+      { index: 0, x: 0, y: 0, width: 1920, height: 1080, primary: true },
+    ]);
+
+    // When the user explicitly cancels/denies in XDG Desktop Portal, DO NOT fall back to gnome-screenshot!
+    calls.length = 0;
+    respond = (tool) => {
+      if (tool === "grim") throw new Error("compositor doesn't support wlr-screencopy");
+      if (tool === "gdbus") return "(uint32 1, @a{sv} {})";
+      throw new Error("Should not fall back after user denial");
+    };
+    const deniedBackend = new LinuxDesktopBackend();
+    await expect(deniedBackend.displays()).rejects.toMatchObject({
+      code: "POLICY_DENIED",
+    });
+    expect(calls.some((c) => c.tool === "gnome-screenshot")).toBe(false);
   });
 
   test("uses ydotool for input and refuses what Wayland cannot do", async () => {
