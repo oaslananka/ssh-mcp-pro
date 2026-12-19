@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.37.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.36.1...ssh-mcp-pro-v1.37.0) (2026-12-19)
+
+
+### Features
+
+* **remote:** log OAuth and MCP requests and why a bearer token was rejected ([#598](https://github.com/oaslananka/ssh-mcp-pro/issues/598)) ([e159d3e](https://github.com/oaslananka/ssh-mcp-pro/commit/e159d3e9609d87d2b432a0fed79aed9a820dc754))
+
 ## [1.36.1](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.36.0...ssh-mcp-pro-v1.36.1) (2026-12-19)
 
 
