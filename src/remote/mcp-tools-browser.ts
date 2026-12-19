@@ -308,22 +308,31 @@ function browserResult(properties: Record<string, unknown>): Record<string, unkn
 }
 
 export const BROWSER_OUTPUT_SCHEMAS: Partial<Record<BrowserToolName, Record<string, unknown>>> = {
-  browser_list_tabs: browserResult({
-    tabs: {
-      type: "array",
-      items: schema(
-        {
-          tab_id: tab,
-          title: string,
-          url: string,
-          origin: string,
-          mode: { enum: ["read", "control"] },
-          active: boolean,
-        },
-        ["tab_id", "title", "url", "origin", "mode", "active"],
-      ),
+  browser_list_tabs: schema(
+    {
+      device: string,
+      sample_data: { const: true },
+      source: { const: "synthetic" },
+      access_mode: { enum: ["agent_tabs", "full_access"] },
+      empty_reason: { enum: ["no_agent_tabs_yet", "no_eligible_tabs"] },
+      next_step: string,
+      tabs: {
+        type: "array",
+        items: schema(
+          {
+            tab_id: tab,
+            title: string,
+            url: string,
+            origin: string,
+            mode: { enum: ["read", "control"] },
+            active: boolean,
+          },
+          ["tab_id", "title", "url", "origin", "mode", "active"],
+        ),
+      },
     },
-  }),
+    ["device", "tabs"],
+  ),
   browser_read_page: browserResult({
     title: string,
     url: string,

@@ -91,6 +91,7 @@ export const DASHBOARD_ENROLLMENT_FEEDBACK_SCRIPT = `
       enrollmentPollTimer = null;
       enrollmentPollAgentId = null;
       enrollmentPollAttempts = 0;
+      if (typeof stopSetupWatch === 'function') stopSetupWatch();
     }
 
     function updateEnrollmentStatus(message) {
@@ -117,7 +118,11 @@ export const DASHBOARD_ENROLLMENT_FEEDBACK_SCRIPT = `
         const devices = Array.isArray(data.devices) ? data.devices : [];
         const device = devices.find(item => item.id === agentId);
         if (device?.isLiveConnected) {
-          updateEnrollmentStatus('Live Online — your device is connected and ready. Open Enrolled Devices to use it.');
+          const sharedCount = Array.isArray(device.aiConnections) ? device.aiConnections.length : 0;
+          const shareHint = sharedCount > 0
+            ? ' Shared with ' + sharedCount + ' AI connection(s). Test from your AI app to verify end-to-end.'
+            : ' New devices are not automatically added to existing AI apps; open Connected AI Apps to share it.';
+          updateEnrollmentStatus('Live Online — device ' + agentId + ' heartbeat is connected.' + shareHint);
           const viewButton = document.getElementById('enrollViewDevice');
           if (viewButton) {
             viewButton.hidden = false;
@@ -138,7 +143,7 @@ export const DASHBOARD_ENROLLMENT_FEEDBACK_SCRIPT = `
       } finally {
         enrollmentPollInFlight = false;
         if (enrollmentPollAgentId === agentId && enrollmentPollAttempts >= 60) {
-          updateEnrollmentStatus('Device is not online yet. Check the installer output; if the token expired, create a fresh command.');
+          updateEnrollmentStatus('Device ' + agentId + ' is not online yet (timed out). Check the installer output, retry checking, or create a fresh command if the enrollment code expired.');
           stopEnrollmentPolling();
         }
       }
