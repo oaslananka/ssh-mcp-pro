@@ -178,11 +178,14 @@ function redirectHostSignature(redirectUris: string): string {
  * the same account, instead of stacking a duplicate entry per login. Two
  * registrations are the same client when they share a client id, or share a
  * display name and redirect hosts (AI clients re-register dynamically).
- * The shared reviewer sandbox keeps distinct registrations independent. A scan
- * and a private test can have the same display name and callback host.
- * Superseded credentials are revoked and their connection rows removed;
+ * The shared reviewer sandbox never replaces by client: a review scan signs in
+ * several times in parallel with one registration, and each sign-in must keep
+ * the others' credentials working. It only trims the oldest connections past a
+ * fixed limit so they cannot pile up. Superseded credentials are revoked and their connection rows removed;
  * shared client registrations and audit records are untouched.
  */
+const REVIEWER_CONNECTION_LIMIT = 25;
+
 function supersedeEquivalentConnections(
   db: DatabaseSync,
   userId: string,
@@ -201,18 +204,20 @@ function supersedeEquivalentConnections(
     .prepare(
       "SELECT c.id AS id, c.client_id AS clientId, o.client_name AS name, o.redirect_uris AS uris " +
         "FROM oauth_connections c JOIN oauth_clients o ON o.client_id = c.client_id " +
-        "WHERE c.user_id = ? AND c.status = 'active'",
+        "WHERE c.user_id = ? AND c.status = 'active' ORDER BY c.created_at DESC, c.rowid DESC",
     )
     .all(userId) as Array<{ id: string; clientId: string; name: string | null; uris: string }>;
-  const superseded = rows.filter(
-    (row) =>
-      row.clientId === clientId ||
-      (userId !== REVIEWER_DEMO_USER_ID &&
-        currentName !== "" &&
-        currentHosts !== "" &&
-        displayOAuthClientName(row.name, "").toLowerCase() === currentName &&
-        redirectHostSignature(row.uris) === currentHosts),
-  );
+  const superseded =
+    userId === REVIEWER_DEMO_USER_ID
+      ? rows.slice(REVIEWER_CONNECTION_LIMIT - 1)
+      : rows.filter(
+          (row) =>
+            row.clientId === clientId ||
+            (currentName !== "" &&
+              currentHosts !== "" &&
+              displayOAuthClientName(row.name, "").toLowerCase() === currentName &&
+              redirectHostSignature(row.uris) === currentHosts),
+        );
   for (const row of superseded) {
     db.prepare(
       "UPDATE oauth_refresh_tokens SET revoked_at = ? WHERE user_id = ? AND connection_id = ? AND revoked_at IS NULL",

@@ -112,12 +112,38 @@ describe("AI connection de-duplication", () => {
       expect(store.getOAuthConnection(userId, connectionId)?.status).toBe("active");
       expect(store.listUserOAuthConnections(userId)).toHaveLength(2);
 
-      // A sign-in to the same registration still replaces that registration alone.
-      store.createOAuthConnection(userId, "cli_scan", now, false);
-      expect(store.getOAuthConnection(userId, connectionId)).toBeUndefined();
-      expect(store.getRefreshTokenByHash(next.tokenHash)?.revokedAt).toBe(now);
+      // A parallel sign-in with the same registration must not revoke the first.
+      const parallelId = store.createOAuthConnection(userId, "cli_scan", now, false);
+      expect(store.getOAuthConnection(userId, connectionId)?.status).toBe("active");
+      expect(store.getRefreshTokenByHash(next.tokenHash)?.revokedAt).toBeUndefined();
       expect(store.getOAuthConnection(userId, otherId)?.status).toBe("active");
-      expect(store.listUserOAuthConnections(userId)).toHaveLength(2);
+      expect(store.getOAuthConnection(userId, parallelId)?.status).toBe("active");
+      expect(store.listUserOAuthConnections(userId)).toHaveLength(3);
+    } finally {
+      store.close();
+    }
+  });
+
+  test("reviewer sign-ins from one registration coexist, and only the oldest past the limit go", () => {
+    const store = new RemoteStore(":memory:");
+    const userId = REVIEWER_DEMO_USER_ID;
+    const base = Date.parse("2026-12-19T00:00:00.000Z");
+    try {
+      store.upsertReviewerUser(new Date(base).toISOString());
+      seed(store, "cli_scan", "ChatGPT", "https://chatgpt.com/connector/oauth/scan");
+      const ids = Array.from({ length: 27 }, (_, index) =>
+        store.createOAuthConnection(
+          userId,
+          "cli_scan",
+          new Date(base + index * 1000).toISOString(),
+          false,
+        ),
+      );
+      const kept = store.listUserOAuthConnections(userId).map((connection) => connection.id);
+      expect(kept).toHaveLength(25);
+      expect(kept).toEqual(expect.arrayContaining(ids.slice(2)));
+      expect(store.getOAuthConnection(userId, ids[0] ?? "")).toBeUndefined();
+      expect(store.getOAuthConnection(userId, ids[1] ?? "")).toBeUndefined();
     } finally {
       store.close();
     }
