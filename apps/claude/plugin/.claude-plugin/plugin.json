@@ -1,7 +1,7 @@
 {
   "name": "ssh-mcp-pro",
   "displayName": "SSH MCP Pro",
-  "version": "1.35.4",
+  "version": "1.35.5",
   "description": "Connect your SSH MCP Pro account to inspect online devices, open dedicated browser tabs with the browser extension, or run approved device operations.",
   "author": {
     "name": "Osman Aslan",
