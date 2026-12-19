@@ -1,9 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import { randomUUID } from "node:crypto";
-import { REVIEWER_DEMO_USER_ID } from "./types.js";
+import { REVIEWER_DEMO_USER_ID, type OAuthDeviceConnectionSelection } from "./types.js";
 
-export type OAuthDeviceConnectionSelection =
-  boolean | "current" | { deviceIds: string[] } | { profileId: string };
+export type { OAuthDeviceConnectionSelection } from "./types.js";
 
 /**
  * Rows `c` (oauth_connections) and `a` (agents) of the same account: the device
