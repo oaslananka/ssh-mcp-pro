@@ -40,6 +40,8 @@ async function withPlane(
     plane: RemoteControlPlane;
     tokenFor(scopes: readonly RemoteScope[], resource?: string): Promise<string>;
     handle(req: IncomingMessage, pathname: string): Promise<Captured>;
+    rpc(pathname: string, body: Record<string, unknown>, token?: string): Promise<Captured>;
+    fetchGet(pathname: string): Promise<Captured>;
   }) => Promise<void>,
 ): Promise<void> {
   const dir = mkdtempSync(path.join(os.tmpdir(), "sshautomator-inspect-"));
@@ -52,6 +54,11 @@ async function withPlane(
     };
     harness.oauth.upsertGitHubUser({ id: "1", login: "tester" });
     const keys = await loadJwtKeyPair(config.jwtSigningKeyPath);
+    const handle = async (req: IncomingMessage, pathname: string): Promise<Captured> => {
+      const res = captureResponse();
+      await plane.handleHttp(req, res as unknown as ServerResponse, pathname);
+      return res;
+    };
     await run({
       config,
       plane,
@@ -66,11 +73,9 @@ async function withPlane(
             resource,
           )
         ).token,
-      handle: async (req, pathname) => {
-        const res = captureResponse();
-        await plane.handleHttp(req, res as unknown as ServerResponse, pathname);
-        return res;
-      },
+      handle,
+      rpc: (pathname, body, token) => handle(post(pathname, body, token), pathname),
+      fetchGet: (pathname) => handle(get(pathname), pathname),
     });
   } finally {
     plane.close();
@@ -117,11 +122,8 @@ describe("read-only inspection MCP resource", () => {
   });
 
   test("challenges with its own protected-resource metadata", async () => {
-    await withPlane(async ({ config, handle }) => {
-      const res = await handle(
-        post("/mcp/inspect", { jsonrpc: "2.0", id: 1, method: "tools/list" }),
-        "/mcp/inspect",
-      );
+    await withPlane(async ({ config, rpc }) => {
+      const res = await rpc("/mcp/inspect", { jsonrpc: "2.0", id: 1, method: "tools/list" });
       expect(res.statusCode).toBe(401);
       expect(res.getHeader("www-authenticate")).toBe(
         `Bearer resource_metadata="${config.publicBaseUrl}/.well-known/oauth-protected-resource/mcp/inspect"`,
@@ -130,55 +132,41 @@ describe("read-only inspection MCP resource", () => {
   });
 
   test("publishes inspection-only protected-resource metadata", async () => {
-    await withPlane(async ({ config, handle }) => {
-      const res = await handle(
-        get("/.well-known/oauth-protected-resource/mcp/inspect"),
-        "/.well-known/oauth-protected-resource/mcp/inspect",
-      );
+    await withPlane(async ({ config, fetchGet }) => {
+      const res = await fetchGet("/.well-known/oauth-protected-resource/mcp/inspect");
       expect(res.statusCode).toBe(200);
       const metadata = JSON.parse(res.body) as Record<string, unknown>;
       expect(metadata.resource).toBe(`${config.publicBaseUrl}/mcp/inspect`);
       expect(metadata.scopes_supported).toEqual(["hosts:read", "agents:read", "status:read"]);
       const full = JSON.parse(
-        (
-          await handle(
-            get("/.well-known/oauth-protected-resource"),
-            "/.well-known/oauth-protected-resource",
-          )
-        ).body,
+        (await fetchGet("/.well-known/oauth-protected-resource")).body,
       ) as Record<string, unknown>;
       expect(full.resource).toBe(config.mcpResourceUrl);
     });
   });
 
   test("lists only inspection tools even for a token with every scope", async () => {
-    await withPlane(async ({ tokenFor, handle }) => {
+    await withPlane(async ({ tokenFor, rpc }) => {
       const token = await tokenFor([...REMOTE_SCOPES]);
       const list = { jsonrpc: "2.0", id: 2, method: "tools/list" };
-      const inspect = await handle(post("/mcp/inspect", list, token), "/mcp/inspect");
+      const inspect = await rpc("/mcp/inspect", list, token);
       expect(inspect.statusCode).toBe(200);
       expect(toolNames(inspect)).toEqual(INSPECTION_TOOLS);
-      const full = await handle(post("/mcp", list, token), "/mcp");
+      const full = await rpc("/mcp", list, token);
       expect(toolNames(full).length).toBeGreaterThan(INSPECTION_TOOLS.length);
     });
   });
 
   test("refuses a call to a tool outside inspection without offering an upgrade", async () => {
-    await withPlane(async ({ tokenFor, handle }) => {
+    await withPlane(async ({ tokenFor, rpc }) => {
       const token = await tokenFor([...REMOTE_SCOPES]);
-      const res = await handle(
-        post(
-          "/mcp/inspect",
-          {
-            jsonrpc: "2.0",
-            id: 3,
-            method: "tools/call",
-            params: { name: "run_shell", arguments: { agent_id_or_alias: "x", command: "id" } },
-          },
-          token,
-        ),
-        "/mcp/inspect",
-      );
+      const call = {
+        jsonrpc: "2.0",
+        id: 3,
+        method: "tools/call",
+        params: { name: "run_shell", arguments: { agent_id_or_alias: "x", command: "id" } },
+      };
+      const res = await rpc("/mcp/inspect", call, token);
       expect(res.body).not.toContain("insufficient_scope");
       expect(res.body).not.toContain("shell:exec");
       expect(res.body).not.toContain("www_authenticate");
@@ -187,15 +175,15 @@ describe("read-only inspection MCP resource", () => {
   });
 
   test("keeps an inspection token away from the full endpoint", async () => {
-    await withPlane(async ({ config, tokenFor, handle }) => {
+    await withPlane(async ({ config, tokenFor, rpc }) => {
       const token = await tokenFor(
         ["hosts:read", "agents:read", "status:read"],
         inspectResourceUrl(config),
       );
       const list = { jsonrpc: "2.0", id: 4, method: "tools/list" };
-      const full = await handle(post("/mcp", list, token), "/mcp");
+      const full = await rpc("/mcp", list, token);
       expect(full.statusCode).toBe(401);
-      const inspect = await handle(post("/mcp/inspect", list, token), "/mcp/inspect");
+      const inspect = await rpc("/mcp/inspect", list, token);
       expect(inspect.statusCode).toBe(200);
       expect(toolNames(inspect)).toEqual(INSPECTION_TOOLS);
     });

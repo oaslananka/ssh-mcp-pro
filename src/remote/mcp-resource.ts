@@ -14,8 +14,14 @@ export const MCP_INSPECT_PATH = "/mcp/inspect";
 
 type ResourceConfig = Pick<RemoteConfig, "mcpResourceUrl">;
 
+function withoutTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.codePointAt(end - 1) === 0x2f) end -= 1;
+  return value.slice(0, end);
+}
+
 export function inspectResourceUrl(config: ResourceConfig): string {
-  return `${config.mcpResourceUrl.replace(/\/+$/u, "")}/inspect`;
+  return `${withoutTrailingSlashes(config.mcpResourceUrl)}/inspect`;
 }
 
 export function isKnownMcpResource(config: ResourceConfig, resource: string): boolean {
