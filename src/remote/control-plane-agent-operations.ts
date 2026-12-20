@@ -1,5 +1,5 @@
 import { describeGrantedAgents } from "./browser-device-list.js";
-import { resolvePairedBrowser } from "./browser-profiles.js";
+import { resolveBrowserTarget } from "./browser-profiles.js";
 import { browserOnlyPolicy } from "./browser-pairing.js";
 import { id, nowIso, randomToken, signEnvelope, type PemKeyPair } from "./crypto.js";
 import { asString, isRecord, safeError } from "./http-util.js";
@@ -110,9 +110,7 @@ export class RemoteAgentOperations {
     if (isBrowserTool(tool)) {
       const target = this.requireAgent(principal, args);
       const selector = asString(args.browser) ?? "";
-      const agent = selector.startsWith("paired:")
-        ? resolvePairedBrowser(this.store, principal, target, selector)
-        : target;
+      const agent = this.resolveBrowserTarget(principal, target, selector);
       this.requireVisibleAgent(principal, agent);
       return callAuthorizedBrowserTool(
         {
@@ -121,10 +119,7 @@ export class RemoteAgentOperations {
           stillSelected: () => {
             const current = this.requireAgent(principal, args);
             if (current.id !== target.id) return false;
-            return (
-              agent === target ||
-              resolvePairedBrowser(this.store, principal, current, selector).id === agent.id
-            );
+            return this.resolveBrowserTarget(principal, current, selector).id === agent.id;
           },
           dispatchAction: (p, a, t, c, actionArgs, browserAuthority) =>
             this.dispatchAction(p, a, t, c, actionArgs, browserAuthority),
@@ -230,6 +225,21 @@ export class RemoteAgentOperations {
         message: actionResult.message,
       },
     };
+  }
+
+  private resolveBrowserTarget(
+    principal: RemotePrincipal,
+    target: RemoteAgentRecord,
+    selector: string,
+  ): RemoteAgentRecord {
+    return resolveBrowserTarget(
+      this.store,
+      principal,
+      target,
+      selector,
+      (candidate) => this.mayAccessAgent(principal, candidate),
+      (agentId) => this.agentHandler.isAgentOnline(agentId),
+    );
   }
 
   private requireToolCapability(

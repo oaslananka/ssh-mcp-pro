@@ -80,7 +80,38 @@ export class AgentEnrollmentService {
       severity: "info",
       metadata: { alias, profile: policy.profile },
     });
+    if (principal.tokenId?.startsWith("web_") && args.share_active_connections === true) {
+      this.shareWithActiveConnections(principal.userId, agent.id, now);
+    }
     return { ...this.installCommand(agent, token), enrollment_token: token };
+  }
+
+  private shareWithActiveConnections(userId: string, agentId: string, now: string): void {
+    const connections = this.store.listUserOAuthConnections(userId);
+    for (const connection of connections) {
+      if (
+        connection.status !== "active" ||
+        connection.profileId ||
+        connection.allDevices ||
+        connection.deviceIds.length >= 100 ||
+        connection.deviceIds.includes(agentId)
+      ) {
+        continue;
+      }
+      this.store.setOAuthConnectionDevices(
+        userId,
+        connection.id,
+        [...connection.deviceIds, agentId],
+        now,
+      );
+      this.audit({
+        userId,
+        agentId,
+        eventType: "ai_connection_devices_updated",
+        severity: "warn",
+        metadata: { connection_id: connection.id, source: "device_enrollment" },
+      });
+    }
   }
 
   installCommand(agent: RemoteAgentRecord, token: string | undefined): Record<string, unknown> {

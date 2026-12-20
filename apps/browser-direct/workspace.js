@@ -225,9 +225,7 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
       const state = await api.storage.local.get(["fullAccess", "paused"]);
       active();
       return (
-        state.fullAccess === true &&
-        !state.paused &&
-        policy.capabilities["browser.control"] === true
+        state.fullAccess === true && !state.paused && policy.capabilities["browser.read"] === true
       );
     }
     async function refreshTabs() {

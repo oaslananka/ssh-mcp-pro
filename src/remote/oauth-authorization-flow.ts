@@ -19,6 +19,7 @@ import { parseScopes } from "./scopes.js";
 import { DEFAULT_INSPECTION_SCOPES, REVIEWER_DEMO_USER_ID } from "./types.js";
 import { continueBrowserNavigation } from "./oauth-browser-navigation.js";
 import {
+  OAUTH_AUTHORIZE_STYLES,
   renderClientIdentityAsHtml,
   renderConsentProviderButtonsAsHtml,
 } from "./oauth-authorization-consent-ui.js";
@@ -249,16 +250,13 @@ export class OAuthAuthorizationFlow {
       [
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Authorize SSH MCP Pro</title>',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
-        '<style>body{background:#0d1117;color:#e6edf3;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px;}',
-        ".card{background:#161b22;border:1px solid #30363d;border-radius:12px;padding:32px;max-width:440px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,0.5);text-align:center;}",
-        "h1{font-size:22px;margin:0 0 12px;color:#f0f6fc;}p{font-size:14px;color:#8b949e;line-height:1.5;margin:0 0 24px;}",
-        ".badge{background:#21262d;border:1px solid #30363d;border-radius:6px;padding:4px 8px;font-family:monospace;font-size:12px;color:#58a6ff;}",
-        ".permission-options{border:0;padding:0;margin:0 0 18px;text-align:left;min-width:0;}.permission-options legend{font-size:14px;font-weight:600;color:#f0f6fc;margin-bottom:10px;}.permission-option{display:flex;align-items:flex-start;gap:10px;padding:12px;border:1px solid #30363d;border-radius:8px;margin-bottom:10px;cursor:pointer;}.permission-option:focus-within{border-color:#58a6ff;}.permission-option input{accent-color:#58a6ff;margin-top:3px;}.permission-copy{display:flex;flex-direction:column;gap:5px;min-width:0;color:#e6edf3;font-size:14px;}.permission-copy small{color:#a8b4c2;font-size:12px;line-height:1.5;overflow-wrap:anywhere;}.permission-copy .scope-preview{color:#79c0ff;font-family:monospace;}.shell-note{display:block;color:#f3d48b !important;}.shell-note strong{color:#f3d48b;}.shell-note-block{margin:-12px 0 20px;}.client-identity{margin:-12px 0 16px;color:#c9d1d9;}.permission-option.is-disabled{cursor:not-allowed;opacity:.6;}.local-warning{margin:-8px 0 18px;padding:10px 12px;border:1px solid #6b5320;border-radius:8px;background:#2a2213;color:#f3d48b;font-size:13px;}",
+        "<style>",
+        OAUTH_AUTHORIZE_STYLES,
         "</style></head><body>",
         '<div class="card">',
-        '<div style="margin-bottom:16px;"><span style="font-size:32px;">🔐</span></div>',
+        '<div class="brand-pill">SSH MCP Pro · OAuth Access</div>',
         "<h1>Authorize SSH MCP Pro</h1>",
-        '<p>Allow client at <strong style="color:#f0f6fc;">',
+        '<p>Allow client at <strong style="color:#ffffff;">',
         hostname,
         "</strong> to access your account:</p>",
         identityAsHtml,
@@ -268,7 +266,7 @@ export class OAuthAuthorizationFlow {
         permissions,
         buttonsAsHtml,
         "</form>",
-        '<div style="font-size:12px;color:#484f58;margin-top:20px;">Zero-Trust SSH Model Context Protocol Gateway</div>',
+        '<div class="footer-note">Zero-Trust SSH Model Context Protocol Gateway</div>',
         "</div></body></html>",
       ].join(""),
     );

@@ -10,7 +10,7 @@
       <img src="icons/icon-48.png" alt="" width="34" height="34" />
       <div class="brand-copy">
         <b>SSH MCP Pro</b>
-        <small id="alias">Agent tabs</small>
+        <small id="alias">Browser companion</small>
       </div>
       <output id="status">Checking</output>
     </header>
@@ -37,12 +37,22 @@
       <section id="welcome">
         <h1>Connect this browser</h1>
         <p>
-          Let your AI open new tabs, read pages, and act on sites you choose. No computer app is
-          needed. Approved sites can use accounts signed in to this profile.
+          Connect this profile once so your AI can see open public HTTPS tabs, open new ones, and
+          act on sites you approve. Private windows and local networks stay blocked.
         </p>
+        <label class="opt-in-row" for="connectFullAccess">
+          <input id="connectFullAccess" type="checkbox" checked />
+          <span>
+            <strong>Enable open tabs &amp; HTTPS sites automatically</strong>
+            <small>
+              Recommended · read &amp; use open public HTTPS tabs right after pairing. Private
+              windows, browser settings, and local networks stay blocked.
+            </small>
+          </span>
+        </label>
         <button id="connect" type="button">Connect browser</button>
         <div class="btn-row spaced">
-          <button id="checkWelcomeBtn" type="button" class="secondary">Check my connection</button>
+          <button id="checkWelcomeBtn" type="button" class="secondary">Check connection</button>
         </div>
         <p class="muted-links">
           <a href="https://ssh-mcp-pro.oaslananka.dev/privacy" target="_blank" rel="noopener"
@@ -53,18 +63,30 @@
 
       <section id="controls" hidden>
         <div class="section-head">
-          <h1>Agent tabs</h1>
-          <span id="scopeBadge" class="badge-tag">Chosen sites</span>
+          <h1>Browser access</h1>
+          <span id="scopeBadge" class="badge-tag">Selected sites</span>
         </div>
         <section id="fullCard" class="full-card" hidden aria-live="polite">
-          <p id="fullLabel">Full access · all browser capabilities</p>
-          <button id="pauseFull" type="button" class="big-btn">Pause browser control</button>
+          <p id="fullLabel">Full access · open tabs &amp; HTTPS sites</p>
+          <button id="pauseFull" type="button" class="big-btn">Pause browser access</button>
           <small id="engineNote"></small>
         </section>
 
+        <section id="accessCard" class="banner info-banner" hidden aria-live="polite">
+          <strong>Allow open tabs &amp; automatic site access</strong>
+          <p>
+            Turn on full browser access once so your AI can see open public HTTPS tabs and open
+            sites without asking every time. Pause anytime.
+          </p>
+          <div class="btn-row">
+            <button id="accessAutoBtn" type="button">Enable open tabs &amp; sites</button>
+            <button id="accessAskBtn" type="button" class="secondary">Ask per site instead</button>
+          </div>
+        </section>
+
         <p id="summaryText" class="legacy-only">
-          Your AI can use new tabs it opens on allowed sites. Existing tabs stay private unless you
-          turn on Full access.
+          Your AI can use new tabs it opens on allowed sites. Enable open tabs above to let it see
+          and use your open public HTTPS tabs too.
         </p>
 
         <section id="request" class="banner warn-banner" hidden aria-live="assertive">
@@ -75,19 +97,6 @@
           <div class="btn-row">
             <button id="requested" type="button"></button>
             <button id="dismiss" type="button" class="secondary">Deny</button>
-          </div>
-        </section>
-
-        <section id="accessCard" class="banner info-banner" hidden aria-live="polite">
-          <strong>Give your AI full control of this browser</strong>
-          <p>
-            One click, once. Your AI can open, close and arrange tabs and windows, read and use
-            pages, and use the browser's data and developer tools, without asking each time. You can
-            pause it here at any moment.
-          </p>
-          <div class="btn-row">
-            <button id="accessAutoBtn" type="button">Turn on full control</button>
-            <button id="accessAskBtn" type="button" class="secondary">Keep it restricted</button>
           </div>
         </section>
 

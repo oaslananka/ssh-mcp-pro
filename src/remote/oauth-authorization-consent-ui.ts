@@ -2,6 +2,22 @@ import { escape as escapeAsHtml } from "html-escaper";
 import type { RemoteStore } from "./store.js";
 import { isMetadataClientId } from "./oauth-client-metadata.js";
 
+/** Shared modern stylesheet for OAuth consent pages (no runtime scripts). */
+export const OAUTH_AUTHORIZE_STYLES = [
+  '*{box-sizing:border-box}body{background:radial-gradient(ellipse 60% 40% at 50% 0%,rgba(0,132,255,.14),transparent 70%),#090a0d;color:#f1f5f9;color-scheme:dark;font-family:Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:20px;}',
+  ".card{background:#12151c;border:1px solid #1e2430;border-radius:16px;padding:32px;max-width:480px;width:100%;box-shadow:0 24px 64px rgba(0,0,0,.55);text-align:center;}",
+  ".brand-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;background:rgba(0,132,255,.12);border:1px solid rgba(0,132,255,.28);color:#60a5fa;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;margin-bottom:16px;}",
+  "h1{font-size:22px;font-weight:750;letter-spacing:-.025em;margin:0 0 10px;color:#ffffff;}p{font-size:14px;color:#94a3b8;line-height:1.55;margin:0 0 22px;}",
+  ".badge{background:#181f2e;border:1px solid #263145;border-radius:6px;padding:3px 8px;font-family:ui-monospace,Consolas,monospace;font-size:12px;color:#93c5fd;}",
+  ".permission-options{border:0;padding:0;margin:0 0 18px;text-align:left;min-width:0;}.permission-options legend{font-size:13px;font-weight:700;color:#e2e8f0;margin-bottom:10px;letter-spacing:.01em;}",
+  ".permission-option{display:flex;align-items:flex-start;gap:10px;padding:12px 13px;border:1px solid #222a3a;border-radius:10px;margin-bottom:9px;background:#0d1017;cursor:pointer;transition:border-color .15s ease,background .15s ease;}",
+  ".permission-option:hover{border-color:#3b4b66;}.permission-option:focus-within,.permission-option:has(input:checked){border-color:#0084ff;background:rgba(0,132,255,.08);}",
+  ".permission-option input{accent-color:#0084ff;margin-top:3px;flex:none;}.permission-copy{display:flex;flex-direction:column;gap:4px;min-width:0;color:#f1f5f9;font-size:14px;}.permission-copy small{color:#94a3b8;font-size:12px;line-height:1.5;overflow-wrap:anywhere;}.permission-copy .scope-preview{color:#60a5fa;font-family:ui-monospace,Consolas,monospace;}",
+  ".shell-note{display:block;color:#fde68a !important;}.shell-note strong{color:#fde68a;}.shell-note-block{margin:-10px 0 18px;}.client-identity{margin:-10px 0 16px;color:#cbd5e1;}.permission-option.is-disabled{cursor:not-allowed;opacity:.55;}",
+  ".local-warning{margin:-8px 0 18px;padding:10px 12px;border:1px solid rgba(245,158,11,.35);border-radius:10px;background:rgba(245,158,11,.1);color:#fde68a;font-size:13px;text-align:left;}",
+  ".footer-note{font-size:12px;color:#64748b;margin-top:20px;}",
+].join("");
+
 /** Presentation-only OAuth consent HTML; never authorizes access itself. */
 /** Who published the client identity, and a warning when sign-in returns to this computer. */
 export function renderClientIdentityAsHtml(

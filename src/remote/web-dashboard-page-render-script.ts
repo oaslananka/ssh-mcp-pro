@@ -186,7 +186,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
       }
 
       if (activeTab === 'add-device') {
-        return \`
+        const wizardMarkup = \`
           <div class="device-wizard">
             <div class="wizard-stepper">
               <div class="stepper-item active">
@@ -306,7 +306,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 <div class="wizard-method-header">
                   <div class="wizard-method-title">Quick setup (manual updates)</div>
                 </div>
-                <p class="wizard-method-desc">Requires Node.js 22.24.0+ (24 or 26 LTS recommended). Install Node from <a href="https://nodejs.org/en/download" target="_blank" rel="noopener noreferrer">nodejs.org</a> or <code>brew install node@24</code> first, then paste this command in Terminal to install the agent and LaunchAgent.</p>
+                <p class="wizard-method-desc">Requires Node.js 22.24.0+ (24 LTS recommended). Install Node.js first, then paste this command in your Linux terminal to install and start the user systemd service.</p>
                 <div class="code-box">
                   <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy Linux setup command" onclick="copySnippet('cmdLinuxOneLiner')">Copy</button>
                   <span id="cmdLinuxOneLiner">\${escapeHtml(BROWSER_SETUP_COMMANDS.unix)}</span>
@@ -330,8 +330,9 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
             <div class="wizard-footer-link">
               Want to use a server we host instead of your own computer? <a href="https://github.com/oaslananka/ssh-mcp-pro/issues" target="_blank" rel="noopener noreferrer">Tell us ↗</a>
             </div>
-          </div>
+          </div>\`;
 
+        const manualEnrollmentCard = \`
           <details class="card" style="max-width:620px; margin:0 auto 30px;" \${localBrowserLink ? 'open' : ''}>
             <summary style="cursor:pointer; font-weight:600; font-size:15px; margin-bottom:12px;">Another computer without a browser, or a setup token (advanced)</summary>
             <p style="color:var(--text-muted); font-size:13px; margin-bottom:20px;">\${localBrowserLink ? 'Approve the local agent waiting in your terminal. The one-time credential stays inside your browser and device; do not copy it into chat.' : 'For another device without a local browser, generate a short-lived setup token and run the matching command there. Do not share tokens in chat.'}</p>
@@ -366,6 +367,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 </select>
               </div>
             </div>
+            <label style="display:flex;align-items:center;gap:8px;margin:0 0 16px;font-size:13px;color:var(--text-main);"><input id="enrollShareActiveApps" type="checkbox" checked> Automatically allow my active connected AI apps to access this device</label>
             <button id="generateEnrollmentButton" type="button" class="btn btn-primary" onclick="generateEnrollment()">\${localBrowserLink ? 'Approve This Device' : 'Generate setup commands'}</button>
             <p id="enrollError" role="alert" hidden style="color:var(--danger, #f85149); margin-top:12px;"></p>
 
@@ -401,8 +403,8 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
               </div>
               </div>
             </div>
-          </details>
-        \`;
+          </details>\`;
+        return localBrowserLink ? manualEnrollmentCard + wizardMarkup : wizardMarkup + manualEnrollmentCard;
       }
 
       if (activeTab === 'clients') {
