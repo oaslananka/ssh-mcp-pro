@@ -35,14 +35,19 @@ function serviceUnitOf(cgroup: string): string | undefined {
  * independent pieces of evidence so a renamed copy of our agent is not
  * excused: the script lives outside every path we install into, and the
  * process runs in a systemd service unit that is not ours. */
+/** Read one fixed file of a /proc/<pid> directory. */
+function readProcFile(root: string, file: "cgroup" | "cmdline"): string {
+  // nosemgrep: javascript.lang.security.audit.detect-non-literal-fs-filename.detect-non-literal-fs-filename
+  return readFileSync(join(root, file)).toString("utf8"); // nosemgrep
+}
+
 function isForeignManagedAgent(root: string, args: readonly string[]): boolean {
   const script = args.find((arg) => basename(arg) === "agent.mjs");
   if (!script?.startsWith("/")) return false;
   if (OWN_PATH_MARKERS.some((marker) => script.includes(marker))) return false;
   try {
-    // root is /proc/<digits> built from a validated numeric directory name.
-    // nosemgrep
-    const unit = serviceUnitOf(readFileSync(join(root, "cgroup")).toString("utf8"));
+    // root is /proc/<digits>, built from a validated numeric directory name.
+    const unit = serviceUnitOf(readProcFile(root, "cgroup"));
     return unit !== undefined && !unit.startsWith("ssh-mcp-pro");
   } catch {
     return false;
