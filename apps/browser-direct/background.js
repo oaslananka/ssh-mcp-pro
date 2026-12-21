@@ -325,6 +325,13 @@ async function pauseFromMonitor() {
   return buildMonitorStatus();
 }
 
+async function resumeFromMonitor() {
+  await api.storage.local.set({ paused: false });
+  stop();
+  await connect();
+  return buildMonitorStatus();
+}
+
 async function clearActionLog() {
   await api.storage.session.set({ actionLog: [] });
   return buildMonitorStatus();
@@ -336,6 +343,8 @@ function handleMonitorMessage(message) {
       return buildMonitorStatus();
     case "direct.monitor.pause":
       return pauseFromMonitor();
+    case "direct.monitor.resume":
+      return resumeFromMonitor();
     case "direct.monitor.clear":
       return clearActionLog();
     default:

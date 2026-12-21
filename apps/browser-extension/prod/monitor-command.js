@@ -1,4 +1,7 @@
-/** Restricted monitor command surface: no share, resume or approval. */
+/**
+ * Restricted monitor command surface: pause, resume the session the person already chose,
+ * stop and clear. It can never start sharing a new tab or approve an action.
+ */
 function monitorStatus(controller, activity, connection) {
   const state = controller.getState();
   if (!state.active) activity.clear();
@@ -24,6 +27,10 @@ export function handleMonitorCommand(
       controller.pause();
       syncSharingState();
       break;
+    case "monitor.resume":
+      controller.resume();
+      syncSharingState();
+      break;
     case "monitor.stop":
       applySessionToggle("session.stop");
       syncSharingState();
@@ -32,7 +39,7 @@ export function handleMonitorCommand(
       activity.clear();
       break;
     default:
-      return { ok: false, error: "Use the toolbar popup to start, resume or approve sharing" };
+      return { ok: false, error: "Use the toolbar popup to start sharing or approve actions" };
   }
   return monitorStatus(controller, activity, connection);
 }

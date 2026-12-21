@@ -394,6 +394,17 @@ function monitor(message, url = "chrome-extension://fixture-extension/monitor.ht
   return response;
 }
 
+test("monitor can pause and resume the chosen session but never start or approve", async () => {
+  await popup({ type: "session.share", mode: "read" });
+  expect(monitor({ type: "monitor.pause" })).toMatchObject({ active: true, paused: true });
+  expect(monitor({ type: "monitor.resume" })).toMatchObject({ active: true, paused: false });
+  await popup({ type: "session.stop" });
+  expect(monitor({ type: "monitor.resume" })).toMatchObject({ active: false });
+  expect(monitor({ type: "session.share", tabId: 7, tabUrl: tab.url })).toMatchObject({
+    ok: false,
+  });
+});
+
 test("monitor can only observe, pause, stop and clear; no new access", async () => {
   expect(monitor({ type: "session.share", tabId: 7, tabUrl: tab.url })).toMatchObject({
     ok: false,

@@ -26,6 +26,8 @@ const view = ["activity", "settings", "local"].includes(requestedView)
 const cloudOnly = view === "activity" || requestedView === "settings";
 const navigation = el("browserNavigation");
 navigation.hidden = !hasDirect && !requestedView;
+// One-tab local sharing is an optional extra; only show its view when it is the one being used.
+if (view !== "local") el("navLocal").hidden = true;
 const viewLinks = new Map([
   ["activity", "navActivity"],
   ["settings", "navSettings"],
@@ -42,6 +44,45 @@ let pollPending = false;
 let revision = 0;
 let commandsPending = 0;
 let lastLocalActive = false;
+// The Pause button doubles as Resume while access is paused.
+let pauseResumes = false;
+
+function setPauseButton(paused, enabled) {
+  pauseResumes = paused;
+  pause.textContent = paused ? "Resume" : "Pause";
+  // Resume is the primary action while paused; Pause stays quiet.
+  pause.className = paused ? "btn btn-primary" : "btn btn-secondary";
+  pause.disabled = !enabled;
+}
+
+const ACTION_LABELS = {
+  browser_list_tabs: "Listed open tabs",
+  browser_read_page: "Read a page",
+  browser_activate_tab: "Switched tab",
+  browser_click: "Clicked on a page",
+  browser_type: "Typed into a page",
+  browser_press_keys: "Pressed a key",
+  browser_scroll: "Scrolled a page",
+  browser_close_tab: "Closed a tab",
+  browser_evaluate: "Ran a page script",
+  browser_pdf: "Saved a page as PDF",
+  browser_dialog: "Handled a dialog",
+  browser_capture: "Captured page activity",
+  "tabs.list": "Listed the shared tab",
+  "page.read": "Read the shared page",
+  "tab.navigate": "Navigated the shared tab",
+  "tab.activate": "Switched to the shared tab",
+  "page.click": "Clicked on the shared page",
+  "page.type": "Typed into the shared page",
+  "page.keys": "Pressed a key",
+  "page.scroll": "Scrolled the shared page",
+};
+// Raw tool names stay in storage; people see plain-language actions.
+function actionLabel(what) {
+  const [tool, ...rest] = String(what).split(" ");
+  if (tool === "browser_navigate") return rest[0] ? `Opened ${rest[0]}` : "Opened a page";
+  return ACTION_LABELS[tool] ?? String(what);
+}
 
 function setOptionalText(id, text) {
   const node = el(id);
@@ -86,7 +127,7 @@ function renderActivity(entries) {
     const time = document.createElement("time");
     time.textContent = new Date(entry.time).toLocaleTimeString();
     const operation = document.createElement("strong");
-    operation.textContent = entry.operation;
+    operation.textContent = actionLabel(entry.operation);
     const result = document.createElement("span");
     result.className = "result " + (entry.outcome === "completed" ? "completed" : "blocked");
     result.textContent = entry.outcome === "completed" ? "Completed" : "Blocked or failed";
@@ -104,13 +145,15 @@ function render(response) {
   agent.textContent = response.agentConnected ? "Local agent connected" : "Local agent offline";
   agent.className = response.agentConnected ? "pill pill-ok" : "pill pill-muted";
   state.textContent = !response.active ? "Not sharing" : response.paused ? "Paused" : "Sharing";
+  state.className =
+    "state-title " + (!response.active ? "" : response.paused ? "state-warn" : "state-ok");
   detail.textContent = response.session
     ? response.session.origin +
       " · " +
       (response.session.mode === "control" ? "Read & control" : "Read only")
     : "No tab is shared with your AI client.";
   el("approval").hidden = !response.approvalPending;
-  pause.disabled = !response.active || response.paused;
+  setPauseButton(Boolean(response.active && response.paused), Boolean(response.active));
   stop.disabled = !response.active;
   el("diagnostic").textContent = diagnose(response.connectionStatus);
   if (requestedView === "local") {
@@ -124,6 +167,7 @@ function render(response) {
 const DIRECT_MONITOR_TYPES = new Map([
   ["monitor.status", "direct.monitor.status"],
   ["monitor.pause", "direct.monitor.pause"],
+  ["monitor.resume", "direct.monitor.resume"],
   ["monitor.clear", "direct.monitor.clear"],
 ]);
 
@@ -144,7 +188,7 @@ function directStatusSummary(direct) {
       pill: "Paused",
       pillClass: "pill pill-warn",
       title: "Paused" + suffix,
-      detail: "AI access is paused. Resume anytime from the toolbar icon.",
+      detail: "AI access is paused. Choose Resume to continue; nothing is replayed.",
       diagnostic: `Paired as ${alias}. Access is currently paused.`,
     };
   }
@@ -154,7 +198,7 @@ function directStatusSummary(direct) {
       pillClass: "pill pill-ok",
       title: "Connected" + suffix,
       detail: direct.fullAccess
-        ? "Authorized AI apps can use eligible open HTTPS tabs. Your app and site permissions still apply."
+        ? "Authorized AI apps can list, open and use every eligible open HTTPS tab. Pause stops them instantly."
         : "Only AI-opened tabs on approved sites are active. Open the toolbar icon to enable open-tab access.",
       diagnostic: `Paired with SSH MCP Pro as ${alias}. Live connection is healthy.`,
     };
@@ -193,7 +237,7 @@ function renderDirectStatus(direct, local) {
   );
   setOptionalText(
     "actionHint",
-    "Resume access, change open-tab permissions, or approve requests from the toolbar icon.",
+    "Pause or resume access here. Change open-tab permissions or approve requests from the toolbar icon.",
   );
   setOptionalText(
     "settingsNote",
@@ -204,11 +248,18 @@ function renderDirectStatus(direct, local) {
   agent.textContent = summary.pill;
   agent.className = summary.pillClass;
   state.textContent = summary.title;
+  state.className =
+    "state-title " +
+    (summary.pillClass.includes("pill-ok")
+      ? "state-ok"
+      : summary.pillClass.includes("pill-warn")
+        ? "state-warn"
+        : "");
   detail.textContent = summary.detail;
   el("diagnostic").textContent = summary.diagnostic;
 
   el("approval").hidden = !direct.pendingReview && !local?.approvalPending;
-  pause.disabled = !direct.paired || direct.paused;
+  setPauseButton(Boolean(direct.paused), Boolean(direct.paired));
   stop.disabled = !local?.active;
   const directEntries = (direct.actionLog ?? []).map((entry) => ({
     time: entry.t,
@@ -227,7 +278,7 @@ function unavailable() {
   agent.className = "pill pill-muted";
   state.textContent = cloudOnly ? "Browser connection status unknown" : "Sharing status unknown";
   detail.textContent = "Cannot confirm current access. Check the toolbar popup.";
-  pause.disabled = true;
+  setPauseButton(false, false);
   // Stop only reduces access; keep it available even when status is unknown.
   stop.disabled = cloudOnly;
   el("approval").hidden = true;
@@ -249,7 +300,7 @@ async function sendDirect(type) {
   }
   const [direct, local] = await Promise.all([
     api.runtime.sendMessage({ type: directType }),
-    (type === "monitor.pause" && !lastLocalActive
+    ((type === "monitor.pause" || type === "monitor.resume") && !lastLocalActive
       ? Promise.resolve(null)
       : api.runtime.sendMessage({ type })
     ).catch(() => null),
@@ -300,12 +351,12 @@ async function send(type) {
 }
 
 for (const [button, type] of [
-  [pause, "monitor.pause"],
-  [stop, "monitor.stop"],
-  [clear, "monitor.clear"],
+  [pause, () => (pauseResumes ? "monitor.resume" : "monitor.pause")],
+  [stop, () => "monitor.stop"],
+  [clear, () => "monitor.clear"],
 ]) {
   button.addEventListener("click", (event) => {
-    if (event.isTrusted) void send(type);
+    if (event.isTrusted) void send(type());
   });
 }
 await send("monitor.status");

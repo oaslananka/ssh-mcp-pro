@@ -175,3 +175,28 @@ test("settings shows connection details without the activity card", async () => 
   expect(elements.get("connectionCard").hidden).toBe(false);
   expect(sendMessage).toHaveBeenCalledExactlyOnceWith({ type: "direct.monitor.status" });
 });
+
+test("settings Pause becomes Resume and sends the cloud resume command", async () => {
+  vi.resetModules();
+  elements = new Map();
+  listeners = new Map();
+  vi.stubGlobal("location", { search: "?view=settings" });
+  let paused = false;
+  sendMessage = vi.fn(async (message) => {
+    if (message.type === "direct.monitor.pause") paused = true;
+    if (message.type === "direct.monitor.resume") paused = false;
+    return { ok: true, paired: true, alias: "Work", paused, wsConnected: !paused };
+  });
+  vi.stubGlobal("browser", {
+    runtime: { getManifest: () => ({ version: "1.40.3" }), sendMessage },
+  });
+  await import("../../apps/browser-extension/prod/monitor.js");
+  expect(elements.get("pause").textContent).toBe("Pause");
+  listeners.get("pause")({ isTrusted: true });
+  await vi.waitFor(() => expect(elements.get("pause").textContent).toBe("Resume"));
+  expect(elements.get("pause").disabled).toBe(false);
+  expect(elements.get("state").textContent).toContain("Paused");
+  listeners.get("pause")({ isTrusted: true });
+  await vi.waitFor(() => expect(elements.get("pause").textContent).toBe("Pause"));
+  expect(sendMessage).toHaveBeenCalledWith({ type: "direct.monitor.resume" });
+});
