@@ -9,13 +9,18 @@
 - **GitHub Dependabot** owns vulnerability alerts and security-update pull requests.
   Do not enable a second non-security version-update schedule in Dependabot.
 
-Renovate labels eligible patch, digest, pin, and stable minor development-dependency
-updates for the [Mergify queue](../../.mergify.yml). Renovate does not merge
-directly. Mergify excludes security, runtime-risk, manual-review, and protected
-automation-file changes from automatic queuing; all merges still require the
-applicable branch-protection checks. Major versions, the MCP SDK, SSH/runtime
-dependencies, and Node runtime changes require explicit review under the
-Renovate package rules.
+The [Mergify queue](../../.mergify.yml) is the single merge authority for
+dependency-bot pull requests. Every PR authored by `renovate[bot]` or
+`dependabot[bot]` is queued by author only, with no label, update-type or file
+filter, once it is not a draft, has no unresolved review thread and passes all
+required branch-protection checks; it is then squash-merged. This includes major
+versions, the MCP SDK, SSH/runtime dependencies, security updates and changes to
+automation files. Renovate does not merge directly and keeps its branches current
+with `rebaseWhen: behind-base-branch`. Runtime-affecting packages carry an
+informational `runtime-risk` label only. A maintainer can stop a specific PR with
+the `do-not-merge` or `hold` label. Node.js runtime version jumps still require
+Dependency Dashboard approval because they change engines, `.nvmrc`, workflows
+and images together.
 
 When both bots propose the same package, prefer the Dependabot PR only if it
 addresses an active vulnerability alert; otherwise retain the Renovate PR.
@@ -30,8 +35,7 @@ Renovate delegates lockfile resolution to the package manager, so the native
 pnpm policy also covers transitive versions selected during lockfile maintenance.
 Strict resolution rejects a version range with no eligible release rather than
 silently choosing a younger version. Frozen installs verify the locked graph.
-The existing manual review for lockfile maintenance and all audit and CI gates
-remain in place.
+All audit and CI gates remain in place for lockfile maintenance.
 
 The December 2026 rollout used temporary exact-version exceptions for
 previously accepted releases. Those transition exceptions have expired and
