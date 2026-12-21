@@ -44,9 +44,14 @@ Source of truth: [src/remote/agent-cli.ts](../../src/remote/agent-cli.ts).
 | `status` | Show local enrollment and current policy, not live connectivity |
 | `logs [--tail 60] [--follow]` | Read agent activity logs; `--follow` streams updates |
 | `install-service` | Print platform service setup guidance; does not install anything |
-| `uninstall-service` | Print platform service removal guidance; does not remove anything |
+| `stop [--dry-run \| --yes] [--json]` | Preview, or with `--yes` stop the agent service. Changes nothing without `--yes` |
+| `uninstall-service [--dry-run \| --yes] [--purge-local] [--json]` | Preview, or with `--yes` stop and remove the agent service. Local enrollment files and keys are kept unless `--purge-local` is added |
 
 Unknown commands fail with a nonzero exit code. For a persistent service, use the
 [platform bootstrap installer](../adding-a-device.md#step-2--run-the-bootstrap-on-the-new-device).
-The `install-service` and `uninstall-service` commands are advisory, not installers.
+`install-service` is advisory and does not install anything. `stop` and `uninstall-service` only
+preview unless you pass `--yes`. Neither unlinks the device in the cloud: also revoke or remove it
+in the dashboard (an OAuth grant and the device record are separate from the local service).
+Browser native-messaging host files are not part of this command; remove them with
+`ssh-mcp-pro-agent browser uninstall --browser all`.
 Treat enrollment tokens as secrets and never paste them into issues or logs.

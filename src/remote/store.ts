@@ -424,6 +424,13 @@ export class RemoteStore {
       );
   }
 
+  /** Record liveness without rewriting the rest of the device record. */
+  touchAgentLastSeen(agentId: string, seenAt: string): void {
+    this.db
+      .prepare("UPDATE agents SET last_seen_at = ? WHERE id = ? AND status != 'revoked'")
+      .run(seenAt, agentId);
+  }
+
   getAgent(agentId: string): RemoteAgentRecord | undefined {
     const row = this.db.prepare("SELECT * FROM agents WHERE id = ?").get(agentId) as
       Record<string, unknown> | undefined;

@@ -422,7 +422,12 @@ export class RemoteAgentOperations {
       actionId,
       eventType: "action_requested",
       severity: "info",
-      metadata: { tool, capability },
+      // The connection id lets the Activity page name the AI app that asked.
+      metadata: {
+        tool,
+        capability,
+        ...(principal.connectionId ? { connection_id: principal.connectionId } : {}),
+      },
     });
     this.audit({
       userId: principal.userId,

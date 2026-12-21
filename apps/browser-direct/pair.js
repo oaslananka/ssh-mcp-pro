@@ -96,10 +96,32 @@ async function shareProfile(browserId, selection, eligible = []) {
   if (!(await updateProfile({ action: "share", browserId, connectionId })))
     return SHARE_UNCONFIRMED;
   if (!preferred)
-    return "Paired and shared. Approve sites in the extension. Browser scopes are required.";
+    return "Paired and shared. Your AI can use this browser now; the extension asks you only if a site needs approval.";
   if (!(await updateProfile({ action: "default", browserId, connectionId, computerId, family })))
     return "Paired and shared. Check the default profile in Devices. The change was not confirmed.";
-  return "Paired and shared. Default profile saved. Approve sites in the extension. Browser scopes are required.";
+  return "Paired and shared. Default profile saved. Your AI can use this browser now; the extension asks you only if a site needs approval.";
+}
+
+function platformLabel() {
+  const hint = navigator.userAgentData?.platform || navigator.platform || "";
+  const agent = navigator.userAgent || "";
+  if (/android/i.test(agent)) return "Android";
+  if (/cros/i.test(agent)) return "ChromeOS";
+  if (/mac/i.test(hint)) return "macOS";
+  if (/win/i.test(hint)) return "Windows";
+  if (/linux|x11/i.test(hint) || /linux|x11/i.test(agent)) return "Linux";
+  return "";
+}
+
+/** "Firefox on Linux", with a number added only when that name is already taken
+ * in this account. Names may only contain letters, numbers, spaces and . _ - */
+function friendlyBrowserName(family, devices = []) {
+  const os = platformLabel();
+  const base = os ? `${family} on ${os}` : family;
+  const taken = new Set(devices.map((device) => String(device.alias).toLowerCase()));
+  let name = base;
+  for (let n = 2; taken.has(name.toLowerCase()); n += 1) name = `${base} ${n}`;
+  return name;
 }
 
 function pairingFailure(status) {
@@ -256,7 +278,10 @@ function createPairingDialog() {
         inherited.join(", "),
     ).className = "grants";
   const advanced = element(body, "details");
-  element(advanced, "summary", "Customize browser name & type");
+  element(advanced, "summary", "Browser name & type");
+  // The name shows up in the dashboard and in AI tools, so make it visible
+  // instead of tucking it away behind a customization toggle.
+  advanced.open = true;
   const profileRow = element(advanced, "div");
   profileRow.className = "profile";
   const familyChoice = choose(profileRow, "Browser family", family);
@@ -266,8 +291,8 @@ function createPairingDialog() {
   const field = element(element(profileRow, "label", "Browser name"), "input");
   field.type = "text";
   field.setAttribute("aria-label", "Browser name");
-  field.value = family + " " + crypto.randomUUID().slice(0, 5);
-  const suffix = field.value.slice(family.length);
+  field.value = friendlyBrowserName(family, devices.devices);
+  const suffix = field.value.slice(family.length).replace(/ \d+$/u, "");
   familyChoice.onchange = () => {
     if (["Chrome", "Chromium", "Edge", "Firefox"].some((name) => field.value === name + suffix))
       field.value = (familyChoice.value || family) + suffix;
@@ -371,7 +396,7 @@ function createPairingDialog() {
       if (!(await send("finish", paired)))
         throw Error("Pairing expired. Open the extension again.");
       feedback.textContent =
-        "Paired. Review access in Connected AI Apps, then approve sites in the extension.";
+        "Paired. Review access in Connected AI Apps; the extension asks you only if a site needs approval.";
       confirm.dataset.done = "yes";
       confirm.textContent = "Manage AI access";
       cancel.textContent = "Done";

@@ -35,6 +35,34 @@ test("native scanner rejects same-owner known and ambiguous launches", () => {
     "Ambiguous agent.mjs process exists (PID " + candidate + ")",
   );
 });
+test("native scanner ignores another product's agent.mjs only with both path and service evidence", () => {
+  const foreign = "/usr/bin/node\0/home/u/.local/share/ops-node/agent.mjs\0run\0";
+  const cgroupOf = (unit: string) =>
+    Buffer.from("0::/user.slice/user-1000.slice/user@1000.service/app.slice/" + unit + "\n");
+  const read = (script: string, cgroup: Buffer) =>
+    proc.read.mockImplementation((path: string) =>
+      String(path).endsWith("cgroup") ? cgroup : Buffer.from(script),
+    );
+  read(foreign, cgroupOf("ops-node.service"));
+  expect(() => assertNoKnownAgents(uid, allowed)).not.toThrow();
+  // Our own state or package directory is never excused.
+  read(
+    "/usr/bin/node\0/home/u/.sshautomator/updates/1.0.0/agent.mjs\0",
+    cgroupOf("ops-node.service"),
+  );
+  expect(() => assertNoKnownAgents(uid, allowed)).toThrow("Ambiguous agent.mjs");
+  // A foreign path outside any service unit (a shell-launched copy) still blocks.
+  read(foreign, Buffer.from("0::/user.slice/user-1000.slice/session-3.scope\n"));
+  expect(() => assertNoKnownAgents(uid, allowed)).toThrow("Ambiguous agent.mjs");
+  // So does a foreign path in one of our own service units, or unreadable evidence.
+  read(foreign, cgroupOf("ssh-mcp-pro-agent.service"));
+  expect(() => assertNoKnownAgents(uid, allowed)).toThrow("Ambiguous agent.mjs");
+  proc.read.mockImplementation((path: string) => {
+    if (String(path).endsWith("cgroup")) throw Object.assign(Error("gone"), { code: "ENOENT" });
+    return Buffer.from(foreign);
+  });
+  expect(() => assertNoKnownAgents(uid, allowed)).toThrow("Ambiguous agent.mjs");
+});
 test("native scanner tolerates vanished processes but refuses unavailable evidence", () => {
   for (const code of ["ENOENT", "ESRCH"]) {
     proc.stat.mockImplementationOnce(() => {

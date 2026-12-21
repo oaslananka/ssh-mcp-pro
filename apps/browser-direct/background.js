@@ -168,10 +168,28 @@ async function connect() {
   }
 }
 
-async function startPairing() {
+let pairingStart;
+/** Start pairing once. The popup and the permission listener can both ask for it
+ * (Firefox closes the popup when its permission prompt takes focus), so a second
+ * request joins or focuses the first instead of opening another dashboard tab. */
+function startPairing() {
+  pairingStart ??= beginPairing().finally(() => {
+    pairingStart = undefined;
+  });
+  return pairingStart;
+}
+async function beginPairing() {
   const existing = await profile();
+  if (existing && !existing.pending) throw Error("Already connected");
+  const { pairing } = await api.storage.session.get("pairing");
+  if (pairing?.until > Date.now()) {
+    const open = await api.tabs.get(pairing.id).catch(() => undefined);
+    if (open) {
+      await api.tabs.update(open.id, { active: true });
+      return;
+    }
+  }
   if (existing?.pending) await profile(null);
-  else if (existing) throw Error("Already connected");
   const tab = await api.tabs.create({ url: "about:blank" });
   await api.storage.session.set({ pairing: { id: tab.id, until: Date.now() + 300000 } });
   await api.tabs.update(tab.id, { url: dashboardUrl });
@@ -379,6 +397,14 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
 });
 api.tabs.onRemoved.addListener((id) => active?.workspace.forget(id));
 api.tabs.onUpdated.addListener((id, change, tab) => active?.workspace.changed(id, change, tab));
+// A permission prompt can close the popup before its click handler continues.
+// The popup records the intent first, so granting access still starts pairing.
+api.permissions.onAdded?.addListener(async () => {
+  const { pairAfterGrant } = await api.storage.local.get("pairAfterGrant");
+  if (!pairAfterGrant) return;
+  await api.storage.local.remove("pairAfterGrant");
+  await startPairing().catch(() => {});
+});
 api.permissions.onRemoved.addListener(async () => {
   try {
     stop();

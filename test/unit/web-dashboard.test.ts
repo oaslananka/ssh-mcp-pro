@@ -105,7 +105,9 @@ describe("Web Dashboard and Multi-provider OAuth", () => {
       expect(res.body).toContain('class="device-control-actions"');
       expect(res.body).toContain("Prefer to stay local?");
       expect(res.body).toContain(".code-box > span");
-      expect(res.body).toContain("escapeHtml(e.agentAlias || e.agentId || e.actionId || '-')");
+      expect(res.body).toContain("escapeHtml(row.target)");
+      expect(res.body).toContain("function groupAuditEvents(events)");
+      expect(res.body).toContain("sharedAiApps.length");
       expect(res.body).toContain(".workspace-sidebar");
       expect(res.body).toContain(".status-pill.online");
       expect(res.body).toContain('aria-label="Copy ChatGPT MCP URL"');

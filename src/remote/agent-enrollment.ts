@@ -42,11 +42,27 @@ export class AgentEnrollmentService {
     return alias;
   }
 
+  /**
+   * A revoked device still owns its alias through the per-user unique index, but
+   * `availableAlias` treats that alias as reusable. Rename the revoked record
+   * instead of deleting it so its audit and action history stay reviewable.
+   */
+  private releaseRevokedAlias(userId: string, alias: string): void {
+    const stale = this.store.getAgentByAlias(userId, alias);
+    if (stale?.status !== "revoked") return;
+    this.store.updateAgent({
+      ...stale,
+      alias: `${alias} (revoked ${stale.id.slice(-6)})`,
+      updatedAt: nowIso(),
+    });
+  }
+
   createEnrollmentToken(
     principal: RemotePrincipal,
     args: Record<string, unknown>,
   ): Record<string, unknown> {
     const alias = this.availableAlias(principal, args);
+    this.releaseRevokedAlias(principal.userId, alias);
     const profile = asString(args.requested_profile) ?? "read-only";
     const policy = createAgentPolicy(
       profile === "operations" || profile === "full-admin" ? profile : "read-only",

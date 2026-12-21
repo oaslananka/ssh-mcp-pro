@@ -27,6 +27,22 @@ export const DASHBOARD_DEVICE_HEALTH_SCRIPT = `    function formatLastSeen(value
       return 'On (' + (health.updateChannel || 'stable') + ')' + pending;
     }
 
+    // Only the device owner can turn automatic updates on (a server action never can),
+    // so a device that is not updating itself gets a copyable one-step command.
+    function renderAutoUpdateHint(dev, h) {
+      if (dev.status === 'revoked' || dev.status === 'pending') return '';
+      const off = !h || h.automaticUpdates === false || h.automaticUpdates === null || h.automaticUpdates === undefined;
+      const paused = h && h.automaticUpdates === true && h.launchMode === 'standalone';
+      if (!off && !paused) return '';
+      const id = 'auto-update-cmd-' + escapeHtml(dev.id);
+      const lead = paused
+        ? 'Automatic updates are on but paused: this agent is not running under the supervised service, so it cannot update itself. Re-run the install command from Add a device with "Automatically install stable updates" checked.'
+        : 'This device updates only when you install a new version by hand. To let it update itself when a new stable version is published, run this on the device (it takes effect once the agent runs under the supervised service):';
+      return '<div class="card" role="note" style="margin:6px 0 10px;padding:10px 12px;font-size:12.5px"><strong>Keep this device up to date</strong><p style="margin:6px 0 8px">' + lead + '</p>' +
+        (paused ? '' : '<div class="code-box"><button type="button" class="copy-btn" onclick="copySnippet(this.dataset.snippetId)" data-snippet-id="' + id + '">Copy</button><code id="' + id + '">ssh-mcp-pro-agent update auto-enable</code></div>') +
+        '</div>';
+    }
+
     function renderDeviceHealthGrid(dev) {
       if (isPairedBrowser(dev)) return '';
       const h = dev.runtime_health || null;
@@ -43,7 +59,7 @@ export const DASHBOARD_DEVICE_HEALTH_SCRIPT = `    function formatLastSeen(value
           '<p style="margin:6px 0 0;font-size:12px">Inspect local state anytime with <code>ssh-mcp-pro-agent update status</code>. Existing disabled tasks are never re-enabled silently.</p></div>'
         ) : '') + '</div>'
       ) : '';
-      return repairBanner +
+      return repairBanner + renderAutoUpdateHint(dev, h) +
         '<dl class="device-health-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin:10px 0;font-size:12.5px">' +
         '<div><dt style="font-weight:600">Live connection</dt><dd style="margin:2px 0 0">' + escapeHtml(liveText) + '</dd></div>' +
         '<div><dt style="font-weight:600">Last seen</dt><dd style="margin:2px 0 0">' + escapeHtml(formatLastSeen(dev.last_seen_at)) + '</dd></div>' +

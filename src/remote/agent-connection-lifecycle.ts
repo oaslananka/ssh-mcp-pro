@@ -32,6 +32,8 @@ interface AgentConnectionLifecycleCallbacks {
   onMessage(connection: WebSocketConnection, message: string): Promise<void>;
   onAuthenticatedClose(agentId: string, connection: WebSocketConnection, code: number): boolean;
   getAgent(agentId: string): RemoteAgentRecord | undefined;
+  /** An authenticated agent proved it is still alive (message or pong). */
+  onAgentActivity?(agentId: string): void;
 }
 
 /** Owns bounded WebSocket resource and timeout state independently of agent message handling. */
@@ -247,6 +249,7 @@ export class AgentConnectionLifecycle {
       return;
     }
     managed.lastActivityAt = Date.now();
+    this.reportActivity(managed);
     void this.callbacks.onMessage(connection, message).catch(() => {
       connection.sendJson({
         type: "error",
@@ -261,6 +264,13 @@ export class AgentConnectionLifecycle {
     const managed = this.managedConnections.get(connection);
     if (managed) {
       managed.lastActivityAt = Date.now();
+      this.reportActivity(managed);
+    }
+  }
+
+  private reportActivity(managed: ManagedAgentConnection): void {
+    if (managed.authenticated && managed.agentId) {
+      this.callbacks.onAgentActivity?.(managed.agentId);
     }
   }
 

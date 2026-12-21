@@ -38,10 +38,11 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
           Array.isArray(c.scopes) && c.scopes.includes('browser:read') && c.scopes.includes('browser:control')).length;
         const browserReadOnly = group.connections.filter(c =>
           Array.isArray(c.scopes) && c.scopes.includes('browser:read') && !c.scopes.includes('browser:control')).length;
+        const ofConnections = n => n === count ? (count === 1 ? '' : ' · all ' + count) : ' · ' + n + ' of ' + count + ' connections';
         const readinessLabel = browserControl > 0
-          ? 'Browser read & control · ' + browserControl + ' of ' + count
+          ? 'Browser read & control' + ofConnections(browserControl)
           : browserReadOnly > 0
-            ? 'Browser read only · ' + browserReadOnly + ' of ' + count
+            ? 'Browser read only' + ofConnections(browserReadOnly)
             : 'Device access only · no browser read scope';
         return '<details class="card ai-provider-group"><summary><span><strong>' +
           escapeHtml(group.name) + '</strong><small>' + count + (count === 1 ? ' connection' : ' connections') +

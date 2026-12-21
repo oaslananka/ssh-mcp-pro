@@ -115,6 +115,39 @@ describe("remote agent enrollment service", () => {
     expect(store.listAgents("alice")).toHaveLength(1);
   });
 
+  test("reuses the alias of a revoked device without discarding its history", () => {
+    const { service, store, principal } = fixture();
+    const first = service.createEnrollmentToken(principal("alice"), { alias: "msi" });
+    const revoked = store.getAgent(String(first.agent_id))!;
+    store.updateAgent({ ...revoked, status: "revoked", updatedAt: new Date().toISOString() });
+
+    const second = service.createEnrollmentToken(principal("alice"), { alias: "msi" });
+
+    expect(second.agent_id).not.toBe(first.agent_id);
+    expect(store.getAgentByAlias("alice", "msi")?.id).toBe(second.agent_id);
+    const kept = store.getAgent(String(first.agent_id));
+    expect(kept?.status).toBe("revoked");
+    expect(kept?.alias).toMatch(/^msi \(revoked [^)]+\)$/u);
+    expect(store.listAgents("alice")).toHaveLength(2);
+  });
+
+  test("touchAgentLastSeen refreshes liveness without rewriting or reviving the device", () => {
+    const { service, store, principal } = fixture();
+    const created = service.createEnrollmentToken(principal("alice"), { alias: "live" });
+    const id = String(created.agent_id);
+    store.touchAgentLastSeen(id, "2026-12-22T10:00:00.000Z");
+    expect(store.getAgent(id)).toMatchObject({
+      alias: "live",
+      status: "pending",
+      lastSeenAt: "2026-12-22T10:00:00.000Z",
+    });
+
+    const agent = store.getAgent(id)!;
+    store.updateAgent({ ...agent, status: "revoked", updatedAt: "2026-12-22T10:01:00.000Z" });
+    store.touchAgentLastSeen(id, "2026-12-22T11:00:00.000Z");
+    expect(store.getAgent(id)?.lastSeenAt).toBe("2026-12-22T10:00:00.000Z");
+  });
+
   test("quotes apostrophes in install commands and does not claim old tokens are recoverable", () => {
     const { service, store, principal } = fixture();
     const result = service.createEnrollmentToken(principal("alice"), {

@@ -15,3 +15,6 @@ engines:
       # Read-only doctor checks user home and workspace paths (known_hosts,
       # ssh config, agent.json, .codex/config.example.toml) by design.
       - "src/doctor.ts"
+      # Scans /proc/<pid>/cmdline and /proc/<pid>/cgroup for the numeric pids
+      # listed in /proc; the pid comes from a digits-only directory name.
+      - "src/remote/agent-systemd-process-scan.ts"

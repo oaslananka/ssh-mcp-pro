@@ -54,6 +54,10 @@
 body {
   width: 380px;
   min-width: 380px;
+  /* Browsers cap toolbar popups at about 600px and clip anything below it, so
+   * scroll inside that budget instead of hiding the end of the content. */
+  max-height: 580px;
+  overflow-y: auto;
   margin: 0;
   color: var(--text);
   background: var(--bg);
