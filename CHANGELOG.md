@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.40.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.39.0...ssh-mcp-pro-v1.40.0) (2026-12-21)
+
+
+### Features
+
+* **dashboard:** clarify computer and browser profile hierarchy ([#641](https://github.com/oaslananka/ssh-mcp-pro/issues/641)) ([2c51b42](https://github.com/oaslananka/ssh-mcp-pro/commit/2c51b4284d10581406a6a12e3dc7bc2a4939138b))
+
+
+### Bug Fixes
+
+* **deps:** remove the seven-day dependency hold ([#676](https://github.com/oaslananka/ssh-mcp-pro/issues/676)) ([e7f8b8e](https://github.com/oaslananka/ssh-mcp-pro/commit/e7f8b8eb5a5530e289e6d3305465d9ff48995c20))
+
 ## [1.39.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.38.0...ssh-mcp-pro-v1.39.0) (2026-12-21)
 
 
