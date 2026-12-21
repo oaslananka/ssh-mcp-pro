@@ -291,13 +291,33 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
       return origin;
     }
     // tabs.update resolves before the new page commits. Wait briefly so the next call sees the new site.
-    async function settle(tabId, origin) {
-      for (let attempt = 0; attempt < 50; attempt++) {
-        active();
-        const tab = await api.tabs.get(tabId).catch(() => null);
-        if (hasSettled(tab, origin)) return;
-        await pause(100);
+    function settle(tabId, origin, attempts = 50) {
+      active();
+      return api.tabs
+        .get(tabId)
+        .catch(() => null)
+        .then((tab) =>
+          hasSettled(tab, origin) || attempts <= 1
+            ? undefined
+            : pause(100).then(() => settle(tabId, origin, attempts - 1)),
+        );
+    }
+    // A tab stays on its own site unless Full access lets this app move it anywhere eligible.
+    async function moveTab(tabId, url, origin) {
+      const { entry } = await current(tabId);
+      const previous = entry.site;
+      const crossSite = previous !== origin;
+      requireAccess(!crossSite || (await fullAccess()));
+      entry.token = null;
+      entry.site = origin;
+      try {
+        await api.tabs.update(tabId, { url });
+      } catch (error) {
+        entry.site = previous;
+        throw error;
       }
+      if (crossSite) await settle(tabId, origin);
+      return { tab_id: tabId, url, origin };
     }
     async function fullAccess() {
       const state = await api.storage.local.get(["fullAccess", "paused"]);
@@ -365,21 +385,7 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
         owned.set(tab.id, { site: origin, grant, token: null });
         return { tab_id: tab.id, url: args.url, origin };
       }
-      const { entry } = await current(id);
-      // A tab stays on its own site unless Full access lets this app move it anywhere eligible.
-      const previous = entry.site;
-      const crossSite = previous !== origin;
-      requireAccess(!crossSite || (await fullAccess()));
-      entry.token = null;
-      entry.site = origin;
-      try {
-        await api.tabs.update(id, { url: args.url });
-      } catch (error) {
-        entry.site = previous;
-        throw error;
-      }
-      if (crossSite) await settle(id, origin);
-      return { tab_id: id, url: args.url, origin };
+      return moveTab(id, args.url, origin);
     }
     const { entry } = await current(id);
     if (tool === "browser_activate_tab") {
