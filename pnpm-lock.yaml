@@ -76,8 +76,8 @@ importers:
         specifier: 3.1.0
         version: 3.1.0
       node-ssh:
-        specifier: ^13.2.1
-        version: 13.2.1
+        specifier: ^14.0.0
+        version: 14.0.0(@types/ssh2@1.15.6)
       re2js:
         specifier: 2.11.0
         version: 2.11.0
@@ -2048,10 +2048,6 @@ packages:
   is-promise@4.0.0:
     resolution: {integrity: sha512-hvpoI6korhJMnej285dSg6nu1+e6uxs7zG3BYAm5byqDsgJNWwxzM6z6iZiAgQR4TJ30JmBTOwqZUw3WlyH3AQ==}
 
-  is-stream@2.0.1:
-    resolution: {integrity: sha512-hFoiJiTl63nn+kstHGBtewWSKnQLpyb155KHheA1l39uvtO9nWIop1p3udqPcUd/xbF1VLMO4n7OI6p7RbngDg==}
-    engines: {node: '>=8'}
-
   is-stream@4.0.1:
     resolution: {integrity: sha512-Dnz92NInDqYckGEUJv689RbRiTSEHCQ7wOVeALbkOz999YpqT46yMRIGtSNl2iCL1waAZSx40+h59NV/EwzV/A==}
     engines: {node: '>=18'}
@@ -2222,10 +2218,6 @@ packages:
   magicast@0.5.5:
     resolution: {integrity: sha512-UicdXN8zQ3JHlxVq+28afMXPr1z7WNY6+7EJnzTdQWkTAlMLF5fNCCKxJHBQwGaNGR11581EiQmQzx73+MvszA==}
 
-  make-dir@3.1.0:
-    resolution: {integrity: sha512-g3FeP20LNwhALb/6Cz6Dd4F2ngze0jz7tbzrD2wAV+o9FeNHe4rL+yK2md0J/fiSf1sa1ADhXqi5+oVwOM/eGw==}
-    engines: {node: '>=8'}
-
   manage-path@2.0.0:
     resolution: {integrity: sha512-NJhyB+PJYTpxhxZJ3lecIGgh4kwIY2RAh44XvAz9UlqthlQwtPBf62uBVR8XaD8CRuSjQ6TnZH2lNJkbLPZM2A==}
 
@@ -2326,9 +2318,14 @@ packages:
     resolution: {integrity: sha512-qgSZT38oj+YV4qyFmdPQEGRFQRP1l8a0wccOECrcrdGl9KldZlCXrEz7uOviThiOWR1KyqiQYeLrf7M9xRi1bg==}
     engines: {node: '>=18'}
 
-  node-ssh@13.2.1:
-    resolution: {integrity: sha512-rfl4GWMygQfzlExPkQ2LWyya5n2jOBm5vhEnup+4mdw7tQhNpJWbP5ldr09Jfj93k5SfY5lxcn8od5qrQ/6mBg==}
-    engines: {node: '>= 10'}
+  node-ssh@14.0.0:
+    resolution: {integrity: sha512-sjEEj7/kEUKSXT9mJ8u21GUQZj0d+MQIc4kjsKMzgUsxubZKpOn0ca9tzb7z50vNAfTMRt916Nf9dtbL4nI2rg==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      '@types/ssh2': ^1.11.2
+    peerDependenciesMeta:
+      '@types/ssh2':
+        optional: true
 
   npm-run-path@6.0.0:
     resolution: {integrity: sha512-9qny7Z9DsQU8Ou39ERsPU4OZQlSTP47ShQzuKZ6PRXpYLtIFgl/DEBYEXKlvcEa+9tHVcK8CF81Y2V72qaZhWA==}
@@ -2571,10 +2568,6 @@ packages:
   sb-scandir@3.1.1:
     resolution: {integrity: sha512-Q5xiQMtoragW9z8YsVYTAZcew+cRzdVBefPbb9theaIKw6cBo34WonP9qOCTKgyAmn/Ch5gmtAxT/krUgMILpA==}
     engines: {node: '>= 8'}
-
-  semver@6.3.2:
-    resolution: {integrity: sha512-GYrCADwpu6yV5OAvchkQ27Z5wwMxWAEMg5NNWjyHh/5DboFFqbdbvYNIvZouQpxXyeMPoTOh0vdPYKlf0ZswdQ==}
-    hasBin: true
 
   semver@7.8.6:
     resolution: {integrity: sha512-9lpSSU4Mly3mrtruwLs1eLK6+gzbzqeBFwRNjIjE+9LuDpWdYctrQlQ3ej1Ilgi7gknpsTRnPoLP8DpCHqHIJw==}
@@ -4906,8 +4899,6 @@ snapshots:
 
   is-promise@4.0.0: {}
 
-  is-stream@2.0.1: {}
-
   is-stream@4.0.1: {}
 
   is-unicode-supported@2.1.0: {}
@@ -5042,10 +5033,6 @@ snapshots:
       '@babel/types': 7.29.17
       source-map-js: 1.3.0
 
-  make-dir@3.1.0:
-    dependencies:
-      semver: 6.3.2
-
   manage-path@2.0.0: {}
 
   markdown-it@14.3.3:
@@ -5122,14 +5109,14 @@ snapshots:
 
   node-releases@2.0.67: {}
 
-  node-ssh@13.2.1:
+  node-ssh@14.0.0(@types/ssh2@1.15.6):
     dependencies:
-      is-stream: 2.0.1
-      make-dir: 3.1.0
       sb-promise-queue: 2.1.1
       sb-scandir: 3.1.1
       shell-escape: 0.2.0
       ssh2: 1.17.0
+    optionalDependencies:
+      '@types/ssh2': 1.15.6
 
   npm-run-path@6.0.0:
     dependencies:
@@ -5405,8 +5392,6 @@ snapshots:
   sb-scandir@3.1.1:
     dependencies:
       sb-promise-queue: 2.1.1
-
-  semver@6.3.2: {}
 
   semver@7.8.6: {}
 
