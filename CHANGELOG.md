@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.40.5](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.40.4...ssh-mcp-pro-v1.40.5) (2026-12-21)
+
+
+### Bug Fixes
+
+* **extension:** recapture the Firefox store preview for the new popup ([#686](https://github.com/oaslananka/ssh-mcp-pro/issues/686)) ([8035d0f](https://github.com/oaslananka/ssh-mcp-pro/commit/8035d0f36f9cadb21597d3104a829055006b2ff0))
+
 ## [1.40.4](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.40.3...ssh-mcp-pro-v1.40.4) (2026-12-21)
 
 
