@@ -297,35 +297,6 @@ function renderFullAccess() {
   else el("scopeBadge").textContent = anyAppUsesAuto(permState) ? "Auto sites" : "Selected sites";
 }
 
-const ACTION_LABELS = {
-  browser_list_tabs: "Listed open tabs",
-  browser_read_page: "Read a page",
-  browser_activate_tab: "Switched tab",
-  browser_click: "Clicked on a page",
-  browser_type: "Typed into a page",
-  browser_press_keys: "Pressed a key",
-  browser_scroll: "Scrolled a page",
-  browser_close_tab: "Closed a tab",
-  browser_evaluate: "Ran a page script",
-  browser_pdf: "Saved a page as PDF",
-  browser_dialog: "Handled a dialog",
-  browser_capture: "Captured page activity",
-  "tabs.list": "Listed the shared tab",
-  "page.read": "Read the shared page",
-  "tab.navigate": "Navigated the shared tab",
-  "tab.activate": "Switched to the shared tab",
-  "page.click": "Clicked on the shared page",
-  "page.type": "Typed into the shared page",
-  "page.keys": "Pressed a key",
-  "page.scroll": "Scrolled the shared page",
-};
-// Raw tool names stay in storage; people see plain-language actions.
-function actionLabel(what) {
-  const [tool, ...rest] = String(what).split(" ");
-  if (tool === "browser_navigate") return rest[0] ? `Opened ${rest[0]}` : "Opened a page";
-  return ACTION_LABELS[tool] ?? String(what);
-}
-
 function formatActionTime(ms) {
   return new Date(ms).toLocaleTimeString([], { hour12: false });
 }
@@ -348,7 +319,7 @@ async function renderActionLog() {
   for (const entry of entries.slice(0, 12)) {
     const li = document.createElement("li");
     li.dataset.ok = String(entry.ok);
-    li.textContent = `${entry.ok ? "✓" : "✗"} ${formatActionTime(entry.t)} ${actionLabel(entry.what)}`;
+    li.textContent = `${entry.ok ? "✓" : "✗"} ${formatActionTime(entry.t)} ${entry.label ?? entry.what}`;
     list.append(li);
   }
 }

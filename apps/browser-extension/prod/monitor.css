@@ -114,9 +114,6 @@ body {
 #browserNavigation {
   margin-block: 0.75rem 1rem;
   flex-wrap: wrap;
-}
-
-#browserNavigation {
   align-self: flex-start;
   display: inline-flex;
   gap: 4px;

@@ -47,41 +47,22 @@ let lastLocalActive = false;
 // The Pause button doubles as Resume while access is paused.
 let pauseResumes = false;
 
+// A coloured dot in front of the headline: green when live, amber when paused.
+function setStateTone(tone) {
+  state.className = tone ? `state-title state-${tone}` : "state-title";
+}
+
+function toneFromPill(pillClass) {
+  if (pillClass.includes("pill-ok")) return "ok";
+  return pillClass.includes("pill-warn") ? "warn" : "";
+}
+
 function setPauseButton(paused, enabled) {
   pauseResumes = paused;
   pause.textContent = paused ? "Resume" : "Pause";
   // Resume is the primary action while paused; Pause stays quiet.
   pause.className = paused ? "btn btn-primary" : "btn btn-secondary";
   pause.disabled = !enabled;
-}
-
-const ACTION_LABELS = {
-  browser_list_tabs: "Listed open tabs",
-  browser_read_page: "Read a page",
-  browser_activate_tab: "Switched tab",
-  browser_click: "Clicked on a page",
-  browser_type: "Typed into a page",
-  browser_press_keys: "Pressed a key",
-  browser_scroll: "Scrolled a page",
-  browser_close_tab: "Closed a tab",
-  browser_evaluate: "Ran a page script",
-  browser_pdf: "Saved a page as PDF",
-  browser_dialog: "Handled a dialog",
-  browser_capture: "Captured page activity",
-  "tabs.list": "Listed the shared tab",
-  "page.read": "Read the shared page",
-  "tab.navigate": "Navigated the shared tab",
-  "tab.activate": "Switched to the shared tab",
-  "page.click": "Clicked on the shared page",
-  "page.type": "Typed into the shared page",
-  "page.keys": "Pressed a key",
-  "page.scroll": "Scrolled the shared page",
-};
-// Raw tool names stay in storage; people see plain-language actions.
-function actionLabel(what) {
-  const [tool, ...rest] = String(what).split(" ");
-  if (tool === "browser_navigate") return rest[0] ? `Opened ${rest[0]}` : "Opened a page";
-  return ACTION_LABELS[tool] ?? String(what);
 }
 
 function setOptionalText(id, text) {
@@ -127,7 +108,7 @@ function renderActivity(entries) {
     const time = document.createElement("time");
     time.textContent = new Date(entry.time).toLocaleTimeString();
     const operation = document.createElement("strong");
-    operation.textContent = actionLabel(entry.operation);
+    operation.textContent = entry.operation;
     const result = document.createElement("span");
     result.className = "result " + (entry.outcome === "completed" ? "completed" : "blocked");
     result.textContent = entry.outcome === "completed" ? "Completed" : "Blocked or failed";
@@ -145,8 +126,7 @@ function render(response) {
   agent.textContent = response.agentConnected ? "Local agent connected" : "Local agent offline";
   agent.className = response.agentConnected ? "pill pill-ok" : "pill pill-muted";
   state.textContent = !response.active ? "Not sharing" : response.paused ? "Paused" : "Sharing";
-  state.className =
-    "state-title " + (!response.active ? "" : response.paused ? "state-warn" : "state-ok");
+  setStateTone(response.active ? (response.paused ? "warn" : "ok") : "");
   detail.textContent = response.session
     ? response.session.origin +
       " · " +
@@ -248,13 +228,7 @@ function renderDirectStatus(direct, local) {
   agent.textContent = summary.pill;
   agent.className = summary.pillClass;
   state.textContent = summary.title;
-  state.className =
-    "state-title " +
-    (summary.pillClass.includes("pill-ok")
-      ? "state-ok"
-      : summary.pillClass.includes("pill-warn")
-        ? "state-warn"
-        : "");
+  setStateTone(toneFromPill(summary.pillClass));
   detail.textContent = summary.detail;
   el("diagnostic").textContent = summary.diagnostic;
 
@@ -263,7 +237,7 @@ function renderDirectStatus(direct, local) {
   stop.disabled = !local?.active;
   const directEntries = (direct.actionLog ?? []).map((entry) => ({
     time: entry.t,
-    operation: entry.what,
+    operation: entry.label ?? entry.what,
     outcome: entry.ok ? "completed" : "blocked",
   }));
   const merged = [...directEntries, ...(cloudOnly ? [] : (local?.activity ?? []))]

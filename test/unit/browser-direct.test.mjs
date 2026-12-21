@@ -161,6 +161,27 @@ describe("paired browser workspace", () => {
     await expect(nav("https://fine.test/")).rejects.toThrow();
     expect(tabs.create).toHaveBeenCalledTimes(1);
   });
+  test("the action log keeps the raw name and adds a plain-language label", async () => {
+    const { tabs, api, local } = fixture();
+    local.fullAccess = true;
+    tabs.query = vi.fn(async () => []);
+    const session = {};
+    api.storage.session = {
+      get: async () => session,
+      set: async (values) => Object.assign(session, values),
+    };
+    const logged = createWorkspace(api, {}, browserUrlAllowed);
+    await logged.execute(request("browser_list_tabs"), policy);
+    await logged.execute(
+      request("browser_navigate", { tab_id: 0, url: "https://example.test/page?q=secret" }),
+      policy,
+    );
+    expect(session.actionLog.map(({ what, label }) => [what, label])).toEqual([
+      ["browser_navigate example.test", "Opened example.test"],
+      ["browser_list_tabs", "Listed open tabs"],
+    ]);
+    expect(JSON.stringify(session.actionLog)).not.toContain("secret");
+  });
   test("does not return visibility after Pause wins a concurrent tab query", async () => {
     const { workspace, local, tabs } = fixture();
     local.fullAccess = true;

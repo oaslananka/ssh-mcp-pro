@@ -45,6 +45,33 @@ function requireAccess(ok) {
 // Ownership is per OAuth grant, in memory, and only assigned at tabs.create.
 const LOG_LIMIT = 40;
 
+// Plain-language names for the popup and live log; the raw name stays in `what`.
+const ACTION_LABELS = new Map([
+  ["browser_list_tabs", "Listed open tabs"],
+  ["browser_read_page", "Read a page"],
+  ["browser_activate_tab", "Switched tab"],
+  ["browser_click", "Clicked on a page"],
+  ["browser_type", "Typed into a page"],
+  ["browser_press_keys", "Pressed a key"],
+  ["browser_scroll", "Scrolled a page"],
+  ["browser_close_tab", "Closed a tab"],
+  ["browser_evaluate", "Ran a page script"],
+  ["browser_pdf", "Saved a page as PDF"],
+  ["browser_dialog", "Handled a dialog"],
+  ["browser_capture", "Captured page activity"],
+]);
+
+function actionLabel(tool, args) {
+  if (tool === "browser_navigate") {
+    try {
+      return `Opened ${new URL(args?.url).host}`;
+    } catch {
+      return "Opened a page";
+    }
+  }
+  return ACTION_LABELS.get(tool) ?? describeAction(tool, args);
+}
+
 function describeAction(tool, args) {
   if (tool === "browser_api") return `${args?.namespace ?? "?"}.${args?.method ?? "?"}`;
   if (tool === "browser_cdp") return String(args?.method ?? "cdp");
@@ -72,7 +99,12 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
     return Promise.resolve()
       .then(async () => {
         const { actionLog = [] } = await api.storage.session.get("actionLog");
-        const entry = { t: Date.now(), what: describeAction(tool, args), ok };
+        const entry = {
+          t: Date.now(),
+          what: describeAction(tool, args),
+          label: actionLabel(tool, args),
+          ok,
+        };
         await api.storage.session.set({ actionLog: [entry, ...actionLog].slice(0, LOG_LIMIT) });
         return true;
       })
