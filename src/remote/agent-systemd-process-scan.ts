@@ -40,6 +40,8 @@ function isForeignManagedAgent(root: string, args: readonly string[]): boolean {
   if (!script?.startsWith("/")) return false;
   if (OWN_PATH_MARKERS.some((marker) => script.includes(marker))) return false;
   try {
+    // root is /proc/<digits> built from a validated numeric directory name.
+    // nosemgrep
     const unit = serviceUnitOf(readFileSync(join(root, "cgroup")).toString("utf8"));
     return unit !== undefined && !unit.startsWith("ssh-mcp-pro");
   } catch {

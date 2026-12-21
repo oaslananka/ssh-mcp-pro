@@ -70,7 +70,9 @@ export class AgentWebSocketHandler {
         onAuthenticatedClose: (agentId, connection, code) =>
           this.handleLiveConnectionClosedById(agentId, connection, code),
         getAgent: (agentId) => this.store.getAgent(agentId),
-        onAgentActivity: (agentId) => this.touchLastSeen(agentId),
+        onAgentActivity: (agentId) => {
+          this.touchLastSeen(agentId);
+        },
       },
       audit,
     );

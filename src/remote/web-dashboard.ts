@@ -515,7 +515,7 @@ export class WebDashboardHandler {
         .map((connection) => [connection.id, connection.clientName]),
     );
     const events = this.deps.store.listAudit(principal.userId, undefined, 50).map((event) => {
-      const connectionId = event.metadata?.connection_id;
+      const connectionId = event.metadata.connection_id;
       return {
         ...event,
         agentAlias: event.agentId ? aliases.get(event.agentId) : undefined,
