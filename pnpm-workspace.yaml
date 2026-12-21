@@ -27,7 +27,7 @@ overrides:
   brace-expansion: ^5.1.4
   express-rate-limit: ^8.7.6
   fast-uri: ^4.2.4
-  hono: ^5.0.2
+  hono: ^5.0.3
   ip-address: ^10.7.7
   linkify-it: ^5.0.3
   markdown-it: ^14.3.3
