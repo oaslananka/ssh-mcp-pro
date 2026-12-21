@@ -1,0 +1,1 @@
+Keep license and static analysis gates intact; separate the two incompatible majors and harden the Docker package install.
