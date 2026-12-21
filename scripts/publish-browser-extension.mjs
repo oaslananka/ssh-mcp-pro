@@ -41,6 +41,12 @@ import {
   verifyAmoPreview,
 } from "./lib/browser-store-amo-preview.mjs";
 
+import {
+  chromeReleaseHold,
+  firefoxReleaseHold,
+  releaseInputsChanged,
+} from "./lib/browser-store-baseline.mjs";
+
 const PUBLISH_TYPES = new Set(["DEFAULT_PUBLISH", "STAGED_PUBLISH"]);
 const POLL_ATTEMPTS = 60;
 const RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
@@ -125,6 +131,18 @@ export async function runChrome(mode, archive, env, io, manifest) {
   if (mode === "check") return;
 
   requireSubmitEnabled(env);
+  if (env.BROWSER_STORE_COMPARE_RELEASE === "true") {
+    const hold = chromeReleaseHold(
+      initialStatus,
+      manifest?.version,
+      env.BROWSER_STORE_FORCE === "true",
+      io.releaseInputsChanged ?? releaseInputsChanged,
+    );
+    if (hold) {
+      io.log(hold);
+      return;
+    }
+  }
   if (manifest?.version && chromeHasVersion(initialStatus, manifest.version)) {
     io.log(`Chrome Web Store already has version ${manifest.version}; skipping duplicate submit`);
     return;
@@ -474,6 +492,19 @@ async function updateExistingAmoListing(existing, context) {
   }
   if (existing.is_disabled === true)
     throw new StoreOperationError("AMO add-on is disabled; review its status in the dashboard");
+  if (env.BROWSER_STORE_COMPARE_RELEASE === "true") {
+    const hold = firefoxReleaseHold(
+      existing,
+      manifest.version,
+      env.BROWSER_STORE_FORCE === "true",
+      io.releaseInputsChanged ?? releaseInputsChanged,
+    );
+    if (hold) {
+      io.log(hold);
+      return;
+    }
+    verifyAmoPreview(fingerprint, io);
+  }
   const version = await findAmoVersion(addon, manifest.version, env, io);
   if (version) assertAmoListedVersion(version, manifest.version);
   if (version && existing.latest_listed_version?.version !== manifest.version) {
@@ -556,6 +587,7 @@ export async function runFirefox(mode, archive, manifest, env, io, fingerprint) 
     throw new StoreOperationError("AMO first listing must use the Firefox manifest add-on ID");
   }
   const evidence = prepareAmoReleaseEvidence(metadata, manifest, archive, env, io);
+  if (env.BROWSER_STORE_COMPARE_RELEASE === "true") verifyAmoPreview(fingerprint, io);
   const uploadId = await amoUpload(archive, "listed", env, io);
   await createAmoAddon(addon, uploadId, manifest, evidence.metadata, env, io);
   await ensureAmoVersionSource(addon, manifest.version, evidence, env, io);
@@ -574,7 +606,11 @@ export async function main(argv = process.argv.slice(2), env = process.env, io =
   if (store === "chrome") await runChrome(mode, archive, env, io, manifest);
   else {
     const fingerprint = firefoxPreviewFingerprint(files);
-    if (mode === "submit" && env.BROWSER_STORE_SUBMIT === "enabled") {
+    if (
+      mode === "submit" &&
+      env.BROWSER_STORE_SUBMIT === "enabled" &&
+      env.BROWSER_STORE_COMPARE_RELEASE !== "true"
+    ) {
       verifyAmoPreview(fingerprint, io);
     }
     await runFirefox(mode, archive, manifest, env, io, fingerprint);
