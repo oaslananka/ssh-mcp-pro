@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for an approved SSH MCP Pro release
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=2min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

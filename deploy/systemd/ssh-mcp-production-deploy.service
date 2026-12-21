@@ -1,0 +1,13 @@
+[Unit]
+Description=Pull the approved SSH MCP Pro production release from GitHub
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/ssh-mcp-pro/production-deploy.enabled
+
+[Service]
+Type=oneshot
+LoadCredential=github-deployments:/etc/ssh-mcp-pro/github-deployments
+StateDirectory=ssh-mcp-pro-deploy
+UMask=0077
+ExecStart=/usr/local/libexec/ssh-mcp-pro/pull-hosted-deployment
+TimeoutStartSec=20min

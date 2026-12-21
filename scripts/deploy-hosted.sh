@@ -26,16 +26,23 @@ REPO_SLUG="${SSH_MCP_GITHUB_REPO:-oaslananka/ssh-mcp-pro}"
 MODE="deploy"
 VERSION=""
 DRY_RUN="false"
+EXPECTED_DIGEST=""
 for arg in "$@"; do
   case "$arg" in
     --rollback) MODE="rollback" ;;
     --dry-run) DRY_RUN="true" ;;
+    --expected-digest=*) EXPECTED_DIGEST="${arg#*=}" ;;
     -*) echo "Unknown option: $arg" >&2; exit 2 ;;
     *) VERSION="$arg" ;;
   esac
 done
 if [[ "$MODE" = "deploy" ]] && ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   echo "Usage: deploy-hosted.sh <x.y.z> [--dry-run] | --rollback" >&2
+  exit 2
+fi
+
+if [[ -n "$EXPECTED_DIGEST" ]] && ! [[ "$MODE" = deploy && "$EXPECTED_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+  echo "Expected digest must be an immutable release digest" >&2
   exit 2
 fi
 
@@ -107,15 +114,27 @@ if [[ "$MODE" = "rollback" ]]; then
 fi
 
 # 1. Resolve the released image to an immutable digest and check what it claims to be.
-say "pulling $IMAGE_REPO:$VERSION"
-docker pull --quiet "$IMAGE_REPO:$VERSION" >/dev/null
-DIGEST_REF="$(docker image inspect "$IMAGE_REPO:$VERSION" --format '{{range .RepoDigests}}{{println .}}{{end}}' | grep "^$IMAGE_REPO@" | head -1)"
-IMAGE_VERSION="$(docker image inspect "$IMAGE_REPO:$VERSION" --format '{{index .Config.Labels "org.opencontainers.image.version"}}')"
+IMAGE_SOURCE="$IMAGE_REPO:$VERSION"
+if [[ -n "$EXPECTED_DIGEST" ]]; then IMAGE_SOURCE="$IMAGE_REPO@$EXPECTED_DIGEST"; fi
+say "pulling release image $IMAGE_SOURCE"
+docker pull --quiet "$IMAGE_SOURCE" >/dev/null
+DIGEST_REF="$(docker image inspect "$IMAGE_SOURCE" --format '{{range .RepoDigests}}{{println .}}{{end}}' | awk -v prefix="$IMAGE_REPO@" 'index($0,prefix)==1 && !found++ {print}')"
+IMAGE_VERSION="$(docker image inspect "$IMAGE_SOURCE" --format '{{index .Config.Labels "org.opencontainers.image.version"}}')"
+if [[ -n "$EXPECTED_DIGEST" && "$DIGEST_REF" != "$IMAGE_REPO@$EXPECTED_DIGEST" ]]; then
+  echo "Pulled image does not match verified release digest" >&2
+  exit 1
+fi
 if [[ -z "$DIGEST_REF" ]] || [[ "$IMAGE_VERSION" != "$VERSION" ]]; then
   echo "Image $IMAGE_REPO:$VERSION is not a verified $VERSION release (label: '$IMAGE_VERSION')" >&2
   exit 1
 fi
 say "target $DIGEST_REF"
+if [[ -n "$EXPECTED_DIGEST" ]]; then
+  CONTAINER_ID="$(run_with_config docker compose -f "$COMPOSE" ps -q control-plane)"
+  [[ -n "$CONTAINER_ID" ]] || { echo "No active production control plane" >&2; exit 1; }
+  LIVE_IMAGE="$(docker inspect "$CONTAINER_ID" --format '{{.Config.Image}}')"
+  [[ "$LIVE_IMAGE" == "$CURRENT_IMAGE" ]] || { echo "Live image and recorded rollback reference disagree" >&2; exit 1; }
+fi
 if [[ "$DIGEST_REF" = "$CURRENT_IMAGE" ]]; then say "already running this image"; exit 0; fi
 
 # 2. Use the compose file from the same release tag, validated before it replaces the old one.
