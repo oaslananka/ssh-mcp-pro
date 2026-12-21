@@ -316,7 +316,8 @@ async function renderActionLog() {
     list.append(li);
     return;
   }
-  for (const entry of entries.slice(0, 12)) {
+  // The popup has a hard height budget; the Live log shows the full history.
+  for (const entry of entries.slice(0, 4)) {
     const li = document.createElement("li");
     li.dataset.ok = String(entry.ok);
     li.textContent = `${entry.ok ? "✓" : "✗"} ${formatActionTime(entry.t)} ${entry.label ?? entry.what}`;
@@ -433,8 +434,12 @@ function bindClick(id, fn) {
 
 bindClick("connect", async () => {
   const wantFull = el("connectFullAccess")?.checked !== false;
+  // The browser may close this popup while its permission prompt is open. Leave a
+  // marker so the background starts pairing as soon as access is granted.
+  if (wantFull) void api.storage.local.set({ pairAfterGrant: true });
   // Must stay the first await inside the click gesture so browsers allow the prompt.
   const granted = wantFull ? await requestFullBrowserPermissions() : false;
+  if (wantFull) await api.storage.local.remove("pairAfterGrant");
   if (granted) {
     fullAccess = true;
     await api.storage.local.set({ fullAccess: true });

@@ -106,7 +106,7 @@ function renderActivity(entries) {
   const rows = entries.map((entry) => {
     const row = document.createElement("li");
     const time = document.createElement("time");
-    time.textContent = new Date(entry.time).toLocaleTimeString();
+    time.textContent = new Date(entry.time).toLocaleTimeString([], { hour12: false });
     const operation = document.createElement("strong");
     operation.textContent = entry.operation;
     const result = document.createElement("span");

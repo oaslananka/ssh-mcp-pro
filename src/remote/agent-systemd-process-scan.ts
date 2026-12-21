@@ -17,6 +17,36 @@ export function classifyAgentArguments(args: readonly string[]): "known" | "ambi
   return "none";
 }
 
+const OWN_PATH_MARKERS = ["ssh-mcp-pro", "sshautomator", ".sshautomator"];
+
+/** Extract the innermost systemd service unit that owns a process from its
+ * cgroup file. Outer segments such as `user@1000.service` are the user manager,
+ * not the unit that runs the process, so only the last segment counts. */
+function serviceUnitOf(cgroup: string): string | undefined {
+  for (const line of cgroup.split("\n")) {
+    const leaf = line.trim().split("/").pop();
+    if (leaf?.endsWith(".service")) return leaf;
+  }
+  return undefined;
+}
+
+/** A generic `agent.mjs` that belongs to another product's own systemd service
+ * (for example another gateway's agent) is not one of our agents. Require two
+ * independent pieces of evidence so a renamed copy of our agent is not
+ * excused: the script lives outside every path we install into, and the
+ * process runs in a systemd service unit that is not ours. */
+function isForeignManagedAgent(root: string, args: readonly string[]): boolean {
+  const script = args.find((arg) => basename(arg) === "agent.mjs");
+  if (!script?.startsWith("/")) return false;
+  if (OWN_PATH_MARKERS.some((marker) => script.includes(marker))) return false;
+  try {
+    const unit = serviceUnitOf(readFileSync(join(root, "cgroup")).toString("utf8"));
+    return unit !== undefined && !unit.startsWith("ssh-mcp-pro");
+  } catch {
+    return false;
+  }
+}
+
 /** Detect known same-user agent launch paths. This is deliberately not a
  * claim that an arbitrary renamed or externally delegated process is absent.
  * The device owner must separately establish maintenance exclusivity. */
@@ -32,11 +62,13 @@ export function assertNoKnownAgents(uid: number, allowedPid?: number): void {
       const classification = classifyAgentArguments(args);
       if (classification === "known")
         throw new Error("Another known agent process exists (PID " + pid + ")");
-      if (classification === "ambiguous")
+      if (classification === "ambiguous" && !isForeignManagedAgent(root, args))
         throw new Error(
           "Ambiguous agent.mjs process exists (PID " +
             pid +
-            "); establish exclusive maintenance before recovery",
+            "); establish exclusive maintenance before recovery. Process: " +
+            (args.find((arg) => basename(arg) === "agent.mjs") ?? "agent.mjs") +
+            ". If it belongs to another product, stop it only if you own it; otherwise run it as its own systemd service.",
         );
     } catch (error) {
       if (!missing(error)) throw error;

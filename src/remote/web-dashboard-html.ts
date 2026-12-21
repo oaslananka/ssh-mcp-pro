@@ -85,7 +85,21 @@ ${AI_CLIENT_STYLES}</style>
     let devicesError = '';
     let deviceNotice = '';
     let deviceLoadGeneration = 0;
-    let selectedInstallOs = 'windows';
+    // Most people connect the computer they are sitting at, so start on its own
+    // platform instead of always on Windows.
+    function detectInstallOs() {
+      try {
+        const hint = (navigator.userAgentData && navigator.userAgentData.platform) ||
+          navigator.platform || navigator.userAgent || '';
+        if (/android|iphone|ipad/i.test(navigator.userAgent || '')) return 'windows';
+        if (/mac/i.test(hint)) return 'macos';
+        if (/linux|x11|cros/i.test(hint)) return 'linux';
+      } catch {
+        // Fall back to the historical default below.
+      }
+      return 'windows';
+    }
+    let selectedInstallOs = detectInstallOs();
     let auditList = [];
     let auditLoaded = false;
     let auditError = '';
@@ -187,6 +201,9 @@ ${AI_CLIENT_STYLES}</style>
       const total = devicesList.length;
       const revoked = devicesList.filter(d => d.status === 'revoked').length;
       const pending = devicesList.filter(d => d.status === 'pending').length;
+      // AI apps that already have access to at least one device. The summary used to
+      // tell people to connect an AI app even when several were already working.
+      const sharedAiApps = Array.from(new Set(devicesList.filter(d => d.status !== 'revoked').flatMap(d => Array.isArray(d.aiConnections) ? d.aiConnections.map(c => c.name) : []).filter(Boolean)));
       root.innerHTML = \`
         <div class="workspace-shell">
           <aside class="workspace-sidebar">
@@ -227,9 +244,9 @@ ${AI_CLIENT_STYLES}</style>
               <section class="connection-summary" aria-label="Connection overview">
                 <div class="connection-summary-primary"><span class="summary-pulse" aria-hidden="true"></span><div>
                   <strong>\${devicesError ? 'Device status unavailable' : !devicesLoaded ? 'Checking your devices…' : online > 0 ? "You're ready to work" : total > 0 && revoked === total ? 'Access is revoked for all devices' : pending > 0 ? 'Device setup is incomplete' : total > 0 ? 'Your devices are offline' : 'Connect your first device'}</strong>
-                  <span>\${devicesError ? 'Please retry to check the current device status' : !devicesLoaded ? 'Loading live connection status' : online > 0 ? online + ' connected device' + (online === 1 ? '' : 's') + ' · Connect an AI app to start' : total > 0 && revoked === total ? 'Remove devices you no longer need or enroll again' : pending > 0 ? 'Finish enrolling your devices to connect' : total > 0 ? 'Check the agent on your computer to reconnect' : 'Your AI assistant needs a connected computer to get started'}</span>
+                  <span>\${devicesError ? 'Please retry to check the current device status' : !devicesLoaded ? 'Loading live connection status' : online > 0 ? online + ' connected device' + (online === 1 ? '' : 's') + (sharedAiApps.length ? ' · ' + sharedAiApps.length + ' AI app' + (sharedAiApps.length === 1 ? '' : 's') + ' can use them' : ' · Connect an AI app to start') : total > 0 && revoked === total ? 'Remove devices you no longer need or enroll again' : pending > 0 ? 'Finish enrolling your devices to connect' : total > 0 ? 'Check the agent on your computer to reconnect' : 'Your AI assistant needs a connected computer to get started'}</span>
                 </div></div>
-                \${devicesLoaded && !devicesError && total > revoked ? \`<button class="btn btn-soft" type="button" onclick="\${online > 0 ? "switchTab('clients')" : 'retryDevices()'}">\${online > 0 ? 'Connect an AI app' : 'Check connection'} <span aria-hidden="true">→</span></button>\` : ''}
+                \${devicesLoaded && !devicesError && total > revoked ? \`<button class="btn btn-soft" type="button" onclick="\${online > 0 ? (sharedAiApps.length ? "switchTab('ai-clients')" : "switchTab('clients')") : 'retryDevices()'}">\${online > 0 ? (sharedAiApps.length ? 'Manage AI apps' : 'Connect an AI app') : 'Check connection'} <span aria-hidden="true">→</span></button>\` : ''}
               </section>
               \${!devicesLoaded ? '' : total > 0 ? '<p class="device-scope-note" role="note">Showing devices for your ' + escapeHtml(currentUser.provider === 'github' ? 'GitHub' : 'Google') + ' account. Other sign-in providers have separate device lists.</p>' : ''}
             \` : ''}

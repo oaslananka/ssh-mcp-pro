@@ -509,10 +509,19 @@ export class WebDashboardHandler {
     const aliases = new Map(
       this.deps.store.listAgents(principal.userId).map((agent) => [agent.id, agent.alias]),
     );
-    const events = this.deps.store.listAudit(principal.userId, undefined, 50).map((event) => ({
-      ...event,
-      agentAlias: event.agentId ? aliases.get(event.agentId) : undefined,
-    }));
+    const clientNames = new Map(
+      this.deps.store
+        .listUserOAuthConnections(principal.userId)
+        .map((connection) => [connection.id, connection.clientName]),
+    );
+    const events = this.deps.store.listAudit(principal.userId, undefined, 50).map((event) => {
+      const connectionId = event.metadata?.connection_id;
+      return {
+        ...event,
+        agentAlias: event.agentId ? aliases.get(event.agentId) : undefined,
+        clientName: typeof connectionId === "string" ? clientNames.get(connectionId) : undefined,
+      };
+    });
     jsonResponse(res, 200, { events }, addNoStore());
   }
 

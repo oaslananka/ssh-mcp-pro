@@ -106,7 +106,8 @@ body {
     align-items: start;
   }
   .dashboard section:first-child,
-  .dashboard section:last-child {
+  .dashboard section:last-child,
+  #activityCard {
     grid-column: 1 / -1;
   }
 }

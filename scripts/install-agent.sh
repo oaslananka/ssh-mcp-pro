@@ -251,7 +251,9 @@ if [[ "$SCOPE" == "$SYSTEM_SCOPE" ]]; then
 fi
 
 echo "install-agent: installing ssh-mcp-pro@${VERSION} globally"
-"$NPM_BIN" install -g "ssh-mcp-pro@${VERSION}"
+# Keep the output to what matters: transitive deprecation and optional native
+# build notices are not actionable for someone connecting a device.
+"$NPM_BIN" install -g --no-fund --no-audit --loglevel=error "ssh-mcp-pro@${VERSION}"
 
 # npm creates Linux global executable links in <global-prefix>/bin, which
 # need not be present in the caller's interactive PATH.
@@ -276,11 +278,12 @@ fi
 if [[ "$AUTO_UPDATE" == "true" ]]; then
   echo "install-agent: installing verified native supervisor and enabling stable updates"
   /usr/bin/env "PATH=$SERVICE_PATH" "HOME=$HOME" "$AGENT_BIN" update install-systemd ||
-    die "Automatic service setup was not confirmed. Enrollment is preserved; do not re-enroll. Inspect systemctl --user status ssh-mcp-pro-agent."
+    die "Automatic service setup was not confirmed (see the reason above). Enrollment is preserved; do not re-enroll. To keep the device connected meanwhile run: ${AGENT_BIN} run. After fixing the cause, finish with: ${AGENT_BIN} update install-systemd. Inspect: systemctl --user status ssh-mcp-pro-agent."
   if ! loginctl enable-linger "$(id -un)" >/dev/null 2>&1; then
     echo "install-agent: agent connected, but boot/logout persistence needs administrator approval: sudo loginctl enable-linger $(id -un)" >&2
   fi
   echo "install-agent: connected; verified automatic stable updates enabled"
+  echo "install-agent: manage the agent with: ${AGENT_BIN} status (the command is not on PATH; add $(dirname "$AGENT_BIN") to PATH to call it by name)"
   exit 0
 fi
 
@@ -374,4 +377,4 @@ else
   fi
 fi
 
-echo "install-agent: done. Verify with: ${AGENT_BIN} status"
+echo "install-agent: done. Verify with: ${AGENT_BIN} status (add $(dirname "$AGENT_BIN") to PATH to call ssh-mcp-pro-agent by name)"

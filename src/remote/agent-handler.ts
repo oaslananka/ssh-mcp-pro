@@ -70,9 +70,21 @@ export class AgentWebSocketHandler {
         onAuthenticatedClose: (agentId, connection, code) =>
           this.handleLiveConnectionClosedById(agentId, connection, code),
         getAgent: (agentId) => this.store.getAgent(agentId),
+        onAgentActivity: (agentId) => this.touchLastSeen(agentId),
       },
       audit,
     );
+  }
+
+  private readonly lastSeenWrites = new Map<string, number>();
+
+  /** `last_seen_at` used to change only when an agent connected, so a device that
+   * had been online for hours looked stale. Refresh it at most once a minute. */
+  private touchLastSeen(agentId: string): void {
+    const now = Date.now();
+    if (now - (this.lastSeenWrites.get(agentId) ?? 0) < 60_000) return;
+    this.lastSeenWrites.set(agentId, now);
+    this.store.touchAgentLastSeen(agentId, new Date(now).toISOString());
   }
 
   handleUpgrade(

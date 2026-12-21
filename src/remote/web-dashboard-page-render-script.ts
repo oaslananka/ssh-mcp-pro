@@ -4,7 +4,39 @@ import {
   landingOnboardingAsHtml,
 } from "./web-dashboard-landing.js";
 
-export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
+export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function humanizeAuditEvent(type) {
+      const text = String(type || '').replace(/_/g, ' ').trim();
+      return text ? text.charAt(0).toUpperCase() + text.slice(1) : 'Event';
+    }
+
+    // One tool call writes up to three audit events (requested, allowed, completed).
+    // Show it as a single row with its outcome instead of three near-identical ones.
+    function groupAuditEvents(events) {
+      const rows = [];
+      const byAction = new Map();
+      for (const event of events) {
+        if (!event.actionId || !/^action_/.test(String(event.eventType))) {
+          rows.push({ time: event.createdAt, label: humanizeAuditEvent(event.eventType), severity: event.severity, target: event.agentAlias || event.agentId || '-', client: '' });
+          continue;
+        }
+        let row = byAction.get(event.actionId);
+        if (!row) {
+          row = { time: event.createdAt, severity: 'info', target: event.agentAlias || event.agentId || '-', client: '', tool: '', outcome: 'In progress' };
+          byAction.set(event.actionId, row);
+          rows.push(row);
+        }
+        const meta = event.metadata || {};
+        if (meta.tool && !row.tool) row.tool = String(meta.tool);
+        if (event.clientName && !row.client) row.client = event.clientName;
+        if (event.eventType === 'action_completed') row.outcome = 'Completed';
+        else if (event.eventType === 'action_denied_or_failed') { row.outcome = 'Denied or failed'; row.severity = event.severity; }
+        else if (event.eventType === 'action_requested' && row.outcome === 'In progress') row.outcome = 'Requested';
+        if (new Date(event.createdAt) > new Date(row.time)) row.time = event.createdAt;
+      }
+      return rows.map(row => row.tool === undefined ? row : Object.assign(row, { label: (row.tool || 'Action').replace(/_/g, ' ') + ' · ' + row.outcome }));
+    }
+
+    function renderLanding() {
       return \`
         <div class="landing-shell">
           ${landingHeroAsHtml({ google: true, github: true })}
@@ -229,6 +261,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
 
             <h2 class="wizard-title">Connect a new device</h2>
             <p class="wizard-subtitle">Install the agent on the computer you want to connect. If it is already enrolled, use Recover connection on the Devices page instead.</p>
+            <p class="wizard-note" id="addBrowserNote">Only want your AI to use a browser? Install the extension (<a href="https://chromewebstore.google.com/search/ssh%20mcp%20pro" target="_blank" rel="noopener noreferrer">Chrome</a> · <a href="https://addons.mozilla.org/firefox/addon/ssh-mcp-pro-browser-sharing/" target="_blank" rel="noopener noreferrer">Firefox</a>), open it and choose Connect browser. No agent install is needed. Devices belong to the account you are signed in with (\${escapeHtml(currentUser.provider === 'github' ? 'GitHub' : 'Google')}); another sign-in provider shows a separate list.</p>
 
             <div class="platform-segmented" role="tablist">
               <button type="button" class="platform-tab-btn \${selectedInstallOs === 'windows' ? 'active' : ''}" data-install-os="windows" onclick="chooseInstallOS('windows')">Windows</button>
@@ -518,12 +551,12 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 </tr>
               </thead>
               <tbody>
-                \${auditList.map(e => \`
+                \${groupAuditEvents(auditList).map(row => \`
                   <tr style="border-bottom:1px solid #1a202c; transition:background .15s ease;">
-                    <td style="padding:14px 18px; font-family:var(--font-mono); color:var(--text-muted); font-size:12px;">\${new Date(e.createdAt).toLocaleTimeString()}</td>
-                    <td style="padding:14px 18px; font-weight:600; color:#ffffff;">\${escapeHtml(e.eventType)}</td>
-                    <td style="padding:14px 18px;"><span class="badge \${e.severity === 'info' ? 'badge-blue' : (e.severity === 'warn' ? 'badge-warn' : (e.severity === 'error' || e.severity === 'critical' ? 'badge-danger' : 'badge-gray'))}">\${e.severity}</span></td>
-                    <td style="padding:14px 18px; font-family:var(--font-mono); color:var(--text-muted); font-size:12px;">\${escapeHtml(e.agentAlias || e.agentId || e.actionId || '-')}</td>
+                    <td style="padding:14px 18px; font-family:var(--font-mono); color:var(--text-muted); font-size:12px;">\${new Date(row.time).toLocaleTimeString([], { hour12: false })}</td>
+                    <td style="padding:14px 18px; font-weight:600; color:#ffffff;">\${escapeHtml(row.label)}\${row.client ? '<div style="font-weight:400; color:var(--text-muted); font-size:12px;">via ' + escapeHtml(row.client) + '</div>' : ''}</td>
+                    <td style="padding:14px 18px;"><span class="badge \${row.severity === 'info' ? 'badge-blue' : (row.severity === 'warn' ? 'badge-warn' : (row.severity === 'error' || row.severity === 'critical' ? 'badge-danger' : 'badge-gray'))}">\${escapeHtml(String(row.severity))}</span></td>
+                    <td style="padding:14px 18px; font-family:var(--font-mono); color:var(--text-muted); font-size:12px;">\${escapeHtml(row.target)}</td>
                   </tr>
                 \`).join('')}
               </tbody>
