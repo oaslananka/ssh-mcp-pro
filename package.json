@@ -184,7 +184,7 @@
     "@typescript-eslint/parser": "^8.75.0",
     "@vitest/coverage-v8": "^5.1.2",
     "ajv": "^8.20.0",
-    "autocannon": "^7.15.0",
+    "autocannon": "^9.0.0",
     "dependency-cruiser": "^17.4.3",
     "eslint": "^10.12.0",
     "fast-check": "^4.11.0",
