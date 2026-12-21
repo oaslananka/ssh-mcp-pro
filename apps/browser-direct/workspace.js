@@ -83,6 +83,19 @@ function describeAction(tool, args) {
   }
 }
 
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// A missing tab or a page that cannot be tracked ends the wait; otherwise wait for the new site to load.
+function hasSettled(tab, origin) {
+  if (!tab) return true;
+  if (tab.status !== "complete") return false;
+  try {
+    return site(tab.url) === origin;
+  } catch {
+    return true;
+  }
+}
+
 export function createWorkspace(api, page, allowed, requestSite = async () => {}) {
   const owned = new Map();
   // Existing tabs are visible only after a Full access listing for this grant.
@@ -281,13 +294,9 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
     async function settle(tabId, origin) {
       for (let attempt = 0; attempt < 50; attempt++) {
         active();
-        try {
-          const tab = await api.tabs.get(tabId);
-          if (tab.status === "complete" && site(tab.url) === origin) return;
-        } catch {
-          return;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        const tab = await api.tabs.get(tabId).catch(() => null);
+        if (hasSettled(tab, origin)) return;
+        await pause(100);
       }
     }
     async function fullAccess() {
