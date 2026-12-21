@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.40.3](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.40.2...ssh-mcp-pro-v1.40.3) (2026-12-21)
+
+
+### Bug Fixes
+
+* **extension:** clarify browser activity and tab visibility ([#682](https://github.com/oaslananka/ssh-mcp-pro/issues/682)) ([a7f1a5d](https://github.com/oaslananka/ssh-mcp-pro/commit/a7f1a5df27d27cc95da8774637717523169068a1))
+
 ## [1.40.2](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.40.1...ssh-mcp-pro-v1.40.2) (2026-12-21)
 
 
