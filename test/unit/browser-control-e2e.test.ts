@@ -466,8 +466,36 @@ describe("production extension deterministic packaging", () => {
       expect(manifest.permissions.includes("debugger")).toBe(target === "chromium");
       // Everything else full control needs is asked for once, together, when the person opts in.
       expect(manifest.optional_permissions).toEqual(
-        expect.arrayContaining(["nativeMessaging", "tabs", "cookies", "history"]),
+        expect.arrayContaining(["nativeMessaging", "tabs"]),
       );
+      if (target === "firefox") {
+        expect(manifest.optional_permissions).toEqual(
+          expect.arrayContaining(["cookies", "history"]),
+        );
+      } else {
+        // Purple Potassium: the Chrome Web Store rejects requested-but-uncalled permissions.
+        for (const unused of [
+          "tabGroups",
+          "cookies",
+          "history",
+          "bookmarks",
+          "sessions",
+          "readingList",
+          "webNavigation",
+          "search",
+          "topSites",
+          "browsingData",
+          "contentSettings",
+          "idle",
+          "system.cpu",
+          "system.memory",
+          "system.display",
+          "system.storage",
+          "management",
+        ]) {
+          expect(manifest.optional_permissions).not.toContain(unused);
+        }
+      }
       // Unused permissions are rejected by the Chrome Web Store, so they must not be requested.
       expect(manifest.optional_permissions).not.toContain("downloads");
       expect(manifest.optional_permissions).not.toContain("notifications");

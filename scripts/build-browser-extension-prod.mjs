@@ -145,28 +145,15 @@ function assertNoForbiddenContent(files) {
  * Full control is one explicit user choice in the popup. Everything except the
  * debugger is requested then, in a single browser prompt, from this optional list.
  * Chromium does not allow "debugger" to be optional, so it is declared up front.
+ *
+ * The Chrome Web Store rejects permissions that the extension code never calls
+ * directly ("Purple Potassium"). The Chromium build therefore asks only for what
+ * it uses: "tabs", "scripting" and the DevTools debugger. Cookies, history,
+ * bookmarks and similar data are reached through browser_cdp, not extension APIs.
+ * Firefox has no debugger, so it keeps the broader WebExtension API list.
  */
 const FULL_CONTROL_OPTIONAL = {
-  chromium: [
-    "tabs",
-    "tabGroups",
-    "cookies",
-    "history",
-    "bookmarks",
-    "sessions",
-    "readingList",
-    "webNavigation",
-    "search",
-    "topSites",
-    "browsingData",
-    "contentSettings",
-    "idle",
-    "system.cpu",
-    "system.memory",
-    "system.display",
-    "system.storage",
-    "management",
-  ],
+  chromium: ["tabs"],
   firefox: [
     "tabs",
     "cookies",

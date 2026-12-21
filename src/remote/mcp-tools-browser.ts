@@ -152,7 +152,7 @@ export const BROWSER_TOOL_DESCRIPTORS: Record<BrowserToolName, BrowserDescriptor
       "namespace is one of: " + BROWSER_API_NAMESPACES.join(", ") + ".",
       "method is a function name in that namespace, for example tabs.query {} lists every tab in every window, tabs.create {url}, tabs.update, tabs.remove, tabs.reload, tabs.duplicate, tabs.move, tabs.group, windows.getAll, windows.create, windows.update, cookies.getAll, downloads.download, history.search, bookmarks.search, sessions.getRecentlyClosed, tabGroups.update, scripting.executeScript, system.display.getInfo.",
       "args is the positional argument list, exactly as the API documents it (callbacks are omitted; the promise result is returned).",
-      "Events and listeners are not supported. Firefox has no debugger or chrome-only namespaces.",
+      "Events and listeners are not supported. Firefox has no debugger or chrome-only namespaces. Chromium exposes only tabs, windows and scripting here; use browser_cdp for cookies, storage and other page data.",
     ].join(" "),
     inputSchema: schema(
       {
