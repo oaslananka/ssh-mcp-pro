@@ -19,7 +19,7 @@ allowBuilds:
 
 overrides:
   "@grpc/grpc-js": ^1.14.7
-  "@hono/node-server": ^2.1.11
+  "@hono/node-server": ^2.1.13
   "@ungap/structured-clone": ^1.4.0
   "@vitest/mocker": ^5.1.2
   babel-plugin-istanbul: ^8.0.0
