@@ -29,7 +29,7 @@ describe("performance regression gate configuration", () => {
       devDependencies: Record<string, string>;
     }>("package.json");
 
-    expect(packageJson.devDependencies.autocannon).toMatch(/^\^7\./u);
+    expect(packageJson.devDependencies.autocannon).toMatch(/^\^9\./u);
     expect(packageJson.scripts["test:perf"]).toBe("vitest run --project perf");
     expect(packageJson.scripts["test:perf:baseline"]).toBe(
       "WRITE_BASELINE=true pnpm run test:perf",
