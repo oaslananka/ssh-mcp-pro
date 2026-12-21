@@ -241,7 +241,12 @@ export class ExtensionSessionController {
   authorize(op, authority, requestedTabId, currentTabUrl) {
     this.expireIfNeeded();
     if (!this.session) {
-      return { ok: false, code: "POLICY_DENIED", message: "No tab is currently shared locally" };
+      return {
+        ok: false,
+        code: "POLICY_DENIED",
+        message:
+          "No tab is shared through the local agent. Turn on Full access in the paired browser to use every tab, or share one tab from the extension popup",
+      };
     }
     if (this.session.paused) {
       return { ok: false, code: "POLICY_DENIED", message: "Browser sharing is paused locally" };

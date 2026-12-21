@@ -45,6 +45,33 @@ function requireAccess(ok) {
 // Ownership is per OAuth grant, in memory, and only assigned at tabs.create.
 const LOG_LIMIT = 40;
 
+// Plain-language names for the popup and live log; the raw name stays in `what`.
+const ACTION_LABELS = new Map([
+  ["browser_list_tabs", "Listed open tabs"],
+  ["browser_read_page", "Read a page"],
+  ["browser_activate_tab", "Switched tab"],
+  ["browser_click", "Clicked on a page"],
+  ["browser_type", "Typed into a page"],
+  ["browser_press_keys", "Pressed a key"],
+  ["browser_scroll", "Scrolled a page"],
+  ["browser_close_tab", "Closed a tab"],
+  ["browser_evaluate", "Ran a page script"],
+  ["browser_pdf", "Saved a page as PDF"],
+  ["browser_dialog", "Handled a dialog"],
+  ["browser_capture", "Captured page activity"],
+]);
+
+function actionLabel(tool, args) {
+  if (tool === "browser_navigate") {
+    try {
+      return `Opened ${new URL(args?.url).host}`;
+    } catch {
+      return "Opened a page";
+    }
+  }
+  return ACTION_LABELS.get(tool) ?? describeAction(tool, args);
+}
+
 function describeAction(tool, args) {
   if (tool === "browser_api") return `${args?.namespace ?? "?"}.${args?.method ?? "?"}`;
   if (tool === "browser_cdp") return String(args?.method ?? "cdp");
@@ -53,6 +80,19 @@ function describeAction(tool, args) {
     return typeof args?.url === "string" ? `${tool} ${new URL(args.url).host}` : tool;
   } catch {
     return tool;
+  }
+}
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// A missing tab or a page that cannot be tracked ends the wait; otherwise wait for the new site to load.
+function hasSettled(tab, origin) {
+  if (!tab) return true;
+  if (tab.status !== "complete") return false;
+  try {
+    return site(tab.url) === origin;
+  } catch {
+    return true;
   }
 }
 
@@ -72,7 +112,12 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
     return Promise.resolve()
       .then(async () => {
         const { actionLog = [] } = await api.storage.session.get("actionLog");
-        const entry = { t: Date.now(), what: describeAction(tool, args), ok };
+        const entry = {
+          t: Date.now(),
+          what: describeAction(tool, args),
+          label: actionLabel(tool, args),
+          ok,
+        };
         await api.storage.session.set({ actionLog: [entry, ...actionLog].slice(0, LOG_LIMIT) });
         return true;
       })
@@ -186,11 +231,26 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
         "appPermissions",
         "legacySites",
         "accessDefault",
+        "fullAccess",
       ]);
       active();
       requireAccess(!settings.paused && allowed(raw, policy.allowBrowserOrigins ?? []));
       const normalized = normalizePermissionState(settings);
-      const decision = isOriginAllowedByAppPolicy(normalized, request, origin);
+      let decision = isOriginAllowedByAppPolicy(normalized, request, origin);
+      // Full access is the person's own switch for this whole browser: every authorized AI app
+      // may use any eligible public HTTPS site without a per-app site list. Only the app's
+      // explicit exclusions and the SSH MCP Pro dashboard itself keep needing their own choice.
+      if (!decision.allowed && settings.fullAccess === true && decision.scopeKey) {
+        const entry = getAppPermissionEntry(normalized, decision.scopeKey);
+        if (!entry?.excludedSites.includes(origin) && origin !== dashboard) {
+          decision = {
+            allowed: true,
+            requiresWidePermission: true,
+            mode: "auto",
+            scopeKey: decision.scopeKey,
+          };
+        }
+      }
       if (!decision.allowed) return false;
       const hasOrigin = await api.permissions.contains({ origins: [origin + "/*"] });
       if (hasOrigin) return true;
@@ -229,6 +289,38 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
       }
       active();
       return origin;
+    }
+    // tabs.update resolves before the new page commits. Wait briefly so the next call sees the new site.
+    function settle(tabId, origin, attempts = 50) {
+      active();
+      return api.tabs
+        .get(tabId)
+        .catch(() => null)
+        .then((tab) =>
+          hasSettled(tab, origin) || attempts <= 1
+            ? undefined
+            : settleAgain(tabId, origin, attempts),
+        );
+    }
+    function settleAgain(tabId, origin, attempts) {
+      return pause(100).then(() => settle(tabId, origin, attempts - 1));
+    }
+    // A tab stays on its own site unless Full access lets this app move it anywhere eligible.
+    async function moveTab(tabId, url, origin) {
+      const { entry } = await current(tabId);
+      const previous = entry.site;
+      const crossSite = previous !== origin;
+      requireAccess(!crossSite || (await fullAccess()));
+      entry.token = null;
+      entry.site = origin;
+      try {
+        await api.tabs.update(tabId, { url });
+      } catch (error) {
+        entry.site = previous;
+        throw error;
+      }
+      if (crossSite) await settle(tabId, origin);
+      return { tab_id: tabId, url, origin };
     }
     async function fullAccess() {
       const state = await api.storage.local.get(["fullAccess", "paused"]);
@@ -296,11 +388,7 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
         owned.set(tab.id, { site: origin, grant, token: null });
         return { tab_id: tab.id, url: args.url, origin };
       }
-      const { entry } = await current(id);
-      requireAccess(entry.site === origin);
-      entry.token = null;
-      await api.tabs.update(id, { url: args.url });
-      return { tab_id: id, url: args.url, origin };
+      return moveTab(id, args.url, origin);
     }
     const { entry } = await current(id);
     if (tool === "browser_activate_tab") {
