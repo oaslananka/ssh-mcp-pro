@@ -29,7 +29,6 @@ jobs:
       version: ${{ steps.meta.outputs.version }}
       source_sha: ${{ steps.source.outputs.sha }}
       is_release: ${{ steps.source.outputs.is_release }}
-      extension_changed: ${{ steps.changed.outputs.changed }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
         with:
@@ -61,24 +60,6 @@ jobs:
           fi
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           echo "is_release=$IS_RELEASE" >> "$GITHUB_OUTPUT"
-      - name: Detect extension changes since the previous release
-        id: changed
-        env:
-          FORCE: ${{ vars.BROWSER_STORE_FORCE }}
-        run: |
-          set -euo pipefail
-          CHANGED=true
-          if [[ "$FORCE" != "true" && "$GITHUB_REF_TYPE" == "tag" ]]; then
-            PREVIOUS="$(git tag --list 'ssh-mcp-pro-v*' --sort=-v:refname | grep -vx "$GITHUB_REF_NAME" | head -n 1 || true)"
-            if [[ -n "$PREVIOUS" ]] && git diff --quiet "$PREVIOUS" HEAD -- \
-              apps/browser-extension apps/browser-direct \
-              scripts/build-browser-extension-prod.mjs scripts/build-browser-direct.mjs \
-              scripts/lib/browser-store.mjs src/remote/browser-origins.ts; then
-              CHANGED=false
-            fi
-          fi
-          echo "changed=${CHANGED}" >> "$GITHUB_OUTPUT"
-          echo "Extension changed since previous release: ${CHANGED}" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Install pinned package manager and dependencies
         run: |
           set -euo pipefail
@@ -107,7 +88,7 @@ jobs:
   stores:
     name: Browser extension store lifecycle (${{ matrix.store }})
     needs: package
-    if: ${{ github.repository == 'oaslananka/ssh-mcp-pro' && github.ref_type == 'tag' && needs.package.outputs.is_release == 'true' && needs.package.outputs.extension_changed == 'true' && vars.BROWSER_STORE_PUBLISH != 'off' }}
+    if: ${{ github.repository == 'oaslananka/ssh-mcp-pro' && github.ref_type == 'tag' && needs.package.outputs.is_release == 'true' && vars.BROWSER_STORE_PUBLISH != 'off' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -125,6 +106,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ needs.package.outputs.source_sha }}
+          fetch-depth: 0
       - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
         with:
           node-version: 26.15.0
@@ -180,6 +162,8 @@ jobs:
         if: ${{ matrix.store == 'chrome' }}
         env:
           BROWSER_STORE_SUBMIT: ${{ steps.mode.outputs.submit_flag }}
+          BROWSER_STORE_COMPARE_RELEASE: "true"
+          BROWSER_STORE_FORCE: ${{ vars.BROWSER_STORE_FORCE }}
           EXPECTED_EXTENSION_VERSION: ${{ needs.package.outputs.version }}
           CWS_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
           DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}
@@ -204,6 +188,8 @@ jobs:
         if: ${{ matrix.store == 'firefox' }}
         env:
           BROWSER_STORE_SUBMIT: ${{ steps.mode.outputs.submit_flag }}
+          BROWSER_STORE_COMPARE_RELEASE: "true"
+          BROWSER_STORE_FORCE: ${{ vars.BROWSER_STORE_FORCE }}
           EXPECTED_EXTENSION_VERSION: ${{ needs.package.outputs.version }}
           EXPECTED_SOURCE_SHA: ${{ needs.package.outputs.source_sha }}
           DOPPLER_TOKEN: ${{ secrets.DOPPLER_TOKEN }}

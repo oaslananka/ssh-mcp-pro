@@ -15,6 +15,7 @@ import {
   requireOk,
   storePackage,
 } from "../../scripts/lib/browser-store.mjs";
+import { releaseInputsChanged } from "../../scripts/lib/browser-store-baseline.mjs";
 import {
   main,
   parseArguments,
@@ -325,7 +326,8 @@ describe("release-coupled store workflow", () => {
     expect(workflow).not.toContain("BROWSER_DIRECT_CHROME_SUBMIT");
     expect(workflow).not.toContain("BROWSER_STORE_AUTO_SUBMIT");
     // Unchanged extensions are not resubmitted for review on every release.
-    expect(workflow).toContain("needs.package.outputs.extension_changed == 'true'");
+    expect(workflow).not.toContain("needs.package.outputs.extension_changed");
+    expect(workflow).toContain('BROWSER_STORE_COMPARE_RELEASE: "true"');
     expect(workflow).toContain("DEFAULT_PUBLISH");
     expect(workflow).toContain("EXPECTED_EXTENSION_VERSION:");
     expect(workflow).toContain('SUBMIT_FLAG="disabled"');
@@ -925,5 +927,147 @@ describe("publish-browser-extension command", () => {
     await expect(
       main(["firefox", "check", packageDir(firefoxManifest)], amoEnv, io(denied.fetch).io),
     ).rejects.toThrow("AMO credential check failed with HTTP 401");
+  });
+});
+
+describe("store-specific release reconciliation", () => {
+  const env = { BROWSER_STORE_COMPARE_RELEASE: "true", BROWSER_STORE_SUBMIT: "enabled" };
+  const chrome = { ...env, CWS_ACCESS_TOKEN: "t", CWS_PUBLISHER_ID: "pub", CWS_ITEM_ID: ITEM };
+  const amo = { ...env, AMO_JWT_ISSUER: "user:1:2", AMO_JWT_SECRET: "s" };
+  const channels = (crxVersion: string) => [{ crxVersion, deployPercentage: 100 }];
+  const chromePublished = { state: "PUBLISHED", distributionChannels: channels("1.2.0") };
+  const amoListing = (status: string) => ({
+    guid: firefoxManifest.browser_specific_settings.gecko.id,
+    current_version: { version: "1.1.0", file: { status: "public" } },
+    latest_listed_version: { version: "1.2.0", file: { status } },
+  });
+
+  test("Chrome preserves any active review even when forced", async () => {
+    const { fetch, calls } = fakeFetch([
+      {
+        body: {
+          publishedItemRevisionStatus: chromePublished,
+          submittedItemRevisionStatus: {
+            state: "PENDING_REVIEW",
+            distributionChannels: channels("1.2.2"),
+          },
+        },
+      },
+    ]);
+    const run = io(fetch);
+    await main(
+      ["chrome", "submit", packageDir(chromeManifest)],
+      { ...chrome, BROWSER_STORE_FORCE: "true" },
+      run.io,
+    );
+    expect(calls).toHaveLength(1);
+    expect(run.lines.join()).toContain("pending review");
+  });
+
+  test("Chrome compares against its approved tag and makes no write when unchanged", async () => {
+    const { fetch, calls } = fakeFetch([
+      { body: { publishedItemRevisionStatus: chromePublished } },
+    ]);
+    const baseline: string[] = [];
+    await main(["chrome", "submit", packageDir(chromeManifest)], chrome, {
+      ...io(fetch).io,
+      releaseInputsChanged: (v: string) => {
+        baseline.push(v);
+        return false;
+      },
+    });
+    expect(baseline).toEqual(["1.2.0"]);
+    expect(calls).toHaveLength(1);
+  });
+
+  test("Chrome does not re-submit identical source following a rejection", async () => {
+    const { fetch, calls } = fakeFetch([
+      {
+        body: {
+          publishedItemRevisionStatus: chromePublished,
+          submittedItemRevisionStatus: {
+            state: "REJECTED",
+            distributionChannels: channels("1.2.2"),
+          },
+        },
+      },
+    ]);
+    const baseline: string[] = [];
+    await main(["chrome", "submit", packageDir(chromeManifest)], chrome, {
+      ...io(fetch).io,
+      releaseInputsChanged: (v: string) => {
+        baseline.push(v);
+        return false;
+      },
+    });
+    expect(baseline).toContain("1.2.2");
+    expect(calls).toHaveLength(1);
+  });
+
+  test("release input lookup only passes refs emitted by Git to the diff command", () => {
+    const calls: string[][] = [];
+    const git = (_command: string, args: string[]) => {
+      calls.push(args);
+      return args[0] === "diff"
+        ? { status: 1 }
+        : { status: 0, stdout: "refs/tags/ssh-mcp-pro-v1.2.1\nrefs/tags/ssh-mcp-pro-v1.2.2\n" };
+    };
+    expect(releaseInputsChanged("1.2.1", "firefox", git)).toBe(true);
+    expect(calls[0]).toEqual([
+      "for-each-ref",
+      "--merged=HEAD",
+      "--format=%(refname)",
+      "refs/tags/ssh-mcp-pro-v*",
+    ]);
+    expect(calls[1]).toContain("refs/tags/ssh-mcp-pro-v1.2.1");
+    expect(calls[1]).toContain("apps/browser-extension/store-previews");
+    expect(() => releaseInputsChanged("--untrusted", "chrome", git)).toThrow(
+      "unsupported release baseline",
+    );
+    expect(() => releaseInputsChanged("1.2.9", "chrome", git)).toThrow("not a known ancestor");
+    expect(calls).toHaveLength(3);
+  });
+
+  test("Firefox still requires current preview evidence before writes for a changed release", async () => {
+    const { fetch, calls } = fakeFetch([{ body: {} }, { body: amoListing("public") }]);
+    const run = io(fetch);
+    await expect(
+      main(["firefox", "submit", packageDir(firefoxManifest)], amo, {
+        ...run.io,
+        releaseInputsChanged: () => true,
+        readPreview: () => ({ metadata: {}, png: Buffer.alloc(0) }),
+      }),
+    ).rejects.toThrow("preview does not match");
+    expect(calls).toHaveLength(2);
+  });
+
+  test("Firefox does not validate an unused preview while another version is awaiting review", async () => {
+    const { fetch, calls } = fakeFetch([{ body: {} }, { body: amoListing("unreviewed") }]);
+    const run = io(fetch);
+    await main(["firefox", "submit", packageDir(firefoxManifest)], amo, {
+      ...run.io,
+      readPreview: () => {
+        throw new Error("must not touch the preview");
+      },
+    });
+    expect(calls).toHaveLength(2);
+    expect(run.lines.join()).toContain("pending review");
+  });
+
+  test("Firefox compares against its own approved release before requiring proof of a new preview", async () => {
+    const { fetch, calls } = fakeFetch([{ body: {} }, { body: amoListing("public") }]);
+    const baseline: string[] = [];
+    await main(["firefox", "submit", packageDir(firefoxManifest)], amo, {
+      ...io(fetch).io,
+      readPreview: () => {
+        throw new Error("must not touch the preview");
+      },
+      releaseInputsChanged: (v: string) => {
+        baseline.push(v);
+        return false;
+      },
+    });
+    expect(baseline).toEqual(["1.1.0"]);
+    expect(calls).toHaveLength(2);
   });
 });
