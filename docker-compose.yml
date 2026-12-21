@@ -4,7 +4,7 @@ name: ssh-mcp-pro
 
 services:
   ssh-server:
-    image: linuxserver/openssh-server@sha256:5b8550a3b703eb4e5efb14a1f491370b7f765febfac5b0b2ed0321cdc74b1476
+    image: linuxserver/openssh-server@sha256:a4fbc36e47f31ff1c2283d010e71f8b6579e546b4cba90dde14610eeb710dc05
     container_name: ssh-mcp-pro-test
     environment:
       - PUID=1000
