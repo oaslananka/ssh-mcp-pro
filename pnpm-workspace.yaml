@@ -44,7 +44,7 @@ overrides:
   vitest: ^5.1.2
   form-data@>=4.0.0: ^4.0.7
   esbuild@>=0.24.0: ^0.28.2
-  browserslist: ^4.29.6
+  browserslist: ^4.30.0
   smol-toml: ^1.9.1
   "semver@>=7.0.0 <7.8.6": ^7.8.6
 
