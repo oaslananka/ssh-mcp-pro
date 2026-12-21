@@ -19,7 +19,7 @@ import { parseScopes } from "./scopes.js";
 import { DEFAULT_INSPECTION_SCOPES, REVIEWER_DEMO_USER_ID } from "./types.js";
 import { continueBrowserNavigation } from "./oauth-browser-navigation.js";
 import {
-  OAUTH_AUTHORIZE_STYLES,
+  oauthAuthorizeStylesAsHtml,
   renderClientIdentityAsHtml,
   renderConsentProviderButtonsAsHtml,
 } from "./oauth-authorization-consent-ui.js";
@@ -251,7 +251,7 @@ export class OAuthAuthorizationFlow {
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Authorize SSH MCP Pro</title>',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
         "<style>",
-        OAUTH_AUTHORIZE_STYLES,
+        oauthAuthorizeStylesAsHtml,
         "</style></head><body>",
         '<div class="card">',
         '<div class="brand-pill">SSH MCP Pro · OAuth Access</div>',

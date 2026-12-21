@@ -319,10 +319,12 @@ async function renderActionLog() {
 }
 
 async function requestFullBrowserPermissions() {
-  const manifest = api.runtime.getManifest();
-  const permissions = (manifest.optional_permissions ?? []).filter((p) => p !== "nativeMessaging");
-  const origins = manifest.optional_host_permissions ?? [];
   try {
+    const manifest = api.runtime.getManifest();
+    const permissions = (manifest.optional_permissions ?? []).filter(
+      (p) => p !== "nativeMessaging",
+    );
+    const origins = manifest.optional_host_permissions ?? [];
     return Boolean(await api.permissions.request({ permissions, origins }));
   } catch {
     return false;

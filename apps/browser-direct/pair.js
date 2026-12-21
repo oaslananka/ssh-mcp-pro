@@ -65,31 +65,36 @@ async function updateProfile(args) {
   return result.computerId === args.computerId && result.family === args.family;
 }
 
+const SHARE_UNCONFIRMED = "Paired. App sharing was not confirmed. Check Connected AI Apps.";
+
+async function shareWithAll(browserId, selection, eligible) {
+  const { computerId, family, preferred } = selection;
+  let okCount = 0;
+  for (const connection of eligible) {
+    if (!(await updateProfile({ action: "share", browserId, connectionId: connection.id })))
+      continue;
+    okCount++;
+    if (preferred && computerId && connection.deviceIds?.includes(computerId)) {
+      await updateProfile({
+        action: "default",
+        browserId,
+        connectionId: connection.id,
+        computerId,
+        family,
+      });
+    }
+  }
+  if (okCount === 0) return SHARE_UNCONFIRMED;
+  return okCount === eligible.length
+    ? "Paired and shared with all active AI connections."
+    : `Paired and shared with ${okCount} of ${eligible.length} AI connections. Check Connected AI Apps.`;
+}
+
 async function shareProfile(browserId, selection, eligible = []) {
   const { connectionId, computerId, family, preferred } = selection;
-  if (connectionId === "__all__") {
-    let okCount = 0;
-    for (const connection of eligible) {
-      if (await updateProfile({ action: "share", browserId, connectionId: connection.id })) {
-        okCount++;
-        if (preferred && computerId && connection.deviceIds?.includes(computerId)) {
-          await updateProfile({
-            action: "default",
-            browserId,
-            connectionId: connection.id,
-            computerId,
-            family,
-          });
-        }
-      }
-    }
-    if (okCount === 0) return "Paired. App sharing was not confirmed. Check Connected AI Apps.";
-    return okCount === eligible.length
-      ? "Paired and shared with all active AI connections."
-      : `Paired and shared with ${okCount} of ${eligible.length} AI connections. Check Connected AI Apps.`;
-  }
+  if (connectionId === "__all__") return shareWithAll(browserId, selection, eligible);
   if (!(await updateProfile({ action: "share", browserId, connectionId })))
-    return "Paired. App sharing was not confirmed. Check Connected AI Apps.";
+    return SHARE_UNCONFIRMED;
   if (!preferred)
     return "Paired and shared. Approve sites in the extension. Browser scopes are required.";
   if (!(await updateProfile({ action: "default", browserId, connectionId, computerId, family })))

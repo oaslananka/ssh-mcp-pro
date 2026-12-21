@@ -80,7 +80,7 @@ export class AgentEnrollmentService {
       severity: "info",
       metadata: { alias, profile: policy.profile },
     });
-    if (principal.tokenId?.startsWith("web_") && args.share_active_connections === true) {
+    if (principal.tokenId.startsWith("web_") && args.share_active_connections === true) {
       this.shareWithActiveConnections(principal.userId, agent.id, now);
     }
     return { ...this.installCommand(agent, token), enrollment_token: token };

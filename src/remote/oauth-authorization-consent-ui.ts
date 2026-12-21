@@ -3,7 +3,7 @@ import type { RemoteStore } from "./store.js";
 import { isMetadataClientId } from "./oauth-client-metadata.js";
 
 /** Shared modern stylesheet for OAuth consent pages (no runtime scripts). */
-export const OAUTH_AUTHORIZE_STYLES = [
+export const oauthAuthorizeStylesAsHtml = [
   '*{box-sizing:border-box}body{background:radial-gradient(ellipse 60% 40% at 50% 0%,rgba(0,132,255,.14),transparent 70%),#090a0d;color:#f1f5f9;color-scheme:dark;font-family:Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:20px;}',
   ".card{background:#12151c;border:1px solid #1e2430;border-radius:16px;padding:32px;max-width:480px;width:100%;box-shadow:0 24px 64px rgba(0,0,0,.55);text-align:center;}",
   ".brand-pill{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;background:rgba(0,132,255,.12);border:1px solid rgba(0,132,255,.28);color:#60a5fa;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;margin-bottom:16px;}",

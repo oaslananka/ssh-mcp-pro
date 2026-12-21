@@ -230,6 +230,17 @@ async function sendDirect(type) {
   return { direct, local };
 }
 
+async function requestStatus(type) {
+  if (hasDirect) {
+    const { direct, local } = await sendDirect(type);
+    if (direct?.ok) return () => renderDirectStatus(direct, local);
+    if (local?.ok) return () => render(local);
+    throw new Error("Status unavailable");
+  }
+  const response = await api.runtime.sendMessage({ type });
+  return () => render(response);
+}
+
 async function send(type) {
   const polling = type === "monitor.status";
   if (polling && (pollPending || commandsPending)) return;
@@ -237,16 +248,8 @@ async function send(type) {
   else commandsPending++;
   const requestRevision = polling ? revision : ++revision;
   try {
-    if (hasDirect) {
-      const { direct, local } = await sendDirect(type);
-      if (requestRevision !== revision) return;
-      if (!direct?.ok && local?.ok) render(local);
-      else if (direct?.ok) renderDirectStatus(direct, local);
-      else throw new Error("Status unavailable");
-      return;
-    }
-    const response = await api.runtime.sendMessage({ type });
-    if (requestRevision === revision) render(response);
+    const apply = await requestStatus(type);
+    if (requestRevision === revision) apply();
   } catch {
     if (requestRevision === revision) unavailable();
   } finally {

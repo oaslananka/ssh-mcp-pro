@@ -318,18 +318,26 @@ async function buildMonitorStatus() {
   };
 }
 
-async function handleMonitorMessage(message) {
+async function pauseFromMonitor() {
+  await api.storage.local.set({ paused: true });
+  stop();
+  await show("Paused");
+  return buildMonitorStatus();
+}
+
+async function clearActionLog() {
+  await api.storage.session.set({ actionLog: [] });
+  return buildMonitorStatus();
+}
+
+function handleMonitorMessage(message) {
   switch (message.type) {
     case "direct.monitor.status":
       return buildMonitorStatus();
     case "direct.monitor.pause":
-      await api.storage.local.set({ paused: true });
-      stop();
-      await show("Paused");
-      return buildMonitorStatus();
+      return pauseFromMonitor();
     case "direct.monitor.clear":
-      await api.storage.session.set({ actionLog: [] });
-      return buildMonitorStatus();
+      return clearActionLog();
     default:
       return undefined;
   }

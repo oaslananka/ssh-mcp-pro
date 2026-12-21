@@ -66,9 +66,9 @@ test("stop is not dropped during a delayed poll; stale response cannot restore a
   expect(sendMessage).toHaveBeenCalledTimes(1);
   listeners.get("stop")({ isTrusted: true });
   await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledWith({ type: "monitor.stop" }));
-  expect(elements.get("state").textContent).toBe("Not sharing");
+  await vi.waitFor(() => expect(elements.get("state").textContent).toBe("Not sharing"));
   resolve(connected);
-  await Promise.resolve();
+  await vi.advanceTimersByTimeAsync(0);
   expect(elements.get("state").textContent).toBe("Not sharing");
 });
 test("unknown status never appears connected and still allows safe stop", async () => {
