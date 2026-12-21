@@ -1,23 +1,33 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Repository-local Renovate policy for ssh-mcp-pro. Renovate opens PRs; the protected Mergify queue merges every bot PR after all required checks pass.",
+  "description": "Repository-local Renovate policy for ssh-mcp-pro. Renovate opens grouped PRs and enables GitHub auto-merge; GitHub merges every bot PR after all required checks pass on an up-to-date head.",
   "extends": [
     "config:recommended",
     ":dependencyDashboard",
     ":semanticCommits",
     ":semanticCommitTypeAll(chore)",
     "group:recommended",
+    "group:allNonMajor",
     "helpers:pinGitHubActionDigestsToSemver"
   ],
   "timezone": "Europe/Istanbul",
   "minimumReleaseAge": "7 days",
-  "labels": ["dependencies"],
+  "schedule": [
+    "* 3-6 * * 1"
+  ],
+  "labels": [
+    "dependencies"
+  ],
   "dependencyDashboard": {
-    "labels": ["dependencies"],
+    "labels": [
+      "dependencies"
+    ],
     "title": "Dependency Dashboard",
     "osvVulnerabilitySummary": "unresolved"
   },
-  "assignees": ["oaslananka"],
+  "assignees": [
+    "oaslananka"
+  ],
   "prHourlyLimit": 2,
   "prConcurrentLimit": 3,
   "branchConcurrentLimit": 3,
@@ -32,46 +42,66 @@
   ],
   "lockFileMaintenance": {
     "enabled": true,
-    "schedule": ["before 6am on monday"],
-    "automerge": false,
-    "addLabels": ["lockfile"]
+    "schedule": [
+      "* 3-6 1 * *"
+    ],
+    "addLabels": [
+      "lockfile"
+    ]
   },
   "vulnerabilityAlerts": {
     "enabled": true,
-    "labels": ["dependencies", "security"],
+    "labels": [
+      "dependencies",
+      "security"
+    ],
     "prCreation": "immediate",
     "vulnerabilityFixStrategy": "highest"
   },
   "osvVulnerabilityAlerts": false,
   "packageRules": [
     {
-      "description": "Label major version changes; the Mergify queue merges them after all required checks pass.",
-      "matchUpdateTypes": ["major"],
-      "addLabels": ["major"],
+      "description": "Label major version changes; they open once a month after 14 days on the registry and GitHub merges them after all required checks pass.",
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "addLabels": [
+        "major"
+      ],
       "prPriority": -5,
-      "automerge": false
+      "schedule": [
+        "* 3-6 1 * *"
+      ],
+      "minimumReleaseAge": "14 days"
     },
     {
       "description": "Apply npm release-age guard to reduce supply-chain churn.",
-      "matchDatasources": ["npm"],
+      "matchDatasources": [
+        "npm"
+      ],
       "minimumReleaseAge": "7 days",
       "prCreation": "immediate",
       "internalChecksFilter": "strict",
-      "addLabels": ["javascript"]
+      "addLabels": [
+        "javascript"
+      ]
     },
     {
-      "description": "Pin and group non-major GitHub Actions updates.",
-      "matchManagers": ["github-actions"],
+      "description": "Pin non-major GitHub Actions updates; they join the weekly non-major group.",
+      "matchManagers": [
+        "github-actions"
+      ],
       "minimumReleaseAge": "7 days",
       "prCreation": "immediate",
       "internalChecksFilter": "strict",
       "pinDigests": true,
-      "groupName": "GitHub Actions",
-      "groupSlug": "github-actions",
-      "addLabels": ["ci", "github-actions"]
+      "addLabels": [
+        "ci",
+        "github-actions"
+      ]
     },
     {
-      "description": "Group TypeScript quality toolchain updates.",
+      "description": "Group TypeScript quality toolchain majors; non-major updates join the weekly non-major group.",
       "matchPackageNames": [
         "typescript",
         "ts-node",
@@ -87,10 +117,15 @@
       ],
       "groupName": "TypeScript quality toolchain",
       "groupSlug": "typescript-quality-toolchain",
-      "addLabels": ["javascript"]
+      "addLabels": [
+        "javascript"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ]
     },
     {
-      "description": "Label MCP SDK and SSH/runtime-affecting dependencies; they are merged by the Mergify queue after all required checks pass.",
+      "description": "Label MCP SDK and SSH/runtime-affecting dependencies; GitHub merges them after all required checks pass.",
       "matchPackageNames": [
         "@modelcontextprotocol/core",
         "@modelcontextprotocol/server",
@@ -108,31 +143,48 @@
         "@grpc/grpc-js",
         "@opentelemetry/**"
       ],
-      "automerge": false,
-      "addLabels": ["runtime-risk"]
+      "addLabels": [
+        "runtime-risk"
+      ]
     },
     {
-      "description": "Keep Node.js runtime version jumps explicit: they change engines, .nvmrc, workflows and images together.",
-      "matchPackageNames": ["node"],
-      "dependencyDashboardApproval": true,
-      "addLabels": ["runtime-risk"]
+      "description": "Keep Node.js and pnpm major jumps explicit: they change engines, .nvmrc, workflows and images together.",
+      "matchPackageNames": [
+        "node",
+        "pnpm"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false,
+      "addLabels": [
+        "runtime-risk"
+      ]
     },
     {
       "description": "Label @types/node updates separately from the TypeScript toolchain group.",
-      "matchPackageNames": ["@types/node"],
-      "addLabels": ["runtime-risk"]
+      "matchPackageNames": [
+        "@types/node"
+      ],
+      "addLabels": [
+        "runtime-risk"
+      ]
     },
     {
       "description": "Update all active pnpm toolchain pins together.",
-      "matchDatasources": ["npm"],
-      "matchPackageNames": ["pnpm"],
+      "matchDatasources": [
+        "npm"
+      ],
+      "matchPackageNames": [
+        "pnpm"
+      ],
       "groupName": "pnpm toolchain",
       "groupSlug": "pnpm-toolchain"
     }
   ],
-  "automerge": false,
+  "automerge": true,
   "automergeType": "pr",
-  "platformAutomerge": false,
+  "platformAutomerge": true,
   "customManagers": [
     {
       "customType": "regex",
