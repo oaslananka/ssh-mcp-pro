@@ -93,7 +93,9 @@ describe("Renovate and GitHub auto-merge dependency convergence", () => {
     expect(raw).not.toContain("automerge:enabled");
     expect(renovate.prConcurrentLimit).toBeLessThanOrEqual(3);
     expect(renovate.branchConcurrentLimit).toBeLessThanOrEqual(3);
-    expect(rule("Pin non-major GitHub Actions updates; they join the weekly non-major group.").groupName).toBeUndefined();
+    expect(
+      rule("Pin non-major GitHub Actions updates; they join the weekly non-major group.").groupName,
+    ).toBeUndefined();
   });
 
   test("creates eligible bot PRs when CI runs only on pull requests", () => {
