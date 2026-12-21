@@ -2,42 +2,188 @@ merge_queue:
   mode: serial
   max_parallel_checks: 1
   status_comments: outcomes
+
+# Dependency bot PRs enter the queue automatically once every required ruleset
+# check passes. Eligibility is decided by author only; the maintainer-applied
+# do-not-merge and hold labels remain as manual stop switches.
 queue_rules:
-  - name: default
+  - name: renovate-dependencies
     merge_method: squash
     batch_size: 1
     max_checks_retries: 0
     checks_timeout: 90 min
     branch_protection_injection_mode: queue
+    merge_conditions:
+      - base = main
+      - "-draft"
+      - "-closed"
+      - "#review-threads-unresolved = 0"
+      - "-label = do-not-merge"
+      - "-label = hold"
+      - author = renovate[bot]
+      - check-success = Quality Gates
+      - check-success = Unit Tests (Node 26)
+      - check-success = Unit Tests (Node 24)
+      - check-success = SSH Integration
+      - check-success = Windows Command-Path Integration
+      - check-success = SSH E2E
+      - check-success = Build, SBOM, and Pack
+      - check-success = Build and smoke image
+      - check-success = Validate MCP Registry metadata
+      - check-success = Secret scan (full history)
+      - check-success = Dependency Review
+      - check-success = SonarCloud Code Analysis
+      - check-success = Codacy Static Code Analysis
     queue_conditions:
       - base = main
-      - -draft
-      - -closed
-      - -label = do-not-merge
-      - -label = hold
-      - -label = automerge:disabled
-pull_request_rules:
-  - name: Queue eligible Renovate updates
-    conditions:
+      - "-draft"
+      - "-closed"
+      - "#review-threads-unresolved = 0"
+      - "-label = do-not-merge"
+      - "-label = hold"
       - author = renovate[bot]
+      - check-success = Quality Gates
+      - check-success = Unit Tests (Node 26)
+      - check-success = Unit Tests (Node 24)
+      - check-success = SSH Integration
+      - check-success = Windows Command-Path Integration
+      - check-success = SSH E2E
+      - check-success = Build, SBOM, and Pack
+      - check-success = Build and smoke image
+      - check-success = Validate MCP Registry metadata
+      - check-success = Secret scan (full history)
+      - check-success = Dependency Review
+      - check-success = SonarCloud Code Analysis
+      - check-success = Codacy Static Code Analysis
+
+  - name: dependabot-dependencies
+    merge_method: squash
+    batch_size: 1
+    max_checks_retries: 0
+    checks_timeout: 90 min
+    branch_protection_injection_mode: queue
+    merge_conditions:
       - base = main
-      - label = automerge:enabled
-      - -draft
-      - -closed
-      - -label = automerge:disabled
-      - -label = do-not-merge
-      - -label = hold
-      - -label = requires-review
-      - -label = status/needs-review
-      - -label = risk:high
-      - -label = runtime-risk
-      - -label = needs:decision
-      - -label = security
-      - -label = type:security
-      - '-files ~= ^\.github/'
-      - '-files ~= ^Dockerfile$'
-      - '-files ~= (^|/)docker-compose(?:\.[^.]+)?\.ya?ml$'
-      - '-files ~= ^\.mergify\.ya?ml$'
+      - "-draft"
+      - "-closed"
+      - "#review-threads-unresolved = 0"
+      - "-label = do-not-merge"
+      - "-label = hold"
+      - author = dependabot[bot]
+      - check-success = Quality Gates
+      - check-success = Unit Tests (Node 26)
+      - check-success = Unit Tests (Node 24)
+      - check-success = SSH Integration
+      - check-success = Windows Command-Path Integration
+      - check-success = SSH E2E
+      - check-success = Build, SBOM, and Pack
+      - check-success = Build and smoke image
+      - check-success = Validate MCP Registry metadata
+      - check-success = Secret scan (full history)
+      - check-success = Dependency Review
+      - check-success = SonarCloud Code Analysis
+      - check-success = Codacy Static Code Analysis
+    queue_conditions:
+      - base = main
+      - "-draft"
+      - "-closed"
+      - "#review-threads-unresolved = 0"
+      - "-label = do-not-merge"
+      - "-label = hold"
+      - author = dependabot[bot]
+      - check-success = Quality Gates
+      - check-success = Unit Tests (Node 26)
+      - check-success = Unit Tests (Node 24)
+      - check-success = SSH Integration
+      - check-success = Windows Command-Path Integration
+      - check-success = SSH E2E
+      - check-success = Build, SBOM, and Pack
+      - check-success = Build and smoke image
+      - check-success = Validate MCP Registry metadata
+      - check-success = Secret scan (full history)
+      - check-success = Dependency Review
+      - check-success = SonarCloud Code Analysis
+      - check-success = Codacy Static Code Analysis
+
+  - name: maintainer
+    merge_method: squash
+    batch_size: 1
+    max_checks_retries: 0
+    checks_timeout: 90 min
+    branch_protection_injection_mode: queue
+    merge_conditions:
+      - base = main
+      - "-draft"
+      - "-closed"
+      - "#review-threads-unresolved = 0"
+      - "-label = do-not-merge"
+      - "-label = hold"
+      - author != renovate[bot]
+      - author != dependabot[bot]
+      - check-success = Quality Gates
+      - check-success = Unit Tests (Node 26)
+      - check-success = Unit Tests (Node 24)
+      - check-success = SSH Integration
+      - check-success = Windows Command-Path Integration
+      - check-success = SSH E2E
+      - check-success = Build, SBOM, and Pack
+      - check-success = Build and smoke image
+      - check-success = Validate MCP Registry metadata
+      - check-success = Secret scan (full history)
+      - check-success = Dependency Review
+      - check-success = SonarCloud Code Analysis
+      - check-success = Codacy Static Code Analysis
+    queue_conditions:
+      - base = main
+      - "-draft"
+      - "-closed"
+      - "#review-threads-unresolved = 0"
+      - "-label = do-not-merge"
+      - "-label = hold"
+      - author != renovate[bot]
+      - author != dependabot[bot]
+      - check-success = Quality Gates
+      - check-success = Unit Tests (Node 26)
+      - check-success = Unit Tests (Node 24)
+      - check-success = SSH Integration
+      - check-success = Windows Command-Path Integration
+      - check-success = SSH E2E
+      - check-success = Build, SBOM, and Pack
+      - check-success = Build and smoke image
+      - check-success = Validate MCP Registry metadata
+      - check-success = Secret scan (full history)
+      - check-success = Dependency Review
+      - check-success = SonarCloud Code Analysis
+      - check-success = Codacy Static Code Analysis
+
+pull_request_rules:
+  - name: Queue all Renovate dependency updates
+    conditions:
+      - base = main
+      - "-draft"
+      - "-closed"
+      - "#review-threads-unresolved = 0"
+      - "-label = do-not-merge"
+      - "-label = hold"
+      - author = renovate[bot]
     actions:
       queue:
-        name: default
+        name: renovate-dependencies
+
+  - name: Queue all Dependabot security updates
+    conditions:
+      - base = main
+      - "-draft"
+      - "-closed"
+      - "#review-threads-unresolved = 0"
+      - "-label = do-not-merge"
+      - "-label = hold"
+      - author = dependabot[bot]
+    actions:
+      queue:
+        name: dependabot-dependencies
+
+commands_restrictions:
+  queue:
+    conditions:
+      - sender-permission >= write
