@@ -21,7 +21,7 @@ export function directManifest(target) {
     action: { default_title: "SSH MCP Pro", default_popup: "popup.html" },
     content_security_policy: {
       extension_pages:
-        "script-src 'self'; object-src 'none'; connect-src wss://ssh-mcp-pro.oaslananka.dev; base-uri 'none'",
+        "script-src 'self'; object-src 'none'; connect-src https://ssh-mcp-pro.oaslananka.dev wss://ssh-mcp-pro.oaslananka.dev; base-uri 'none'",
     },
     ...(firefox
       ? {

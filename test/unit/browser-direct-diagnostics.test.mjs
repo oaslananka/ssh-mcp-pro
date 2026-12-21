@@ -93,7 +93,10 @@ describe("browser direct connection diagnostics permission matrix", () => {
 
   test.each([
     ["revoked profile", { id: PROFILE_A, status: "revoked" }],
-    ["disabled browser policy", { id: PROFILE_A, status: "online", browser: { read: false, control: false } }],
+    [
+      "disabled browser policy",
+      { id: PROFILE_A, status: "online", browser: { read: false, control: false } },
+    ],
   ])("blocks %s even with broad OAuth scopes", (_label, profileDevice) => {
     const result = evaluateBrowserReadiness({
       diag: pairedDiag,
@@ -103,4 +106,44 @@ describe("browser direct connection diagnostics permission matrix", () => {
     expect(result.canReadTabs).toBe(false);
     expect(result.canOpenTabs).toBe(false);
   });
+});
+
+test("keeps a live browser distinct from a failed dashboard probe", async () => {
+  vi.stubGlobal("fetch", async () => {
+    throw new TypeError("NetworkError");
+  });
+  const result = await collectConnectionDiagnostics(async () => pairedDiag);
+  expect(result.headline).toBe("Browser connected; permissions not verified");
+  expect(result.nextStep).not.toMatch(/VPN/);
+  expect(result.capabilities).toEqual({ canReadTabs: false, canOpenTabs: false });
+});
+
+test("dashboard probes use the existing session without following redirects", async () => {
+  const fetchDashboard = vi.fn(async () => ({ status: 403, ok: false }));
+  vi.stubGlobal("fetch", fetchDashboard);
+  await collectConnectionDiagnostics(async () => pairedDiag);
+  expect(fetchDashboard).toHaveBeenCalledWith(
+    "https://ssh-mcp-pro.oaslananka.dev/api/dashboard/me",
+    {
+      cache: "no-store",
+      credentials: "include",
+      redirect: "error",
+    },
+  );
+});
+
+test("pinpoints an empty site policy even when the AI app and profile are authorized", async () => {
+  mockDashboardFetch({
+    connections: [makeConnection(["browser:read", "browser:control"], [PROFILE_A])],
+    devices: [
+      {
+        id: PROFILE_A,
+        status: "online",
+        browser: { read: true, control: true, allowed_origins: [] },
+      },
+    ],
+  });
+  const result = await collectConnectionDiagnostics(async () => pairedDiag);
+  expect(result.headline).toBe("No sites allowed by device settings");
+  expect(result.capabilities).toEqual({ canReadTabs: false, canOpenTabs: false });
 });
