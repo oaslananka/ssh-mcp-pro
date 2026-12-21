@@ -94,6 +94,10 @@ describe("paired browser workspace", () => {
     expect(agentOnly).not.toHaveProperty("visibility");
     expect(tabs.query).not.toHaveBeenCalled();
     local.fullAccess = true;
+    // An explicit exclusion is the one thing Full access does not override.
+    local.appPermissions[permissionScopeKey({ connection_id: "one" })].excludedSites = [
+      "https://blocked.test",
+    ];
     tabs.get.mockImplementation(async (id) => ({
       ...candidate,
       id,
@@ -111,12 +115,51 @@ describe("paired browser workspace", () => {
     const activate = (extra = {}) => run("browser_activate_tab", { tab_id: 9 }, extra);
     await expect(activate({ grant_revision: 2 })).rejects.toThrow();
     await expect(activate()).resolves.toMatchObject({ activated: true });
+    // Full access covers every eligible site, even for an app with no chosen sites.
     setAppSites([]);
-    await expect(activate()).rejects.toThrow();
+    await expect(activate()).resolves.toMatchObject({ activated: true });
     setAppSites([url]);
     local.fullAccess = false;
     await expect(activate()).rejects.toThrow();
-    expect(tabs.update).toHaveBeenCalledTimes(1);
+    expect(tabs.update).toHaveBeenCalledTimes(2);
+  });
+  test("Full access lets an app with no chosen sites list, open and navigate without asking", async () => {
+    const { local, tabs, setAppSites, api } = fixture();
+    setAppSites([]);
+    local.fullAccess = true;
+    const candidate = { id: 9, url: "https://news.test/a", status: "complete", incognito: false };
+    tabs.query = vi.fn(async () => [candidate]);
+    tabs.get.mockImplementation(async (id) => ({ ...candidate, id }));
+    const prompt = vi.fn(async () => false);
+    const asking = createWorkspace(api, {}, browserUrlAllowed, prompt);
+    const run = (tool, args = {}) => asking.execute(request(tool, args), policy);
+    expect((await run("browser_list_tabs")).tabs.map((t) => t.tab_id)).toEqual([9]);
+    await expect(
+      run("browser_navigate", { tab_id: 0, url: "https://other.test/x" }),
+    ).resolves.toMatchObject({ tab_id: 17, origin: "https://other.test" });
+    await expect(
+      run("browser_navigate", { tab_id: 9, url: "https://news.test/b" }),
+    ).resolves.toMatchObject({ tab_id: 9 });
+    expect(prompt).not.toHaveBeenCalled();
+  });
+  test("Full access still honors explicit exclusions, Pause and the missing browser permission", async () => {
+    const { local, tabs, permissions, api } = fixture();
+    const scopeKey = permissionScopeKey({ connection_id: "one" });
+    local.fullAccess = true;
+    local.appPermissions[scopeKey].sites = [];
+    local.appPermissions[scopeKey].mode = "auto";
+    local.appPermissions[scopeKey].excludedSites = ["https://bank.test"];
+    const workspace = createWorkspace(api, {}, browserUrlAllowed);
+    const nav = (target) =>
+      workspace.execute(request("browser_navigate", { tab_id: 0, url: target }), policy);
+    await expect(nav("https://bank.test/login")).rejects.toThrow();
+    await expect(nav("https://fine.test/")).resolves.toMatchObject({ origin: "https://fine.test" });
+    permissions.contains.mockResolvedValue(false);
+    await expect(nav("https://nopermission.test/")).rejects.toThrow();
+    permissions.contains.mockResolvedValue(true);
+    local.paused = true;
+    await expect(nav("https://fine.test/")).rejects.toThrow();
+    expect(tabs.create).toHaveBeenCalledTimes(1);
   });
   test("does not return visibility after Pause wins a concurrent tab query", async () => {
     const { workspace, local, tabs } = fixture();

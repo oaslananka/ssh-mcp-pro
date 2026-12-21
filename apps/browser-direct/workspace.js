@@ -186,11 +186,26 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
         "appPermissions",
         "legacySites",
         "accessDefault",
+        "fullAccess",
       ]);
       active();
       requireAccess(!settings.paused && allowed(raw, policy.allowBrowserOrigins ?? []));
       const normalized = normalizePermissionState(settings);
-      const decision = isOriginAllowedByAppPolicy(normalized, request, origin);
+      let decision = isOriginAllowedByAppPolicy(normalized, request, origin);
+      // Full access is the person's own switch for this whole browser: every authorized AI app
+      // may use any eligible public HTTPS site without a per-app site list. Only the app's
+      // explicit exclusions and the SSH MCP Pro dashboard itself keep needing their own choice.
+      if (!decision.allowed && settings.fullAccess === true && decision.scopeKey) {
+        const entry = getAppPermissionEntry(normalized, decision.scopeKey);
+        if (!entry?.excludedSites.includes(origin) && origin !== dashboard) {
+          decision = {
+            allowed: true,
+            requiresWidePermission: true,
+            mode: "auto",
+            scopeKey: decision.scopeKey,
+          };
+        }
+      }
       if (!decision.allowed) return false;
       const hasOrigin = await api.permissions.contains({ origins: [origin + "/*"] });
       if (hasOrigin) return true;
