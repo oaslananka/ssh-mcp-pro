@@ -427,3 +427,13 @@ test("records only real, bounded operation outcomes and clears when sharing ends
   await popup({ type: "session.stop" });
   expect(monitor({ type: "monitor.status" }).activity).toEqual([]);
 });
+
+test("local monitor URL accepts status without consuming cloud activity messages", () => {
+  const url = "chrome-extension://fixture-extension/monitor.html?view=local";
+  expect(monitor({ type: "monitor.status" }, url)).toMatchObject({ ok: true, active: false });
+  expect(
+    monitor({ type: "monitor.status" }, url.replace("/monitor.html", "/not-monitor.html")),
+  ).toBeUndefined();
+  expect(monitor({ type: "direct.monitor.status" }, url)).toBeUndefined();
+  expect(monitor({ type: "session.resume" }, url)).toMatchObject({ ok: false });
+});

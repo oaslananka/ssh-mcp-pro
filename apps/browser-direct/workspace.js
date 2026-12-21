@@ -18,7 +18,6 @@ export function site(raw) {
     !/^[a-z0-9.-]+\.[a-z]{2,}$/u.test(host) ||
     host.endsWith(".local") ||
     host.endsWith(".internal") ||
-    url.origin === dashboard ||
     host.endsWith(".localhost") ||
     [
       "chromewebstore.google.com",
@@ -119,7 +118,7 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
   function buildEmptyTabsNextStep(fullAccessEnabled, canOpen) {
     if (fullAccessEnabled) {
       return canOpen
-        ? "No eligible public HTTPS tabs are open (internal pages, extension stores, dashboard, and private windows are excluded). Open a public HTTPS test page such as https://example.com/ or call browser_navigate with tab_id 0."
+        ? "No eligible public HTTPS tabs are open (internal pages, extension stores, and private windows are excluded). Open a public HTTPS test page such as https://example.com/ or call browser_navigate with tab_id 0."
         : "No eligible public HTTPS tabs are open. Open a permitted public HTTPS page in this browser profile to read it.";
     }
     return canOpen
@@ -127,8 +126,9 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
       : "No permitted tabs are open for this read-only connection.";
   }
 
-  async function listTabs(grant, current, policy, fullAccessEnabled) {
+  async function listTabs(grant, current, policy, fullAccessEnabled, counts) {
     const tabs = [];
+    let unavailable = counts.unavailable;
     for (const [id, item] of [...owned, ...listed]) {
       if (item.grant !== grant) continue;
       try {
@@ -142,15 +142,24 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
           mode: policy.capabilities["browser.control"] ? "control" : "read",
         });
       } catch {
-        // Skip closed or loading tabs.
+        // Do not disclose why a specific tab failed revalidation or return its metadata.
+        if (listed.has(id)) unavailable++;
       }
     }
     const accessMode = fullAccessEnabled ? "full_access" : "agent_tabs";
-    if (tabs.length > 0) return { tabs, access_mode: accessMode };
+    const visibility = fullAccessEnabled
+      ? {
+          inspected: tabs.length + counts.restricted + unavailable,
+          available: tabs.length,
+          restricted: counts.restricted,
+          unavailable,
+        }
+      : undefined;
+    const result = { tabs, access_mode: accessMode, ...(visibility ? { visibility } : {}) };
+    if (tabs.length > 0) return result;
     const canOpen = policy.capabilities["browser.control"] === true;
     return {
-      tabs,
-      access_mode: accessMode,
+      ...result,
       empty_reason: fullAccessEnabled ? "no_eligible_tabs" : "no_agent_tabs_yet",
       next_step: buildEmptyTabsNextStep(fullAccessEnabled, canOpen),
     };
@@ -230,25 +239,24 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
     }
     async function refreshTabs() {
       listed.clear();
-      if (!(await fullAccess())) return;
+      const counts = { restricted: 0, unavailable: 0 };
+      if (!(await fullAccess())) return counts;
       const candidates = await api.tabs.query({ status: "complete" });
       active();
       for (const tab of candidates) {
-        if (
-          owned.has(tab.id) ||
-          tab.incognito !== false ||
-          tab.pendingUrl ||
-          !Number.isSafeInteger(tab.id) ||
-          tab.id <= 0 ||
-          !tab.url
-        )
+        // Do not return or count private windows, including unknown privacy state.
+        if (tab.incognito !== false || owned.has(tab.id)) continue;
+        if (tab.pendingUrl || !Number.isSafeInteger(tab.id) || tab.id <= 0 || !tab.url) {
+          counts.unavailable++;
           continue;
+        }
         try {
           listed.set(tab.id, { site: site(tab.url), grant, token: null });
         } catch {
-          // Restricted and non-HTTPS tabs are never listed.
+          counts.restricted++;
         }
       }
+      return counts;
     }
     async function current(id) {
       const external = !owned.has(id);
@@ -270,8 +278,10 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
     active();
     if (tool === "browser_list_tabs") {
       const fullAccessEnabled = await fullAccess();
-      await refreshTabs();
-      return listTabs(grant, current, policy, fullAccessEnabled);
+      const counts = await refreshTabs();
+      const result = await listTabs(grant, current, policy, fullAccessEnabled, counts);
+      if (fullAccessEnabled) requireAccess(await fullAccess());
+      return result;
     }
     const id = args.tab_id;
     requireAccess(Number.isSafeInteger(id) && id >= 0);

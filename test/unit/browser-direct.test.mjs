@@ -89,7 +89,9 @@ describe("paired browser workspace", () => {
     ]);
     const run = (tool, args = {}, extra = {}) =>
       workspace.execute(request(tool, args, extra), policy);
-    expect((await run("browser_list_tabs")).tabs).toEqual([]);
+    const agentOnly = await run("browser_list_tabs");
+    expect(agentOnly.tabs).toEqual([]);
+    expect(agentOnly).not.toHaveProperty("visibility");
     expect(tabs.query).not.toHaveBeenCalled();
     local.fullAccess = true;
     tabs.get.mockImplementation(async (id) => ({
@@ -97,7 +99,15 @@ describe("paired browser workspace", () => {
       id,
       url: id === 12 ? "https://blocked.test" : url,
     }));
-    expect((await run("browser_list_tabs")).tabs.map((t) => t.tab_id)).toEqual([9]);
+    const result = await run("browser_list_tabs");
+    expect(result.tabs.map((t) => t.tab_id)).toEqual([9]);
+    expect(result.visibility).toEqual({
+      inspected: 3,
+      available: 1,
+      restricted: 1,
+      unavailable: 1,
+    });
+    expect(JSON.stringify(result)).not.toMatch(/blocked\.test|chrome:\/\/settings|incognito/);
     const activate = (extra = {}) => run("browser_activate_tab", { tab_id: 9 }, extra);
     await expect(activate({ grant_revision: 2 })).rejects.toThrow();
     await expect(activate()).resolves.toMatchObject({ activated: true });
@@ -107,6 +117,36 @@ describe("paired browser workspace", () => {
     local.fullAccess = false;
     await expect(activate()).rejects.toThrow();
     expect(tabs.update).toHaveBeenCalledTimes(1);
+  });
+  test("does not return visibility after Pause wins a concurrent tab query", async () => {
+    const { workspace, local, tabs } = fixture();
+    local.fullAccess = true;
+    tabs.query = vi.fn(async () => {
+      local.paused = true;
+      return [{ id: 11, url: "chrome://settings", status: "complete", incognito: false }];
+    });
+    await expect(workspace.execute(request("browser_list_tabs"), policy)).rejects.toThrow(
+      "Not permitted",
+    );
+  });
+  test("the SSH MCP Pro site follows normal HTTPS site permissions", async () => {
+    const host = "https://ssh-mcp-pro.oaslananka.dev";
+    const candidate = {
+      id: 9,
+      url: host + "/dashboard?fixture=redacted",
+      status: "complete",
+      incognito: false,
+    };
+    const { workspace, local, tabs, setAppSites } = fixture();
+    local.fullAccess = true;
+    tabs.query = vi.fn(async () => [candidate]);
+    tabs.get.mockResolvedValue(candidate);
+    const list = () => workspace.execute(request("browser_list_tabs"), policy);
+    expect((await list()).tabs).toEqual([]);
+    setAppSites([host]);
+    const result = await list();
+    expect(result.tabs).toMatchObject([{ tab_id: 9, url: host, origin: host }]);
+    expect(JSON.stringify(result)).not.toContain("fixture=redacted");
   });
   test("optional origins, no all-tab or native access", () => {
     for (const target of ["firefox", "chromium"]) {
@@ -120,7 +160,6 @@ describe("paired browser workspace", () => {
       "http://example.test",
       "https://127.0.0.1",
       "https://user@example.test",
-      "https://ssh-mcp-pro.oaslananka.dev",
       "https://chromewebstore.google.com",
     ]) {
       expect(() => site(value)).toThrow();

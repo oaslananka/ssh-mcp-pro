@@ -441,8 +441,13 @@ bindClick("checkBtn", runConnectionDiagnostics);
 bindClick("diagCloseBtn", () => {
   el("diagPanel").hidden = true;
 });
-bindClick("settingsBtn", () => api.runtime.openOptionsPage());
-bindClick("liveLogBtn", () => api.tabs.create({ url: api.runtime.getURL("monitor.html") }));
+function openMonitor(view) {
+  const url = new URL(api.runtime.getURL("monitor.html"));
+  url.searchParams.set("view", view);
+  return api.tabs.create({ url: url.href });
+}
+bindClick("settingsBtn", () => openMonitor("settings"));
+bindClick("liveLogBtn", () => openMonitor("activity"));
 bindClick("fullToggleBtn", () => setFullControl(!fullAccess));
 async function togglePause() {
   paused = !paused;

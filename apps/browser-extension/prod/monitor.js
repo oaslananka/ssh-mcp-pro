@@ -17,6 +17,25 @@ const hasDirect = Boolean(
     }),
   ),
 );
+const requestedView = new URLSearchParams(globalThis.location?.search ?? "").get("view");
+const view = ["activity", "settings", "local"].includes(requestedView)
+  ? requestedView
+  : hasDirect
+    ? "settings"
+    : "local";
+const cloudOnly = view === "activity" || requestedView === "settings";
+const navigation = el("browserNavigation");
+navigation.hidden = !hasDirect && !requestedView;
+const viewLinks = new Map([
+  ["activity", "navActivity"],
+  ["settings", "navSettings"],
+  ["local", "navLocal"],
+]);
+const viewLink = viewLinks.get(view);
+if (viewLink) el(viewLink)?.setAttribute?.("aria-current", "page");
+el("activityCard").hidden = view === "settings";
+el("connectionCard").hidden = view === "activity";
+stop.hidden = cloudOnly;
 el("version").textContent = manifest.version;
 let lastActivity = "";
 let pollPending = false;
@@ -94,6 +113,10 @@ function render(response) {
   pause.disabled = !response.active || response.paused;
   stop.disabled = !response.active;
   el("diagnostic").textContent = diagnose(response.connectionStatus);
+  if (requestedView === "local") {
+    setOptionalText("introText", "Share one tab using the optional local computer connection.");
+    setOptionalText("sessionHeading", "Local tab sharing");
+  }
   renderActivity(response.activity);
   feedback.hidden = true;
 }
@@ -131,7 +154,7 @@ function directStatusSummary(direct) {
       pillClass: "pill pill-ok",
       title: "Connected" + suffix,
       detail: direct.fullAccess
-        ? "Open public HTTPS tabs and automatic site access are active. Private windows and local networks stay excluded."
+        ? "Authorized AI apps can use eligible open HTTPS tabs. Your app and site permissions still apply."
         : "Only AI-opened tabs on approved sites are active. Open the toolbar icon to enable open-tab access.",
       diagnostic: `Paired with SSH MCP Pro as ${alias}. Live connection is healthy.`,
     };
@@ -150,9 +173,12 @@ function renderDirectStatus(direct, local) {
   lastLocalActive = Boolean(local?.active);
   setOptionalText(
     "introText",
-    "Monitor your browser connection, pause access, and review recent AI actions.",
+    view === "activity"
+      ? "Follow actions from connected AI apps in this browser. New actions appear here automatically."
+      : "Check this browser’s connection and access. Use Live log to review AI actions.",
   );
   setOptionalText("sessionHeading", "Browser connection");
+  setOptionalText("activityHeading", "Live browser activity");
   setOptionalText("scope", direct.fullAccess ? "Full access" : "Selected sites");
   setOptionalText("transportValue", "Cloud WebSocket (Ed25519 signed)");
   setOptionalText("accessValue", direct.fullAccess ? "Open HTTPS tabs & sites" : "Approved sites");
@@ -189,7 +215,7 @@ function renderDirectStatus(direct, local) {
     operation: entry.what,
     outcome: entry.ok ? "completed" : "blocked",
   }));
-  const merged = [...directEntries, ...(local?.activity ?? [])]
+  const merged = [...directEntries, ...(cloudOnly ? [] : (local?.activity ?? []))]
     .sort((a, b) => (b.time ?? 0) - (a.time ?? 0))
     .slice(0, 40);
   renderActivity(merged);
@@ -197,17 +223,18 @@ function renderDirectStatus(direct, local) {
 }
 
 function unavailable() {
-  agent.textContent = "Status unavailable";
+  agent.textContent = cloudOnly ? "Cloud status unavailable" : "Status unavailable";
   agent.className = "pill pill-muted";
-  state.textContent = "Sharing status unknown";
+  state.textContent = cloudOnly ? "Browser connection status unknown" : "Sharing status unknown";
   detail.textContent = "Cannot confirm current access. Check the toolbar popup.";
   pause.disabled = true;
   // Stop only reduces access; keep it available even when status is unknown.
-  stop.disabled = false;
+  stop.disabled = cloudOnly;
   el("approval").hidden = true;
-  el("diagnostic").textContent = hasDirect
-    ? "Check the toolbar popup or reload this extension."
-    : "Check the agent and native messaging registration.";
+  el("diagnostic").textContent =
+    hasDirect || cloudOnly
+      ? "Check the toolbar popup or reload this extension."
+      : "Check the agent and native messaging registration.";
   renderActivity([]);
   feedback.textContent = "Background worker unavailable.";
   feedback.hidden = false;
@@ -231,7 +258,14 @@ async function sendDirect(type) {
 }
 
 async function requestStatus(type) {
-  if (hasDirect) {
+  if (cloudOnly) {
+    const directType = DIRECT_MONITOR_TYPES.get(type);
+    if (!directType) throw new Error("Unsupported cloud monitor action");
+    const direct = await api.runtime.sendMessage({ type: directType });
+    if (!direct?.ok || typeof direct.paired !== "boolean") throw new Error("Status unavailable");
+    return () => renderDirectStatus(direct, null);
+  }
+  if (hasDirect && requestedView !== "local") {
     const { direct, local } = await sendDirect(type);
     if (direct?.ok) return () => renderDirectStatus(direct, local);
     if (local?.ok)

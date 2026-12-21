@@ -295,8 +295,12 @@ async function refresh() {
 monitorBtn.addEventListener("click", (event) => {
   if (!event.isTrusted) return;
   Promise.resolve()
-    .then(() => api.runtime.openOptionsPage())
-    .catch(() => showFeedback("Could not open companion settings"));
+    .then(() => {
+      const url = new URL(api.runtime.getURL("monitor.html"));
+      url.searchParams.set("view", "local");
+      return api.tabs.create({ url: url.href });
+    })
+    .catch(() => showFeedback("Could not open local sharing activity"));
 });
 
 await refresh();
