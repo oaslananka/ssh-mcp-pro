@@ -1,0 +1,1 @@
+Use Git-inventoried ancestor refs rather than provider data in Git arguments, make store decision messages static, and isolate Chrome review states.
