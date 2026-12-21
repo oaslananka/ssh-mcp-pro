@@ -1,5 +1,5 @@
 # Dockerfile for E2E testing ssh-mcp-pro against SSH server
-FROM node@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
+FROM node@sha256:92161bd46fb90ae229ff170d73c37f231bb152f52d2264b72b8ac5d00c760f21
 
 LABEL org.opencontainers.image.title="ssh-mcp-pro-test-runner" \
       org.opencontainers.image.description="SSH test image for ssh-mcp-pro integration checks" \

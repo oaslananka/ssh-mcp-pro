@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.29
 
-FROM node@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS alpine-patched
+FROM node@sha256:92161bd46fb90ae229ff170d73c37f231bb152f52d2264b72b8ac5d00c760f21 AS alpine-patched
 # Keep the pinned base digest while applying Alpine's patched runtime libraries.
 # Fail closed if a fix is unavailable; keep build/runtime aligned.
 # The same constraints are satisfied by the older pinned build, so also take the newest BusyBox the
