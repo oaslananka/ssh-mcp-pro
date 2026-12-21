@@ -22,6 +22,11 @@
       <p id="introText" class="intro">
         Monitor your shared tab, pause or stop access, and check local setup.
       </p>
+      <nav id="browserNavigation" class="links" aria-label="Browser companion views" hidden>
+        <a id="navActivity" class="btn btn-secondary" href="?view=activity">Live log</a>
+        <a id="navSettings" class="btn btn-secondary" href="?view=settings">Settings</a>
+        <a id="navLocal" class="btn btn-secondary" href="?view=local">Local tab sharing</a>
+      </nav>
       <div class="dashboard">
         <section class="card" aria-labelledby="sessionHeading">
           <div class="row">
@@ -41,7 +46,7 @@
             Start sharing, resume, or approve actions in the toolbar popup.
           </p>
         </section>
-        <section class="card" aria-labelledby="activityHeading">
+        <section id="activityCard" class="card" aria-labelledby="activityHeading">
           <div class="row">
             <h2 id="activityHeading">Recent actions</h2>
             <button id="clear" class="small-button" disabled>Clear</button>
@@ -53,7 +58,7 @@
             text are stored.
           </p>
         </section>
-        <section class="card" aria-labelledby="connectionHeading">
+        <section id="connectionCard" class="card" aria-labelledby="connectionHeading">
           <p class="eyebrow">SETUP &amp; SETTINGS</p>
           <h2 id="connectionHeading">Local agent connection</h2>
           <p id="diagnostic" class="muted">Checking the local native messaging bridge.</p>

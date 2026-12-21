@@ -64,7 +64,7 @@ export const BROWSER_TOOL_DESCRIPTORS: Record<BrowserToolName, BrowserDescriptor
   browser_list_tabs: {
     title: "List Approved Browser Tabs",
     description:
-      "List this connection's agent tabs or locally shared tabs. With Full access in a paired browser, also list permitted non-private HTTPS tabs. Read a page again for fresh references after listing.",
+      "List this connection's agent tabs or locally shared tabs. With Full access in a paired browser, also list permitted non-private HTTPS tabs and counts explaining omitted normal tabs, without their titles or URLs. Read a page again for fresh references after listing.",
     inputSchema: schema(base, ["agent_id_or_alias"]),
   },
   browser_screenshot: {
@@ -316,6 +316,10 @@ export const BROWSER_OUTPUT_SCHEMAS: Partial<Record<BrowserToolName, Record<stri
       access_mode: { enum: ["agent_tabs", "full_access"] },
       empty_reason: { enum: ["no_agent_tabs_yet", "no_eligible_tabs"] },
       next_step: string,
+      visibility: schema(
+        { inspected: integer, available: integer, restricted: integer, unavailable: integer },
+        ["inspected", "available", "restricted", "unavailable"],
+      ),
       tabs: {
         type: "array",
         items: schema(

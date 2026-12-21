@@ -559,7 +559,10 @@ api.tabs.onRemoved.addListener((tabId) => {
 
 api.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (sender.id !== api.runtime.id) return false;
-  if (sender.url === api.runtime.getURL("monitor.html")) {
+  if (sender.url?.split(/[?#]/u)[0] === api.runtime.getURL("monitor.html")) {
+    // The direct extension listener owns cloud commands; do not answer them from the native bridge.
+    if (typeof message?.type === "string" && message.type.startsWith("direct.monitor."))
+      return false;
     sendResponse(
       handleMonitorCommand(message, {
         controller,

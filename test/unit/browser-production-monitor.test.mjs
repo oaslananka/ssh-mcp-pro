@@ -114,3 +114,64 @@ test("unified build displays paired cloud browser status instead of Agent offlin
   expect(elements.get("pause").disabled).toBe(false);
   expect(elements.get("stop").disabled).toBe(true);
 });
+
+test("explicit live log uses cloud events even if manifest metadata is unavailable", async () => {
+  vi.resetModules();
+  elements = new Map();
+  listeners = new Map();
+  vi.stubGlobal("location", { search: "?view=activity" });
+  sendMessage = vi.fn(async (message) =>
+    message.type === "direct.monitor.status"
+      ? {
+          ok: true,
+          paired: true,
+          wsConnected: true,
+          alias: "Firefox",
+          fullAccess: true,
+          actionLog: [{ t: 5000, what: "browser_list_tabs", ok: true }],
+        }
+      : { ...connected, agentConnected: false, active: false },
+  );
+  vi.stubGlobal("browser", {
+    runtime: { getManifest: () => ({ version: "1.40.2" }), sendMessage },
+  });
+  await import("../../apps/browser-extension/prod/monitor.js");
+  expect(elements.get("agent").textContent).toBe("Connected");
+  expect(elements.get("activityHeading").textContent).toBe("Live browser activity");
+  expect(elements.get("connectionCard").hidden).toBe(true);
+  expect(elements.get("empty").hidden).toBe(true);
+  expect(sendMessage).not.toHaveBeenCalledWith({ type: "monitor.status" });
+});
+
+test("cloud log failure is not shown as a local offline session", async () => {
+  vi.resetModules();
+  elements = new Map();
+  listeners = new Map();
+  vi.stubGlobal("location", { search: "?view=activity" });
+  sendMessage = vi.fn(async (message) => {
+    if (message.type === "direct.monitor.status") throw Error("unavailable");
+    return { ...connected, agentConnected: false, active: false };
+  });
+  vi.stubGlobal("browser", {
+    runtime: { getManifest: () => ({ version: "1.40.2" }), sendMessage },
+  });
+  await import("../../apps/browser-extension/prod/monitor.js");
+  expect(elements.get("agent").textContent).toBe("Cloud status unavailable");
+  expect(elements.get("state").textContent).not.toBe("Not sharing");
+  expect(sendMessage).not.toHaveBeenCalledWith({ type: "monitor.status" });
+});
+
+test("settings shows connection details without the activity card", async () => {
+  vi.resetModules();
+  elements = new Map();
+  listeners = new Map();
+  vi.stubGlobal("location", { search: "?view=settings" });
+  sendMessage = vi.fn(async () => ({ ok: true, paired: false, wsConnected: false }));
+  vi.stubGlobal("browser", {
+    runtime: { getManifest: () => ({ version: "1.40.2" }), sendMessage },
+  });
+  await import("../../apps/browser-extension/prod/monitor.js");
+  expect(elements.get("activityCard").hidden).toBe(true);
+  expect(elements.get("connectionCard").hidden).toBe(false);
+  expect(sendMessage).toHaveBeenCalledExactlyOnceWith({ type: "direct.monitor.status" });
+});
