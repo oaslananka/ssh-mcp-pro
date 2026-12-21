@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, test } from "vitest";
 import {
   CONNECTOR_CREDENTIAL_PROVIDERS,
@@ -111,7 +111,7 @@ const serverConfigOverride: fc.Arbitrary<Partial<ServerConfig>> = fc
 
 describe("ConfigManager property invariants", () => {
   test("construction never throws for valid generated partial overrides", () => {
-    fc.assert(
+    return fc.assert(
       fc.property(serverConfigOverride, (overrides) => {
         expect(() => new ConfigManager(overrides)).not.toThrow();
       }),
@@ -120,7 +120,7 @@ describe("ConfigManager property invariants", () => {
   });
 
   test("programmatic root-login policy override wins over security propagation", () => {
-    fc.assert(
+    return fc.assert(
       fc.property(fc.boolean(), fc.boolean(), (securityAllowRoot, policyAllowRoot) => {
         const config = new ConfigManager({
           security: {
@@ -158,7 +158,7 @@ describe("ConfigManager property invariants", () => {
   });
 
   test("rate limit overrides preserve per-session configuration exactly", () => {
-    fc.assert(
+    return fc.assert(
       fc.property(rateLimitConfig, (rateLimit) => {
         const config = new ConfigManager({ rateLimit });
 

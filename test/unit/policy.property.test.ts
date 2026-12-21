@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, test } from "vitest";
 import {
   PolicyEngine,
@@ -97,7 +97,7 @@ describe("PolicyEngine property invariants", () => {
   test("check never throws for generated valid policy contexts", () => {
     const engine = basePolicy();
 
-    fc.assert(
+    return fc.assert(
       fc.property(policyContextArbitrary, (context) => {
         expect(() => engine.check(context)).not.toThrow();
       }),
@@ -106,7 +106,7 @@ describe("PolicyEngine property invariants", () => {
   });
 
   test("non-overlapping command allow and deny policies are order-independent", () => {
-    fc.assert(
+    return fc.assert(
       fc.property(fc.uniqueArray(nonEmptyToken, { minLength: 4, maxLength: 8 }), (tokens) => {
         const [target, ...otherTokens] = tokens;
         const command = `cmd-${target}`;
@@ -133,7 +133,7 @@ describe("PolicyEngine property invariants", () => {
   });
 
   test("hosts explicitly present in allowedHosts are not denied by host policy", () => {
-    fc.assert(
+    return fc.assert(
       fc.property(nonEmptyToken, (host) => {
         const decision = basePolicy({
           allowedHosts: [`^${escapeRegex(host)}$`],
