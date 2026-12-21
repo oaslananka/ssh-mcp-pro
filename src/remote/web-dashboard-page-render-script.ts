@@ -17,6 +17,18 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
     function isPairedBrowser(dev) {
       return typeof dev.id === 'string' && dev.id.startsWith('agt_browser_');
     }
+    function deviceIconSvg(dev) {
+      const paths = {
+        windows: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+        linux: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m7.5 9.5 3 2.5-3 2.5M12.5 15h4"/>',
+        macos: '<rect x="5" y="5" width="14" height="10" rx="1.8"/><path d="M3 19h18"/>',
+        server: '<rect x="4" y="4" width="16" height="6" rx="1.8"/><rect x="4" y="14" width="16" height="6" rx="1.8"/><path d="M8 7h.01M8 17h.01"/>',
+        browser: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.4 2.4 3.6 5.2 3.6 8.5s-1.2 6.1-3.6 8.5c-2.4-2.4-3.6-5.2-3.6-8.5S9.6 5.9 12 3.5Z"/>'
+      };
+      const platform = dev.host_metadata?.platform;
+      const kind = isPairedBrowser(dev) ? 'browser' : platform === 'win32' ? 'windows' : platform === 'linux' ? 'linux' : platform === 'darwin' ? 'macos' : 'server';
+      return '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false">' + paths[kind] + '</svg>';
+    }
     function renderBrowserProfile(dev) {
       const link=dev.browserProfile || {};
       const disabled=dev.status==='revoked'?'disabled':'';
@@ -37,27 +49,37 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
         return computer ? parent===computer.id : !parent || !devicesList.some(d=>!isPairedBrowser(d) && d.id===parent);
       });
       if(!children.length && !computer)return '';
-      return \`<section class="linked-browsers">
-        <strong>\${computer?'Browser profiles':'Independent browsers'}</strong> · <a href="/browser-setup" target="_blank" rel="noopener">Add browser</a>
-        \${computer && children.length && computer.status!=='revoked' ? \`<button type="button" class="btn btn-outline btn-sm" data-id="\${escapeHtml(computer.id)}" onclick="revokeComputerGroup(this)">Revoke computer and browsers</button>\`:''}
-        \${children.map(renderDeviceEntry).join('')}</section>\`;
+      const heading=computer?'Browser profiles':'Independent browsers';
+      const revoke=computer && children.length && computer.status!=='revoked'
+        ? \`<button type="button" class="btn btn-quiet-danger btn-sm" data-id="\${escapeHtml(computer.id)}" onclick="revokeComputerGroup(this)">Revoke computer and browsers</button>\`
+        : '';
+      const body=children.length
+        ? \`<div class="linked-list">\${children.map(renderDeviceEntry).join('')}</div>\`
+        : '<p class="linked-empty">No browser profiles yet. Add one so your AI can open tabs on this computer.</p>';
+      return \`<section class="linked-browsers" aria-label="\${heading}">
+        <div class="linked-head">
+          <span class="linked-title">\${heading}<span class="linked-count">\${children.length}</span></span>
+          <span class="linked-actions"><a class="btn btn-outline btn-sm" href="/browser-setup" target="_blank" rel="noopener">+ Add browser</a>\${revoke}</span>
+        </div>
+        \${body}</section>\`;
     }
     function renderDeviceEntry(dev) {
-      return \`<article class="device-entry">
+      const browserProfile=isPairedBrowser(dev);
+      return \`<article class="device-entry\${browserProfile?' is-browser':''}">
               <details class="device-controls"><summary class="device-row">
                 <span class="device-info">
-                  <span class="device-icon" aria-hidden="true">\${dev.host_metadata?.platform === 'win32' ? '⊞' : dev.host_metadata?.platform === 'darwin' ? '⌘' : '⌁'}</span>
+                  <span class="device-icon" aria-hidden="true">\${deviceIconSvg(dev)}</span>
                   <span class="device-ident"><span class="device-name">\${escapeHtml(dev.alias)}</span>
                   <span class="device-chips">
                     <span class="device-chip">\${escapeHtml(isPairedBrowser(dev) ? (dev.browserProfile?.family || 'Paired browser') : ({ win32: 'Windows', darwin: 'macOS', linux: 'Linux', freebsd: 'FreeBSD' })[dev.host_metadata?.platform] || dev.host_metadata?.os || 'Computer')}</span>
-                    <span class="device-chip">\${escapeHtml(dev.profile === 'full-admin' ? 'Full admin' : dev.profile === 'operations' ? 'Operations' : dev.profile === 'read-only' ? 'Read only' : dev.profile)}</span>
+                    \${browserProfile ? '' : \`<span class="device-chip">\${escapeHtml(dev.profile === 'full-admin' ? 'Full admin' : dev.profile === 'operations' ? 'Operations' : dev.profile === 'read-only' ? 'Read only' : dev.profile)}</span>\`}
                     \${dev.desktop?.control ? '<span class="device-chip chip-accent">Desktop control</span>' : dev.desktop?.view ? '<span class="device-chip chip-accent">Desktop view</span>' : ''}
                     \${dev.browser?.control ? '<span class="device-chip chip-accent">Browser control</span>' : dev.browser?.read ? '<span class="device-chip chip-accent">Browser read</span>' : ''}
                     \${!isPairedBrowser(dev) && dev.agent_update_status === 'older_than_server' ? '<span class="device-chip chip-warn">Update recommended</span>' : ''}
                     \${!isPairedBrowser(dev) && dev.runtime_health?.repairRequired ? '<span class="device-chip chip-warn">Startup repair needed</span>' : ''}
                     \${dev.policy_application_state === 'pending' ? '<span class="device-chip chip-warn">Policy not yet applied</span>' : ''}
                   </span>
-                  <span class="device-meta">\${escapeHtml(dev.host_metadata?.hostname || 'Device')} · AI access: \${Array.isArray(dev.aiConnections) && dev.aiConnections.length ? escapeHtml(Array.from(new Set(dev.aiConnections.map(c => c.name))).join(', ')) : 'No explicitly shared AI connections'}\${strictVisibilityEnabled ? '' : ' · Legacy connections may still have access'}</span></span>
+                  <span class="device-meta">\${escapeHtml(browserProfile ? 'Browser profile' : dev.host_metadata?.hostname || 'Device')} · AI access: \${Array.isArray(dev.aiConnections) && dev.aiConnections.length ? escapeHtml(Array.from(new Set(dev.aiConnections.map(c => c.name))).join(', ')) : 'No explicitly shared AI connections'}\${strictVisibilityEnabled ? '' : ' · Legacy connections may still have access'}</span></span>
                 </span>
                 <span class="device-row-status"><span class="status-pill \${dev.isLiveConnected ? 'online' : dev.status === 'revoked' ? 'revoked' : dev.status === 'pending' ? 'pending' : 'offline'}"><span aria-hidden="true"></span>\${dev.isLiveConnected ? 'Online' : dev.status === 'revoked' ? 'Access revoked' : dev.status === 'pending' ? 'Awaiting setup' : 'Offline'}</span>
                   <span class="device-manage-label">Manage device <span aria-hidden="true">⌄</span></span>

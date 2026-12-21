@@ -179,19 +179,21 @@ export const DASHBOARD_ADMIN_SCRIPT = `
             : '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input id="adminReason" class="input" style="min-width:240px;flex:1" maxlength="200" placeholder="Reason (optional, visible only to you)" aria-label="Suspension reason"><button type="button" class="btn btn-outline btn-sm" onclick="adminAction(\\'suspend\\')"' + (adminBusy ? ' disabled' : '') + '>Suspend account</button></div>') +
           '<div style="border-top:1px solid #1e2430;padding-top:14px"><strong>Delete account and data</strong><p class="device-scope-note" style="margin:6px 0 10px">Permanently removes this account, its devices, AI connections and activity. This cannot be undone. Type <code>' + escapeHtml(d.label) + '</code> to confirm.</p>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><input id="adminConfirm" class="input" style="min-width:240px;flex:1" autocomplete="off" aria-label="Type the account name to confirm" placeholder="' + escapeHtml(d.label) + '"><button type="button" class="btn btn-danger btn-sm" onclick="adminAction(\\'delete\\')"' + (adminBusy ? ' disabled' : '') + '>Delete permanently</button></div></div></div>';
-      return '<section class="card" id="adminDetail" style="margin-bottom:16px">' +
-        '<div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start"><div><h3 style="margin:0 0 4px">' + escapeHtml(d.label) + '</h3>' +
+      const dangerZone = isSelf ? controls : '<details class="danger"><summary>Suspend or delete this account</summary>' + controls + '</details>';
+      return '<section class="card admin-detail" id="adminDetail">' +
+        '<div class="admin-detail-head"><div><h3>' + escapeHtml(d.label) + '</h3>' +
         '<p class="device-scope-note" style="margin:0">' + escapeHtml(adminProvider(d.provider)) + ' · joined ' + escapeHtml(adminDate(d.createdAt)) + ' · last sign-in ' + escapeHtml(adminDate(d.lastLoginAt)) + '</p></div>' +
         '<div style="display:flex;gap:8px;align-items:center">' + (suspended ? '<span class="badge badge-warn">Suspended</span>' : '<span class="badge badge-blue">Active</span>') + '<button type="button" class="btn btn-outline btn-sm" onclick="closeAdminUser()">Close</button></div></div>' +
         (suspended ? '<p class="device-scope-note">Suspended ' + escapeHtml(adminDate(d.suspendedAt)) + (d.suspendedReason ? ' · ' + escapeHtml(d.suspendedReason) : '') + '</p>' : '') +
         (adminNotice ? '<p class="device-scope-note" role="status">' + escapeHtml(adminNotice) + '</p>' : '') +
-        '<div class="usage-grid" style="margin-top:14px"><div class="usage-stat"><div class="stat-label">Devices</div><strong>' + d.devices + '</strong><small>Enrolled computers and browsers</small></div>' +
-        '<div class="usage-stat"><div class="stat-label">Connected AI apps</div><strong>' + d.activeAiConnections + '</strong><small>Active connections</small></div>' +
-        '<div class="usage-stat"><div class="stat-label">Tool calls · 30 days</div><strong>' + d.actionsLast30Days + '</strong><small>' + d.actions + ' all time</small></div>' +
-        '<div class="usage-stat"><div class="stat-label">Last action</div><strong style="font-size:18px">' + escapeHtml(adminDate(d.lastActionAt)) + '</strong><small>Metadata only</small></div></div>' +
-        '<div class="usage-table-wrap"><table class="usage-table admin-table"><thead><tr><th>Device</th><th>Status</th><th>Profile</th><th>Last seen</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
-        '<div class="usage-table-wrap" style="margin-top:14px"><table class="usage-table admin-table"><thead><tr><th>When</th><th>Event</th><th>Severity</th></tr></thead><tbody>' + events + '</tbody></table></div>' +
-        controls + '</section>';
+        '<ul class="admin-detail-facts"><li>Devices<strong>' + d.devices + '</strong></li>' +
+        '<li>Connected AI apps<strong>' + d.activeAiConnections + '</strong></li>' +
+        '<li>Tool calls · 30 days<strong>' + d.actionsLast30Days + '</strong></li>' +
+        '<li>All time<strong>' + d.actions + '</strong></li>' +
+        '<li>Last action<strong style="font-size:14px">' + escapeHtml(adminDate(d.lastActionAt)) + '</strong></li></ul>' +
+        '<details><summary>Devices (' + (d.deviceList || []).length + ')</summary><div class="usage-table-wrap"><table class="usage-table admin-table"><thead><tr><th>Device</th><th>Status</th><th>Profile</th><th>Last seen</th></tr></thead><tbody>' + rows + '</tbody></table></div></details>' +
+        '<details><summary>Recent activity (' + (d.recentEvents || []).length + ')</summary><div class="usage-table-wrap"><table class="usage-table admin-table"><thead><tr><th>When</th><th>Event</th><th>Severity</th></tr></thead><tbody>' + events + '</tbody></table></div></details>' +
+        dangerZone + '</section>';
     }
 
     function renderAdminPanel() {
