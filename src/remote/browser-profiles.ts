@@ -103,6 +103,72 @@ export function resolvePairedBrowser(
   return candidates[0];
 }
 
+/**
+ * When a browser tool targets a computer without an explicit paired:<Family> selector,
+ * route seamlessly to an online, authorized paired browser linked to that computer.
+ */
+export function resolveLinkedPairedBrowserForComputer(
+  store: RemoteStore,
+  principal: RemotePrincipal,
+  computer: RemoteAgentRecord,
+  mayAccess: (agent: RemoteAgentRecord) => boolean,
+  isOnline: (agentId: string) => boolean,
+): RemoteAgentRecord | undefined {
+  if (
+    paired(computer.id) ||
+    computer.status === "revoked" ||
+    computer.userId !== principal.userId ||
+    !mayAccess(computer)
+  ) {
+    return undefined;
+  }
+  const candidates = store.listAgents(principal.userId).filter((agent) => {
+    if (!paired(agent.id) || agent.status === "revoked" || !mayAccess(agent) || !isOnline(agent.id))
+      return false;
+    return store.browserProfiles.get(principal.userId, agent.id).computerId === computer.id;
+  });
+  if (candidates.length === 0) return undefined;
+  const connectionId = principal.connectionId;
+  if (connectionId) {
+    const preferred = candidates.filter((agent) => {
+      const link = store.browserProfiles.get(principal.userId, agent.id);
+      return store.browserProfiles.preferred(connectionId, computer.id, link.family) === agent.id;
+    });
+    if (preferred.length === 1) return preferred[0];
+  }
+  if (candidates.length === 1) return candidates[0];
+  const computerHasLocalBrowser =
+    isOnline(computer.id) && computer.policy.capabilities["browser.read"] === true;
+  if (!computerHasLocalBrowser) {
+    throw safeError(
+      "AGENT_NOT_FOUND",
+      "Multiple paired browsers are linked to this computer. Select a specific paired browser profile or set a default in Devices.",
+      409,
+    );
+  }
+  return undefined;
+}
+
+/** Resolves which agent receives a browser tool call for the selected computer/profile. */
+export function resolveBrowserTarget(
+  store: RemoteStore,
+  principal: RemotePrincipal,
+  target: RemoteAgentRecord,
+  selector: string,
+  mayAccess: (agent: RemoteAgentRecord) => boolean,
+  isOnline: (agentId: string) => boolean,
+): RemoteAgentRecord {
+  if (selector.startsWith("paired:")) {
+    return resolvePairedBrowser(store, principal, target, selector);
+  }
+  if (selector === "" || selector === "default") {
+    return (
+      resolveLinkedPairedBrowserForComputer(store, principal, target, mayAccess, isOnline) ?? target
+    );
+  }
+  return target;
+}
+
 function revokeGroup(
   deps: BrowserManagementDependencies,
   principal: RemotePrincipal,

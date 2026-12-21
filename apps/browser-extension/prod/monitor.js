@@ -8,11 +8,26 @@ const pause = el("pause");
 const stop = el("stop");
 const clear = el("clear");
 const feedback = el("feedback");
-el("version").textContent = api.runtime.getManifest().version;
+const manifest = api.runtime.getManifest();
+const hasDirect = Boolean(
+  manifest.content_scripts?.some((script) =>
+    script.js?.some((path) => {
+      const value = String(path);
+      return value === "direct/pair.js" || value === api.runtime.getURL?.("direct/pair.js");
+    }),
+  ),
+);
+el("version").textContent = manifest.version;
 let lastActivity = "";
 let pollPending = false;
 let revision = 0;
 let commandsPending = 0;
+let lastLocalActive = false;
+
+function setOptionalText(id, text) {
+  const node = el(id);
+  if (node) node.textContent = text;
+}
 
 function diagnose(status) {
   switch (status) {
@@ -66,6 +81,7 @@ function renderActivity(entries) {
 
 function render(response) {
   if (!response?.ok) throw new Error("Status unavailable");
+  lastLocalActive = Boolean(response.active);
   agent.textContent = response.agentConnected ? "Agent connected" : "Agent offline";
   agent.className = response.agentConnected ? "pill pill-ok" : "pill pill-muted";
   state.textContent = !response.active ? "Not sharing" : response.paused ? "Paused" : "Sharing";
@@ -82,6 +98,104 @@ function render(response) {
   feedback.hidden = true;
 }
 
+const DIRECT_MONITOR_TYPES = new Map([
+  ["monitor.status", "direct.monitor.status"],
+  ["monitor.pause", "direct.monitor.pause"],
+  ["monitor.clear", "direct.monitor.clear"],
+]);
+
+function directStatusSummary(direct) {
+  const alias = direct.alias || "browser";
+  const suffix = direct.alias ? " · " + direct.alias : "";
+  if (!direct.paired) {
+    return {
+      pill: "Not paired",
+      pillClass: "pill pill-muted",
+      title: "Not connected yet",
+      detail: "Click the SSH MCP Pro toolbar icon and choose Connect browser to pair this profile.",
+      diagnostic: "Ready to pair with your SSH MCP Pro account.",
+    };
+  }
+  if (direct.paused) {
+    return {
+      pill: "Paused",
+      pillClass: "pill pill-warn",
+      title: "Paused" + suffix,
+      detail: "AI access is paused. Resume anytime from the toolbar icon.",
+      diagnostic: `Paired as ${alias}. Access is currently paused.`,
+    };
+  }
+  if (direct.wsConnected) {
+    return {
+      pill: "Connected",
+      pillClass: "pill pill-ok",
+      title: "Connected" + suffix,
+      detail: direct.fullAccess
+        ? "Open public HTTPS tabs and automatic site access are active. Private windows and local networks stay excluded."
+        : "Only AI-opened tabs on approved sites are active. Open the toolbar icon to enable open-tab access.",
+      diagnostic: `Paired with SSH MCP Pro as ${alias}. Live connection is healthy.`,
+    };
+  }
+  const statusText = direct.status || "Connecting";
+  return {
+    pill: statusText,
+    pillClass: "pill pill-muted",
+    title: statusText + suffix,
+    detail: "Waiting for the SSH MCP Pro cloud connection.",
+    diagnostic: `Paired as ${alias}. Status: ${statusText}.`,
+  };
+}
+
+function renderDirectStatus(direct, local) {
+  lastLocalActive = Boolean(local?.active);
+  setOptionalText(
+    "introText",
+    "Monitor your browser connection, pause access, and review recent AI actions.",
+  );
+  setOptionalText("sessionHeading", "Browser connection");
+  setOptionalText("scope", direct.fullAccess ? "Full access" : "Selected sites");
+  setOptionalText("transportValue", "Cloud WebSocket (Ed25519 signed)");
+  setOptionalText("accessValue", direct.fullAccess ? "Open HTTPS tabs & sites" : "Approved sites");
+  setOptionalText("privateValue", "Always excluded");
+  setOptionalText(
+    "connectionHeading",
+    local?.agentConnected ? "Cloud & local connection" : "Cloud browser connection",
+  );
+  setOptionalText(
+    "actionNote",
+    "Recent action names only. No page contents, URLs with query strings, or typed text are stored.",
+  );
+  setOptionalText(
+    "actionHint",
+    "Resume access, change open-tab permissions, or approve requests from the toolbar icon.",
+  );
+  setOptionalText(
+    "settingsNote",
+    "Connected AI apps and device policies are managed in your SSH MCP Pro dashboard.",
+  );
+
+  const summary = directStatusSummary(direct);
+  agent.textContent = summary.pill;
+  agent.className = summary.pillClass;
+  state.textContent = summary.title;
+  detail.textContent = summary.detail;
+  el("diagnostic").textContent = summary.diagnostic;
+
+  el("approval").hidden = !direct.pendingReview && !local?.approvalPending;
+  pause.disabled = !direct.paired || direct.paused;
+  stop.disabled = !local?.active;
+  const directEntries = (direct.actionLog ?? []).map((entry) => ({
+    time: entry.t,
+    operation: entry.what,
+    outcome: entry.ok ? "completed" : "blocked",
+  }));
+  const merged = [...directEntries, ...(local?.activity ?? [])]
+    .sort((a, b) => (b.time ?? 0) - (a.time ?? 0))
+    .slice(0, 40);
+  renderActivity(merged);
+  feedback.hidden = true;
+}
+
 function unavailable() {
   agent.textContent = "Status unavailable";
   agent.className = "pill pill-muted";
@@ -91,10 +205,40 @@ function unavailable() {
   // Stop only reduces access; keep it available even when status is unknown.
   stop.disabled = false;
   el("approval").hidden = true;
-  el("diagnostic").textContent = "Check the agent and native messaging registration.";
+  el("diagnostic").textContent = hasDirect
+    ? "Check the toolbar popup or reload this extension."
+    : "Check the agent and native messaging registration.";
   renderActivity([]);
   feedback.textContent = "Background worker unavailable.";
   feedback.hidden = false;
+}
+
+async function sendDirect(type) {
+  const directType = DIRECT_MONITOR_TYPES.get(type) ?? null;
+  if (type === "monitor.stop") {
+    const local = await api.runtime.sendMessage({ type: "monitor.stop" }).catch(() => null);
+    const direct = await api.runtime.sendMessage({ type: "direct.monitor.status" });
+    return { direct, local };
+  }
+  const [direct, local] = await Promise.all([
+    api.runtime.sendMessage({ type: directType }),
+    (type === "monitor.pause" && !lastLocalActive
+      ? Promise.resolve(null)
+      : api.runtime.sendMessage({ type })
+    ).catch(() => null),
+  ]);
+  return { direct, local };
+}
+
+async function requestStatus(type) {
+  if (hasDirect) {
+    const { direct, local } = await sendDirect(type);
+    if (direct?.ok) return () => renderDirectStatus(direct, local);
+    if (local?.ok) return () => render(local);
+    throw new Error("Status unavailable");
+  }
+  const response = await api.runtime.sendMessage({ type });
+  return () => render(response);
 }
 
 async function send(type) {
@@ -104,8 +248,8 @@ async function send(type) {
   else commandsPending++;
   const requestRevision = polling ? revision : ++revision;
   try {
-    const response = await api.runtime.sendMessage({ type });
-    if (requestRevision === revision) render(response);
+    const apply = await requestStatus(type);
+    if (requestRevision === revision) apply();
   } catch {
     if (requestRevision === revision) unavailable();
   } finally {

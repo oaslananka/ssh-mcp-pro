@@ -14,6 +14,9 @@ function addConnections(app, apps) {
       eligible.push(c);
     }
   }
+  if (eligible.length > 1) {
+    app.add(new Option(`All active AI connections (${eligible.length})`, "__all__"));
+  }
   return { inherited, eligible };
 }
 function detectBrowser(api) {
@@ -62,10 +65,36 @@ async function updateProfile(args) {
   return result.computerId === args.computerId && result.family === args.family;
 }
 
-async function shareProfile(browserId, selection) {
+const SHARE_UNCONFIRMED = "Paired. App sharing was not confirmed. Check Connected AI Apps.";
+
+async function shareWithAll(browserId, selection, eligible) {
+  const { computerId, family, preferred } = selection;
+  let okCount = 0;
+  for (const connection of eligible) {
+    if (!(await updateProfile({ action: "share", browserId, connectionId: connection.id })))
+      continue;
+    okCount++;
+    if (preferred && computerId && connection.deviceIds?.includes(computerId)) {
+      await updateProfile({
+        action: "default",
+        browserId,
+        connectionId: connection.id,
+        computerId,
+        family,
+      });
+    }
+  }
+  if (okCount === 0) return SHARE_UNCONFIRMED;
+  return okCount === eligible.length
+    ? "Paired and shared with all active AI connections."
+    : `Paired and shared with ${okCount} of ${eligible.length} AI connections. Check Connected AI Apps.`;
+}
+
+async function shareProfile(browserId, selection, eligible = []) {
   const { connectionId, computerId, family, preferred } = selection;
+  if (connectionId === "__all__") return shareWithAll(browserId, selection, eligible);
   if (!(await updateProfile({ action: "share", browserId, connectionId })))
-    return "Paired. App sharing was not confirmed. Check Connected AI Apps.";
+    return SHARE_UNCONFIRMED;
   if (!preferred)
     return "Paired and shared. Approve sites in the extension. Browser scopes are required.";
   if (!(await updateProfile({ action: "default", browserId, connectionId, computerId, family })))
@@ -110,41 +139,42 @@ function createPairingDialog() {
     dialog#ssh-mcp-pair {
       position: fixed; inset: 0; margin: auto; padding: 0; box-sizing: border-box;
       width: min(512px, 100vw - 28px); max-width: none; max-height: calc(100dvh - 28px);
-      border: 1px solid #364257; border-radius: 18px; background: #151c29;
-      color: #f4f7fb; color-scheme: dark; box-shadow: 0 28px 84px #0009;
-      text-align: left; font: 14px/1.45 system-ui, sans-serif; overflow: auto;
+      border: 1px solid #263145; border-radius: 16px; background: #121722;
+      color: #f1f5f9; color-scheme: dark; box-shadow: 0 28px 84px rgba(0,0,0,.65);
+      text-align: left; font: 14px/1.45 Inter, system-ui, sans-serif; overflow: auto;
       overflow-wrap: anywhere; overscroll-behavior: contain;
-      &::backdrop { background: #040811b8; backdrop-filter: blur(4px) }
+      &::backdrop { background: rgba(5,8,14,.76); backdrop-filter: blur(6px) }
       & * { box-sizing: border-box; min-width: 0; margin: 0; font: inherit; color: inherit }
       & [hidden], & [role=status]:empty { display: none }
-      & header, & section, & footer { display: grid; gap: 12px; padding: 16px 24px; background: none; position: static; width: auto; height: auto; border: 0; text-align: left }
-      & header { gap: 4px; border-bottom: 1px solid #2b374a }
-      & header small { color: #7dd3fc; font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase }
-      & h2 { font-size: 22px; font-weight: 650; letter-spacing: -.025em }
-      & p, & small { display: block; color: #b7c5d9; font-size: 13px }
-      & label { display: grid; gap: 6px; font-size: 13px; font-weight: 600 }
-      & label small { font-weight: 400; font-size: 12px }
+      & header, & section, & footer { display: grid; gap: 12px; padding: 18px 24px; background: none; position: static; width: auto; height: auto; border: 0; text-align: left }
+      & header { gap: 4px; border-bottom: 1px solid #1e2738; background: #0f131d }
+      & header small { color: #60a5fa; font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase }
+      & h2 { font-size: 21px; font-weight: 700; letter-spacing: -.025em }
+      & p, & small { display: block; color: #94a3b8; font-size: 13px }
+      & label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: #e2e8f0 }
+      & label small { font-weight: 400; font-size: 12px; color: #94a3b8 }
       & select, & input[type=text] {
-        display: block; width: 100%; height: 40px; padding: 0 11px; color: #f3f6fc;
-        background: #0d1420; border: 1px solid #415069; border-radius: 8px;
+        display: block; width: 100%; height: 40px; padding: 0 11px; color: #f8fafc;
+        background: #0b0e14; border: 1px solid #2b3548; border-radius: 9px;
         font-size: 14px; font-weight: 400; appearance: auto; text-overflow: ellipsis;
       }
+      & select:focus-visible, & input[type=text]:focus-visible { border-color: #3b82f6; outline: 2px solid rgba(59,130,246,.45); outline-offset: 1px }
       & .profile { display: grid; grid-template-columns: 2fr 3fr; gap: 12px }
-      & details { border: 1px solid #2b374a; border-radius: 10px; padding: 10px 12px; background: #101724 }
-      & summary { cursor: pointer; font-weight: 600; color: #9ed3f8; font-size: 13px }
+      & details { border: 1px solid #1e2738; border-radius: 10px; padding: 10px 12px; background: #0d1119 }
+      & summary { cursor: pointer; font-weight: 600; color: #93c5fd; font-size: 13px }
       & details[open] > summary { margin-bottom: 10px }
-      & .quick-card { background: #17343a; border: 1px solid #358f80; border-radius: 10px; padding: 10px 12px; color: #d8faf1 }
+      & .quick-card { background: rgba(59,130,246,.1); border: 1px solid rgba(59,130,246,.32); border-radius: 10px; padding: 10px 12px; color: #dbeafe }
       & label:not([hidden]):has(input[type=checkbox]) { display: flex; align-items: start; font-weight: 400; gap: 9px }
-      & input[type=checkbox] { accent-color: #38bdf8; width: 16px; height: 16px; flex: none; margin-top: 2px }
-      & .grants { color: #b4deff; background: #1b3047; padding: 10px 12px; border-radius: 9px }
-      & footer { border-top: 1px solid #2b374a; background: #111824; gap: 12px; padding-block: 16px }
-      & [role=status] { border-radius: 8px; padding: 10px 12px; background: #113930; color: #b4f3db }
-      & [role=status][data-error=true] { background: #42262d; color: #ffc6bf }
+      & input[type=checkbox] { accent-color: #3b82f6; width: 16px; height: 16px; flex: none; margin-top: 2px }
+      & .grants { color: #bfdbfe; background: rgba(59,130,246,.12); border: 1px solid rgba(59,130,246,.25); padding: 10px 12px; border-radius: 9px }
+      & footer { border-top: 1px solid #1e2738; background: #0f131d; gap: 12px; padding-block: 16px }
+      & [role=status] { border-radius: 9px; padding: 10px 12px; background: rgba(16,185,129,.14); border: 1px solid rgba(16,185,129,.32); color: #6ee7b7 }
+      & [role=status][data-error=true] { background: rgba(244,63,94,.14); border-color: rgba(244,63,94,.34); color: #fecdd3 }
       & .actions { display: flex; justify-content: end; gap: 10px; flex-wrap: wrap }
-      & button { border: 1px solid #415069; border-radius: 9px; padding: 10px 16px; color: #e2eaf6; background: transparent; font-size: 14px; font-weight: 600; cursor: pointer }
-      & button:last-child { border-color: transparent; background: #7dd3fc; color: #082030 }
-      & button:hover:enabled { filter: brightness(1.12); border-color: #b3deff }
-      & :focus-visible { outline: 2px solid #7dd3fc; outline-offset: 3px }
+      & button { border: 1px solid #2b3548; border-radius: 9px; padding: 10px 16px; color: #e2e8f0; background: #181f2e; font-size: 14px; font-weight: 600; cursor: pointer }
+      & button:last-child { border-color: #3b82f6; background: #2563eb; color: #ffffff }
+      & button:hover:enabled { filter: brightness(1.1) }
+      & :focus-visible { outline: 2px solid #3b82f6; outline-offset: 2px }
       & :disabled { opacity: .65; cursor: wait }
       @media (max-width: 420px) {
         & header, & section, & footer { padding: 14px 16px }
@@ -181,7 +211,7 @@ function createPairingDialog() {
     return el;
   }
   const header = element(modal, "header");
-  element(header, "small", "SSH MCP Pro  /  Agent tabs");
+  element(header, "small", "SSH MCP Pro  /  Browser companion");
   element(header, "h2", "Connect this browser").id = "ssh-mcp-pair-title";
   element(header, "p", "Signed in as " + (me.user.displayName || me.user.email));
   const body = element(modal, "section");
@@ -193,28 +223,28 @@ function createPairingDialog() {
     select.add(new Option(first, ""));
     return select;
   }
-  const advanced = element(body, "details");
-  element(advanced, "summary", "Customize profile name & computer group (optional)");
-  const profileRow = element(advanced, "div");
-  profileRow.className = "profile";
-  const computer = choose(advanced, "Group with computer", "Independent browser");
-  for (const device of devices.devices) {
-    if (!device.id.startsWith("agt_browser_") && ["online", "offline"].includes(device.status))
-      computer.add(new Option(device.alias, device.id));
+  const computers = devices.devices.filter(
+    (device) =>
+      !device.id.startsWith("agt_browser_") && ["online", "offline"].includes(device.status),
+  );
+  const computer = choose(body, "Link with computer", "Independent browser");
+  for (const device of computers) {
+    computer.add(new Option(device.alias, device.id));
   }
   element(
     computer.parentElement,
     "small",
-    "Grouping is a label only. It does not verify the computer or grant access.",
+    "Optional label that lets your AI reach this browser through the computer name.",
   );
   const app = choose(body, "Share with AI connection", "No additional access");
   const { inherited, eligible } = addConnections(app, apps);
   if (eligible.length === 1 && !inherited.length) {
     const single = eligible[0];
+    app.value = single.id;
     const quick = element(
       body,
       "p",
-      `Ready for ${single.clientName}. Select it above to share this profile immediately, or keep "No additional access" to configure later.`,
+      `Selected ${single.clientName} automatically so it can use this browser right away.`,
     );
     quick.className = "quick-card";
   }
@@ -225,6 +255,10 @@ function createPairingDialog() {
       "Already included through all-device access (new profiles inherit this): " +
         inherited.join(", "),
     ).className = "grants";
+  const advanced = element(body, "details");
+  element(advanced, "summary", "Customize browser name & type");
+  const profileRow = element(advanced, "div");
+  profileRow.className = "profile";
   const familyChoice = choose(profileRow, "Browser family", family);
   for (const name of ["Chrome", "Chromium", "Edge", "Firefox"]) {
     if (name !== family) familyChoice.add(new Option(name, name));
@@ -240,6 +274,17 @@ function createPairingDialog() {
   };
   field.maxLength = 64;
   const preferred = offerDefault(body, apps.connections, computer, app, familyChoice);
+  const onlineComputers = computers.filter((device) => device.status === "online");
+  if (
+    eligible.length === 1 &&
+    !inherited.length &&
+    onlineComputers.length === 1 &&
+    eligible[0].deviceIds?.includes(onlineComputers[0].id)
+  ) {
+    computer.value = onlineComputers[0].id;
+    computer.change?.();
+    preferred.checked = true;
+  }
   element(
     body,
     "p",
@@ -332,7 +377,7 @@ function createPairingDialog() {
       cancel.textContent = "Done";
 
       if (selection.connectionId)
-        feedback.textContent = await shareProfile(paired.agentId, selection);
+        feedback.textContent = await shareProfile(paired.agentId, selection, eligible);
     } catch (error) {
       await send("failed").catch(() => {});
       showError(error.message || "Restart pairing from the extension.");
