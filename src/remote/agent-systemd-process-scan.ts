@@ -37,8 +37,7 @@ function serviceUnitOf(cgroup: string): string | undefined {
  * process runs in a systemd service unit that is not ours. */
 /** Read one fixed file of a /proc/<pid> directory. */
 function readProcFile(root: string, file: "cgroup" | "cmdline"): string {
-  // nosemgrep: javascript.lang.security.audit.detect-non-literal-fs-filename.detect-non-literal-fs-filename
-  return readFileSync(join(root, file)).toString("utf8"); // nosemgrep
+  return readFileSync(join(root, file)).toString("utf8");
 }
 
 function isForeignManagedAgent(root: string, args: readonly string[]): boolean {
