@@ -279,14 +279,51 @@ function renderFullAccess() {
   // The setup card is a one-time choice: shown until the user picks either option.
   el("accessCard").hidden = !alias || fullAccess || Boolean(permState.accessDefault);
   el("fullToggleBtn").textContent = fullAccess ? "Turn off full control" : "Turn on full control";
-  const pauseLabel = paused ? "Resume browser access" : "Pause browser access";
-  el("pauseFull").textContent = pauseLabel;
-  el("fullLabel").textContent = paused
-    ? "Paused · your AI cannot access this browser"
-    : "Full access · open tabs & HTTPS sites";
-  el("engineNote").textContent = "Eligible open HTTPS tabs · Only for authorized AI apps";
+  el("pauseFull").textContent = paused ? "Resume browser access" : "Pause browser access";
+  // Resume is the one primary action while paused; Pause stays a quiet, secondary choice.
+  el("pauseFull").className = paused ? "big-btn" : "big-btn secondary";
+  el("fullCard").dataset.state = paused ? "paused" : "on";
+  el("fullLabel").textContent = paused ? "Paused" : "Connected \u00b7 full access";
+  el("engineNote").textContent = paused
+    ? "Your AI cannot see or use this browser until you resume."
+    : "Your AI apps can list, open, read and control every eligible HTTPS tab. Turn off full control to choose sites per app.";
+  // Per-app site modes only matter while Full access is off.
+  for (const id of ["modeSelectedBtn", "modeAutoBtn", "narrowModeBtn"]) {
+    if (fullAccess) el(id).disabled = true;
+  }
+  // One-tab local sharing is a separate, optional path; Full access already covers every tab.
+  el("nativeRow").hidden = fullAccess || location.pathname !== "/direct/popup.html";
   if (fullAccess) el("scopeBadge").textContent = "Full access";
   else el("scopeBadge").textContent = anyAppUsesAuto(permState) ? "Auto sites" : "Selected sites";
+}
+
+const ACTION_LABELS = {
+  browser_list_tabs: "Listed open tabs",
+  browser_read_page: "Read a page",
+  browser_activate_tab: "Switched tab",
+  browser_click: "Clicked on a page",
+  browser_type: "Typed into a page",
+  browser_press_keys: "Pressed a key",
+  browser_scroll: "Scrolled a page",
+  browser_close_tab: "Closed a tab",
+  browser_evaluate: "Ran a page script",
+  browser_pdf: "Saved a page as PDF",
+  browser_dialog: "Handled a dialog",
+  browser_capture: "Captured page activity",
+  "tabs.list": "Listed the shared tab",
+  "page.read": "Read the shared page",
+  "tab.navigate": "Navigated the shared tab",
+  "tab.activate": "Switched to the shared tab",
+  "page.click": "Clicked on the shared page",
+  "page.type": "Typed into the shared page",
+  "page.keys": "Pressed a key",
+  "page.scroll": "Scrolled the shared page",
+};
+// Raw tool names stay in storage; people see plain-language actions.
+function actionLabel(what) {
+  const [tool, ...rest] = String(what).split(" ");
+  if (tool === "browser_navigate") return rest[0] ? `Opened ${rest[0]}` : "Opened a page";
+  return ACTION_LABELS[tool] ?? String(what);
 }
 
 function formatActionTime(ms) {
@@ -311,7 +348,7 @@ async function renderActionLog() {
   for (const entry of entries.slice(0, 12)) {
     const li = document.createElement("li");
     li.dataset.ok = String(entry.ok);
-    li.textContent = `${entry.ok ? "✓" : "✗"} ${formatActionTime(entry.t)} ${entry.what}`;
+    li.textContent = `${entry.ok ? "✓" : "✗"} ${formatActionTime(entry.t)} ${actionLabel(entry.what)}`;
     list.append(li);
   }
 }
@@ -475,7 +512,7 @@ bindClick("modeSelectedBtn", async () => {
   if (!entry || entry.mode === "selected") return;
   const next = setAppMode(permState, scopeFromEntry(entry), "selected");
   await savePermState(next);
-  if (!anyAppUsesAuto(next)) await api.permissions.remove(WIDE_PERM).catch(() => {});
+  if (!anyAppUsesAuto(next) && !fullAccess) await api.permissions.remove(WIDE_PERM).catch(() => {});
   setFeedback(`${entry.clientName} now uses only your chosen sites.`);
   await renderControls();
 });
@@ -566,7 +603,8 @@ bindClick("revokeAppBtn", async () => {
   } = revokeAppPermissions(permState, selectedScopeKey);
   await savePermState(next);
   for (const origin of unusedOrigins) await api.permissions.remove(perm(origin)).catch(() => {});
-  if (!stillNeedsWide) await api.permissions.remove(WIDE_PERM).catch(() => {});
+  // Full access owns the broad permission; removing one app must never switch it off.
+  if (!stillNeedsWide && !fullAccess) await api.permissions.remove(WIDE_PERM).catch(() => {});
   selectedScopeKey = "";
   setFeedback(`Removed site permissions for ${entry.clientName}. Other apps were not affected.`);
   await renderControls();
