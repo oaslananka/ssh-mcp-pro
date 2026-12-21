@@ -120,13 +120,20 @@ function renderActivity(entries) {
   clear.disabled = entries.length === 0;
 }
 
+function localSharingState(response) {
+  if (!response.active) return { label: "Not sharing", tone: "" };
+  if (response.paused) return { label: "Paused", tone: "warn" };
+  return { label: "Sharing", tone: "ok" };
+}
+
 function render(response) {
   if (!response?.ok) throw new Error("Status unavailable");
   lastLocalActive = Boolean(response.active);
   agent.textContent = response.agentConnected ? "Local agent connected" : "Local agent offline";
   agent.className = response.agentConnected ? "pill pill-ok" : "pill pill-muted";
-  state.textContent = !response.active ? "Not sharing" : response.paused ? "Paused" : "Sharing";
-  setStateTone(response.active ? (response.paused ? "warn" : "ok") : "");
+  const sharing = localSharingState(response);
+  state.textContent = sharing.label;
+  setStateTone(sharing.tone);
   detail.textContent = response.session
     ? response.session.origin +
       " · " +
