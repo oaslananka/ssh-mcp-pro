@@ -102,7 +102,8 @@ jobs:
           SSH_MCP_HOSTED_INITIALIZE_DATA: "true"
         run: |
           set -euo pipefail
-          export GITHUB_CLIENT_SECRET="$(openssl rand -hex 24)"
+          GITHUB_CLIENT_SECRET="$(openssl rand -hex 24)"
+          export GITHUB_CLIENT_SECRET
           export SSH_MCP_DATA_VOLUME="ssh-hosted-smoke-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           compose=(docker compose -p "$SSH_MCP_DATA_VOLUME" -f compose.production.yml)
           if docker volume inspect "$SSH_MCP_DATA_VOLUME" >/dev/null 2>&1; then
@@ -283,6 +284,11 @@ jobs:
     permissions:
       contents: read
       packages: write
+    outputs:
+      version: ${{ steps.publish.outputs.version }}
+      release_tag: ${{ steps.publish.outputs.release_tag }}
+      digest: ${{ steps.publish.outputs.digest }}
+      sha: ${{ steps.publish.outputs.sha }}
     env:
       VERSION_TAG: ${{ github.event.release.tag_name || inputs.ref || github.ref_name }}
     steps:
@@ -383,6 +389,7 @@ jobs:
             artifacts/ghcr-image-metadata.json > artifacts/ghcr-release-image.json
           {
             echo "version=${VERSION}"
+            echo "sha=$(git rev-parse HEAD)"
             echo "release_tag=${VERSION_TAG}"
             echo "digest=${DIGEST}"
             echo "image=${IMAGE_NAME}@${DIGEST}"
@@ -425,3 +432,62 @@ jobs:
           name: ghcr-release-verification
           path: artifacts/ghcr-*.json
           if-no-files-found: error
+
+  deploy-production:
+    name: Deploy production
+    if: >-
+      ${{ github.repository == 'oaslananka/ssh-mcp-pro' &&
+          github.event_name == 'workflow_dispatch' &&
+          github.ref == 'refs/heads/main' &&
+          vars.SSH_MCP_AUTO_DEPLOY_ENABLED == 'true' }}
+    needs: publish-ghcr
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: ssh-mcp-pro-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      deployments: write
+    steps:
+      - name: Queue verified release for the production host
+        id: queue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.publish-ghcr.outputs.version }}
+          TAG: ${{ needs.publish-ghcr.outputs.release_tag }}
+          DIGEST: ${{ needs.publish-ghcr.outputs.digest }}
+          RELEASE_SHA: ${{ needs.publish-ghcr.outputs.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          [[ "$TAG" == "ssh-mcp-pro-v$VERSION" ]]
+          [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]
+          [[ "$RELEASE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          test "$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)" = "$TAG"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$RELEASE_SHA"
+          id="$(jq -n --arg ref "$TAG" --arg digest "$DIGEST" --arg version "$VERSION" \
+            --arg sha "$RELEASE_SHA" --arg run "$GITHUB_RUN_ID" \
+            '{ref:$ref,task:"ssh-mcp-pro-hosted",environment:"production",production_environment:true,auto_merge:false,required_contexts:[],payload:{version:$version,digest:$digest,source_sha:$sha,workflow_run:$run}}' |
+            gh api --method POST "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id)"
+          [[ "$id" =~ ^[1-9][0-9]*$ ]]
+          printf 'id=%s\n' "$id" >> "$GITHUB_OUTPUT"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" \
+            -f state=queued -f description='Waiting for the production host' \
+            -f "log_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >/dev/null
+      - name: Wait for the host deployment result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOYMENT_ID: ${{ steps.queue.outputs.id }}
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 110); do
+            status="$(gh api "repos/$GITHUB_REPOSITORY/deployments/$DEPLOYMENT_ID/statuses?per_page=1" --jq '.[0].state')"
+            case "$status" in
+              success) printf '## Production deployment succeeded\n\nDeployment: %s\n' "$DEPLOYMENT_ID" >> "$GITHUB_STEP_SUMMARY"; exit 0 ;;
+              failure|error|inactive) echo "Production host returned $status" >&2; exit 1 ;;
+            esac
+            sleep 15
+          done
+          echo 'Timed out waiting for the production host.' >&2
+          exit 1

@@ -177,3 +177,44 @@ cross-release downgrade is currently certified; preserve the current writer
 when the gate fails, even if database integrity passes.
 Remove the obsolete deployment only after acceptance. Do not rotate signing keys
 or recreate provider OAuth applications as a side effect of this migration.
+
+## GitHub production deployment
+
+The stable Release workflow dispatches Docker. After verifying the published
+GHCR image, **Deploy production** records a production deployment with its
+immutable digest. The active VPS polls GitHub and claims that record. GitHub
+Actions and the repository's Deployments history show the host result. The
+Docker push is not itself a production deployment.
+
+The VPS makes outbound HTTPS requests to GitHub and GHCR. There is no inbound
+GitHub connection, runner installed on the VPS, SSH key, Tailscale rule or
+server IP in GitHub. On a move, install the same service and timer on the new
+VPS and move the existing production configuration. Disable the old poller
+before enabling the new one: the hosted database still has exactly one writer.
+
+To enable:
+
+1. Transfer the existing verified hosted configuration and recovery procedure.
+   Install `scripts/pull-hosted-deployment.sh` as
+   `/usr/local/libexec/ssh-mcp-pro/pull-hosted-deployment` and install the
+   service and timer units from `deploy/systemd`. These stay disabled by
+   default.
+2. Give the host a repository-only GitHub credential with Deployments write
+   access to report progress and result. Provide it at
+   `/etc/ssh-mcp-pro/github-deployments` as a root-readable-only file; the
+   unit loads it with systemd credentials. Do not use a broad account PAT.
+   A writable credential is not exposed to GitHub workflows or pull requests.
+3. Install `scripts/verified-production-deploy.sh` as the root-owned
+   `verified-production-deploy` gate, and `scripts/deploy-hosted.sh` as
+   `deploy-hosted` in the same directory. Provision the two host adapters:
+   `recovery-preflight VERSION DIGEST` verifies the independent encrypted
+   recovery and source/target authorization evidence, including authorization
+   for the existing rollback flow; `record-hosted-image VERSION DIGEST`
+   records the digest only after the deployment succeeds. No app secret has
+   to leave the VPS, and the gate refuses missing adapters. A failed or
+   unverified rollback must not report success.
+4. Test the handoff, deploy and restore in isolation before creating
+   `/etc/ssh-mcp-pro/production-deploy.enabled`, enabling the timer, and
+   setting repository variable `SSH_MCP_AUTO_DEPLOY_ENABLED=true`.
+   The four possible visible states are queued, in progress, success and
+   failure. A host that never claims a request causes a failed Actions run.
