@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.40.4](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.40.3...ssh-mcp-pro-v1.40.4) (2026-12-21)
+
+
+### Bug Fixes
+
+* **extension:** make Full access cover every eligible site and allow Resume from Settings ([#684](https://github.com/oaslananka/ssh-mcp-pro/issues/684)) ([d2759d0](https://github.com/oaslananka/ssh-mcp-pro/commit/d2759d09baf10e798c04e7b036096c6105662b7d))
+
 ## [1.40.3](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.40.2...ssh-mcp-pro-v1.40.3) (2026-12-21)
 
 
