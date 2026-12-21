@@ -91,7 +91,8 @@ test("places each linked or independent browser exactly once and omits machine s
   });
   new Script(DASHBOARD_PAGE_RENDER_SCRIPT).runInContext(context);
   const html = new Script("renderTabContent()").runInContext(context) as string;
-  expect(html.split('class="device-entry"')).toHaveLength(4);
+  expect(html.match(/class="device-entry( is-browser)?"/g)).toHaveLength(3);
+  expect(html.match(/class="device-entry is-browser"/g)).toHaveLength(2);
   expect(html.indexOf("AMD2700X")).toBeLessThan(html.indexOf("Edge Work"));
   expect(html.indexOf("Edge Work")).toBeLessThan(html.indexOf("Independent browsers"));
   expect(html.indexOf("Independent browsers")).toBeLessThan(html.indexOf("Personal"));

@@ -10,6 +10,7 @@ import { DASHBOARD_STYLES } from "./web-dashboard-styles.js";
 import { BRAND_STYLES } from "./web-dashboard-brand-styles.js";
 import { DASHBOARD_BRAND_FINGERPRINT } from "./web-dashboard-brand.js";
 import { EXPERIENCE_STYLES } from "./web-dashboard-experience-styles.js";
+import { HIERARCHY_STYLES } from "./web-dashboard-hierarchy-styles.js";
 import { AI_CLIENT_STYLES } from "./web-dashboard-ai-client-styles.js";
 import { DASHBOARD_ENROLLMENT_FEEDBACK_SCRIPT } from "./dashboard-enrollment-feedback-script.js";
 export function renderDashboardHtml(
@@ -35,6 +36,7 @@ export function renderDashboardHtml(
   <style>${DASHBOARD_STYLES}
 ${BRAND_STYLES}
 ${EXPERIENCE_STYLES}
+${HIERARCHY_STYLES}
 ${AI_CLIENT_STYLES}</style>
 </head>
 <body>
