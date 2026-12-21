@@ -177,7 +177,7 @@
     "@stryker-mutator/vitest-runner": "10.1.1",
     "@types/html-escaper": "3.0.4",
     "@types/jsesc": "3.0.3",
-    "@types/node": "^24.13.1",
+    "@types/node": "^24.19.5",
     "@types/ssh2": "^1.15.6",
     "@types/ws": "^8.18.2",
     "@typescript-eslint/eslint-plugin": "^8.75.0",
