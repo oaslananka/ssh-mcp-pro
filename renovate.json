@@ -1,12 +1,11 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Repository-local Renovate policy for ssh-mcp-pro.",
+  "description": "Repository-local Renovate policy for ssh-mcp-pro. Renovate opens PRs; the protected Mergify queue merges every bot PR after all required checks pass.",
   "extends": [
     "config:recommended",
     ":dependencyDashboard",
     ":semanticCommits",
     ":semanticCommitTypeAll(chore)",
-    ":separateMultipleMajorReleases",
     "group:recommended",
     "helpers:pinGitHubActionDigestsToSemver"
   ],
@@ -24,7 +23,7 @@
   "branchConcurrentLimit": 3,
   "commitHourlyLimit": 4,
   "rangeStrategy": "bump",
-  "rebaseWhen": "conflicted",
+  "rebaseWhen": "behind-base-branch",
   "ignorePaths": [
     "**/node_modules/**",
     "**/dist/**",
@@ -35,36 +34,20 @@
     "enabled": true,
     "schedule": ["before 6am on monday"],
     "automerge": false,
-    "addLabels": ["lockfile", "requires-review"]
+    "addLabels": ["lockfile"]
   },
   "vulnerabilityAlerts": {
     "enabled": true,
-    "labels": ["dependencies", "security", "risk:high", "requires-review"],
+    "labels": ["dependencies", "security"],
     "prCreation": "immediate",
     "vulnerabilityFixStrategy": "highest"
   },
   "osvVulnerabilityAlerts": false,
   "packageRules": [
     {
-      "description": "Delegate low-risk dependency merging to Mergify.",
-      "matchUpdateTypes": ["patch", "digest", "pin"],
-      "automerge": false,
-      "addLabels": ["automerge:enabled", "risk:low"]
-    },
-    {
-      "description": "Delegate stable minor development dependency updates to Mergify after CI.",
-      "matchManagers": ["npm"],
-      "matchDepTypes": ["devDependencies"],
-      "matchUpdateTypes": ["minor"],
-      "matchCurrentVersion": "!/^0/",
-      "automerge": false,
-      "addLabels": ["automerge:enabled", "risk:low"]
-    },
-    {
-      "description": "Require explicit approval for major version changes.",
+      "description": "Label major version changes; the Mergify queue merges them after all required checks pass.",
       "matchUpdateTypes": ["major"],
-      "dependencyDashboardApproval": true,
-      "addLabels": ["major", "requires-review"],
+      "addLabels": ["major"],
       "prPriority": -5,
       "automerge": false
     },
@@ -99,14 +82,15 @@
         "@typescript-eslint/**",
         "typescript-eslint",
         "prettier",
-        "@types/**"
+        "@types/**",
+        "!@types/node"
       ],
       "groupName": "TypeScript quality toolchain",
       "groupSlug": "typescript-quality-toolchain",
       "addLabels": ["javascript"]
     },
     {
-      "description": "MCP SDK and SSH/runtime-affecting dependencies require manual review.",
+      "description": "Label MCP SDK and SSH/runtime-affecting dependencies; they are merged by the Mergify queue after all required checks pass.",
       "matchPackageNames": [
         "@modelcontextprotocol/core",
         "@modelcontextprotocol/server",
@@ -124,15 +108,19 @@
         "@grpc/grpc-js",
         "@opentelemetry/**"
       ],
-      "dependencyDashboardApproval": true,
       "automerge": false,
-      "addLabels": ["requires-review", "runtime-risk"]
+      "addLabels": ["runtime-risk"]
     },
     {
-      "description": "Keep Node runtime jumps explicit.",
-      "matchPackageNames": ["node", "@types/node"],
+      "description": "Keep Node.js runtime version jumps explicit: they change engines, .nvmrc, workflows and images together.",
+      "matchPackageNames": ["node"],
       "dependencyDashboardApproval": true,
-      "addLabels": ["runtime-risk", "requires-review"]
+      "addLabels": ["runtime-risk"]
+    },
+    {
+      "description": "Label @types/node updates separately from the TypeScript toolchain group.",
+      "matchPackageNames": ["@types/node"],
+      "addLabels": ["runtime-risk"]
     },
     {
       "description": "Update all active pnpm toolchain pins together.",

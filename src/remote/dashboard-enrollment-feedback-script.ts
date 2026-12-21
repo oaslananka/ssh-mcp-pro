@@ -175,6 +175,7 @@ export const DASHBOARD_ENROLLMENT_FEEDBACK_SCRIPT = `
       const alias = document.getElementById('enrollAlias').value.trim() ||
         localBrowserLink?.alias || 'server-' + Math.floor(Math.random() * 1000);
       const profile = document.getElementById('enrollProfile').value;
+      const shareActiveConnections = document.getElementById('enrollShareActiveApps')?.checked === true;
       try {
         if (localBrowserLink) {
           const localPermission = await queryLocalLoopbackPermission();
@@ -195,7 +196,11 @@ export const DASHBOARD_ENROLLMENT_FEEDBACK_SCRIPT = `
         const res = await fetch('/api/dashboard/devices/enroll', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-SSH-MCP-Dashboard': '1' },
-          body: JSON.stringify({ alias, requested_profile: profile })
+          body: JSON.stringify({
+            alias,
+            requested_profile: profile,
+            ...(shareActiveConnections ? { share_active_connections: true } : {})
+          })
         });
         if (!res.ok) {
           const detail = await res.json().catch(() => ({}));
