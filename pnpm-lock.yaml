@@ -16,8 +16,8 @@ overrides:
   fast-uri: ^4.2.4
   hono: ^5.0.2
   ip-address: ^10.7.7
-  linkify-it: ^5.0.3
-  markdown-it: ^14.3.3
+  linkify-it: ^5.0.4
+  markdown-it: ^14.3.4
   minimatch: ^11.0.13
   nanoid: ^6.0.2
   postcss: ^8.5.35
@@ -2156,8 +2156,8 @@ packages:
     resolution: {integrity: sha512-WkUDrojuJs0xkgGf2udWxa3yGBRxPtxUkB79i6aCZLRgc7PM8fZe9TosfPDcvEpQZbuFASnHYmRLBLUbmLOIIA==}
     engines: {node: '>= 12.0.0'}
 
-  linkify-it@5.0.3:
-    resolution: {integrity: sha512-SqbqjP5jI0SBtGjubuimbFrBKMGhYLBRz38M3DnLHmfj+QMveMxqpEOt2KiynK0SK6XBa/ywnr4nEP9HBuAa9g==}
+  linkify-it@5.0.4:
+    resolution: {integrity: sha512-LQa75vMl41qm+x6IfNJ36KR9eQwd+aKPJXe7CD1o2OWJvcWdSgN82g6uIO9JA4Z0z6jn5OLe70tcWUP/5OaLlg==}
 
   locate-path@6.0.0:
     resolution: {integrity: sha512-iPZK6eYjbxRu3uB4/WZ3EsEIMJFMqAoopl3R+zuq0UjcAm/MO6KCweDgPfP3elTztoKP3KtnVHxTn2NHBSDVUw==}
@@ -2193,8 +2193,8 @@ packages:
   manage-path@2.0.0:
     resolution: {integrity: sha512-NJhyB+PJYTpxhxZJ3lecIGgh4kwIY2RAh44XvAz9UlqthlQwtPBf62uBVR8XaD8CRuSjQ6TnZH2lNJkbLPZM2A==}
 
-  markdown-it@14.3.3:
-    resolution: {integrity: sha512-L//tDAkjTjJCU6pBUSBTgs3Kg4InVaZuUZog/b6V12UKhcDQ7S78877ibbCanRExwPuYP1CZD7Gd2dxSy1GXRg==}
+  markdown-it@14.3.4:
+    resolution: {integrity: sha512-vUEFS8bf/dNIJm63whqq0fMbyOBtNkzyaph7AGs3TD5Mv7NHxWNw6FnG7lpHozWUVlG4gHKnZSI9ldUPDaDPHw==}
     hasBin: true
 
   math-intrinsics@1.1.0:
@@ -4935,7 +4935,7 @@ snapshots:
       lightningcss-win32-arm64-msvc: 1.33.0
       lightningcss-win32-x64-msvc: 1.33.0
 
-  linkify-it@5.0.3:
+  linkify-it@5.0.4:
     dependencies:
       uc.micro: 2.1.0
 
@@ -4969,11 +4969,11 @@ snapshots:
 
   manage-path@2.0.0: {}
 
-  markdown-it@14.3.3:
+  markdown-it@14.3.4:
     dependencies:
       argparse: 2.0.1
       entities: 4.5.0
-      linkify-it: 5.0.3
+      linkify-it: 5.0.4
       mdurl: 2.1.0
       punycode.js: 2.3.1
       uc.micro: 2.1.0
@@ -5493,7 +5493,7 @@ snapshots:
     dependencies:
       '@gerrit0/mini-shiki': 3.23.0
       lunr: 2.3.9
-      markdown-it: 14.3.3
+      markdown-it: 14.3.4
       minimatch: 11.0.13
       typescript: 6.0.3
       yaml: 2.9.1

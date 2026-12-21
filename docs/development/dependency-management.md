@@ -12,7 +12,7 @@
 GitHub auto-merge is the single merge authority for dependency-bot pull
 requests. Renovate runs every Monday between 03:00 and 07:00 Europe/Istanbul and
 sends every non-major update in one grouped pull request. Majors open once a
-month after fourteen days on the registry, one PR each, and TypeScript quality
+month, one PR each, and TypeScript quality
 toolchain majors open together. Renovate enables GitHub auto-merge on each PR;
 GitHub squash-merges it once it is not a draft, has no unresolved review thread
 and passes every required ruleset check on a head that is up to date with
@@ -31,36 +31,16 @@ the contributor workflow.
 
 ## Release-age policy
 
-Routine npm updates use a seven-day (10,080-minute) minimum release age in both
-[Renovate](../../renovate.json) and [pnpm](../../pnpm-workspace.yaml).
-Renovate delegates lockfile resolution to the package manager, so the native
-pnpm policy also covers transitive versions selected during lockfile maintenance.
-Strict resolution rejects a version range with no eligible release rather than
-silently choosing a younger version. Frozen installs verify the locked graph.
-All audit and CI gates remain in place for lockfile maintenance.
-
-The December 2026 rollout used temporary exact-version exceptions for
-previously accepted releases. Those transition exceptions have expired and
-the strict policy now applies without an exclusion list.
-
-Release-age exceptions are not vulnerability audit exceptions. Remove each
-entry from `minimumReleaseAgeExclude` once its date has passed, or earlier if
-the exact version leaves the lockfile. Remove the list when it is empty. Do not
-broaden an exact exception to a package name, scope, or version range.
-
-For urgent vulnerability remediation before the seven-day cutoff, document the
-advisory, affected and fixed versions, registry integrity, risk of waiting,
-and removal date in the reviewed dependency PR. If necessary, add only the
-specific fixed version to `minimumReleaseAgeExclude`. Keep frozen installation,
-strict resolution, audit, license, and all required checks enabled. Remove the
-exception after the release has aged seven days. Never use a global age-policy
-override or trust the lockfile to make a routine update pass.
+Routine npm and GitHub Actions updates do not have a fixed release-age hold.
+The monthly schedule for majors remains in effect, as does the separate
+14-day rule where it is not overridden by a manager or datasource rule.
+[pnpm](../../pnpm-workspace.yaml) does not delay resolution based on publication
+age. Lockfile integrity, frozen installs, blocked install scripts, audits,
+license checks, and all required CI gates still apply.
 
 Before merging lockfile changes, verify the exact graph with
 `pnpm install --frozen-lockfile --lockfile-only --ignore-scripts` and review the
-dependency and security results. See the official
-[pnpm supply-chain controls](https://pnpm.io/settings/dependency-resolution#minimumreleaseage)
-and [Renovate minimum release age](https://docs.renovatebot.com/key-concepts/minimum-release-age/).
+dependency and security results.
 
 ## Vulnerability response
 

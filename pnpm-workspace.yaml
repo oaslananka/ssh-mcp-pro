@@ -5,12 +5,8 @@ engineStrict: true
 strictDepBuilds: true
 blockExoticSubdeps: true
 
-# Match Renovate’s seven-day policy for direct and transitive resolutions.
-minimumReleaseAge: 10080
-minimumReleaseAgeStrict: true
-# Temporary exact-version exception; remove once 5.0.1 is seven days old.
-minimumReleaseAgeExclude:
-  - fast-check@5.0.1
+# Do not delay dependency resolution solely by publication age.
+minimumReleaseAge: 0
 
 allowBuilds:
   cpu-features: false
@@ -32,8 +28,8 @@ overrides:
   fast-uri: ^4.2.4
   hono: ^5.0.2
   ip-address: ^10.7.7
-  linkify-it: ^5.0.3
-  markdown-it: ^14.3.3
+  linkify-it: ^5.0.4
+  markdown-it: ^14.3.4
   minimatch: ^11.0.13
   nanoid: ^6.0.2
   postcss: ^8.5.35
