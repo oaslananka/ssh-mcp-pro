@@ -9,18 +9,20 @@
 - **GitHub Dependabot** owns vulnerability alerts and security-update pull requests.
   Do not enable a second non-security version-update schedule in Dependabot.
 
-The [Mergify queue](../../.mergify.yml) is the single merge authority for
-dependency-bot pull requests. Every PR authored by `renovate[bot]` or
-`dependabot[bot]` is queued by author only, with no label, update-type or file
-filter, once it is not a draft, has no unresolved review thread and passes all
-required branch-protection checks; it is then squash-merged. This includes major
-versions, the MCP SDK, SSH/runtime dependencies, security updates and changes to
-automation files. Renovate does not merge directly and keeps its branches current
-with `rebaseWhen: behind-base-branch`. Runtime-affecting packages carry an
-informational `runtime-risk` label only. A maintainer can stop a specific PR with
-the `do-not-merge` or `hold` label. Node.js runtime version jumps still require
-Dependency Dashboard approval because they change engines, `.nvmrc`, workflows
-and images together.
+GitHub auto-merge is the single merge authority for dependency-bot pull
+requests. Renovate runs every Monday between 03:00 and 07:00 Europe/Istanbul and
+sends every non-major update in one grouped pull request. Majors open once a
+month after fourteen days on the registry, one PR each, and TypeScript quality
+toolchain majors open together. Renovate enables GitHub auto-merge on each PR;
+GitHub squash-merges it once it is not a draft, has no unresolved review thread
+and passes every required ruleset check on a head that is up to date with
+`main`. This includes the MCP SDK, SSH/runtime dependencies, security updates
+and changes to automation files. Renovate keeps its branches current with
+`rebaseWhen: behind-base-branch`, and runtime-affecting packages carry an
+informational `runtime-risk` label only. A maintainer can stop a specific PR by
+turning off its auto-merge. Node.js and pnpm major jumps are not opened
+automatically because they change engines, `.nvmrc`, workflows and images
+together.
 
 When both bots propose the same package, prefer the Dependabot PR only if it
 addresses an active vulnerability alert; otherwise retain the Renovate PR.

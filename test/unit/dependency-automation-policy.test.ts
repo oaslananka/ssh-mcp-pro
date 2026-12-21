@@ -1,26 +1,44 @@
 import fs from "node:fs";
 import { describe, expect, test } from "vitest";
 
+type Rule = {
+  description: string;
+  matchUpdateTypes?: string[];
+  matchManagers?: string[];
+  matchPackageNames?: string[];
+  addLabels?: string[];
+  minimumReleaseAge?: string;
+  internalChecksFilter?: string;
+  prCreation?: string;
+  schedule?: string[];
+  enabled?: boolean;
+  automerge?: boolean;
+  dependencyDashboardApproval?: boolean;
+  groupName?: string;
+};
+
 const renovate = JSON.parse(fs.readFileSync("renovate.json", "utf8")) as {
+  extends: string[];
+  schedule: string[];
   prConcurrentLimit: number;
   branchConcurrentLimit: number;
   automerge: boolean;
-  lockFileMaintenance: { automerge: boolean; addLabels: string[] };
+  automergeType: string;
+  platformAutomerge: boolean;
+  rebaseWhen: string;
+  lockFileMaintenance: { automerge?: boolean; addLabels: string[] };
   vulnerabilityAlerts: { labels: string[] };
-  packageRules: Array<{
-    description: string;
-    matchUpdateTypes?: string[];
-    matchManagers?: string[];
-    matchDepTypes?: string[];
-    matchCurrentVersion?: string;
-    matchPackageNames?: string[];
-    addLabels?: string[];
-    minimumReleaseAge?: string;
-    internalChecksFilter?: string;
-    prCreation?: string;
+  packageRules: Rule[];
+};
+const ruleset = JSON.parse(fs.readFileSync(".github/rulesets/main-protection.json", "utf8")) as {
+  rules: Array<{
+    type: string;
+    parameters?: {
+      required_status_checks?: Array<{ context: string }>;
+      strict_required_status_checks_policy?: boolean;
+    };
   }>;
 };
-const mergify = fs.readFileSync(".mergify.yml", "utf8");
 
 function rule(description: string) {
   const match = renovate.packageRules.find((r) => r.description === description);
@@ -44,64 +62,44 @@ const requiredChecks = [
   "Codacy Static Code Analysis",
 ];
 
-function queueRule(name: string): string {
-  const start = mergify.indexOf(`  - name: ${name}\n`);
-  if (start < 0) throw new Error(`Missing Mergify queue rule: ${name}`);
-  const next = mergify.indexOf("\n  - name: ", start + 1);
-  const end = next < 0 ? mergify.indexOf("\npull_request_rules:", start) : next;
-  return mergify.slice(start, end < 0 ? undefined : end);
-}
-
-describe("Renovate and Mergify dependency convergence", () => {
-  test("queues every dependency-bot PR by author only after all required checks", () => {
-    for (const [name, author] of [
-      ["renovate-dependencies", "author = renovate[bot]"],
-      ["dependabot-dependencies", "author = dependabot[bot]"],
-    ] as const) {
-      const block = queueRule(name);
-      expect(block).toContain(author);
-      expect(block).toContain("merge_conditions:");
-      expect(block).toContain("queue_conditions:");
-      expect(block).toContain("branch_protection_injection_mode: queue");
-      for (const check of requiredChecks) {
-        expect(block.split(`check-success = ${check}`)).toHaveLength(3);
-      }
-      expect(block).not.toMatch(/label = (automerge|requires-review|runtime-risk|security)/);
-      expect(block).not.toContain("files ~=");
+describe("Renovate and GitHub auto-merge dependency convergence", () => {
+  test("GitHub auto-merge, not a merge bot, merges every green bot PR", () => {
+    expect(renovate.automerge).toBe(true);
+    expect(renovate.platformAutomerge).toBe(true);
+    expect(renovate.automergeType).toBe("pr");
+    expect(renovate.lockFileMaintenance.automerge).not.toBe(false);
+    expect(fs.existsSync(".mergify.yml")).toBe(false);
+    for (const entry of renovate.packageRules) {
+      expect(entry.automerge, entry.description).not.toBe(false);
+      expect(entry.dependencyDashboardApproval, entry.description).not.toBe(true);
     }
-    expect(mergify).toContain("pull_request_rules:");
-    expect(mergify).toContain("name: renovate-dependencies");
-    expect(mergify).toContain("name: dependabot-dependencies");
-    expect(mergify).toContain('- "-label = do-not-merge"');
-    expect(mergify).toContain('- "-label = hold"');
   });
 
-  test("keeps maintainer pull requests command-only behind the same checks", () => {
-    const block = queueRule("maintainer");
-    expect(block).toContain("author != renovate[bot]");
-    expect(block).toContain("author != dependabot[bot]");
-    for (const check of requiredChecks) {
-      expect(block.split(`check-success = ${check}`)).toHaveLength(3);
-    }
-    expect(mergify).toContain("sender-permission >= write");
+  test("GitHub requires every check on an up-to-date head before it merges", () => {
+    const checks = ruleset.rules.find((entry) => entry.type === "required_status_checks");
+    expect(checks?.parameters?.strict_required_status_checks_policy).toBe(true);
+    expect(checks?.parameters?.required_status_checks?.map((entry) => entry.context)).toEqual(
+      requiredChecks,
+    );
   });
 
-  test("leaves merging to Mergify and keeps bot branches current", () => {
+  test("groups non-major updates into one weekly PR and keeps bot branches current", () => {
     const raw = fs.readFileSync("renovate.json", "utf8");
-    expect(renovate.automerge).toBe(false);
-    expect(renovate.lockFileMaintenance.automerge).toBe(false);
-    expect(raw).toContain('"rebaseWhen": "behind-base-branch"');
+    expect(renovate.extends).toContain("group:allNonMajor");
+    expect(renovate.schedule).toEqual(["* 3-6 * * 1"]);
+    expect(renovate.rebaseWhen).toBe("behind-base-branch");
     expect(raw).not.toContain(":separateMultipleMajorReleases");
     expect(raw).not.toContain("requires-review");
     expect(raw).not.toContain("automerge:enabled");
     expect(renovate.prConcurrentLimit).toBeLessThanOrEqual(3);
     expect(renovate.branchConcurrentLimit).toBeLessThanOrEqual(3);
+    expect(rule("Pin non-major GitHub Actions updates; they join the weekly non-major group.").groupName).toBeUndefined();
   });
 
   test("creates eligible bot PRs when CI runs only on pull requests", () => {
     for (const description of [
       "Apply npm release-age guard to reduce supply-chain churn.",
-      "Pin and group non-major GitHub Actions updates.",
+      "Pin non-major GitHub Actions updates; they join the weekly non-major group.",
     ]) {
       const guarded = rule(description);
       // PR-triggered CI has no branch checks: not-pending can defer PRs indefinitely.
@@ -111,31 +109,38 @@ describe("Renovate and Mergify dependency convergence", () => {
     }
   });
 
-  test("labels runtime-affecting updates without gating them, except Node.js runtime jumps", () => {
+  test("majors arrive monthly after 14 days, and Node.js and pnpm majors stay explicit", () => {
+    const major = rule(
+      "Label major version changes; they open once a month after 14 days on the registry and GitHub merges them after all required checks pass.",
+    );
+    expect(major.minimumReleaseAge).toBe("14 days");
+    expect(major.schedule).toEqual(["* 3-6 1 * *"]);
+
+    const runtime = rule(
+      "Keep Node.js and pnpm major jumps explicit: they change engines, .nvmrc, workflows and images together.",
+    );
+    expect(runtime.matchPackageNames).toEqual(["node", "pnpm"]);
+    expect(runtime.matchUpdateTypes).toEqual(["major"]);
+    expect(runtime.enabled).toBe(false);
+  });
+
+  test("labels runtime-affecting updates without gating them", () => {
     const sensitive = rule(
-      "Label MCP SDK and SSH/runtime-affecting dependencies; they are merged by the Mergify queue after all required checks pass.",
+      "Label MCP SDK and SSH/runtime-affecting dependencies; GitHub merges them after all required checks pass.",
     );
     for (const dependency of ["@modelcontextprotocol/server", "node-ssh", "jose", "ws", "zod"]) {
       expect(sensitive.matchPackageNames).toContain(dependency);
     }
     expect(sensitive.addLabels).toEqual(["runtime-risk"]);
-    expect(sensitive).not.toHaveProperty("dependencyDashboardApproval");
-
-    const major = rule(
-      "Label major version changes; the Mergify queue merges them after all required checks pass.",
-    );
-    expect(major).not.toHaveProperty("dependencyDashboardApproval");
-
-    const nodeRuntime = renovate.packageRules.find(
-      (entry) => entry.matchPackageNames?.length === 1 && entry.matchPackageNames[0] === "node",
-    ) as { dependencyDashboardApproval?: boolean } | undefined;
-    expect(nodeRuntime?.dependencyDashboardApproval).toBe(true);
     expect(renovate.vulnerabilityAlerts.labels).toContain("security");
   });
 
   test("keeps @types/node out of the TypeScript toolchain group", () => {
-    const toolchain = rule("Group TypeScript quality toolchain updates.");
+    const toolchain = rule(
+      "Group TypeScript quality toolchain majors; non-major updates join the weekly non-major group.",
+    );
     expect(toolchain.matchPackageNames).toContain("@types/**");
     expect(toolchain.matchPackageNames).toContain("!@types/node");
+    expect(toolchain.matchUpdateTypes).toEqual(["major"]);
   });
 });
