@@ -134,7 +134,8 @@ These limits describe the default. The paired browser profile can switch on
 no AI client can turn it on. While it is on, and not paused, the tools below
 work on any eligible public HTTPS tab for every authorized AI app, with no per-site or per-app
 prompt, and the limits above no longer apply. Only an app's explicit exclusions, private windows,
-local networks and the SSH MCP Pro dashboard itself stay out. Pause (and Resume, in Settings or the
+local networks and the SSH MCP Pro dashboard itself stay out. An open tab can
+be moved to any other eligible site; without Full access a tab stays on its own site. Pause (and Resume, in Settings or the
 toolbar popup) blocks and restores them
 immediately and the popup lists the latest actions (names and hosts only,
 never page content or arguments).

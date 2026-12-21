@@ -142,6 +142,35 @@ describe("paired browser workspace", () => {
     ).resolves.toMatchObject({ tab_id: 9 });
     expect(prompt).not.toHaveBeenCalled();
   });
+  test("Full access can move an open tab to another eligible site, otherwise a tab stays on its site", async () => {
+    const { local, tabs, setAppSites, api } = fixture();
+    setAppSites([]);
+    local.fullAccess = true;
+    const candidate = { id: 9, url: "https://news.test/a", status: "complete", incognito: false };
+    tabs.query = vi.fn(async () => [candidate]);
+    tabs.get.mockImplementation(async (id) => ({ ...candidate, id }));
+    tabs.update = vi.fn(async (id, change) => {
+      Object.assign(candidate, { url: change.url });
+    });
+    const workspace = createWorkspace(api, {}, browserUrlAllowed);
+    const run = (tool, args = {}) => workspace.execute(request(tool, args), policy);
+    await run("browser_list_tabs");
+    await expect(
+      run("browser_navigate", { tab_id: 9, url: "https://elsewhere.test/x" }),
+    ).resolves.toMatchObject({ tab_id: 9, origin: "https://elsewhere.test" });
+    expect(tabs.update).toHaveBeenCalledWith(9, { url: "https://elsewhere.test/x" });
+    // The tab keeps working after the move, still under Full access.
+    await expect(run("browser_activate_tab", { tab_id: 9 })).resolves.toMatchObject({ tab_id: 9 });
+    local.fullAccess = false;
+    local.appPermissions[permissionScopeKey({ connection_id: "one" })].sites = [
+      "https://elsewhere.test",
+      "https://third.test",
+    ];
+    await expect(
+      run("browser_navigate", { tab_id: 9, url: "https://third.test/y" }),
+    ).rejects.toThrow();
+    expect(tabs.update).not.toHaveBeenCalledWith(9, { url: "https://third.test/y" });
+  });
   test("Full access still honors explicit exclusions, Pause and the missing browser permission", async () => {
     const { local, tabs, permissions, api } = fixture();
     const scopeKey = permissionScopeKey({ connection_id: "one" });

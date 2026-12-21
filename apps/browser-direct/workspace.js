@@ -277,6 +277,19 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
       active();
       return origin;
     }
+    // tabs.update resolves before the new page commits. Wait briefly so the next call sees the new site.
+    async function settle(tabId, origin) {
+      for (let attempt = 0; attempt < 50; attempt++) {
+        active();
+        try {
+          const tab = await api.tabs.get(tabId);
+          if (tab.status === "complete" && site(tab.url) === origin) return;
+        } catch {
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
     async function fullAccess() {
       const state = await api.storage.local.get(["fullAccess", "paused"]);
       active();
@@ -344,9 +357,19 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
         return { tab_id: tab.id, url: args.url, origin };
       }
       const { entry } = await current(id);
-      requireAccess(entry.site === origin);
+      // A tab stays on its own site unless Full access lets this app move it anywhere eligible.
+      const previous = entry.site;
+      const crossSite = previous !== origin;
+      requireAccess(!crossSite || (await fullAccess()));
       entry.token = null;
-      await api.tabs.update(id, { url: args.url });
+      entry.site = origin;
+      try {
+        await api.tabs.update(id, { url: args.url });
+      } catch (error) {
+        entry.site = previous;
+        throw error;
+      }
+      if (crossSite) await settle(id, origin);
       return { tab_id: id, url: args.url, origin };
     }
     const { entry } = await current(id);
