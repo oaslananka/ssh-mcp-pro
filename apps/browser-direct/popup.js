@@ -318,17 +318,18 @@ async function renderActionLog() {
   }
 }
 
-async function requestFullBrowserPermissions() {
-  try {
-    const manifest = api.runtime.getManifest();
-    const permissions = (manifest.optional_permissions ?? []).filter(
-      (p) => p !== "nativeMessaging",
-    );
-    const origins = manifest.optional_host_permissions ?? [];
-    return Boolean(await api.permissions.request({ permissions, origins }));
-  } catch {
-    return false;
-  }
+function startFullPermissionRequest() {
+  const manifest = api.runtime.getManifest();
+  const permissions = (manifest.optional_permissions ?? []).filter((p) => p !== "nativeMessaging");
+  const origins = manifest.optional_host_permissions ?? [];
+  return api.permissions.request({ permissions, origins });
+}
+
+function requestFullBrowserPermissions() {
+  // The executor runs synchronously, so the request stays inside the click gesture.
+  return new Promise((resolve) => {
+    resolve(startFullPermissionRequest());
+  }).then(Boolean, () => false);
 }
 
 async function setFullControl(on) {
