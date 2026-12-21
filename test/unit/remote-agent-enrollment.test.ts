@@ -24,6 +24,7 @@ function fixture() {
   const principal = (userId: string, isAdmin = true): RemotePrincipal =>
     ({
       userId,
+      tokenId: `tok_${userId}`,
       capabilities: isAdmin ? ["agents.admin"] : ["agents.read"],
     }) as RemotePrincipal;
   return { store, events, service, principal };

@@ -66,9 +66,9 @@ test("stop is not dropped during a delayed poll; stale response cannot restore a
   expect(sendMessage).toHaveBeenCalledTimes(1);
   listeners.get("stop")({ isTrusted: true });
   await vi.waitFor(() => expect(sendMessage).toHaveBeenCalledWith({ type: "monitor.stop" }));
-  expect(elements.get("state").textContent).toBe("Not sharing");
+  await vi.waitFor(() => expect(elements.get("state").textContent).toBe("Not sharing"));
   resolve(connected);
-  await Promise.resolve();
+  await vi.advanceTimersByTimeAsync(0);
   expect(elements.get("state").textContent).toBe("Not sharing");
 });
 test("unknown status never appears connected and still allows safe stop", async () => {
@@ -77,4 +77,40 @@ test("unknown status never appears connected and still allows safe stop", async 
   expect(elements.get("state").textContent).toBe("Sharing status unknown");
   expect(elements.get("stop").disabled).toBe(false);
   expect(elements.get("feedback").textContent).not.toContain("private error");
+});
+
+test("unified build displays paired cloud browser status instead of Agent offline", async () => {
+  vi.resetModules();
+  elements = new Map();
+  listeners = new Map();
+  sendMessage = vi.fn(async (msg) => {
+    if (msg.type === "direct.monitor.status") {
+      return {
+        ok: true,
+        paired: true,
+        alias: "Work Chrome",
+        paused: false,
+        wsConnected: true,
+        status: "Connected",
+        fullAccess: true,
+        pendingReview: false,
+        actionLog: [{ t: Date.now(), what: "browser_list_tabs", ok: true }],
+      };
+    }
+    return { ok: true, active: false, agentConnected: false, activity: [] };
+  });
+  vi.stubGlobal("browser", {
+    runtime: {
+      getManifest: () => ({ version: "1.38.0", content_scripts: [{ js: ["direct/pair.js"] }] }),
+      getURL: (file) => "moz-extension://fixture/" + file,
+      sendMessage,
+    },
+  });
+  await import("../../apps/browser-extension/prod/monitor.js");
+  await vi.waitFor(() => expect(elements.get("agent").textContent).toBe("Connected"));
+  expect(elements.get("state").textContent).toBe("Connected · Work Chrome");
+  expect(elements.get("scope").textContent).toBe("Full access");
+  expect(elements.get("transportValue").textContent).toContain("Cloud WebSocket");
+  expect(elements.get("pause").disabled).toBe(false);
+  expect(elements.get("stop").disabled).toBe(true);
 });

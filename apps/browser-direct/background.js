@@ -12,6 +12,16 @@ import * as page from "./page-bridge.js";
 import { browserUrlAllowed } from "./origins.js";
 const api = globalThis.browser ?? globalThis.chrome;
 const popupUrl = new URL("popup.html", import.meta.url).href;
+const monitorUrl = new URL("../monitor.html", import.meta.url).href;
+const directPopupMessages = new Set([
+  "siteRequest",
+  "siteRequestDetail",
+  "diagnostics",
+  "siteResponse",
+  "pair",
+  "disconnect",
+  "refresh",
+]);
 const version = api.runtime.getManifest().version;
 const seen = new Map();
 const dashboardUrl = dashboard + "/dashboard";
@@ -205,15 +215,21 @@ async function finish(message, sender) {
     !wsPath.startsWith("/")
   )
     throw Error("Invalid pairing");
+  const prior = await api.storage.local.get(["fullAccess", "accessDefault", "appPermissions"]);
   await profile({ privateKey: pending.privateKey, agentId, alias, serverKey, wsPath });
   await api.storage.session.remove(["pairing", "pendingSiteRequest"]);
+  const accessDefault =
+    prior.accessDefault === "auto" || prior.accessDefault === "selected" ? prior.accessDefault : "";
   await api.storage.local.set({
     alias,
     paused: false,
     sites: [],
     permissionsVersion: PERMISSIONS_SCHEMA_VERSION,
-    appPermissions: {},
+    appPermissions:
+      prior.appPermissions && typeof prior.appPermissions === "object" ? prior.appPermissions : {},
     legacySites: [],
+    fullAccess: prior.fullAccess === true,
+    ...(accessDefault ? { accessDefault } : {}),
   });
   await connect();
   return true;
@@ -280,14 +296,69 @@ function handlePopupMessage(message) {
   }
 }
 
+async function buildMonitorStatus() {
+  const [diag, local, session] = await Promise.all([
+    buildDiagnostics(),
+    api.storage.local.get(["fullAccess", "accessDefault", "appPermissions"]),
+    api.storage.session.get("actionLog"),
+  ]);
+  return {
+    ok: true,
+    ...diag,
+    fullAccess: local.fullAccess === true,
+    accessDefault:
+      local.accessDefault === "auto" || local.accessDefault === "selected"
+        ? local.accessDefault
+        : "",
+    appCount:
+      local.appPermissions && typeof local.appPermissions === "object"
+        ? Object.keys(local.appPermissions).length
+        : 0,
+    actionLog: Array.isArray(session.actionLog) ? session.actionLog : [],
+  };
+}
+
+async function pauseFromMonitor() {
+  await api.storage.local.set({ paused: true });
+  stop();
+  await show("Paused");
+  return buildMonitorStatus();
+}
+
+async function clearActionLog() {
+  await api.storage.session.set({ actionLog: [] });
+  return buildMonitorStatus();
+}
+
+function handleMonitorMessage(message) {
+  switch (message.type) {
+    case "direct.monitor.status":
+      return buildMonitorStatus();
+    case "direct.monitor.pause":
+      return pauseFromMonitor();
+    case "direct.monitor.clear":
+      return clearActionLog();
+    default:
+      return undefined;
+  }
+}
+
 async function handle(message, sender) {
   if (sender.id !== api.runtime.id) return;
   if (sender.url === popupUrl) return handlePopupMessage(message);
+  if (sender.url?.split(/[?#]/u)[0] === monitorUrl) return handleMonitorMessage(message);
   if (["finish", "failed"].includes(message.type)) return finish(message, sender);
   return acceptPairing(message, sender);
 }
+function ownsRuntimeMessage(message, sender) {
+  const type = typeof message?.type === "string" ? message.type : "";
+  if (sender.url === popupUrl) return directPopupMessages.has(type);
+  const baseUrl = sender.url?.split(/[?#]/u)[0];
+  if (baseUrl === monitorUrl) return type.startsWith("direct.monitor.");
+  return baseUrl === dashboardUrl;
+}
 api.runtime.onMessage.addListener((message, sender, respond) => {
-  if (sender.url !== popupUrl && sender.url?.split(/[?#]/u)[0] !== dashboardUrl) return false;
+  if (!ownsRuntimeMessage(message, sender)) return false;
   updates.begin();
   handle(message, sender)
     .finally(() => updates.end())
@@ -308,17 +379,22 @@ api.permissions.onRemoved.addListener(async () => {
       "appPermissions",
       "legacySites",
       "accessDefault",
+      "fullAccess",
     ]);
     const normalized = normalizePermissionState(stored);
+    const hasWide = () => api.permissions.contains({ origins: ["https://*/*"] });
+    const hasTabs = () => api.permissions.contains({ permissions: ["tabs"] }).catch(() => true);
+    const [wideGranted, tabsGranted] = await Promise.all([hasWide(), hasTabs()]);
     const pruned = await pruneRevokedBrowserPermissions(
       normalized,
       (origin) => api.permissions.contains({ origins: [origin + "/*"] }),
-      () => api.permissions.contains({ origins: ["https://*/*"] }),
+      async () => wideGranted,
     );
     await api.storage.local.set({
       permissionsVersion: PERMISSIONS_SCHEMA_VERSION,
       appPermissions: pruned.appPermissions,
       legacySites: pruned.legacySites,
+      fullAccess: stored.fullAccess === true && wideGranted && tabsGranted,
       ...(pruned.accessDefault ? { accessDefault: pruned.accessDefault } : {}),
       sites: [],
     });

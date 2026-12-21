@@ -191,3 +191,78 @@ test("invalid browser names can be corrected before pairing", async () => {
   expect(feedback.dataset.error).toBe("false");
   expect(feedback.textContent).toContain("Paired.");
 });
+
+test("shares with all active connections when __all__ is chosen", async () => {
+  const { choose, app, submit, updates, feedback } = await pairing();
+  choose(app, "__all__");
+  await submit();
+  expect(updates).toEqual([
+    { action: "share", browserId: "profile", connectionId: "allowed" },
+    { action: "share", browserId: "profile", connectionId: "other" },
+  ]);
+  expect(feedback.textContent).toContain("shared with all active AI connections");
+});
+
+test("auto-selects the only active AI connection and online computer", async () => {
+  vi.resetModules();
+  const fields = [];
+  const modal = { append: vi.fn(), showModal: vi.fn(), setAttribute: vi.fn() };
+  function createElement(tag) {
+    if (tag === "dialog") return modal;
+    const field = {
+      tag,
+      style: {},
+      dataset: {},
+      value: "",
+      selectedOptions: [],
+      append: vi.fn((child) => {
+        child.parentElement = field;
+      }),
+      focus: vi.fn(),
+      scrollIntoView: vi.fn(),
+      setAttribute: vi.fn(),
+      add(option) {
+        if (!this.selectedOptions.length) this.selectedOptions.push(option);
+      },
+      addEventListener(type, listener) {
+        if (type === "change") this.change = listener;
+      },
+    };
+    fields.push(field);
+    return field;
+  }
+  vi.stubGlobal("document", { createElement, body: { append: vi.fn() } });
+  vi.stubGlobal(
+    "Option",
+    class {
+      constructor(text, value) {
+        this.textContent = text;
+        this.value = value;
+      }
+    },
+  );
+  vi.stubGlobal("location", { pathname: "/dashboard" });
+  const top = {};
+  vi.stubGlobal("window", Object.assign(top, { top }));
+  vi.stubGlobal("browser", {
+    runtime: { getURL: () => "moz-extension://fixture/", sendMessage: async () => true },
+  });
+  const routes = {
+    me: { authenticated: true, user: { id: "demo", displayName: "Demo" } },
+    devices: { devices: [{ id: "pc", alias: "Work", status: "online" }] },
+    "ai-clients": {
+      connections: [{ id: "only", status: "active", clientName: "App", deviceIds: ["pc"] }],
+    },
+  };
+  vi.stubGlobal("fetch", async (path) => ({
+    ok: true,
+    json: async () => routes[path.split("/").at(-1)],
+  }));
+  await import("../../apps/browser-direct/pair.js");
+  await vi.waitFor(() => expect(modal.showModal).toHaveBeenCalledOnce());
+  const [computer, app] = fields.filter((f) => f.tag === "select");
+  const checkbox = fields.find((f) => f.type === "checkbox");
+  expect(app.value).toBe("only");
+  expect(computer.value).toBe("pc");
+  expect(checkbox.checked).toBe(true);
+});

@@ -19,12 +19,14 @@
         </div>
         <span id="agent" class="pill pill-muted" role="status">Checking agent…</span>
       </header>
-      <p class="intro">Monitor your shared tab, pause or stop access, and check local setup.</p>
+      <p id="introText" class="intro">
+        Monitor your shared tab, pause or stop access, and check local setup.
+      </p>
       <div class="dashboard">
         <section class="card" aria-labelledby="sessionHeading">
           <div class="row">
             <h2 id="sessionHeading">Sharing session</h2>
-            <span class="scope">One tab</span>
+            <span id="scope" class="scope">One tab</span>
           </div>
           <strong id="state" class="state-title">Checking session…</strong>
           <p id="scopeDetail" class="muted">Waiting for local status.</p>
@@ -35,7 +37,9 @@
             <button id="pause" class="btn btn-secondary" disabled>Pause</button>
             <button id="stop" class="btn btn-danger" disabled>Stop sharing</button>
           </div>
-          <p class="muted note">Start sharing, resume, or approve actions in the toolbar popup.</p>
+          <p id="actionHint" class="muted note">
+            Start sharing, resume, or approve actions in the toolbar popup.
+          </p>
         </section>
         <section class="card" aria-labelledby="activityHeading">
           <div class="row">
@@ -44,7 +48,7 @@
           </div>
           <p id="empty" class="muted">No recorded actions in this session.</p>
           <ol id="activity" class="activity-list" aria-label="Recent browser actions"></ol>
-          <p class="note muted">
+          <p id="actionNote" class="note muted">
             Last 20 outcomes in local memory. Cleared when sharing stops; no page contents or typed
             text are stored.
           </p>
@@ -56,22 +60,22 @@
           <dl class="settings-list">
             <div>
               <dt>Transport</dt>
-              <dd>Native messaging</dd>
+              <dd id="transportValue">Native messaging</dd>
             </div>
             <div>
               <dt>Access</dt>
-              <dd>Explicit tab consent</dd>
+              <dd id="accessValue">Explicit tab consent</dd>
             </div>
             <div>
               <dt>Private browsing</dt>
-              <dd>Not supported</dd>
+              <dd id="privateValue">Not supported</dd>
             </div>
             <div>
               <dt>Extension version</dt>
               <dd id="version">—</dd>
             </div>
           </dl>
-          <p class="note muted">
+          <p id="settingsNote" class="note muted">
             Device and AI connection permissions are managed in SSH MCP Pro. No background all-sites
             access.
           </p>
