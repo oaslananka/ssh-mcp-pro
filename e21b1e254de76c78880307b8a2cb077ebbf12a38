@@ -1,0 +1,1 @@
+Use an outbound deployment pull model so VPS migration does not require Tailscale or GitHub network changes.
