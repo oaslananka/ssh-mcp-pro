@@ -276,7 +276,6 @@ let fullAccess = false;
 function renderFullAccess() {
   el("controls").classList.toggle("full-on", fullAccess);
   el("fullCard").hidden = !fullAccess;
-  el("logCard").hidden = !fullAccess;
   // The setup card is a one-time choice: shown until the user picks either option.
   el("accessCard").hidden = !alias || fullAccess || Boolean(permState.accessDefault);
   el("fullToggleBtn").textContent = fullAccess ? "Turn off full control" : "Turn on full control";
@@ -285,8 +284,7 @@ function renderFullAccess() {
   el("fullLabel").textContent = paused
     ? "Paused · your AI cannot access this browser"
     : "Full access · open tabs & HTTPS sites";
-  el("engineNote").textContent =
-    "Open public HTTPS tabs enabled · Private windows & local networks excluded";
+  el("engineNote").textContent = "Eligible open HTTPS tabs · Only for authorized AI apps";
   if (fullAccess) el("scopeBadge").textContent = "Full access";
   else el("scopeBadge").textContent = anyAppUsesAuto(permState) ? "Auto sites" : "Selected sites";
 }
@@ -346,7 +344,7 @@ async function setFullControl(on) {
   await savePermState(setAccessDefault(permState, on ? "auto" : "selected"));
   setFeedback(
     on
-      ? "Full access is on. Your AI can see open public HTTPS tabs and sites until you pause it."
+      ? "Open-tab access is on. Authorized AI apps can access eligible HTTPS tabs until you pause it."
       : "Full access is off. Your AI is limited to sites you allow.",
   );
   await renderControls();
@@ -358,7 +356,6 @@ async function chooseAccessDefault(mode) {
 
 async function renderControls() {
   try {
-    renderFullAccess();
     await renderActionLog();
     selectedScopeKey = renderAppSelectorView(el, permState, selectedScopeKey);
     renderLegacyReviewView(el, permState, selectedScopeKey);
@@ -366,6 +363,7 @@ async function renderControls() {
       onRemoveSite: (origin, clientName) => void handleRemoveSite(origin, clientName),
       onRestoreExcluded: (origin) => void handleRestoreExcluded(origin),
     });
+    renderFullAccess();
     const pendingOrigin = await renderPendingSiteRequest();
     await renderActiveTabButton(pendingOrigin);
   } catch (error) {

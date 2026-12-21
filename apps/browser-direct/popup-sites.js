@@ -17,7 +17,7 @@ export function renderAppSelectorView(el, permState, selectedScopeKey) {
   select.innerHTML = "";
   const entries = getSortedScopeEntries(permState);
   if (entries.length === 0) {
-    select.add(new Option("Waiting for first AI app request", ""));
+    select.add(new Option("No site permissions registered yet", ""));
     select.disabled = true;
     el("revokeAppBtn").hidden = true;
     return "";

@@ -23,9 +23,13 @@ function describeExtensionChecks(diag) {
   ];
 }
 
+function requestDashboard(url) {
+  return fetch(url, { cache: "no-store", credentials: "include", redirect: "error" });
+}
+
 async function probeDashboardSession(techLines) {
   try {
-    const meRes = await fetch(DASHBOARD_ME_URL, { cache: "no-store" });
+    const meRes = await requestDashboard(DASHBOARD_ME_URL);
     techLines.push(`GET /api/dashboard/me -> HTTP ${meRes.status}`);
     if (meRes.status === 401 || meRes.status === 403) {
       return {
@@ -67,7 +71,7 @@ async function probeDashboardSession(techLines) {
     return {
       diagnosis: "network",
       me: null,
-      check: ["Error", "Could not reach SSH MCP Pro server (network unreachable)"],
+      check: ["Error", "Dashboard API request failed"],
     };
   }
 }
@@ -75,7 +79,7 @@ async function probeDashboardSession(techLines) {
 async function probeProfilePolicy(diag, techLines) {
   if (!diag?.agentId) return null;
   try {
-    const res = await fetch(DASHBOARD_DEVICES_URL, { cache: "no-store" });
+    const res = await requestDashboard(DASHBOARD_DEVICES_URL);
     techLines.push(`GET /api/dashboard/devices -> HTTP ${res.status}`);
     if (!res.ok) return null;
     const data = await res.json().catch(() => ({}));
@@ -107,7 +111,8 @@ function classifyConnection(conn, agentId, policyReadAllowed, policyControlAllow
 export function evaluateBrowserReadiness({ diag, connections, profileDevice }) {
   const agentId = diag?.agentId ?? null;
   const activeApps = (connections ?? []).filter(
-    (c) => c.status === "active" && (c.renewableGrants === undefined || Number(c.renewableGrants) > 0),
+    (c) =>
+      c.status === "active" && (c.renewableGrants === undefined || Number(c.renewableGrants) > 0),
   );
   const policyRevoked = profileDevice?.status === "revoked";
   const policyReadAllowed = profileDevice?.browser?.read !== false;
@@ -124,10 +129,13 @@ export function evaluateBrowserReadiness({ diag, connections, profileDevice }) {
   for (const conn of activeApps) {
     counts[classifyConnection(conn, agentId, policyReadAllowed, policyControlAllowed)] += 1;
   }
-  const activePolicy = !policyRevoked && policyReadAllowed;
+  const allowedOrigins = profileDevice?.browser?.allowed_origins;
+  const policyHasNoSites = Array.isArray(allowedOrigins) && allowedOrigins.length === 0;
+  const activePolicy = !policyRevoked && policyReadAllowed && !policyHasNoSites;
   return {
     activeApps: activeApps.length,
     policyRevoked,
+    policyHasNoSites,
     policyReadAllowed,
     policyControlAllowed,
     readAndControlApps: counts.readAndControl,
@@ -146,6 +154,9 @@ function describeReadinessCheck(readiness) {
   }
   if (!readiness.policyReadAllowed) {
     return ["Action needed", "Browser access is turned off for this profile in the dashboard"];
+  }
+  if (readiness.policyHasNoSites) {
+    return ["Action needed", "Device settings block all sites"];
   }
   if (readiness.readAndControlApps > 0) {
     return [
@@ -180,7 +191,7 @@ function describeReadinessCheck(readiness) {
 
 async function probeAiBrowserScopes(diag, techLines) {
   try {
-    const appsRes = await fetch(DASHBOARD_AI_CLIENTS_URL, { cache: "no-store" });
+    const appsRes = await requestDashboard(DASHBOARD_AI_CLIENTS_URL);
     techLines.push(`GET /api/dashboard/ai-clients -> HTTP ${appsRes.status}`);
     if (!appsRes.ok) return { readiness: null, check: null };
     const appsData = await appsRes.json().catch(() => ({}));
@@ -205,8 +216,17 @@ function summarizeTransportBlock(diag, serverDiagnosis) {
   if (diag.paused) {
     return ["Access paused", "Next step: Click Resume access to accept AI tab requests."];
   }
+  if (serverDiagnosis === "network" && diag.wsConnected) {
+    return [
+      "Browser connected; permissions not verified",
+      "The live browser link is working. Open Manage access to check which AI apps can use this profile.",
+    ];
+  }
   const serverBlocks = new Map([
-    ["network", ["Server unreachable", "Next step: Check your internet connection or VPN, then retry."]],
+    [
+      "network",
+      ["Server unreachable", "Next step: Check your internet connection or VPN, then retry."],
+    ],
     [
       "server_outdated",
       [
@@ -244,6 +264,12 @@ function summarizePermissionBlock(readiness) {
     return [
       "Browser access off",
       "Next step: Open Manage access and turn on browser access for this profile.",
+    ];
+  }
+  if (readiness?.policyHasNoSites) {
+    return [
+      "No sites allowed by device settings",
+      "Open Manage access → Devices → Sites for browser sharing. Add the sites you want, or choose a less restrictive setting.",
     ];
   }
   if (readiness?.controlWithoutReadApps > 0) {

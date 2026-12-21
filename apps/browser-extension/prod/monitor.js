@@ -82,7 +82,7 @@ function renderActivity(entries) {
 function render(response) {
   if (!response?.ok) throw new Error("Status unavailable");
   lastLocalActive = Boolean(response.active);
-  agent.textContent = response.agentConnected ? "Agent connected" : "Agent offline";
+  agent.textContent = response.agentConnected ? "Local agent connected" : "Local agent offline";
   agent.className = response.agentConnected ? "pill pill-ok" : "pill pill-muted";
   state.textContent = !response.active ? "Not sharing" : response.paused ? "Paused" : "Sharing";
   detail.textContent = response.session
@@ -234,7 +234,14 @@ async function requestStatus(type) {
   if (hasDirect) {
     const { direct, local } = await sendDirect(type);
     if (direct?.ok) return () => renderDirectStatus(direct, local);
-    if (local?.ok) return () => render(local);
+    if (local?.ok)
+      return () => {
+        render(local);
+        agent.textContent = "Cloud status unavailable";
+        el("sessionHeading").textContent = "Optional local sharing";
+        el("diagnostic").textContent =
+          "Cloud connection could not be checked; local sharing is shown separately.";
+      };
     throw new Error("Status unavailable");
   }
   const response = await api.runtime.sendMessage({ type });
