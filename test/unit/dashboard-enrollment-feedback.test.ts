@@ -413,7 +413,7 @@ describe("guided setup clipboard actions", () => {
     const html = String(page.run("activeTab = 'add-device'; renderTabContent()"));
     expect(html).not.toContain("Download and run");
     expect(html).not.toContain("22.12");
-    expect(html).toContain("22.24.0");
+    expect(html).toContain("24.24.0");
     expect(html).toContain("Recover connection");
     expect(html).toContain("same device");
     expect(html).toContain("another device");

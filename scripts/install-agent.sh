@@ -151,7 +151,7 @@ fi
 # Never invoke Linux bootstrap on macOS or auto-install a user runtime in --system scope.
 node_meets_policy() {
   local bin="$1"
-  "$bin" -e 'const [maj,min]=process.versions.node.split(".").map(Number);process.exit(maj>22 || (maj===22 && min>=24) ? 0 : 1)' >/dev/null 2>&1
+  "$bin" -e 'const [maj,min]=process.versions.node.split(".").map(Number);process.exit(maj>24 || (maj===24 && min>=24) ? 0 : 1)' >/dev/null 2>&1
 }
 
 if [[ "$SCOPE" == "user" ]] &&
@@ -159,7 +159,7 @@ if [[ "$SCOPE" == "user" ]] &&
      ! command -v npm >/dev/null 2>&1 ||
      ! node_meets_policy node; }; then
     if [[ "$(uname -s)" == "Darwin" ]]; then
-      die "macOS requires Node.js 22.24.0+ (24 LTS or 26 LTS recommended) before running this installer. Install official Node.js from https://nodejs.org/en/download or run 'brew install node@24', open a new Terminal, and re-run this exact command."
+      die "macOS requires Node.js 24.24.0+ (24 LTS or 26 LTS) before running this installer. Install official Node.js from https://nodejs.org/en/download or run 'brew install node@24', open a new Terminal, and re-run this exact command."
     fi
     # When pasted as curl | bash, BASH_SOURCE is empty. Never source a
     # helper from the caller's working directory in that case.
@@ -195,7 +195,7 @@ if [[ "$SCOPE" == "$SYSTEM_SCOPE" ]]; then
   [[ -n "$NODE_BIN" ]] || die "--system needs root-owned system Node.js under /usr or /opt (not a user-local runtime); install system Node.js and retry"
   [[ -n "$NPM_BIN" ]] || die "--system needs root-owned system npm under /usr or /opt (not a user-local npm); install system npm and retry"
 else
-  [[ -n "$NODE_BIN" ]] || die "node is not installed (need Node 22.24.0+, 24 LTS, or 26 LTS)"
+  [[ -n "$NODE_BIN" ]] || die "node is not installed (need Node 24.24.0+ (24 LTS) or 26 LTS)"
   [[ -n "$NPM_BIN" ]] || die "npm is not installed"
 fi
 if [[ "$SCOPE" == "user" ]]; then
@@ -228,11 +228,11 @@ if [[ "$SCOPE" == "$SYSTEM_SCOPE" ]]; then
   export PATH
 fi
 
-# Single Node support policy matching package.json engines.node (>=22.24.0; tested LTS majors 22, 24, 26).
+# Single Node support policy matching package.json engines.node (>=24.24.0; tested LTS majors 24, 26).
 NODE_MAJOR="$("$NODE_BIN" -p 'process.versions.node.split(".")[0]')"
 NODE_MINOR="$("$NODE_BIN" -p 'process.versions.node.split(".")[1]')"
-if [[ "$NODE_MAJOR" -lt 22 ]] || { [[ "$NODE_MAJOR" -eq 22 ]] && [[ "$NODE_MINOR" -lt 24 ]]; }; then
-  die "Node $("$NODE_BIN" -v) is below the minimum supported 22.24.0; install Node 22.24.0+, 24 LTS, or 26 LTS"
+if [[ "$NODE_MAJOR" -lt 24 ]] || { [[ "$NODE_MAJOR" -eq 24 ]] && [[ "$NODE_MINOR" -lt 24 ]]; }; then
+  die "Node $("$NODE_BIN" -v) is below the minimum supported 24.24.0; install Node 24.24.0+ (24 LTS) or 26 LTS"
 fi
 
 NPM_GLOBAL_PREFIX="$("$NPM_BIN" prefix -g)" || die "could not resolve npm global prefix"

@@ -52,7 +52,7 @@ function resolveDatabaseSync(
   } catch (error) {
     throw new Error(
       `node:sqlite is not available in this Node.js build (${process.version}). ` +
-        "This feature requires Node.js >=22.13.0. " +
+        "This feature requires Node.js >=24.24.0. " +
         "See ARCHITECTURE.md for the better-sqlite3 fallback path.",
       { cause: error },
     );

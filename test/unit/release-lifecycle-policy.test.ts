@@ -43,31 +43,22 @@ describe("gated release lifecycle", () => {
     }
   });
 
-  test("keeps Node 24/26 on PRs and verifies Node 22 weekly and before releases", () => {
-    const matrix = section(ci, "  unit:\n", "  node22-compatibility:\n");
+  test("tests only Node 24/26 and keeps no Node 22 gates", () => {
+    const matrix = section(ci, "  unit:\n", "  integration:\n");
     expect(matrix).toContain("node: 24.24.0");
     expect(matrix).toContain("node: 26.15.0");
-    expect(matrix).not.toContain("node: 22.24.0");
+    expect(matrix).not.toContain("node: 22.");
     expect(matrix).toContain("pnpm run test:coverage");
-
-    const compatibility = section(ci, "  node22-compatibility:\n", "  integration:\n");
-    expect(compatibility).toContain("github.event_name == 'schedule'");
-    expect(compatibility).toContain("github.event_name == 'workflow_dispatch'");
-    expect(compatibility).toContain("node-version: 22.24.0");
-    expect(compatibility).toContain("pnpm run build");
-    expect(compatibility).toContain("pnpm run test:coverage");
+    expect(ci).not.toContain("node22-compatibility");
 
     const preflight = section(release, "  release-preflight:\n", "  release:\n");
-    expect(preflight).toContain("Verify Node 22 release compatibility");
-    expect(preflight).toContain("node-version: 22.24.0");
-    expect(preflight).toContain("Restore Node 26 for release packaging");
-    expect(preflight.indexOf("Verify Node 22 release compatibility")).toBeLessThan(
-      preflight.indexOf("Build package, SBOM and checksums"),
-    );
+    expect(preflight).not.toContain("22.24.0");
+    expect(preflight).not.toContain("Node 22");
+    expect(preflight).toContain("node-version: 26.15.0");
   });
 
   test("keeps SonarCloud automatic analysis separate from in-CI coverage gates", () => {
-    const matrix = section(ci, "  unit:\n", "  node22-compatibility:\n");
+    const matrix = section(ci, "  unit:\n", "  integration:\n");
     expect(matrix).toContain("pnpm run test:coverage");
     expect(matrix).toContain("name: coverage");
     expect(matrix).not.toContain("sonarqube-scan-action");

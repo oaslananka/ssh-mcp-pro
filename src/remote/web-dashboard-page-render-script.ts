@@ -271,7 +271,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 <div class="wizard-method-header">
                   <div class="wizard-method-title">npx (advanced)</div>
                 </div>
-                <p class="wizard-method-desc">Requires Node.js 22.24.0 or newer. Foreground mode: keep the terminal open.</p>
+                <p class="wizard-method-desc">Requires Node.js 24.24.0 or newer. Foreground mode: keep the terminal open.</p>
                 <div class="code-box">
                   <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy Windows foreground command" onclick="copySnippet('cmdWinNpx')">Copy</button>
                   <span id="cmdWinNpx">\${escapeHtml(BROWSER_SETUP_COMMANDS.windowsNpx)}</span>
@@ -287,7 +287,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 <div class="wizard-method-header">
                   <div class="wizard-method-title">Quick setup (manual updates)</div>
                 </div>
-                <p class="wizard-method-desc">Requires Node.js 22.24.0+ (24 or 26 LTS recommended). Install Node from <a href="https://nodejs.org/en/download" target="_blank" rel="noopener noreferrer">nodejs.org</a> or <code>brew install node@24</code> first, then paste this command in Terminal to install the agent and LaunchAgent.</p>
+                <p class="wizard-method-desc">Requires Node.js 24.24.0+ (24 or 26 LTS). Install Node from <a href="https://nodejs.org/en/download" target="_blank" rel="noopener noreferrer">nodejs.org</a> or <code>brew install node@24</code> first, then paste this command in Terminal to install the agent and LaunchAgent.</p>
                 <div class="code-box">
                   <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy macOS setup command" onclick="copySnippet('cmdMacOneLiner')">Copy</button>
                   <span id="cmdMacOneLiner">\${escapeHtml(BROWSER_SETUP_COMMANDS.unix)}</span>
@@ -300,7 +300,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 <div class="wizard-method-header">
                   <div class="wizard-method-title">Foreground command (advanced)</div>
                 </div>
-                <p class="wizard-method-desc">Requires Node.js 22.24.0 or newer. Foreground mode: keep the terminal open.</p>
+                <p class="wizard-method-desc">Requires Node.js 24.24.0 or newer. Foreground mode: keep the terminal open.</p>
                 <div class="code-box">
                   <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy macOS foreground command" onclick="copySnippet('cmdMacNpx')">Copy</button>
                   <span id="cmdMacNpx">\${escapeHtml(BROWSER_SETUP_COMMANDS.unixNpx)}</span>
@@ -328,7 +328,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 <div class="wizard-method-header">
                   <div class="wizard-method-title">Quick setup (manual updates)</div>
                 </div>
-                <p class="wizard-method-desc">Requires Node.js 22.24.0+ (24 LTS recommended). Install Node.js first, then paste this command in your Linux terminal to install and start the user systemd service.</p>
+                <p class="wizard-method-desc">Requires Node.js 24.24.0+ (24 LTS recommended). Install Node.js first, then paste this command in your Linux terminal to install and start the user systemd service.</p>
                 <div class="code-box">
                   <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy Linux setup command" onclick="copySnippet('cmdLinuxOneLiner')">Copy</button>
                   <span id="cmdLinuxOneLiner">\${escapeHtml(BROWSER_SETUP_COMMANDS.unix)}</span>
@@ -340,7 +340,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function renderLanding() {
                 <div class="wizard-method-header">
                   <div class="wizard-method-title">Foreground command (advanced)</div>
                 </div>
-                <p class="wizard-method-desc">Requires Node.js 22.24.0 or newer. Foreground mode: keep the terminal open.</p>
+                <p class="wizard-method-desc">Requires Node.js 24.24.0 or newer. Foreground mode: keep the terminal open.</p>
                 <div class="code-box">
                   <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy Linux foreground command" onclick="copySnippet('cmdLinuxNpx')">Copy</button>
                   <span id="cmdLinuxNpx">\${escapeHtml(BROWSER_SETUP_COMMANDS.unixNpx)}</span>

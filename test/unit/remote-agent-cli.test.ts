@@ -498,7 +498,7 @@ describe("remote agent CLI", { timeout: ENROLLMENT_TEST_TIMEOUT_MS }, () => {
     (globalThis as { WebSocket?: unknown }).WebSocket = undefined;
 
     await expect(runAgentCli(["run"])).rejects.toThrow(
-      "This Node.js runtime does not expose WebSocket. Use Node 22.22+ or Node 24.",
+      "This Node.js runtime does not expose WebSocket. Use Node 24.24+ or Node 26.",
     );
   });
 

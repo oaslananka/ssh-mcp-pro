@@ -22,11 +22,11 @@ describe("node support policy", () => {
   test.each([
     ["bad-version", false, false],
     ["20.19.0", false, false],
-    ["22.23.9", false, false],
-    ["22.24.0", true, true],
-    ["22.25.1", true, true],
-    ["23.5.0", true, false],
-    ["v24.14.0", true, true],
+    ["22.24.0", false, false],
+    ["24.23.9", false, false],
+    ["24.24.0", true, true],
+    ["24.25.1", true, true],
+    ["25.5.0", true, false],
     ["26.15.0", true, true],
   ])("evaluates Node %s -> ok=%s supportedMajor=%s", (version, ok, supportedMajor) => {
     expect(evaluateNodeVersion(version)).toMatchObject({ ok, supportedMajor });
@@ -90,12 +90,12 @@ describe("ssh-mcp-pro doctor", () => {
     expect(text).toContain("(WSL)");
   });
 
-  test("flags unsupported Node 22.22.0 and missing ssh binary as fail", () => {
+  test("flags unsupported Node 22.24.0 and missing ssh binary as fail", () => {
     const dir = makeTempDir();
     const report = runDoctor({
       platform: "linux",
       wsl: false,
-      nodeVersion: "22.22.0",
+      nodeVersion: "22.24.0",
       homeDir: dir,
       cwd: dir,
       env: {},
@@ -116,10 +116,10 @@ describe("ssh-mcp-pro doctor", () => {
   });
 
   test.each([
-    ["darwin", "23.5.0", {}, "pass", "warn"],
+    ["darwin", "25.5.0", {}, "pass", "warn"],
     ["win32", "26.15.0", {}, "pass", "pass"],
-    ["linux", "24.14.0", { DISPLAY: ":0" }, "pass", "pass"],
-    ["linux", "24.14.0", {}, "warn", "pass"],
+    ["linux", "24.24.0", { DISPLAY: ":0" }, "pass", "pass"],
+    ["linux", "24.24.0", {}, "warn", "pass"],
   ] as const)(
     "evaluates platform=%s node=%s desktop=%s nodeStatus=%s",
     (platform, nodeVersion, env, desktopStatus, nodeStatus) => {
@@ -156,7 +156,7 @@ describe("ssh-mcp-pro doctor", () => {
     const report = runDoctor({
       platform: "linux",
       wsl: false,
-      nodeVersion: "24.14.0",
+      nodeVersion: "24.24.0",
       homeDir: dir,
       cwd: dir,
       env: { DISPLAY: ":0" },

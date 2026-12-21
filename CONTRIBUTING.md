@@ -4,7 +4,7 @@ Thanks for improving `ssh-mcp-pro`. This project accepts focused pull requests t
 
 ## Development Prerequisites
 
-- Node.js 24.24.0 for local development. CI tests Node 24 and 26 with a separate compatibility check for Node 22.24.0.
+- Node.js 24.24.0 for local development. CI tests Node 24.24.0 and 26.15.0.
 - pnpm 11.29.1 through Corepack. The repository has `engine-strict=true`, so mismatched tool versions fail early.
 - Docker for integration and end-to-end tests that start SSH fixtures.
 - Git with repository hooks enabled by `pnpm run prepare`.
@@ -132,8 +132,8 @@ The active `main-standard` ruleset is recorded in
 pull requests with squash-only merges and resolved review threads, blocks force
 pushes and branch deletion, and requires 13 status contexts with strict
 up-to-date checks. These include Node 24 and 26 unit tests and the independent
-SonarCloud and Codacy checks. Node 22 compatibility and CodeQL run separately;
-their results must not be confused with the required status list.
+SonarCloud and Codacy checks. CodeQL runs separately;
+its results must not be confused with the required status list.
 
 The owner has a PR-only bypass in the live ruleset, not a direct-push bypass.
 Routine merges must use the protected queue after all applicable checks and
