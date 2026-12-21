@@ -253,7 +253,7 @@ describe("seamless open-tab access, linked routing, and enrollment auto-share", 
         createdAt: now,
       });
       const directCon = cp.store.createOAuthConnection(owner, "cli_a", now);
-      const profile = cp.store.oauthProfiles.createProfile(owner, "Team Profile", [], false, now);
+      const profile = cp.store.oauthProfiles.createProfile(owner, "Team Profile", [], now);
       const profiledCon = cp.store.createOAuthConnection(owner, "cli_b", now);
       cp.store.oauthProfiles.assignConnectionProfile(owner, profiledCon, profile.id, now);
 
