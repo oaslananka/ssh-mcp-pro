@@ -172,9 +172,9 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "2.5.0",
-    "@stryker-mutator/core": "10.1.1",
-    "@stryker-mutator/typescript-checker": "10.1.1",
-    "@stryker-mutator/vitest-runner": "10.1.1",
+    "@stryker-mutator/core": "10.2.0",
+    "@stryker-mutator/typescript-checker": "10.2.0",
+    "@stryker-mutator/vitest-runner": "10.2.0",
     "@types/html-escaper": "3.0.4",
     "@types/jsesc": "3.0.3",
     "@types/node": "^24.19.5",
