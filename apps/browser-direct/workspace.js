@@ -299,8 +299,11 @@ export function createWorkspace(api, page, allowed, requestSite = async () => {}
         .then((tab) =>
           hasSettled(tab, origin) || attempts <= 1
             ? undefined
-            : pause(100).then(() => settle(tabId, origin, attempts - 1)),
+            : settleAgain(tabId, origin, attempts),
         );
+    }
+    function settleAgain(tabId, origin, attempts) {
+      return pause(100).then(() => settle(tabId, origin, attempts - 1));
     }
     // A tab stays on its own site unless Full access lets this app move it anywhere eligible.
     async function moveTab(tabId, url, origin) {
