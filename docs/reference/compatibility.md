@@ -12,7 +12,7 @@ Use a supported LTS line with current security patches.
 
 ## Package manager
 
-pnpm `11.29.1`, enforced via `packageManager` in `package.json` and `engine-strict=true`.
+pnpm `12.29.0`, enforced via `packageManager` in `package.json` and `engine-strict=true`.
 npm/yarn are not supported installation paths for *developing* this repo (consumers
 installing the published package via npm/npx are unaffected — see
 [README.md#installation](../../README.md#installation)).

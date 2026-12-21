@@ -104,7 +104,7 @@ jobs:
         run: |
           set -euo pipefail
           corepack enable
-          corepack prepare pnpm@11.29.1 --activate
+          corepack prepare pnpm@12.29.0 --activate
 
       - name: Install
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -141,7 +141,7 @@ jobs:
         run: |
           set -euo pipefail
           corepack enable
-          corepack prepare pnpm@11.29.1 --activate
+          corepack prepare pnpm@12.29.0 --activate
 
       - name: Install
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -204,7 +204,7 @@ jobs:
         run: |
           set -euo pipefail
           corepack enable
-          corepack prepare pnpm@11.29.1 --activate
+          corepack prepare pnpm@12.29.0 --activate
 
       - name: Install
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -284,7 +284,7 @@ jobs:
           # Keep the shim next to setup-node's executable. The image's
           # preinstalled Corepack can otherwise launch pnpm with an older Node.
           corepack enable --install-directory "$(dirname "$(command -v node)")" pnpm
-          corepack prepare pnpm@11.29.1 --activate
+          corepack prepare pnpm@12.29.0 --activate
 
       # Windows native realpath may resolve hardlinks to extensionless store paths.
       - name: Install
@@ -335,7 +335,7 @@ jobs:
         run: |
           set -euo pipefail
           corepack enable
-          corepack prepare pnpm@11.29.1 --activate
+          corepack prepare pnpm@12.29.0 --activate
 
       - name: Install
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -395,7 +395,7 @@ jobs:
         run: |
           set -euo pipefail
           corepack enable
-          corepack prepare pnpm@11.29.1 --activate
+          corepack prepare pnpm@12.29.0 --activate
 
       - name: Install
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -454,7 +454,7 @@ jobs:
         run: |
           set -euo pipefail
           corepack enable
-          corepack prepare pnpm@11.29.1 --activate
+          corepack prepare pnpm@12.29.0 --activate
 
       - name: Install
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -500,7 +500,7 @@ jobs:
         run: |
           set -euo pipefail
           corepack enable
-          corepack prepare pnpm@11.29.1 --activate
+          corepack prepare pnpm@12.29.0 --activate
 
       - name: Install
         run: pnpm install --frozen-lockfile --ignore-scripts
@@ -550,7 +550,7 @@ jobs:
         run: |
           set -euo pipefail
           corepack enable
-          corepack prepare pnpm@11.29.1 --activate
+          corepack prepare pnpm@12.29.0 --activate
 
       - name: Install
         run: pnpm install --frozen-lockfile --ignore-scripts
