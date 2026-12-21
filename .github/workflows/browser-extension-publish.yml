@@ -23,7 +23,7 @@ jobs:
   package:
     name: Build deterministic browser extension packages
     if: ${{ github.repository == 'oaslananka/ssh-mcp-pro' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/ssh-mcp-pro-v')) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     outputs:
       version: ${{ steps.meta.outputs.version }}
@@ -108,7 +108,7 @@ jobs:
     name: Browser extension store lifecycle (${{ matrix.store }})
     needs: package
     if: ${{ github.repository == 'oaslananka/ssh-mcp-pro' && github.ref_type == 'tag' && needs.package.outputs.is_release == 'true' && needs.package.outputs.extension_changed == 'true' && vars.BROWSER_STORE_PUBLISH != 'off' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
