@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "ssh-mcp-pro",
-  "version": "1.40.4",
+  "version": "1.40.5",
   "description": "List your enrolled computers, inspect SSH host aliases and check device health.",
   "author": {
     "name": "Osman Aslan",
