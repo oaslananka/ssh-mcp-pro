@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.39.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.38.0...ssh-mcp-pro-v1.39.0) (2026-12-21)
+
+
+### Features
+
+* **browser,ui:** enable seamless open-tab access, unify companion monitor and modernize UI ([#634](https://github.com/oaslananka/ssh-mcp-pro/issues/634)) ([e7b4bbf](https://github.com/oaslananka/ssh-mcp-pro/commit/e7b4bbfa69524150d462e86e2e80f0af78a1254e))
+
+
+### Bug Fixes
+
+* **browser:** drop unused Chromium permissions and batch dependency updates ([#636](https://github.com/oaslananka/ssh-mcp-pro/issues/636)) ([a9c7f81](https://github.com/oaslananka/ssh-mcp-pro/commit/a9c7f818e59f97b49b3efd47398fe5b822a64853))
+
 ## [1.38.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.37.1...ssh-mcp-pro-v1.38.0) (2026-12-19)
 
 
