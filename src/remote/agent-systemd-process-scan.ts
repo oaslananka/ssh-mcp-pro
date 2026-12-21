@@ -30,16 +30,16 @@ function serviceUnitOf(cgroup: string): string | undefined {
   return undefined;
 }
 
-/** A generic `agent.mjs` that belongs to another product's own systemd service
- * (for example another gateway's agent) is not one of our agents. Require two
- * independent pieces of evidence so a renamed copy of our agent is not
- * excused: the script lives outside every path we install into, and the
- * process runs in a systemd service unit that is not ours. */
 /** Read one fixed file of a /proc/<pid> directory. */
 function readProcFile(root: string, file: "cgroup" | "cmdline"): string {
   return readFileSync(join(root, file)).toString("utf8");
 }
 
+/** A generic `agent.mjs` that belongs to another product's own systemd service
+ * (for example another gateway's agent) is not one of our agents. Require two
+ * independent pieces of evidence so a renamed copy of our agent is not
+ * excused: the script lives outside every path we install into, and the
+ * process runs in a systemd service unit that is not ours. */
 function isForeignManagedAgent(root: string, args: readonly string[]): boolean {
   const script = args.find((arg) => basename(arg) === "agent.mjs");
   if (!script?.startsWith("/")) return false;
