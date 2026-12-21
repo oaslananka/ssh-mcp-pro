@@ -8,6 +8,9 @@ blockExoticSubdeps: true
 # Match Renovate’s seven-day policy for direct and transitive resolutions.
 minimumReleaseAge: 10080
 minimumReleaseAgeStrict: true
+# Temporary exact-version exception; remove once 5.0.1 is seven days old.
+minimumReleaseAgeExclude:
+  - fast-check@5.0.1
 
 allowBuilds:
   cpu-features: false

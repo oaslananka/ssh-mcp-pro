@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.29
 
-FROM node@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS alpine-patched
+FROM node@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS alpine-patched
 # Keep the pinned base digest while applying Alpine's patched runtime libraries.
 # Fail closed if a fix is unavailable; keep build/runtime aligned.
 # The same constraints are satisfied by the older pinned build, so also take the newest BusyBox the
@@ -21,7 +21,7 @@ WORKDIR /app
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches ./patches
-RUN corepack enable && corepack prepare pnpm@11.29.1 --activate && pnpm install --frozen-lockfile --ignore-scripts
+RUN npm install --global --ignore-scripts pnpm@11.29.1 && pnpm install --frozen-lockfile --ignore-scripts
 
 COPY tsconfig.json typedoc.json ./
 COPY src ./src
@@ -45,8 +45,7 @@ ENV NODE_ENV=production
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches ./patches
-RUN corepack enable && \
-    corepack prepare pnpm@11.29.1 --activate && \
+RUN npm install --global --ignore-scripts pnpm@11.29.1 && \
     pnpm install --prod --frozen-lockfile --ignore-scripts && \
     pnpm store prune && \
     rm -rf /root/.cache /root/.local/share/pnpm && \

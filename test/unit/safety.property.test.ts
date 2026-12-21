@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, test } from "vitest";
 import { addSafetyWarningToResult, checkCommandSafety } from "../../src/safety.js";
 
@@ -34,7 +34,7 @@ const dangerousCommand = fc.oneof(
 
 describe("command safety property invariants", () => {
   test("checkCommandSafety never throws for non-empty commands", () => {
-    fc.assert(
+    return fc.assert(
       fc.property(fc.string({ minLength: 1, maxLength: 256 }), (command) => {
         expect(() => checkCommandSafety(command)).not.toThrow();
       }),
@@ -43,7 +43,7 @@ describe("command safety property invariants", () => {
   });
 
   test("known dangerous command patterns are never reported as safe", () => {
-    fc.assert(
+    return fc.assert(
       fc.property(dangerousCommand, (command) => {
         expect(checkCommandSafety(command).safe).toBe(false);
       }),
@@ -52,7 +52,7 @@ describe("command safety property invariants", () => {
   });
 
   test("addSafetyWarningToResult preserves every original result key", () => {
-    fc.assert(
+    return fc.assert(
       fc.property(resultObject, fc.boolean(), (result, dangerous) => {
         const command = dangerous ? "rm -rf /" : "echo ok";
         const augmented = addSafetyWarningToResult(command, result);

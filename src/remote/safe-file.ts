@@ -1,4 +1,5 @@
 import { constants } from "node:fs";
+import type { Stats } from "node:fs";
 import { randomUUID, createHash } from "node:crypto";
 import { open, realpath, rename, stat, unlink } from "node:fs/promises";
 import type { FileHandle } from "node:fs/promises";
@@ -32,10 +33,7 @@ function errorCode(error: unknown): string | undefined {
     : undefined;
 }
 
-function sameFileIdentity(
-  opened: Awaited<ReturnType<typeof stat>>,
-  resolved: Awaited<ReturnType<typeof stat>>,
-): boolean {
+function sameFileIdentity(opened: Stats, resolved: Stats): boolean {
   return opened.dev === resolved.dev && opened.ino === resolved.ino;
 }
 

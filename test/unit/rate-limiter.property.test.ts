@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { RateLimiter, type RateLimitResult } from "../../src/rate-limiter.js";
 
@@ -12,7 +12,7 @@ describe("RateLimiter property invariants", () => {
   test("more than maxRequests in one window rejects at least one request", () => {
     vi.spyOn(Date, "now").mockReturnValue(1_000);
 
-    fc.assert(
+    return fc.assert(
       fc.property(
         fc.integer({ min: 0, max: 20 }),
         fc.integer({ min: 1, max: 10 }),
@@ -38,7 +38,7 @@ describe("RateLimiter property invariants", () => {
   });
 
   test("destroy followed by check fails closed or throws a controlled error", () => {
-    fc.assert(
+    return fc.assert(
       fc.property(fc.string({ minLength: 1, maxLength: 32 }), (key) => {
         const limiter = new RateLimiter({
           maxRequests: 5,
@@ -68,7 +68,7 @@ describe("RateLimiter property invariants", () => {
   test("requests up to maxRequests remain allowed in a fresh window", () => {
     vi.spyOn(Date, "now").mockReturnValue(2_000);
 
-    fc.assert(
+    return fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 20 }),
         fc.integer({ min: 0, max: 20 }),
@@ -96,7 +96,7 @@ describe("RateLimiter property invariants", () => {
   test("independent keys do not consume each other's remaining quota", () => {
     vi.spyOn(Date, "now").mockReturnValue(3_000);
 
-    fc.assert(
+    return fc.assert(
       fc.property(fc.integer({ min: 1, max: 20 }), (maxRequests) => {
         const limiter = new RateLimiter({
           maxRequests,
