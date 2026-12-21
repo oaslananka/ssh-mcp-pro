@@ -24,7 +24,7 @@ async function bundle(version: string): Promise<Buffer> {
     build: {
       ssr: "src/agent-bin.ts",
       write: false,
-      target: "node22",
+      target: "node24",
       minify: false,
       rolldownOptions: { output: { codeSplitting: false } },
     },

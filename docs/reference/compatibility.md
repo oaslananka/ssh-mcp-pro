@@ -4,8 +4,8 @@
 
 | Requirement | Value | Source |
 | --- | --- | --- |
-| Minimum engine version | `>=22.24.0` | `package.json` |
-| Tested LTS versions | 24.24.0 and 26.15.0, plus 22.24.0 in the compatibility job | `.github/workflows/ci.yml` |
+| Minimum engine version | `>=24.24.0` | `package.json` |
+| Tested LTS versions | 24.24.0 and 26.15.0 | `.github/workflows/ci.yml` |
 | Local development / release builds | Node 24.24.0 / 26.15.0 | `.node-version`, `release.yml` |
 
 Use a supported LTS line with current security patches.

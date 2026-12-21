@@ -45,7 +45,7 @@ async function bundle(version) {
     build: {
       ssr: "test/helpers/native-windows-owner-recovery-entry.mjs",
       write: false,
-      target: "node22",
+      target: "node24",
       minify: false,
       rolldownOptions: { output: { codeSplitting: false } },
     },

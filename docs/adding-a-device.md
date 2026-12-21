@@ -38,7 +38,7 @@ For a new Windows, Linux or macOS device with a browser, choose its OS on
 **Add Device**, copy the recommended setup command, and run it on that
 device. Open the printed approval URL in a browser on the same device,
 choose the initial profile, approve, and wait for the device to appear
-Online. The advanced Node CLI requires Node 22.24.0 or newer and runs in
+Online. The advanced Node CLI requires Node 24.24.0 or newer and runs in
 the foreground. For an already enrolled device, use **Recover connection**
 on the Devices page instead; the browser installer refuses to replace an
 existing identity.
@@ -379,5 +379,5 @@ newer without changing its policy.
   minute). You can then generate a fresh command with the same alias; if the
   alias is still reserved, refresh the device list after the next cleanup.
   Already enrolled or revoked devices and the security audit remain intact.
-- **WebSocket error on start**: confirm Node 22.22+ or 24+, DNS/TLS
+- **WebSocket error on start**: confirm Node 24.24+ or 26+, DNS/TLS
   connectivity to the configured server, and that the agent has not been revoked.

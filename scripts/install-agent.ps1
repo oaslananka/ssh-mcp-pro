@@ -102,16 +102,16 @@ if (-not $nodeBin) {
 $npmCmd = (Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
 if (-not $npmCmd) { Die "npm.cmd was not found; install a supported Node.js release with npm" }
 
-# Single Node support policy matching package.json engines.node (>=22.24.0; tested LTS majors 22, 24, 26).
+# Single Node support policy matching package.json engines.node (>=24.24.0; tested LTS majors 24, 26).
 $nodeVersionParts = (& $nodeBin -p "process.versions.node.split('.').slice(0,3).join('.')").Trim().Split(".")
 $nodeMajor = [int]$nodeVersionParts[0]
 $nodeMinor = [int]$nodeVersionParts[1]
 $nodePatch = [int]$nodeVersionParts[2]
-if ($nodeMajor -lt 22 -or ($nodeMajor -eq 22 -and $nodeMinor -lt 24)) {
-  Die "Node $(& $nodeBin -v) is below the minimum supported 22.24.0; install Node 22.24.0+, 24 LTS, or 26 LTS"
+if ($nodeMajor -lt 24 -or ($nodeMajor -eq 24 -and $nodeMinor -lt 24)) {
+  Die "Node $(& $nodeBin -v) is below the minimum supported 24.24.0; install Node 24.24.0+ (24 LTS) or 26 LTS"
 }
-if ($nodeMajor -notin @(22, 24, 26)) {
-  Write-Warning "install-agent: Node v$nodeMajor.$nodeMinor.$nodePatch is outside tested LTS majors (22, 24, 26)."
+if ($nodeMajor -notin @(24, 26)) {
+  Write-Warning "install-agent: Node v$nodeMajor.$nodeMinor.$nodePatch is outside tested LTS majors (24, 26)."
 }
 
 Write-Host "install-agent: installing ssh-mcp-pro@$Version globally"

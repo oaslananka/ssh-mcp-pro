@@ -140,7 +140,7 @@ describe("remote durable store", () => {
         new RemoteStore(":memory:", {
           loadSqlite: () => ({ DatabaseSync: undefined }),
         }),
-    ).toThrow("This feature requires Node.js >=22.13.0");
+    ).toThrow("This feature requires Node.js >=24.24.0");
     expect(
       () =>
         new RemoteStore(":memory:", {

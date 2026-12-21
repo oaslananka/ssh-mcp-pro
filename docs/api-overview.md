@@ -33,7 +33,7 @@
 
 ## Quickstart
 
-Install the public package using Node.js 22.24.0 or newer:
+Install the public package using Node.js 24.24.0 or newer:
 
 ```bash
 npm install --global ssh-mcp-pro

@@ -150,7 +150,7 @@
     "access": "public"
   },
   "engines": {
-    "node": ">=22.24.0",
+    "node": ">=24.24.0",
     "pnpm": "^11.29.1"
   },
   "dependencies": {

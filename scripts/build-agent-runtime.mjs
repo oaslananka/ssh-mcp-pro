@@ -34,7 +34,7 @@ const result = await build({
   build: {
     ssr: "src/agent-bin.ts",
     write: false,
-    target: "node22",
+    target: "node24",
     minify: false,
     license: true,
     rolldownOptions: {

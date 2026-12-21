@@ -3,8 +3,8 @@
  * doctor diagnostics, installer scripts, and package metadata.
  */
 
-export const MIN_NODE_VERSION = "22.24.0";
-export const SUPPORTED_NODE_MAJORS = [22, 24, 26] as const;
+export const MIN_NODE_VERSION = "24.24.0";
+export const SUPPORTED_NODE_MAJORS = [24, 26] as const;
 
 export interface ParsedNodeVersion {
   major: number;
@@ -35,10 +35,8 @@ export function parseNodeVersion(raw: string): ParsedNodeVersion | undefined {
 }
 
 export function isAtLeastMinNode(parsed: ParsedNodeVersion): boolean {
-  if (parsed.major > 22) return true;
-  if (parsed.major < 22) return false;
-  if (parsed.minor > 24) return true;
-  if (parsed.minor < 24) return false;
+  if (parsed.major !== 24) return parsed.major > 24;
+  if (parsed.minor !== 24) return parsed.minor > 24;
   return parsed.patch >= 0;
 }
 
@@ -52,7 +50,7 @@ export function evaluateNodeVersion(rawVersion: string): NodeVersionEvaluation {
       minimumVersion: MIN_NODE_VERSION,
       supportedMajors: SUPPORTED_NODE_MAJORS,
       reason: `Unparseable Node.js version: ${rawVersion}`,
-      nextStep: "Install Node.js 22.24.0+, 24 LTS, or 26 LTS from https://nodejs.org/en/download.",
+      nextStep: "Install Node.js 24.24.0+ (24 LTS) or 26 LTS from https://nodejs.org/en/download.",
     };
   }
   const meetsFloor = isAtLeastMinNode(parsed);
@@ -66,7 +64,7 @@ export function evaluateNodeVersion(rawVersion: string): NodeVersionEvaluation {
       minimumVersion: MIN_NODE_VERSION,
       supportedMajors: SUPPORTED_NODE_MAJORS,
       reason: `Node.js ${rawVersion} is below the minimum supported ${MIN_NODE_VERSION}.`,
-      nextStep: "Upgrade to Node.js 22.24.0+, 24 LTS, or 26 LTS and retry.",
+      nextStep: "Upgrade to Node.js 24.24.0+ (24 LTS) or 26 LTS and retry.",
     };
   }
   if (!supportedMajor) {
@@ -78,7 +76,7 @@ export function evaluateNodeVersion(rawVersion: string): NodeVersionEvaluation {
       minimumVersion: MIN_NODE_VERSION,
       supportedMajors: SUPPORTED_NODE_MAJORS,
       reason: `Node.js ${rawVersion} meets >=${MIN_NODE_VERSION} but is outside the tested LTS majors (${SUPPORTED_NODE_MAJORS.join(", ")}).`,
-      nextStep: "Prefer Node.js 22.24.0+, 24 LTS, or 26 LTS for tested compatibility.",
+      nextStep: "Prefer Node.js 24.24.0+ (24 LTS) or 26 LTS for tested compatibility.",
     };
   }
   return {

@@ -13,7 +13,7 @@ export function runtimeWebSocket(): RuntimeWebSocketConstructor {
   const candidate = (globalThis as unknown as { WebSocket?: RuntimeWebSocketConstructor })
     .WebSocket;
   if (!candidate) {
-    throw new Error("This Node.js runtime does not expose WebSocket. Use Node 22.22+ or Node 24.");
+    throw new Error("This Node.js runtime does not expose WebSocket. Use Node 24.24+ or Node 26.");
   }
   return candidate;
 }
