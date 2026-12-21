@@ -11,7 +11,6 @@
     "helpers:pinGitHubActionDigestsToSemver"
   ],
   "timezone": "Europe/Istanbul",
-  "minimumReleaseAge": "7 days",
   "schedule": [
     "* 3-6 * * 1"
   ],
@@ -61,7 +60,7 @@
   "osvVulnerabilityAlerts": false,
   "packageRules": [
     {
-      "description": "Label major version changes; they open once a month after 14 days on the registry and GitHub merges them after all required checks pass.",
+      "description": "Label major updates and group their scheduling; keep the separate 14-day hold where not overridden by a manager or datasource rule.",
       "matchUpdateTypes": [
         "major"
       ],
@@ -75,11 +74,11 @@
       "minimumReleaseAge": "14 days"
     },
     {
-      "description": "Apply npm release-age guard to reduce supply-chain churn.",
+      "description": "Open npm PRs without a release-age hold.",
       "matchDatasources": [
         "npm"
       ],
-      "minimumReleaseAge": "7 days",
+      "minimumReleaseAge": null,
       "prCreation": "immediate",
       "internalChecksFilter": "strict",
       "addLabels": [
@@ -91,7 +90,7 @@
       "matchManagers": [
         "github-actions"
       ],
-      "minimumReleaseAge": "7 days",
+      "minimumReleaseAge": null,
       "prCreation": "immediate",
       "internalChecksFilter": "strict",
       "pinDigests": true,

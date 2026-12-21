@@ -142,13 +142,15 @@ describe("supply-chain policy", () => {
     }
   });
 
-  test("holds dependency updates for seven days by default", () => {
+  test("does not reinstate a general release-age hold", () => {
     const renovate = JSON.parse(readText("renovate.json")) as {
       minimumReleaseAge?: string;
+      packageRules: Array<{ minimumReleaseAge?: string | null }>;
     };
-    const raw = readText("renovate.json");
-
-    expect(renovate.minimumReleaseAge).toBe("7 days");
-    expect(raw).not.toContain('"minimumReleaseAge": "3 days"');
+    const workspace = readText("pnpm-workspace.yaml");
+    expect(renovate.minimumReleaseAge).toBeUndefined();
+    expect(renovate.packageRules.filter((rule) => rule.minimumReleaseAge === "7 days")).toEqual([]);
+    expect(workspace).toMatch(/^minimumReleaseAge: 0$/mu);
+    expect(workspace).not.toMatch(/^minimumReleaseAge(?:Strict|Exclude):/mu);
   });
 });

@@ -7,7 +7,7 @@ type Rule = {
   matchManagers?: string[];
   matchPackageNames?: string[];
   addLabels?: string[];
-  minimumReleaseAge?: string;
+  minimumReleaseAge?: string | null;
   internalChecksFilter?: string;
   prCreation?: string;
   schedule?: string[];
@@ -100,20 +100,20 @@ describe("Renovate and GitHub auto-merge dependency convergence", () => {
 
   test("creates eligible bot PRs when CI runs only on pull requests", () => {
     for (const description of [
-      "Apply npm release-age guard to reduce supply-chain churn.",
+      "Open npm PRs without a release-age hold.",
       "Pin non-major GitHub Actions updates; they join the weekly non-major group.",
     ]) {
       const guarded = rule(description);
       // PR-triggered CI has no branch checks: not-pending can defer PRs indefinitely.
       expect(guarded.prCreation).toBe("immediate");
       expect(guarded.internalChecksFilter).toBe("strict");
-      expect(guarded.minimumReleaseAge).toBe("7 days");
+      expect(guarded.minimumReleaseAge).toBeNull();
     }
   });
 
-  test("majors arrive monthly after 14 days, and Node.js and pnpm majors stay explicit", () => {
+  test("majors arrive monthly, and Node.js and pnpm majors stay explicit", () => {
     const major = rule(
-      "Label major version changes; they open once a month after 14 days on the registry and GitHub merges them after all required checks pass.",
+      "Label major updates and group their scheduling; keep the separate 14-day hold where not overridden by a manager or datasource rule.",
     );
     expect(major.minimumReleaseAge).toBe("14 days");
     expect(major.schedule).toEqual(["* 3-6 1 * *"]);
