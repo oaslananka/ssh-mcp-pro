@@ -280,15 +280,15 @@ function renderFullAccess() {
   // The setup card is a one-time choice: shown until the user picks either option.
   el("accessCard").hidden = !alias || fullAccess || Boolean(permState.accessDefault);
   el("fullToggleBtn").textContent = fullAccess ? "Turn off full control" : "Turn on full control";
-  const pauseLabel = paused ? "Resume browser control" : "Pause browser control";
+  const pauseLabel = paused ? "Resume browser access" : "Pause browser access";
   el("pauseFull").textContent = pauseLabel;
   el("fullLabel").textContent = paused
-    ? "Paused · your AI cannot use this browser"
-    : "Full access · all browser capabilities";
-  el("engineNote").textContent = api.debugger
-    ? "Engine: DevTools protocol (debugger) + browser APIs"
-    : "Engine: browser APIs";
+    ? "Paused · your AI cannot access this browser"
+    : "Full access · open tabs & HTTPS sites";
+  el("engineNote").textContent =
+    "Open public HTTPS tabs enabled · Private windows & local networks excluded";
   if (fullAccess) el("scopeBadge").textContent = "Full access";
+  else el("scopeBadge").textContent = anyAppUsesAuto(permState) ? "Auto sites" : "Selected sites";
 }
 
 function formatActionTime(ms) {
@@ -318,20 +318,24 @@ async function renderActionLog() {
   }
 }
 
+function startFullPermissionRequest() {
+  const manifest = api.runtime.getManifest();
+  const permissions = (manifest.optional_permissions ?? []).filter((p) => p !== "nativeMessaging");
+  const origins = manifest.optional_host_permissions ?? [];
+  return api.permissions.request({ permissions, origins });
+}
+
+function requestFullBrowserPermissions() {
+  // The executor runs synchronously, so the request stays inside the click gesture.
+  return new Promise((resolve) => {
+    resolve(startFullPermissionRequest());
+  }).then(Boolean, () => false);
+}
+
 async function setFullControl(on) {
   if (on) {
     // One browser prompt for everything. Only a click in this popup may trigger it.
-    const manifest = api.runtime.getManifest();
-    const permissions = (manifest.optional_permissions ?? []).filter(
-      (p) => p !== "nativeMessaging",
-    );
-    const origins = manifest.optional_host_permissions ?? [];
-    let granted = false;
-    try {
-      granted = await api.permissions.request({ permissions, origins });
-    } catch {
-      granted = false;
-    }
+    const granted = await requestFullBrowserPermissions();
     if (!granted) {
       setFeedback("The browser did not grant full control, so nothing changed.");
       return;
@@ -342,8 +346,8 @@ async function setFullControl(on) {
   await savePermState(setAccessDefault(permState, on ? "auto" : "selected"));
   setFeedback(
     on
-      ? "Full control is on. Your AI can use this browser until you pause it."
-      : "Full control is off. Your AI is limited to sites you allow.",
+      ? "Full access is on. Your AI can see open public HTTPS tabs and sites until you pause it."
+      : "Full access is off. Your AI is limited to sites you allow.",
   );
   await renderControls();
 }
@@ -390,10 +394,20 @@ async function loadInitial() {
     if (stored.permissionsVersion !== PERMISSIONS_SCHEMA_VERSION || permState.migrated) {
       await savePermState(permState);
     }
+    if (alias && !fullAccess && !permState.accessDefault && api.permissions?.contains) {
+      const alreadyGranted = await api.permissions
+        .contains({ permissions: ["tabs"], origins: ["https://*/*"] })
+        .catch(() => false);
+      if (alreadyGranted) {
+        fullAccess = true;
+        await api.storage.local.set({ fullAccess: true });
+        await savePermState(setAccessDefault(permState, "auto"));
+      }
+    }
     el("welcome").hidden = Boolean(alias);
     el("controls").hidden = !alias;
     el("forget").hidden = !alias;
-    el("alias").textContent = alias || "Agent tabs";
+    el("alias").textContent = alias || "Browser companion";
     el("nativeRow").hidden = location.pathname !== "/direct/popup.html";
     el("pause").textContent = paused ? "Resume access" : "Pause access";
     await refreshStatus();
@@ -411,7 +425,17 @@ function bindClick(id, fn) {
   };
 }
 
-bindClick("connect", () => send("pair"));
+bindClick("connect", async () => {
+  const wantFull = el("connectFullAccess")?.checked !== false;
+  // Must stay the first await inside the click gesture so browsers allow the prompt.
+  const granted = wantFull ? await requestFullBrowserPermissions() : false;
+  if (granted) {
+    fullAccess = true;
+    await api.storage.local.set({ fullAccess: true });
+    await savePermState(setAccessDefault(permState, "auto"));
+  }
+  await send("pair");
+});
 bindClick("accessAutoBtn", () => chooseAccessDefault("auto"));
 bindClick("accessAskBtn", () => chooseAccessDefault("selected"));
 bindClick("checkWelcomeBtn", runConnectionDiagnostics);
