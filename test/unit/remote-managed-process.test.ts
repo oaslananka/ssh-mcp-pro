@@ -1,3 +1,5 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { describe, expect, test } from "vitest";
 import { AgentExecutor } from "../../src/remote/agent-executor.js";
 import { ManagedProcessRegistry } from "../../src/remote/agent-managed-process.js";
@@ -274,4 +276,63 @@ describe("managed remote interactive processes", () => {
       env.executor.dispose();
     }
   }, 12000);
+});
+
+// The caller may exit as soon as a termination request returns (agent shutdown,
+// test worker teardown). The whole command tree must be gone anyway.
+const terminateThenExit = `
+const [moduleUrl, trigger] = process.argv.slice(1);
+const { ManagedProcessRegistry } = await import(moduleUrl);
+const registry = new ManagedProcessRegistry();
+const command = "node -e \\"console.log('PID:'+process.pid);setInterval(()=>{},200)\\"";
+const max_runtime_seconds = trigger === "timeout" ? 8 : 60;
+const { process_id } = await registry.start(
+  "owner",
+  "agent",
+  { command, max_runtime_seconds },
+  () => true,
+);
+const read = () => registry.read("owner", "agent", { process_id }, { maxOutputBytes: 65536 });
+const pause = () => new Promise((resolve) => setTimeout(resolve, 40));
+let pid;
+while (!pid) {
+  if (read().status !== "running") throw new Error("command ended before reporting its pid");
+  pid = /PID:([0-9]+)/u.exec(read().chunks.map((chunk) => chunk.text).join(""))?.[1];
+  await pause();
+}
+if (trigger === "stop") registry.stop("owner", "agent", { process_id });
+if (trigger === "dispose") registry.dispose();
+while (trigger === "timeout" && read().status === "running") await pause();
+process.stdout.write(pid, () => process.exit(0));
+`;
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+describe("managed process tree termination", () => {
+  test.each(["stop", "dispose", "timeout"])(
+    "ends the command's descendants on %s even if the caller exits at once",
+    async (trigger) => {
+      const moduleUrl = new URL("../../src/remote/agent-managed-process.ts", import.meta.url).href;
+      const { stdout } = await promisify(execFile)(
+        process.execPath,
+        ["--input-type=module", "-e", terminateThenExit, moduleUrl, trigger],
+        { timeout: 30_000, windowsHide: true },
+      );
+      const pid = Number(stdout);
+      expect(pid).toBeGreaterThan(0);
+      try {
+        await expect.poll(() => isAlive(pid), { timeout: 5_000 }).toBe(false);
+      } finally {
+        if (isAlive(pid)) process.kill(pid);
+      }
+    },
+    40_000,
+  );
 });
