@@ -1,5 +1,6 @@
 import { prepareWindowsOwnerRecovery } from "./agent-windows-owner-recovery.js";
 import { prepareSystemdOwnerRecovery } from "./agent-systemd-owner-recovery.js";
+import { refreshSystemdSupervisor } from "./agent-systemd-refresh.js";
 import { readAgentUpdateStatus } from "./agent-update-status.js";
 import {
   inspectWindowsLegacyMigration,
@@ -387,6 +388,15 @@ export async function runAgentUpdateCommand(
     case "verify-legacy":
     case "reconstruct-legacy":
       return runHistoricalUpdateCommand(argv, configPath);
+    case "refresh-systemd":
+      if (
+        argv.length !== 4 ||
+        argv[2] !== "--maintenance" ||
+        !argv[3] ||
+        compareAgentVersion(argv[3], argv[3]) !== "same_as_server"
+      )
+        throw new Error("Usage: ssh-mcp-pro-agent update refresh-systemd --maintenance VERSION");
+      return refreshSystemdSupervisor(configPath, argv[3]);
     case "upgrade-systemd":
     case "upgrade-windows":
       return runNativeUpgradeCommand(argv, configPath);

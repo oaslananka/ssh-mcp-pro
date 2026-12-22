@@ -18,6 +18,7 @@ export function printAgentUsage(writeLine: (line: string) => void): void {
     "  ssh-mcp-pro-agent uninstall-service [--dry-run | --yes] [--purge-local] [--json]",
     "  ssh-mcp-pro-agent update status|check|auto-enable|auto-disable|auto-status|stage|verify|verify-runtime",
     "  ssh-mcp-pro-agent update install-systemd|install-windows|upgrade-systemd|upgrade-windows",
+    "  ssh-mcp-pro-agent update refresh-systemd --maintenance VERSION",
     "  ssh-mcp-pro-agent update recover-systemd|recover-windows|recover-windows-migration|recover-windows-disabled-migration|recover-windows-restart-policy",
     "  ssh-mcp-pro-agent --version",
   ];

@@ -6,6 +6,7 @@ const deps = vi.hoisted(() => ({
   inspect: vi.fn(),
   backup: vi.fn(),
   recover: vi.fn(),
+  refresh: vi.fn(),
   recoverWindows: vi.fn(),
   recoverPrecutover: vi.fn(),
   recoverDisabledOriginal: vi.fn(),
@@ -39,6 +40,9 @@ vi.mock("../../src/remote/agent-windows-owner-recovery.js", () => ({
 }));
 vi.mock("../../src/remote/agent-systemd-owner-recovery.js", () => ({
   prepareSystemdOwnerRecovery: deps.recover,
+}));
+vi.mock("../../src/remote/agent-systemd-refresh.js", () => ({
+  refreshSystemdSupervisor: deps.refresh,
 }));
 vi.mock("../../src/remote/agent-systemd-migration-preflight.js", () => ({
   inspectSystemdMigration: deps.inspect,
@@ -438,4 +442,16 @@ test("later Windows recovery has a separate explicit maintenance command", async
     config,
   );
   expect(deps.recoverDisabledOriginal).toHaveBeenLastCalledWith(config, "1.20.1", true);
+});
+
+test("routes supervisor refresh to one exact maintenance version", async () => {
+  await runAgentUpdateCommand(
+    ["update", "refresh-systemd", "--maintenance", "1.40.8"],
+    "1.40.8",
+    "agent.json",
+  );
+  expect(deps.refresh).toHaveBeenCalledWith("agent.json", "1.40.8");
+  await expect(
+    runAgentUpdateCommand(["update", "refresh-systemd", "--maintenance"], "1.40.8", "agent.json"),
+  ).rejects.toThrow(/Usage/);
 });

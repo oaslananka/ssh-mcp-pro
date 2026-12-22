@@ -171,3 +171,58 @@ test("recovery cannot use a different invocation or group appearing during the e
     }),
   ).toThrow("Native recovery ownership changed during scan");
 });
+
+function reaper(alive: Set<number>, onSignal: (pid: number, signal: string) => void = () => {}) {
+  const f = fixture();
+  f.deps.processes.mockImplementation(() => [123, ...alive].join("\n") + "\n");
+  const signal = vi.fn((pid: number, name: "SIGTERM" | "SIGKILL") => onSignal(pid, name));
+  const pause = vi.fn(async () => {});
+  return { ...f, signal, pause, deps: { ...f.deps, signal, pause, report: vi.fn() } };
+}
+
+test("settle lets a finishing leftover exit without signalling it", async () => {
+  const alive = new Set<number>();
+  const f = reaper(alive);
+  const containment = createSystemdContainment("user", unit, f.deps);
+  alive.add(456);
+  f.pause.mockImplementation(async () => {
+    alive.delete(456);
+  });
+  await containment.settle();
+  expect(f.signal).not.toHaveBeenCalled();
+  containment.assertIdle();
+});
+
+test("settle terminates only leftover processes of this unit, escalating to SIGKILL", async () => {
+  const alive = new Set<number>();
+  const f = reaper(alive, (pid, name) => {
+    if (name === "SIGKILL" || pid === 456) alive.delete(pid);
+  });
+  const containment = createSystemdContainment("user", unit, f.deps);
+  alive.add(456).add(789);
+  await containment.settle();
+  expect(f.signal.mock.calls).toEqual([
+    [456, "SIGTERM"],
+    [789, "SIGTERM"],
+    [789, "SIGKILL"],
+  ]);
+  expect(f.deps.report).toHaveBeenCalledWith(expect.stringMatching(/2 leftover/));
+});
+
+test("settle fails closed when a leftover cannot be proven gone", async () => {
+  const alive = new Set<number>();
+  const f = reaper(alive);
+  const containment = createSystemdContainment("user", unit, f.deps);
+  alive.add(456);
+  await expect(containment.settle()).rejects.toThrow(/remaining process/i);
+});
+
+test("settle signals nothing without proven ownership of the unit", async () => {
+  const alive = new Set<number>();
+  const f = reaper(alive);
+  const containment = createSystemdContainment("user", unit, f.deps);
+  alive.add(456);
+  f.properties.MainPID = "999";
+  await expect(containment.settle()).rejects.toThrow(/ownership/i);
+  expect(f.signal).not.toHaveBeenCalled();
+});

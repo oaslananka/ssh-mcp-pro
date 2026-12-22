@@ -123,6 +123,17 @@ async function retainReleaseCandidate(
   return { ...staged, runtimeProvenance: "verified" as const };
 }
 
+/** Verified stage of one published release, for explicit local maintenance. */
+export async function stageExactAgentRuntime(
+  configPath: string,
+  version: string,
+  fetcher: typeof fetch,
+  verify: typeof verifyPublicReleaseAttestation,
+) {
+  const candidate = await discoverRelease(version, fetcher, true, true);
+  return retainReleaseCandidate(configPath, candidate, fetcher, verify, true);
+}
+
 /** All opted-in devices can stage a stable release once published. */
 export function automaticRolloutEligible(
   _deviceId: string,

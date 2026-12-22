@@ -18,24 +18,25 @@ import type { StagedReference } from "./agent-update-journal.js";
 
 const unit = "ssh-mcp-pro-agent.service";
 
-interface RecoveryDependencies {
+export interface StoppedUnitDependencies {
   evidence(config: string): SystemdLegacyEvidence;
   scan(uid: number): void;
   assertGroupEmpty(group: string): void;
   verify(config: string, baseline: StagedReference): Promise<{ runtimePath: string }>;
 }
 
-const defaults: RecoveryDependencies = {
+const defaults: StoppedUnitDependencies = {
   evidence: nativeSystemdLegacyEvidence,
   scan: assertNoKnownAgents,
   assertGroupEmpty,
   verify: (config, baseline) => verifyStagedReference(config, baseline, verifyWithSystemGh),
 };
 
-function assertStopped(
+/** An empty group means the stopped unit retains no cgroup at all. */
+export function assertStopped(
   evidence: SystemdLegacyEvidence,
   group: string,
-  deps: RecoveryDependencies,
+  deps: StoppedUnitDependencies,
 ): Buffer {
   const system = parseSystemdProperties(evidence.show("system"));
   if (system.get("LoadState") !== "not-found" || system.get("ActiveState") !== "inactive")
@@ -62,7 +63,7 @@ function assertStopped(
     !["", group].includes(props.get("ControlGroup") ?? "unknown")
   )
     throw new Error("Recovery requires the stopped, unchanged native user service");
-  deps.assertGroupEmpty(group);
+  if (group) deps.assertGroupEmpty(group);
   deps.scan(evidence.uid);
   evidence.assertPrivateEnrollment();
   return evidence.readDefinition(evidence.expectedFragment);
@@ -88,7 +89,7 @@ function readSupervisorCommand(definition: Buffer) {
   return { node, entry, args: suffix.slice(" supervise-systemd ".length).split(" ") };
 }
 
-function inspectDefinition(
+export function inspectDefinition(
   config: string,
   definition: Buffer,
   deviceId: string,
@@ -103,7 +104,7 @@ function inspectDefinition(
     !definition.equals(buildSystemdTrialDefinition(config, node, entry, deviceId, parsed.baseline))
   )
     throw new Error("Native supervisor definition does not match the enrolled device");
-  return { entry, baseline: parsed.baseline };
+  return { node, entry, baseline: parsed.baseline };
 }
 
 function assertEligibleStatus(config: string, expectedId: string) {
@@ -125,7 +126,7 @@ function assertEligibleStatus(config: string, expectedId: string) {
 export async function prepareSystemdOwnerRecovery(
   configPath: string,
   expectedId: string,
-  overrides: Partial<RecoveryDependencies> = {},
+  overrides: Partial<StoppedUnitDependencies> = {},
 ) {
   const deps = { ...defaults, ...overrides };
   if (process.platform !== "linux") throw new Error("Owner recovery requires Linux user systemd");

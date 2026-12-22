@@ -245,6 +245,8 @@ export async function runLocalSupervisor(options: LocalSupervisorOptions): Promi
         : undefined,
     );
   } finally {
+    // A leftover here would keep the lease and block the next start.
+    await driver.settle();
     driver.close();
   }
   options.report("stopped");

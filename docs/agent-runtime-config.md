@@ -185,6 +185,34 @@ block recovery; unsupported or modified service definitions require inspection.
 Verify the authenticated connection and effective version in the device
 dashboard. Legacy unbound leases are not supported.
 
+### Leftover processes around a runtime change
+
+Activation requires the supervisor to be the only process in its unit. After a
+runtime has exited, the Linux supervisor waits briefly for anything it left
+behind, then sends `SIGTERM` and `SIGKILL` to the remaining processes in its own
+cgroup, the same processes a unit stop would kill. Ownership of the unit is
+re-proven before signalling and emptiness is verified afterwards; processes in
+other units are never signalled. A background job started through the agent
+therefore does not survive a runtime update or supervisor stop. The attestation
+checks disable GitHub CLI telemetry, which otherwise detaches a child process.
+
+### Refresh a pinned Linux supervisor
+
+Runtime updates replace the runtime, not the supervisor entry pinned in the unit
+file. To move the supervisor of an already native device to a published release,
+stop the service and run the CLI of a current release:
+
+~~~bash
+systemctl --user stop ssh-mcp-pro-agent.service
+ssh-mcp-pro-agent update refresh-systemd --maintenance VERSION
+~~~
+
+The command verifies the stopped, unchanged unit and the release attestation,
+rewrites only the unit's supervisor entry and reloads systemd. It refuses an
+older release, keeps the journal and lease, and does not start the service. Run
+the returned `nextCommands` in order; a retained lease still needs
+`recover-systemd` first.
+
 For the stopped, enabled, unchanged standard Windows user task, in the same
 Windows logon as the interrupted supervisor, run the following in PowerShell:
 

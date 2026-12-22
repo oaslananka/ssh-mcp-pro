@@ -184,3 +184,42 @@ test("native containment is checked before opening, launching and releasing a lo
     f.cleanup();
   }
 }, 45_000);
+
+test("local driver reaps unit leftovers before requiring an idle unit", async () => {
+  const f = await fixture();
+  try {
+    let leftover = false;
+    const containment = {
+      assertIdle: () => {
+        if (leftover) throw new Error("Native service has a remaining process");
+      },
+      assertRelease: () => containment.assertIdle(),
+      settle: vi.fn(async () => {
+        leftover = false;
+      }),
+    };
+    const driver = await openLocalRuntimeDriver(
+      f.config,
+      "agt_fixture",
+      baseline,
+      f.verify,
+      containment,
+    );
+    try {
+      leftover = true;
+      await driver.ensureExclusive();
+      const prepared = await driver.prepare(baseline);
+      leftover = true;
+      const child = await prepared.launch("a".repeat(43));
+      await child.ready();
+      expect(await child.drainAndStop()).toBe("stopped");
+      leftover = true;
+      await driver.settle();
+    } finally {
+      driver.close();
+    }
+    expect(containment.settle).toHaveBeenCalledTimes(3);
+  } finally {
+    f.cleanup();
+  }
+});
