@@ -33,7 +33,10 @@ function appendTruncationMarker(
   }
   const payloadBytes = Math.max(0, maxBytes - marker.byteLength);
   return {
-    value: Buffer.concat([buffer.subarray(0, payloadBytes), marker], maxBytes),
+    // No totalLength: when buffer is shorter than payloadBytes (e.g. a
+    // scan-truncated tail under the byte limit) forcing maxBytes would
+    // pad the value with zero bytes after the marker.
+    value: Buffer.concat([buffer.subarray(0, payloadBytes), marker]),
     truncated: true,
   };
 }
@@ -49,7 +52,7 @@ export function appendBoundedOutput(
   }
   const remaining = maxBytes - accumulator.bytes;
   if (remaining <= 0) {
-    accumulator.truncated = true;
+    accumulator.truncated ||= chunk.byteLength > 0;
     return;
   }
   const slice = chunk.subarray(0, remaining);
