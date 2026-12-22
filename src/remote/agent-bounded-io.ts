@@ -33,7 +33,10 @@ function appendTruncationMarker(
   }
   const payloadBytes = Math.max(0, maxBytes - marker.byteLength);
   return {
-    value: Buffer.concat([buffer.subarray(0, payloadBytes), marker], maxBytes),
+    // No totalLength: when buffer is shorter than payloadBytes (e.g. a
+    // scan-truncated tail under the byte limit) forcing maxBytes would
+    // pad the value with zero bytes after the marker.
+    value: Buffer.concat([buffer.subarray(0, payloadBytes), marker]),
     truncated: true,
   };
 }

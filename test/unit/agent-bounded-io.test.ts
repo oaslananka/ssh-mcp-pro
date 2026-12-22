@@ -303,7 +303,7 @@ describe("readFileTailBounded", () => {
     expect(result.value.toString("utf8")).toContain(markerFor(64).toString("utf8"));
   });
 
-  test("appends a marker when the scan is truncated but the byte limit is not", async () => {
+  test("appends a marker when the scan is truncated but the byte limit is not, without padding", async () => {
     const size = 10 * 1024 * 1024;
     const maxBytes = 9 * 1024 * 1024;
     const content = Buffer.alloc(size, 0x61);
@@ -311,6 +311,14 @@ describe("readFileTailBounded", () => {
     const result = await readFileTailBounded(handle, maxBytes, 10);
     expect(result.truncated).toBe(true);
     expect(result.value.byteLength).toBeLessThanOrEqual(maxBytes);
-    expect(result.value.includes(markerFor(maxBytes))).toBe(true);
+    // The scan window is capped at 8 MiB, so the value is that segment plus
+    // the marker only; it must not be padded up to maxBytes. Assert length,
+    // payload bytes and marker suffix directly instead of deep-comparing
+    // multi-megabyte buffers.
+    const segmentBytes = 8 * 1024 * 1024;
+    const marker = markerFor(maxBytes);
+    expect(result.value.byteLength).toBe(segmentBytes + marker.byteLength);
+    expect(result.value.subarray(0, segmentBytes).every((byte) => byte === 0x61)).toBe(true);
+    expect(result.value.subarray(-marker.byteLength)).toEqual(marker);
   });
 });
