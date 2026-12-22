@@ -113,7 +113,9 @@ export async function refreshSystemdSupervisor(
     readSupervisorEnrollment(config, enrollment.deviceId).fingerprint !== enrollment.fingerprint
   )
     throw new Error("Native service or enrollment changed during refresh");
-  replaceDefinition(evidence.expectedFragment, definition, next, evidence.readDefinition);
+  replaceDefinition(evidence.expectedFragment, definition, next, (path) =>
+    evidence.readDefinition(path),
+  );
   deps.reload();
   return { refresh: "updated" as const, ...result };
 }
