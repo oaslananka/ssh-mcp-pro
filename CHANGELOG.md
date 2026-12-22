@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.40.9](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.40.8...ssh-mcp-pro-v1.40.9) (2026-12-22)
+
+
+### Bug Fixes
+
+* **agent:** end the whole command tree on Windows timeout ([#698](https://github.com/oaslananka/ssh-mcp-pro/issues/698)) ([b54966e](https://github.com/oaslananka/ssh-mcp-pro/commit/b54966e1102a00c6db8d4857c61ab36d18375d51))
+* **agent:** end the whole managed process tree on Windows ([#696](https://github.com/oaslananka/ssh-mcp-pro/issues/696)) ([467b643](https://github.com/oaslananka/ssh-mcp-pro/commit/467b643fd870f41fea10099478b72c8adc290ff5))
+* ignore empty chunks after bounded output reaches limit ([#694](https://github.com/oaslananka/ssh-mcp-pro/issues/694)) ([c8419ab](https://github.com/oaslananka/ssh-mcp-pro/commit/c8419ab9b20625f557fefb18acef039993d2cc11))
+
 ## [1.40.8](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.40.7...ssh-mcp-pro-v1.40.8) (2026-12-22)
 
 
