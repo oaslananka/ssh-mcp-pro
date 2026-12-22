@@ -4,6 +4,7 @@ import {
   finalizeBoundedOutput,
   type OutputAccumulator,
 } from "./agent-bounded-io.js";
+import { terminateTree } from "./agent-managed-process.js";
 
 export interface ExecResult {
   exitCode: number;
@@ -16,6 +17,8 @@ export interface ExecResult {
 
 export type AllowedExecutable =
   "docker" | "journalctl" | "systemctl" | "powershell.exe" | "/bin/sh";
+
+const PIPE_DRAIN_AFTER_KILL_MS = 1_000;
 
 function validateExecutable(command: string): AllowedExecutable {
   switch (command) {
@@ -78,7 +81,15 @@ export function runCommand(
           }
         }, 1500).unref();
       } else {
-        child.kill("SIGTERM");
+        // Ending only the shell would leave its children holding the output
+        // pipes, so "close" would not fire while any of them runs.
+        terminateTree(child);
+        // taskkill cannot reach a process started while it walks the tree, or
+        // one whose parent already exited. Do not let either hold the call open.
+        setTimeout(() => {
+          child.stdout.destroy();
+          child.stderr.destroy();
+        }, PIPE_DRAIN_AFTER_KILL_MS).unref();
       }
     }, options.timeoutSeconds * 1000);
 
