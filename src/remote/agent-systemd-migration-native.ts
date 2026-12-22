@@ -83,7 +83,7 @@ export function syncDirectory(path: string): void {
   }
 }
 
-function replaceDefinition(
+export function replaceDefinition(
   path: string,
   expected: Buffer,
   replacement: Buffer,

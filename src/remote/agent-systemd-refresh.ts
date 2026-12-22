@@ -1,5 +1,4 @@
 import { execFileSync } from "node:child_process";
-import { closeSync, fsyncSync, openSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathExists, stageExactAgentRuntime } from "./agent-runtime-release.js";
 import { readSupervisorEnrollment } from "./agent-supervisor-enrollment.js";
@@ -13,7 +12,7 @@ import {
 import { buildSystemdTrialDefinition } from "./agent-systemd-migration.js";
 import {
   assertGroupEmpty,
-  syncDirectory,
+  replaceDefinition,
   verifyWithSystemGh,
 } from "./agent-systemd-migration-native.js";
 import { nativeSystemdLegacyEvidence } from "./agent-systemd-migration-preflight.js";
@@ -60,20 +59,6 @@ function retainedLease(config: string, enrollment: ReturnType<typeof readSupervi
   return { id: lease.id, group: lease.binding.native.group };
 }
 
-function replaceUnit(fragment: string, definition: Buffer): void {
-  const staged = fragment + ".refresh";
-  rmSync(staged, { force: true });
-  const file = openSync(staged, "wx", 0o600);
-  try {
-    writeFileSync(file, definition);
-    fsyncSync(file);
-  } finally {
-    closeSync(file);
-  }
-  renameSync(staged, fragment);
-  syncDirectory(dirname(fragment));
-}
-
 /** Local maintenance only: point a stopped, unchanged native unit at another
  * published release. The unit pins the supervisor entry, which runtime updates
  * never replace. Does not start the unit, edit the journal or remove a lease.
@@ -116,7 +101,9 @@ export async function refreshSystemdSupervisor(
     version,
     connection: "not_verified" as const,
     nextCommands: [
-      ...(lease ? ["ssh-mcp-pro-agent update recover-systemd --maintenance " + lease.id] : []),
+      ...(lease
+        ? [["ssh-mcp-pro-agent update recover-systemd --maintenance", lease.id].join(" ")]
+        : []),
       "systemctl --user start " + unit,
     ],
   };
@@ -126,7 +113,7 @@ export async function refreshSystemdSupervisor(
     readSupervisorEnrollment(config, enrollment.deviceId).fingerprint !== enrollment.fingerprint
   )
     throw new Error("Native service or enrollment changed during refresh");
-  replaceUnit(evidence.expectedFragment, next);
+  replaceDefinition(evidence.expectedFragment, definition, next, evidence.readDefinition);
   deps.reload();
   return { refresh: "updated" as const, ...result };
 }

@@ -19,9 +19,9 @@ interface SystemdEvidence {
   show(scope: SystemdScope, unit: string): string;
   membership(): string;
   processes(group: string): string;
-  signal?(pid: number, name: "SIGTERM" | "SIGKILL"): void;
-  pause?(ms: number): Promise<void>;
-  report?(message: string): void;
+  signal?: (pid: number, name: "SIGTERM" | "SIGKILL") => void;
+  pause?: (ms: number) => Promise<void>;
+  report?: (message: string) => void;
 }
 const settlePolls = 20;
 const settlePollMs = 250;
@@ -185,10 +185,10 @@ export function createSystemdContainment(
       throw new Error("Native service has a remaining process or uncertain cgroup membership");
     return pids.map(Number).filter((pid) => pid > 1 && pid !== evidence.pid);
   }
-  async function waitForLeftovers(): Promise<void> {
-    const pause = evidence.pause ?? ((ms: number) => delay(ms));
-    for (let poll = 0; poll < settlePolls && leftovers().length > 0; poll++)
-      await pause(settlePollMs);
+  function waitForLeftovers(polls = settlePolls): Promise<void> {
+    if (polls === 0 || leftovers().length === 0) return Promise.resolve();
+    const paused = evidence.pause ? evidence.pause(settlePollMs) : delay(settlePollMs);
+    return paused.then(() => waitForLeftovers(polls - 1));
   }
   /** Stopping the unit would kill these anyway (KillMode=mixed). Ownership is
    * re-proven before every signal and emptiness is verified afterwards. */
