@@ -1,4 +1,4 @@
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { access } from "node:fs/promises";
 import path from "node:path";
@@ -78,19 +78,17 @@ function terminateTree(child: ChildProcessWithoutNullStreams): void {
         ? configuredRoot
         : String.raw`C:\Windows`;
     const taskkill = path.win32.join(windowsRoot, "System32", "taskkill.exe");
-    const killer = spawn(taskkill, ["/PID", String(child.pid), "/T", "/F"], {
+    // Wait for taskkill. libuv kills our direct children (the shell and an
+    // unfinished taskkill) when the agent exits, but not the shell's children,
+    // so returning early lets an exiting agent orphan the rest of the tree.
+    const killed = spawnSync(taskkill, ["/PID", String(child.pid), "/T", "/F"], {
       windowsHide: true,
       stdio: "ignore",
+      timeout: 10_000,
     });
-    killer.on("error", () => {
+    if (killed.status !== 0 && child.exitCode === null && child.signalCode === null) {
       child.kill("SIGTERM");
-    });
-    killer.on("close", (code) => {
-      if (code !== 0 && child.exitCode === null && child.signalCode === null) {
-        child.kill("SIGTERM");
-      }
-    });
-    killer.unref();
+    }
     return;
   }
   try {
