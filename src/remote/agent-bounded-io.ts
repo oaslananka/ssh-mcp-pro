@@ -49,7 +49,7 @@ export function appendBoundedOutput(
   }
   const remaining = maxBytes - accumulator.bytes;
   if (remaining <= 0) {
-    accumulator.truncated = true;
+    accumulator.truncated ||= chunk.byteLength > 0;
     return;
   }
   const slice = chunk.subarray(0, remaining);
