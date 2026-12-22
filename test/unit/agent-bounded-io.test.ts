@@ -60,6 +60,62 @@ function tempFile(content: Buffer): string {
   return file;
 }
 
+async function withTempFile<T>(
+  content: Buffer,
+  run: (handle: FileHandle) => Promise<T>,
+): Promise<T> {
+  const handle = await open(tempFile(content), "r");
+  try {
+    return await run(handle);
+  } finally {
+    await handle.close();
+  }
+}
+
+function appendEmptyChunks(acc: OutputAccumulator, maxBytes: number, count: number): void {
+  for (let index = 0; index < count; index += 1) {
+    appendBoundedOutput(acc, Buffer.alloc(0), maxBytes);
+  }
+}
+
+function expectTruncatedWithin(
+  result: { value: Buffer; truncated: boolean },
+  maxBytes: number,
+): void {
+  expect(result.truncated).toBe(true);
+  expect(result.value.byteLength).toBeLessThanOrEqual(maxBytes);
+}
+
+function expectEmptyResult(result: { value: Buffer; truncated: boolean }, truncated = false): void {
+  expect(result).toEqual({ value: Buffer.alloc(0), truncated });
+}
+
+function expectFullUntruncated(acc: OutputAccumulator): void {
+  expect(acc.bytes).toBe(4);
+  expect(acc.truncated).toBe(false);
+}
+
+function expectTruncatedPayload(
+  result: { value: Buffer; truncated: boolean },
+  maxBytes: number,
+  payload: (payloadBytes: number) => string,
+): void {
+  expect(result.truncated).toBe(true);
+  const marker = markerFor(maxBytes);
+  const payloadBytes = maxBytes - marker.byteLength;
+  expect(result.value.byteLength).toBe(payloadBytes + marker.byteLength);
+  expect(result.value.toString("utf8")).toBe(`${payload(payloadBytes)}${marker.toString("utf8")}`);
+}
+
+function expectBoundedMarker(value: Buffer, maxBytes: number): void {
+  const marker = markerFor(maxBytes);
+  if (maxBytes >= marker.byteLength) {
+    expect(value.subarray(-marker.byteLength)).toEqual(marker);
+  } else {
+    expect(value).toEqual(marker.subarray(0, maxBytes));
+  }
+}
+
 afterEach(() => {
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
@@ -73,15 +129,12 @@ describe("appendBoundedOutput and finalizeBoundedOutput", () => {
   test("empty chunks after the accumulator is full do not mark output truncated", () => {
     const acc = accumulator();
     appendBoundedOutput(acc, Buffer.from("ab"), 4);
-    appendBoundedOutput(acc, Buffer.alloc(0), 4);
+    appendEmptyChunks(acc, 4, 1);
     appendBoundedOutput(acc, Buffer.from("cd"), 4);
-    expect(acc.bytes).toBe(4);
-    expect(acc.truncated).toBe(false);
+    expectFullUntruncated(acc);
 
-    appendBoundedOutput(acc, Buffer.alloc(0), 4);
-    appendBoundedOutput(acc, Buffer.alloc(0), 4);
-    expect(acc.bytes).toBe(4);
-    expect(acc.truncated).toBe(false);
+    appendEmptyChunks(acc, 4, 2);
+    expectFullUntruncated(acc);
     expect(finalizeBoundedOutput(acc, 4)).toEqual({
       value: Buffer.from("abcd"),
       truncated: false,
@@ -91,37 +144,30 @@ describe("appendBoundedOutput and finalizeBoundedOutput", () => {
   test("non-empty overflow after a full accumulator still marks truncation", () => {
     const acc = accumulator();
     appendBoundedOutput(acc, Buffer.from("abcd"), 4);
-    appendBoundedOutput(acc, Buffer.alloc(0), 4);
+    appendEmptyChunks(acc, 4, 1);
     expect(acc.truncated).toBe(false);
 
     appendBoundedOutput(acc, Buffer.from("e"), 4);
     expect(acc.truncated).toBe(true);
     const result = finalizeBoundedOutput(acc, 4);
-    expect(result.truncated).toBe(true);
-    expect(result.value.byteLength).toBeLessThanOrEqual(4);
+    expectTruncatedWithin(result, 4);
   });
 
   test("maxBytes <= 0 ignores empty chunks and marks truncation for non-empty chunks", () => {
     const acc = accumulator();
-    appendBoundedOutput(acc, Buffer.alloc(0), 0);
+    appendEmptyChunks(acc, 0, 1);
     expect(acc.truncated).toBe(false);
-    expect(finalizeBoundedOutput(acc, 0)).toEqual({
-      value: Buffer.alloc(0),
-      truncated: false,
-    });
+    expectEmptyResult(finalizeBoundedOutput(acc, 0));
 
     appendBoundedOutput(acc, Buffer.from("a"), 0);
     expect(acc.truncated).toBe(true);
-    expect(finalizeBoundedOutput(acc, 0)).toEqual({
-      value: Buffer.alloc(0),
-      truncated: true,
-    });
+    expectEmptyResult(finalizeBoundedOutput(acc, 0), true);
   });
 
   test("finalize appends a marker only when bytes were actually dropped", () => {
     const acc = accumulator();
     appendBoundedOutput(acc, Buffer.from("ab"), 64);
-    appendBoundedOutput(acc, Buffer.alloc(0), 64);
+    appendEmptyChunks(acc, 64, 1);
     expect(finalizeBoundedOutput(acc, 64)).toEqual({
       value: Buffer.from("ab"),
       truncated: false,
@@ -129,12 +175,9 @@ describe("appendBoundedOutput and finalizeBoundedOutput", () => {
 
     appendBoundedOutput(acc, Buffer.from("c".repeat(70)), 64);
     const result = finalizeBoundedOutput(acc, 64);
-    expect(result.truncated).toBe(true);
-    expect(result.value.byteLength).toBeLessThanOrEqual(64);
-    const payloadBytes = 64 - markerFor(64).byteLength;
-    expect(result.value.toString("utf8")).toBe(
-      `${"ab"}${"c".repeat(payloadBytes - 2)}${markerFor(64).toString("utf8")}`,
-    );
+    expectTruncatedPayload(result, 64, (payloadBytes) => {
+      return `ab${"c".repeat(payloadBytes - 2)}`;
+    });
   });
 });
 
@@ -149,22 +192,14 @@ describe("truncation marker length limits", () => {
       const finalized = finalizeBoundedOutput(acc, maxBytes);
       expect(finalized.truncated).toBe(true);
       expect(finalized.value.byteLength).toBeLessThanOrEqual(maxBytes);
-      if (maxBytes >= markerFor(maxBytes).byteLength) {
-        expect(finalized.value.subarray(-markerFor(maxBytes).byteLength)).toEqual(
-          markerFor(maxBytes),
-        );
-      } else {
-        expect(finalized.value).toEqual(markerFor(maxBytes).subarray(0, maxBytes));
-      }
+      expectBoundedMarker(finalized.value, maxBytes);
 
       const file = fakeFile(input);
       const bounded = await readFileBounded(file.handle, maxBytes);
-      expect(bounded.truncated).toBe(true);
-      expect(bounded.value.byteLength).toBeLessThanOrEqual(maxBytes);
+      expectTruncatedWithin(bounded, maxBytes);
 
       const tail = await readFileTailBounded(file.handle, maxBytes, 1);
-      expect(tail.truncated).toBe(true);
-      expect(tail.value.byteLength).toBeLessThanOrEqual(maxBytes);
+      expectTruncatedWithin(tail, maxBytes);
     });
   }
 });
@@ -182,25 +217,17 @@ describe("readFileBounded", () => {
     const content = Buffer.from("a".repeat(200));
     const { handle } = fakeFile(content);
     const result = await readFileBounded(handle, 64);
-    expect(result.truncated).toBe(true);
-    expect(result.value.byteLength).toBeLessThanOrEqual(64);
-    const payloadBytes = 64 - markerFor(64).byteLength;
-    expect(result.value.toString("utf8")).toBe(
-      `${"a".repeat(payloadBytes)}${markerFor(64).toString("utf8")}`,
-    );
+    expectTruncatedPayload(result, 64, (payloadBytes) => {
+      return "a".repeat(payloadBytes);
+    });
   });
 
   test("reads from a real temporary file", async () => {
     const content = Buffer.from("line one\nline two\n");
-    const handle = await open(tempFile(content), "r");
-    try {
+    await withTempFile(content, async (handle) => {
       expect(await readFileBounded(handle, 64)).toEqual({ value: content, truncated: false });
-      const truncated = await readFileBounded(handle, 10);
-      expect(truncated.truncated).toBe(true);
-      expect(truncated.value.byteLength).toBeLessThanOrEqual(10);
-    } finally {
-      await handle.close();
-    }
+      expectTruncatedWithin(await readFileBounded(handle, 10), 10);
+    });
   });
 });
 
@@ -209,15 +236,14 @@ describe("readFilePageBounded", () => {
     const content = Buffer.from("a€€bc", "utf8"); // 1 + 3 + 3 + 2 = 9 bytes
     expect(content.byteLength).toBe(9);
     const { handle } = fakeFile(content);
+    const firstPage = await readFilePageBounded(handle, 0, 2);
+    expect(firstPage.value.toString("utf8")).toBe("a");
+    expectTruncatedWithin(firstPage, 2);
+    expect(firstPage.nextOffsetBytes).toBe(1);
+    expect(firstPage.value.toString("utf8")).not.toContain("[truncated");
 
-    const first = await readFilePageBounded(handle, 0, 2);
-    expect(first.value.toString("utf8")).toBe("a");
-    expect(first.truncated).toBe(true);
-    expect(first.nextOffsetBytes).toBe(1);
-    expect(first.value.toString("utf8")).not.toContain("[truncated");
-
-    const pages: Buffer[] = [first.value];
-    let offset = first.nextOffsetBytes!;
+    const pages: Buffer[] = [firstPage.value];
+    let offset = firstPage.nextOffsetBytes!;
     let reachedEnd = false;
     for (let step = 0; step < 10; step += 1) {
       const page = await readFilePageBounded(handle, offset, 3);
@@ -242,12 +268,12 @@ describe("readFilePageBounded", () => {
 
     const first = await readFilePageBounded(handle, 0, 5);
     expect(first.value.toString("utf8")).toBe("\u{1F600}");
-    expect(first.truncated).toBe(true);
+    expectTruncatedWithin(first, 5);
     expect(first.nextOffsetBytes).toBe(4);
 
     const second = await readFilePageBounded(handle, first.nextOffsetBytes!, 5);
     expect(second.value.toString("utf8")).toBe("\u{1F600}t");
-    expect(second.truncated).toBe(true);
+    expectTruncatedWithin(second, 5);
     expect(second.nextOffsetBytes).toBe(9);
 
     const last = await readFilePageBounded(handle, second.nextOffsetBytes!, 5);
@@ -271,35 +297,25 @@ describe("readFilePageBounded", () => {
 describe("readFileTailBounded", () => {
   test("returns the last lines of a multi-line file", async () => {
     const content = Buffer.from("line1\nline2\nline3\nline4\nline5\n", "utf8");
-    const file = tempFile(content);
-    const handle = await open(file, "r");
-    try {
+    await withTempFile(content, async (handle) => {
       expect(await readFileTailBounded(handle, 100, 3)).toEqual({
         value: Buffer.from("line3\nline4\nline5\n"),
         truncated: false,
       });
-      const limited = await readFileTailBounded(handle, 10, 3);
-      expect(limited.truncated).toBe(true);
-      expect(limited.value.byteLength).toBeLessThanOrEqual(10);
-    } finally {
-      await handle.close();
-    }
+      expectTruncatedWithin(await readFileTailBounded(handle, 10, 3), 10);
+    });
   });
 
   test("returns an empty value when maxLines is zero", async () => {
     const { handle } = fakeFile(Buffer.from("line1\nline2\n"));
-    expect(await readFileTailBounded(handle, 64, 0)).toEqual({
-      value: Buffer.alloc(0),
-      truncated: false,
-    });
+    expectEmptyResult(await readFileTailBounded(handle, 64, 0));
   });
 
   test("returns a truncation marker when the tail scan is truncated", async () => {
     const content = Buffer.alloc(70_000, 0x78); // single line larger than the tail scan window
     const { handle } = fakeFile(content);
     const result = await readFileTailBounded(handle, 64, 100);
-    expect(result.truncated).toBe(true);
-    expect(result.value.byteLength).toBeLessThanOrEqual(64);
+    expectTruncatedWithin(result, 64);
     expect(result.value.toString("utf8")).toContain(markerFor(64).toString("utf8"));
   });
 
