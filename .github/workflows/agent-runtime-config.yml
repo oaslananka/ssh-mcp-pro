@@ -14,6 +14,7 @@ on:
       - "src/agent-bin.ts"
       - "src/remote/agent-*.ts"
       - "test/unit/agent-browser-local-bridge.test.ts"
+      - "test/unit/agent-command-runner.test.ts"
       - "test/unit/remote-managed-process.test.ts"
       - "test/unit/fixture-ci-contract.test.ts"
       - "test/helpers/native-systemd-recovery*.mjs"
@@ -35,6 +36,7 @@ on:
       - "src/agent-bin.ts"
       - "src/remote/agent-*.ts"
       - "test/unit/agent-browser-local-bridge.test.ts"
+      - "test/unit/agent-command-runner.test.ts"
       - "test/unit/remote-managed-process.test.ts"
       - "test/unit/fixture-ci-contract.test.ts"
       - "test/helpers/native-systemd-recovery*.mjs"
@@ -150,6 +152,8 @@ jobs:
         run: pnpm exec vitest run test/unit/agent-supervisor-lease.test.ts test/unit/agent-windows-lease-recovery.test.ts test/unit/agent-windows-owner-recovery.test.ts --maxWorkers=1
       - name: Native Windows managed process tree regression
         run: pnpm exec vitest run --project unit test/unit/remote-managed-process.test.ts --maxWorkers=1
+      - name: Native Windows command timeout process tree regression
+        run: pnpm exec vitest run --project unit test/unit/agent-command-runner.test.ts --maxWorkers=1
       - name: Native Windows browser bridge and ancestor ACL regression
         run: pnpm exec vitest run --project unit test/unit/agent-browser-local-bridge.test.ts --maxWorkers=1
       - name: Native job membership and previous ownership proof

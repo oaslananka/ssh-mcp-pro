@@ -1,4 +1,9 @@
-import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
+import {
+  spawn,
+  spawnSync,
+  type ChildProcess,
+  type ChildProcessWithoutNullStreams,
+} from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { access } from "node:fs/promises";
 import path from "node:path";
@@ -65,7 +70,7 @@ function executableShell(command: string): { command: string; args: string[] } {
   return { command: "/bin/sh", args: ["-lc", command] };
 }
 
-function terminateTree(child: ChildProcessWithoutNullStreams): void {
+export function terminateTree(child: ChildProcess): void {
   if (!child.pid) {
     child.kill("SIGTERM");
     return;

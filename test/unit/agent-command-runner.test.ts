@@ -1,12 +1,22 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { describe, expect, test } from "vitest";
 import { runCommand } from "../../src/remote/agent-command-runner.js";
 
 const options = { timeoutSeconds: 10, maxOutputBytes: 64 };
 
-function runLocal(script: string, overrides: Partial<typeof options & { cwd: string }> = {}) {
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function runLocal(script: string, overrides: Partial<Parameters<typeof runCommand>[2]> = {}) {
   return process.platform === "win32"
     ? runCommand(
         "powershell.exe",
@@ -14,6 +24,31 @@ function runLocal(script: string, overrides: Partial<typeof options & { cwd: str
         { ...options, ...overrides },
       )
     : runCommand("/bin/sh", ["-lc", script], { ...options, ...overrides });
+}
+
+// Runs a script that reports a process's PID and keeps the output pipes open past
+// the timeout, checks that the call still resolves, and always ends that process.
+async function withTimedOutCommand(
+  script: string,
+  verify: (pid: number) => Promise<void> = async () => {},
+): Promise<void> {
+  let pid = 0;
+  let output = "";
+  const pending = runLocal(script, {
+    timeoutSeconds: 8,
+    onChunk: (_stream, chunk) => {
+      output += chunk.toString("utf8");
+      pid = Number(/PID:([0-9]+)/u.exec(output)?.[1] ?? 0);
+    },
+  });
+  try {
+    const result = await Promise.race([pending, delay(20_000, "unresolved", { ref: false })]);
+    expect(result).toMatchObject({ exitCode: 124, timedOut: true });
+    expect(pid).toBeGreaterThan(0);
+    await verify(pid);
+  } finally {
+    if (pid > 0 && isAlive(pid)) process.kill(pid);
+  }
 }
 
 describe("bounded agent command runner", () => {
@@ -49,6 +84,29 @@ describe("bounded agent command runner", () => {
     expect(result.stdout).toContain("truncated");
     expect(result.stderr).toContain("truncated");
   });
+
+  // The shell's child inherits the output pipes, so a timeout that ends only the
+  // shell leaves the call unresolved for as long as that child lives.
+  test("ends the whole command tree at the timeout", async () => {
+    await withTimedOutCommand(
+      "node -e \"console.log('PID:'+process.pid);setInterval(()=>{},200)\"",
+      async (pid) => {
+        await expect.poll(() => isAlive(pid), { timeout: 5_000 }).toBe(false);
+      },
+    );
+  }, 40_000);
+
+  // taskkill walks the tree from the shell, so it cannot reach a process whose
+  // parent already exited. That process must not hold the call open.
+  test.runIf(process.platform === "win32")(
+    "resolves at the timeout when a process outside the tree holds the output pipes",
+    async () => {
+      await withTimedOutCommand(
+        "node -e \"const c=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},200)'],{detached:true,stdio:'inherit'});c.unref();console.log('PID:'+c.pid)\"",
+      );
+    },
+    40_000,
+  );
 
   test("reports an unavailable working directory without starting a process", async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "agent-command-runner-"));
