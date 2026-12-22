@@ -26,6 +26,31 @@ function runLocal(script: string, overrides: Partial<Parameters<typeof runComman
     : runCommand("/bin/sh", ["-lc", script], { ...options, ...overrides });
 }
 
+// Runs a script that reports a process's PID and keeps the output pipes open past
+// the timeout, checks that the call still resolves, and always ends that process.
+async function withTimedOutCommand(
+  script: string,
+  verify: (pid: number) => Promise<void> = async () => {},
+): Promise<void> {
+  let pid = 0;
+  let output = "";
+  const pending = runLocal(script, {
+    timeoutSeconds: 8,
+    onChunk: (_stream, chunk) => {
+      output += chunk.toString("utf8");
+      pid = Number(/PID:([0-9]+)/u.exec(output)?.[1] ?? 0);
+    },
+  });
+  try {
+    const result = await Promise.race([pending, delay(20_000, "unresolved", { ref: false })]);
+    expect(result).toMatchObject({ exitCode: 124, timedOut: true });
+    expect(pid).toBeGreaterThan(0);
+    await verify(pid);
+  } finally {
+    if (pid > 0 && isAlive(pid)) process.kill(pid);
+  }
+}
+
 describe("bounded agent command runner", () => {
   test("preserves exit status and captures stdout and stderr separately", async () => {
     const result = await runLocal(
@@ -63,26 +88,12 @@ describe("bounded agent command runner", () => {
   // The shell's child inherits the output pipes, so a timeout that ends only the
   // shell leaves the call unresolved for as long as that child lives.
   test("ends the whole command tree at the timeout", async () => {
-    let pid = 0;
-    let output = "";
-    const pending = runLocal(
+    await withTimedOutCommand(
       "node -e \"console.log('PID:'+process.pid);setInterval(()=>{},200)\"",
-      {
-        timeoutSeconds: 8,
-        onChunk: (_stream, chunk) => {
-          output += chunk.toString("utf8");
-          pid = Number(/PID:([0-9]+)/u.exec(output)?.[1] ?? 0);
-        },
+      async (pid) => {
+        await expect.poll(() => isAlive(pid), { timeout: 5_000 }).toBe(false);
       },
     );
-    try {
-      const result = await Promise.race([pending, delay(20_000, "unresolved", { ref: false })]);
-      expect(result).toMatchObject({ exitCode: 124, timedOut: true });
-      expect(pid).toBeGreaterThan(0);
-      await expect.poll(() => isAlive(pid), { timeout: 5_000 }).toBe(false);
-    } finally {
-      if (pid > 0 && isAlive(pid)) process.kill(pid);
-    }
   }, 40_000);
 
   // taskkill walks the tree from the shell, so it cannot reach a process whose
@@ -90,25 +101,9 @@ describe("bounded agent command runner", () => {
   test.runIf(process.platform === "win32")(
     "resolves at the timeout when a process outside the tree holds the output pipes",
     async () => {
-      let pid = 0;
-      let output = "";
-      const pending = runLocal(
+      await withTimedOutCommand(
         "node -e \"const c=require('child_process').spawn(process.execPath,['-e','setInterval(()=>{},200)'],{detached:true,stdio:'inherit'});c.unref();console.log('PID:'+c.pid)\"",
-        {
-          timeoutSeconds: 8,
-          onChunk: (_stream, chunk) => {
-            output += chunk.toString("utf8");
-            pid = Number(/PID:([0-9]+)/u.exec(output)?.[1] ?? 0);
-          },
-        },
       );
-      try {
-        const result = await Promise.race([pending, delay(20_000, "unresolved", { ref: false })]);
-        expect(result).toMatchObject({ exitCode: 124, timedOut: true });
-        expect(pid).toBeGreaterThan(0);
-      } finally {
-        if (pid > 0 && isAlive(pid)) process.kill(pid);
-      }
     },
     40_000,
   );
