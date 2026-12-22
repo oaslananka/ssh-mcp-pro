@@ -47,6 +47,17 @@ Source of truth: [src/remote/agent-cli.ts](../../src/remote/agent-cli.ts).
 | `stop [--dry-run \| --yes] [--json]` | Preview, or with `--yes` stop the agent service. Changes nothing without `--yes` |
 | `uninstall-service [--dry-run \| --yes] [--purge-local] [--json]` | Preview, or with `--yes` stop and remove the agent service. Local enrollment files and keys are kept unless `--purge-local` is added |
 
+Supervised agent updates are local maintenance commands; see
+[Agent Runtime Configuration](../agent-runtime-config.md) before running them.
+
+| Command | Effect |
+| --- | --- |
+| `update status` | Show recorded update state without changing anything |
+| `update install-systemd \| install-windows` | Install the supervised service with automatic stable updates on a device without one |
+| `update auto-enable \| auto-disable \| auto-status` | Change or show the local automatic update preference |
+| `update recover-systemd --maintenance LEASE_ID` | Authorize one recovery of a stopped Linux supervisor |
+| `update refresh-systemd --maintenance VERSION` | Move a stopped Linux supervisor entry to a published release |
+
 Unknown commands fail with a nonzero exit code. For a persistent service, use the
 [platform bootstrap installer](../adding-a-device.md#step-2--run-the-bootstrap-on-the-new-device).
 `install-service` is advisory and does not install anything. `stop` and `uninstall-service` only

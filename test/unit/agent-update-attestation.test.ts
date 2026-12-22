@@ -38,6 +38,10 @@ function fixture() {
     expect(env.GH_ENTERPRISE_TOKEN).toBeUndefined();
     expect(env.GITHUB_ENTERPRISE_TOKEN).toBeUndefined();
     expect(env.GH_PROMPT_DISABLED).toBe("1");
+    // gh telemetry detaches a `gh send-telemetry` child that outlives gh and
+    // stays in the supervisor's cgroup.
+    expect(env.GH_TELEMETRY).toBe("false");
+    expect(env.DO_NOT_TRACK).toBe("true");
     if (args[1] === "trusted-root") return '{"fixture":"independent root"}\n';
     expect(args).toContain("--bundle");
     expect(args).toContain("--custom-trusted-root");

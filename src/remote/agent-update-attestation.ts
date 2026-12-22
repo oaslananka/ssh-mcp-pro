@@ -74,6 +74,10 @@ function isolatedEnvironment(directory: string): NodeJS.ProcessEnv {
     GH_PROMPT_DISABLED: "1",
     GH_NO_UPDATE_NOTIFIER: "1",
     GH_NO_EXTENSION_UPDATE_NOTIFIER: "1",
+    // Telemetry detaches a `gh send-telemetry` child that outlives gh and stays
+    // in the supervisor's cgroup, which then fails containment.
+    GH_TELEMETRY: "false",
+    DO_NOT_TRACK: "true",
   };
 }
 

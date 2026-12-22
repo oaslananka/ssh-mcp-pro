@@ -1,12 +1,15 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import type { NativeLeaseIdentity } from "./agent-supervisor-lease.js";
 
 export type SystemdScope = "user" | "system";
 type SystemdLeaseIdentity = Extract<NativeLeaseIdentity, { kind: "systemd" }>;
 export interface NativeContainment {
   assertIdle(): void;
+  /** Remove processes left behind by an exited runtime before idleness is asserted. */
+  settle?(): Promise<void>;
   assertRelease(): void;
   leaseIdentity?(): NativeLeaseIdentity;
 }
@@ -16,6 +19,19 @@ interface SystemdEvidence {
   show(scope: SystemdScope, unit: string): string;
   membership(): string;
   processes(group: string): string;
+  signal?: (pid: number, name: "SIGTERM" | "SIGKILL") => void;
+  pause?: (ms: number) => Promise<void>;
+  report?: (message: string) => void;
+}
+const settlePolls = 20;
+const settlePollMs = 250;
+
+function signalProcess(pid: number, name: "SIGTERM" | "SIGKILL"): void {
+  try {
+    process.kill(pid, name);
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ESRCH")) throw error;
+  }
 }
 const propertyNames = [
   "Id",
@@ -146,6 +162,7 @@ export function createSystemdContainment(
   unit: string,
   evidence: SystemdEvidence = nativeEvidence(),
 ): NativeContainment & {
+  settle(): Promise<void>;
   leaseIdentity(): SystemdLeaseIdentity;
   assertRecoveryOwnership(
     previous: NativeLeaseIdentity,
@@ -154,12 +171,42 @@ export function createSystemdContainment(
 } {
   if (!/^[a-zA-Z0-9_.@-]+\.service$/u.test(unit) || !["user", "system"].includes(scope))
     throw new Error("Invalid native service identity");
-  function assertIdle(stopping = false): SystemdLeaseIdentity {
+  function ownedMembers(stopping: boolean) {
     const props = parseProperties(evidence.show(scope, unit));
     const group = props.get("ControlGroup") ?? "";
     assertNativeOwner(props, group, unit, evidence, stopping);
     assertContainmentSettings(props);
-    const pids = evidence.processes(group).trim().split(/\s+/u);
+    return { props, group, pids: evidence.processes(group).trim().split(/\s+/u) };
+  }
+  /** Every other member of this non-delegated unit is a descendant of it. */
+  function leftovers(): number[] {
+    const { pids } = ownedMembers(true);
+    if (!pids.includes(String(evidence.pid)) || !pids.every((pid) => /^[1-9]\d*$/u.test(pid)))
+      throw new Error("Native service has a remaining process or uncertain cgroup membership");
+    return pids.map(Number).filter((pid) => pid > 1 && pid !== evidence.pid);
+  }
+  function waitForLeftovers(polls = settlePolls): Promise<void> {
+    if (polls === 0 || leftovers().length === 0) return Promise.resolve();
+    const paused = evidence.pause ? evidence.pause(settlePollMs) : delay(settlePollMs);
+    return paused.then(() => waitForLeftovers(polls - 1));
+  }
+  /** Stopping the unit would kill these anyway (KillMode=mixed). Ownership is
+   * re-proven before every signal and emptiness is verified afterwards. */
+  async function settle(): Promise<void> {
+    await waitForLeftovers();
+    const remaining = leftovers();
+    if (remaining.length > 0) {
+      const report = evidence.report ?? ((message: string) => process.stdout.write(message + "\n"));
+      report(`Supervisor: stopping ${remaining.length} leftover process(es) in ${unit}`);
+      for (const name of ["SIGTERM", "SIGKILL"] as const) {
+        for (const pid of leftovers()) (evidence.signal ?? signalProcess)(pid, name);
+        await waitForLeftovers();
+      }
+    }
+    assertIdle(true);
+  }
+  function assertIdle(stopping = false): SystemdLeaseIdentity {
+    const { props, group, pids } = ownedMembers(stopping);
     if (pids.length !== 1 || pids[0] !== String(evidence.pid))
       throw new Error("Native service has a remaining process or uncertain cgroup membership");
     return {
@@ -178,6 +225,7 @@ export function createSystemdContainment(
     assertRelease: () => {
       assertIdle(true);
     },
+    settle,
     leaseIdentity: () => assertIdle(),
     // This proof is valid only inside the fresh, exclusive native user invocation.
     // The owner must additionally prevent launches outside the unit.

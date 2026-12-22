@@ -43,6 +43,7 @@ export async function openLocalRuntimeDriver(
     verify: typeof import("./agent-update-attestation.js").verifyPublicReleaseAttestation;
     offline: boolean;
     enrollment: ReturnType<typeof readSupervisorEnrollment>;
+    settle(): Promise<void>;
     close(): void;
   }
 > {
@@ -67,6 +68,7 @@ export async function openLocalRuntimeDriver(
   const driver: RuntimeDriver = {
     async ensureExclusive() {
       assertIdle();
+      await containment?.settle?.();
       containment?.assertIdle();
     },
     async prepare(reference) {
@@ -120,6 +122,7 @@ export async function openLocalRuntimeDriver(
               actual.runtimePath !== stage.runtimePath
             )
               throw new Error("Prepared runtime integrity or identity changed");
+            await containment?.settle?.();
             store.assertOwned();
             containment?.assertIdle();
             child = fork(stage.runtimePath, ["run"], {
@@ -144,6 +147,10 @@ export async function openLocalRuntimeDriver(
     verify: store.verify,
     offline: store.offline,
     enrollment: store.enrollment,
+    async settle() {
+      assertIdle();
+      await containment?.settle?.();
+    },
     close() {
       assertIdle();
       containment?.assertRelease();
