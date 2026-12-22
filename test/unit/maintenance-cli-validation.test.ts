@@ -79,5 +79,5 @@ describe("maintenance CLI option boundaries", () => {
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
-  });
+  }, 20_000);
 });

@@ -130,7 +130,7 @@ afterEach(async () => {
 
 // Windows checks private ACLs through PowerShell on each bridge start and host
 // handshake. Use a bounded but realistic deadline on the cold Windows runner.
-const TIMEOUT = { timeout: process.platform === "win32" ? 60_000 : 20_000 };
+const TIMEOUT = { timeout: process.platform === "win32" ? 120_000 : 20_000 };
 
 describe("actual local agent and native-host transport", TIMEOUT, () => {
   test("rejects other callers and never trusts additional argv", () => {

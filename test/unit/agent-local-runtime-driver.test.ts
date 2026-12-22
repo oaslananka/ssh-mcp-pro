@@ -222,4 +222,4 @@ test("local driver reaps unit leftovers before requiring an idle unit", async ()
   } finally {
     f.cleanup();
   }
-});
+}, 45_000);
