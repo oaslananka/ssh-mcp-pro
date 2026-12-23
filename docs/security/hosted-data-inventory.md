@@ -42,9 +42,12 @@ in the action table.
   the device row, associated enrollment token records and its action rows.
   **Audit events remain** for security review. **Revoke** by itself
   changes device status and is not the same as Remove device.
-- No account-level export/erasure workflow, audit-erasure workflow, or
-  global retention/deletion job for users, clients, actions and audit
-  events was found in the inspected remote routes and store.
+- A signed-in dashboard user can erase their own account through
+  `POST /api/dashboard/account/delete` after typing the account label.
+  The service disconnects that account's agents, then deletes the user
+  row and owned devices, actions, sessions and audit events. A hashed
+  account reference is written as `user_self_deleted`. There is still no
+  account-level export workflow or global retention job.
 
 Source: [dashboard](../../src/remote/web-dashboard.ts),
 [store](../../src/remote/store.ts),
