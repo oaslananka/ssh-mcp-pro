@@ -4,7 +4,7 @@
 
 For a direct connection, open [Customize → Connectors](https://claude.ai/customize/connectors), add a custom web connector and enter `https://ssh-mcp-pro.oaslananka.dev/mcp`. Select OAuth. Use Claude's published identity (CIMD) or automatic registration (DCR). The hosted callback is `https://claude.ai/api/mcp/auth_callback`. Choose **Read-only inspection** on the consent page.
 
-For a plugin installation, upload a ZIP of the contents of [plugin/](plugin/) with `.claude-plugin/plugin.json`, `.mcp.json`, `README.md` and `skills/` at its root. Connect **ssh-mcp-pro** on the plugin page. Both paths use the same remote server. For a directory submission select `apps/claude/plugin` as the plugin folder. The [remote connector submission](https://claude.com/docs/connectors/building/review-criteria) has a separate review.
+For a plugin installation, upload a ZIP of the contents of [plugin/](plugin/) with `.claude-plugin/plugin.json`, `.claude-plugin/icon.png`, `.mcp.json`, `README.md` and `skills/` at its root. Connect **ssh-mcp-pro** on the plugin page. Both paths use the same remote server. For a directory submission select `apps/claude/plugin` as the plugin folder. The [remote connector submission](https://claude.com/docs/connectors/building/review-criteria) has a separate review.
 
 Check that the inspection grant discovers only `list_hosts`, `list_agents` and `get_system_status`. Ask which devices are online, then request status for a specific online device. Verify account isolation, consent, token refresh and reconnect in Claude. Existing grants can expose more tools. Keep the current permissions of unrelated connections intact.
 
@@ -22,4 +22,4 @@ The legacy `claude-plugin.json` and the sibling `skills/` describe the local std
 
 Run `pnpm run validate:claude-connector` and `pnpm run sync-version -- --check`. The hosted package follows [Claude's plugin structure](https://claude.com/docs/plugins/build). Test the uploaded plugin in Claude before submitting it through the [developer portal](https://claude.ai/directory/manage).
 
-As of December 17, 2026, the hosted release still needs live sign-in and review evidence. Keep `publishReady` false until the hosted privacy review, actual tool calls and submission checks are complete.
+As of December 23, 2026, the hosted plugin is listed, but the remote MCP server still needs its own connector registration in the developer portal. Keep `publishReady` false until that pairing, live sign-in and review evidence are complete.

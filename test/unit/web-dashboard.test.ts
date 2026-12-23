@@ -189,6 +189,7 @@ describe("Web Dashboard and Multi-provider OAuth", () => {
     const cp = new RemoteControlPlane(testConfig(dir));
     await cp.initialize();
     const previous = process.env.SSH_MCP_OPENAI_DOMAIN_CHALLENGE;
+    const previousGoogle = process.env.SSH_MCP_GOOGLE_CONNECTED_APPS_TOKEN;
     try {
       for (const pathname of ["/privacy", "/terms", "/support"] as const) {
         const res = captureResponse();
@@ -212,9 +213,23 @@ describe("Web Dashboard and Multi-provider OAuth", () => {
       expect(challenge.statusCode).toBe(200);
       expect(challenge.body).toBe("portal-challenge-token-2026");
       expect(challenge.getHeader("content-type")).toContain("text/plain");
+      process.env.SSH_MCP_GOOGLE_CONNECTED_APPS_TOKEN = "google-connected-apps-token";
+      const google = captureResponse();
+      await cp.handleHttp(
+        request("GET", "/.well-known/google-connected-apps"),
+        google as unknown as ServerResponse,
+        "/.well-known/google-connected-apps",
+      );
+      expect(google.statusCode).toBe(200);
+      expect(JSON.parse(google.body)).toEqual({
+        verification_tokens: ["google-connected-apps-token"],
+      });
+      expect(google.getHeader("content-type")).toContain("application/json");
     } finally {
       if (previous === undefined) delete process.env.SSH_MCP_OPENAI_DOMAIN_CHALLENGE;
       else process.env.SSH_MCP_OPENAI_DOMAIN_CHALLENGE = previous;
+      if (previousGoogle === undefined) delete process.env.SSH_MCP_GOOGLE_CONNECTED_APPS_TOKEN;
+      else process.env.SSH_MCP_GOOGLE_CONNECTED_APPS_TOKEN = previousGoogle;
       cp.close();
       rmSync(dir, { recursive: true, force: true });
     }

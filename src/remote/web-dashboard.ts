@@ -14,6 +14,7 @@ import type { AuditEvent, RemoteAgentRecord, RemoteConfig, RemotePrincipal } fro
 import { jsonResponse } from "./util.js";
 import { renderDashboardHtml } from "./web-dashboard-html.js";
 import { servePublicDiscovery } from "./web-dashboard-public-routes.js";
+import { serveDomainChallenge } from "./web-dashboard-domain-challenges.js";
 import { serveDashboardBrandAsset } from "./web-dashboard-brand.js";
 import { serveAgentScript } from "./web-dashboard-static.js";
 import { createDashboardClientConfigs } from "./web-dashboard-client-config.js";
@@ -93,18 +94,7 @@ export class WebDashboardHandler {
     if (req.method === "GET" && serveDashboardBrandAsset(res, pathname)) {
       return true;
     }
-    if (pathname === "/.well-known/openai-apps-challenge" && req.method === "GET") {
-      const challenge = process.env.SSH_MCP_OPENAI_DOMAIN_CHALLENGE?.trim();
-      if (challenge && /^[A-Za-z0-9._-]{8,2048}$/u.test(challenge)) {
-        res.writeHead(200, {
-          "Content-Type": "text/plain; charset=utf-8",
-          "Cache-Control": "no-store",
-          "X-Content-Type-Options": "nosniff",
-        });
-        res.end(challenge);
-        return true;
-      }
-    }
+    if (serveDomainChallenge(req.method, pathname, res)) return true;
     // 1. Static installation scripts
     if (
       (pathname === "/install-agent.sh" ||

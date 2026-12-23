@@ -17,6 +17,7 @@ const jsonTargets = [
   ["gemini-extension.json", ["version"]],
   ["apps/chatgpt/plugin/plugin.json", ["version"]],
   ["apps/antigravity/plugin/plugin.json", ["version"]],
+  ["apps/grok/plugin/plugin.json", ["version"]],
 ];
 
 const textTargets = [{ file: "src/mcp.ts", pattern: /export const SERVER_VERSION = "([^"]+)";/u }];

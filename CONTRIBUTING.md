@@ -191,6 +191,7 @@ Use these commands when a change touches package contents, metadata, generated d
 | `pnpm run validate:mcp-metadata` | Validate MCP registry metadata. |
 | `pnpm run validate:chatgpt-app` | Validate ChatGPT app readiness metadata. |
 | `pnpm run validate:claude-connector` | Validate Claude connector readiness metadata. |
+| `pnpm run validate:grok-plugin` | Validate the Grok marketplace plugin package. |
 | `pnpm run sync-version -- --check` | Check version consistency across metadata files. |
 | `pnpm run docs:check` | Build TypeDoc with warnings treated as errors. |
 | `pnpm run pack:check` | Verify package dry-run contents. |
