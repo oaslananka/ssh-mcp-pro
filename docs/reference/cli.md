@@ -15,6 +15,9 @@ Source of truth: [src/cli.ts](../../src/cli.ts).
 | (no args) | Starts the server over stdio transport (default) |
 | `stdio` | Explicitly selects stdio transport |
 | `http` | Selects the Streamable HTTP transport |
+| `web` | Starts the loopback-only local dashboard at `http://127.0.0.1:3000` |
+| `doctor` | Runs read-only local diagnostics for Node.js, SSH, agent enrollment, and desktop readiness |
+| `doctor --json` | Prints the same diagnostics as JSON and exits nonzero when the report is not ok |
 | `agent [...]` | Delegates all remaining arguments to the agent CLI (see below); consumes the rest of `argv` |
 | `--help`, `-h` | Print help and exit |
 | `--version`, `-v` | Print version and exit |
