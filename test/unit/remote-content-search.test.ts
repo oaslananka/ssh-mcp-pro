@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
@@ -56,7 +56,10 @@ describe("bounded authorized filename and content discovery", () => {
         line_number: 2,
         snippet: expect.stringContaining("MODE=advanced"),
       });
-      expect(result.matches.every((x) => x.path.startsWith(w.allowed))).toBe(true);
+      const allowedRoot = realpathSync.native(w.allowed);
+      expect(
+        result.matches.every((x) => x.path.startsWith(w.allowed) || x.path.startsWith(allowedRoot)),
+      ).toBe(true);
       expect(
         result.matches.some(
           (x) =>

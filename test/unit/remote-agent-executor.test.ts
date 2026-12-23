@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import { open } from "node:fs/promises";
 import { vi } from "vitest";
@@ -158,7 +166,7 @@ describe("remote agent executor", () => {
     );
 
     expect(result.status).toBe("ok");
-    expect(result.stdout).toBe(tempDir);
+    expect(result.stdout).toBe(realpathSync.native(tempDir));
   });
 
   test("reports basic system status and tails allowed log files", async () => {
@@ -184,6 +192,8 @@ describe("remote agent executor", () => {
     expect(status.status).toBe("ok");
     if (process.platform === "win32") {
       expect(status.stdout).toContain("CsName");
+    } else if (process.platform === "darwin") {
+      expect(status.stdout).toContain("Darwin");
     } else {
       expect(status.stdout).toContain("Linux");
     }

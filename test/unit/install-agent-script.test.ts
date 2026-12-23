@@ -183,7 +183,7 @@ describe.skipIf(process.platform !== "win32")("Windows restricted-policy enrollm
   });
 });
 
-describe.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+describe.skipIf(process.platform !== "linux" || process.getuid?.() === 0)(
   "Linux npm global bin regression",
   () => {
     function stubFile(filename: string, body: string) {
