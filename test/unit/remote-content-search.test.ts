@@ -62,9 +62,13 @@ describe("bounded authorized filename and content discovery", () => {
       ).toBe(true);
       expect(
         result.matches.some((x) => {
-          const parts = x.path.split(/[\\/]/u);
+          const relative = path.relative(allowedRoot, x.path);
+          const parts = relative.split(path.sep);
           return (
-            parts.includes("private") || parts.includes(".hidden") || parts.includes("outside")
+            parts.includes("private") ||
+            parts.includes(".hidden") ||
+            parts.includes("outside") ||
+            relative.startsWith("..")
           );
         }),
       ).toBe(false);
