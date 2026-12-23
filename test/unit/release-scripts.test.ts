@@ -55,6 +55,7 @@ describe("release scripts", () => {
     expect(syncScript).toContain('["apps/google/gemini-app-readiness.json", ["mcp", "version"]]');
     expect(syncScript).toContain('["apps/claude/claude-plugin.json", ["version"]]');
     expect(syncScript).toContain('["apps/claude/plugin/.claude-plugin/plugin.json", ["version"]]');
+    expect(syncScript).toContain('["apps/grok/plugin/plugin.json", ["version"]]');
     expect(syncScript).toContain('["gemini-extension.json", ["version"]]');
   });
 

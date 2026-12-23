@@ -20,7 +20,7 @@ The [Google Connected Apps Platform](https://developers.google.com/connected-app
 
 - **MCP protocol version**: Connected Apps currently supports up to MCP `2025-11-25` Streamable HTTP (which SSH MCP Pro negotiates automatically).
 - **Deterministic tool role**: SSH MCP Pro acts strictly as a deterministic SSH / device-control tool server rather than a nested autonomous agent.
-- **Domain verification**: Public Connected Apps review requires hosting `/.well-known/google-connected-apps` once assigned by the Google Connected Apps console (not yet provisioned; currently returns `404`).
+- **Domain verification**: Public Connected Apps review requires hosting `/.well-known/google-connected-apps`. Set `SSH_MCP_GOOGLE_CONNECTED_APPS_TOKEN` to the console token and redeploy; until then the route returns `404`.
 - **OAuth Persistent Linking**: Hosted SSH MCP Pro currently enforces rotating refresh tokens for public PKCE/DCR/CIMD clients (as required by OAuth 2.1, ChatGPT, and Claude). Supporting Google Persistent Linking without weakening public-client rotation requires registering a confidential OAuth client profile once Google Connected Apps console onboarding is granted.
 
 ## Gemini CLI extension

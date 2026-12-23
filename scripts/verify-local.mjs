@@ -28,6 +28,7 @@ const steps = [
   ["Claude connector/plugin contract", pnpm, ["run", "validate:claude-connector"]],
   ["Google/Gemini contract", pnpm, ["run", "validate:google-app"]],
   ["Antigravity plugin contract (agy)", pnpm, ["run", "validate:antigravity-plugin"]],
+  ["Grok plugin contract", pnpm, ["run", "validate:grok-plugin"]],
   quick
     ? [
         "Browser unit tests",

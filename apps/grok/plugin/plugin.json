@@ -1,0 +1,15 @@
+{
+  "name": "ssh-mcp-pro",
+  "version": "1.41.0",
+  "description": "Inspect enrolled SSH MCP Pro computers and host aliases with read-only access by default.",
+  "author": {
+    "name": "Osman Aslan"
+  },
+  "homepage": "https://ssh-mcp-pro.oaslananka.dev",
+  "repository": "https://github.com/oaslananka/ssh-mcp-pro",
+  "license": "AGPL-3.0-only",
+  "keywords": ["ssh", "mcp", "devops", "infrastructure"],
+  "logo": "assets/logo.png",
+  "skills": "./skills",
+  "mcpServers": "./.mcp.json"
+}

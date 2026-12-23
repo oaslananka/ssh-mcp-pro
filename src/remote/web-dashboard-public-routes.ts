@@ -129,6 +129,7 @@ function robots(config: RemoteConfig): string {
     "Disallow: /readyz",
     "Disallow: /install",
     "Disallow: /.well-known/openai-apps-challenge",
+    "Disallow: /.well-known/google-connected-apps",
     "Sitemap: " + publicUrl(config, "/sitemap.xml"),
     "",
   ].join("\n");
