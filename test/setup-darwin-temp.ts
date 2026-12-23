@@ -1,11 +1,14 @@
-import { realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, realpathSync } from "node:fs";
+import { join } from "node:path";
 
-// macOS tmpdir is typically /var/folders/..., and /var is a firmlink to
-// /private/var. Canonicalize the process temp root so fixtures, realpath
-// results, and supervisor path checks all see the same directory.
+// macOS Unix-domain sockets are limited to 104 bytes, and the default
+// /var/folders temp root is already too long for bridge sockets. Keep each
+// Vitest worker under a short private /tmp directory instead.
 if (process.platform === "darwin") {
-  const canonical = realpathSync.native(tmpdir());
+  const root = join("/tmp", `ssh-mcp-vitest-${process.pid}`);
+  mkdirSync(root, { recursive: true, mode: 0o700 });
+  chmodSync(root, 0o700);
+  const canonical = realpathSync.native(root);
   for (const name of ["TMPDIR", "TMP", "TEMP"]) {
     process.env[name] = canonical;
   }

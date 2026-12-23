@@ -222,60 +222,64 @@ describe("actual local agent and native-host transport", TIMEOUT, () => {
     await expect(runBrowserNativeHost([caller], file, Readable.from([]))).rejects.toThrow();
   });
 
-  test("uses the same installed store identity for real host IPC and agent authorization", async () => {
-    const file = config();
-    const dir = join(file, "..");
-    const platform = process.platform === "win32" ? "win32" : "linux";
-    const storeId = "abcdefghijklmnopabcdefghijklmnop";
-    const unknownId = "ponmlkjihgfedcbaponmlkjihgfedcba";
-    const origin = "chrome-extension://" + storeId + "/";
-    const { env } = installerFixture(file, dir);
-    vi.stubEnv(platform === "win32" ? "LOCALAPPDATA" : "HOME", dir);
-    vi.stubEnv("SSH_MCP_BROWSER_EXTENSION_ID", undefined);
-    try {
-      installBrowserHost(env, { browser: "chrome,edge,firefox", extensionIds: [storeId] });
-      expect(installedChromiumExtensionIds()).toEqual([storeId]);
-      expect(validatedNativeCaller([origin])).toBe(origin);
-      expect(validatedNativeCaller(["chrome-extension://" + unknownId + "/"])).toBeUndefined();
-      const bridge = await startBrowserLocalBridge(file);
-      bridges.push(bridge);
-      const frames: Buffer[] = [];
-      await runBrowserNativeHost(
-        [origin],
-        file,
-        Readable.from([encodeNativeMessage({ type: "status", paused: true })]),
-        (frame) => frames.push(frame),
-      );
-      const messages = [];
-      for await (const message of decodeNativeMessages(Readable.from(frames)))
-        messages.push(message);
-      expect(messages).toEqual([
-        { type: "bridge.ready", protocol: 1, available: false },
-        { type: "bridge.status", protocol: 1, available: false, paused: true },
-      ]);
-      await bridge.close();
-      expect(() =>
-        installBrowserHost(env, { browser: "chrome", extensionIds: [unknownId] }),
-      ).toThrow("Select every installed Chromium browser");
-      uninstallBrowserHost(env, "chrome");
-      expect(inspectBrowserHostStatus(env, "edge")[0]?.healthy).toBe(true);
-      expect(installedChromiumExtensionIds()).toEqual([storeId]);
-      uninstallBrowserHost(env, "edge");
-      expect(inspectBrowserHostStatus(env, "firefox")[0]?.healthy).toBe(true);
-      expect(installedChromiumExtensionIds()).toEqual([]);
-      expect(validatedNativeCaller([origin])).toBeUndefined();
-      // Malformed identity must not expand the allowlist.
-      writeFileSync(
-        join(managedHostDirectory(platform, dir, dir), "host-metadata.json"),
-        JSON.stringify({ version: "1.25.0", chromiumExtensionIds: [storeId, "*"] }),
-        { mode: 0o600 },
-      );
-      expect(installedChromiumExtensionIds()).toEqual([]);
-      expect(validatedNativeCaller([origin])).toBeUndefined();
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
+  // Managed native-host identity is currently recorded only on Linux and Windows.
+  test.skipIf(process.platform === "darwin")(
+    "uses the same installed store identity for real host IPC and agent authorization",
+    async () => {
+      const file = config();
+      const dir = join(file, "..");
+      const platform = process.platform === "win32" ? "win32" : "linux";
+      const storeId = "abcdefghijklmnopabcdefghijklmnop";
+      const unknownId = "ponmlkjihgfedcbaponmlkjihgfedcba";
+      const origin = "chrome-extension://" + storeId + "/";
+      const { env } = installerFixture(file, dir);
+      vi.stubEnv(platform === "win32" ? "LOCALAPPDATA" : "HOME", dir);
+      vi.stubEnv("SSH_MCP_BROWSER_EXTENSION_ID", undefined);
+      try {
+        installBrowserHost(env, { browser: "chrome,edge,firefox", extensionIds: [storeId] });
+        expect(installedChromiumExtensionIds()).toEqual([storeId]);
+        expect(validatedNativeCaller([origin])).toBe(origin);
+        expect(validatedNativeCaller(["chrome-extension://" + unknownId + "/"])).toBeUndefined();
+        const bridge = await startBrowserLocalBridge(file);
+        bridges.push(bridge);
+        const frames: Buffer[] = [];
+        await runBrowserNativeHost(
+          [origin],
+          file,
+          Readable.from([encodeNativeMessage({ type: "status", paused: true })]),
+          (frame) => frames.push(frame),
+        );
+        const messages = [];
+        for await (const message of decodeNativeMessages(Readable.from(frames)))
+          messages.push(message);
+        expect(messages).toEqual([
+          { type: "bridge.ready", protocol: 1, available: false },
+          { type: "bridge.status", protocol: 1, available: false, paused: true },
+        ]);
+        await bridge.close();
+        expect(() =>
+          installBrowserHost(env, { browser: "chrome", extensionIds: [unknownId] }),
+        ).toThrow("Select every installed Chromium browser");
+        uninstallBrowserHost(env, "chrome");
+        expect(inspectBrowserHostStatus(env, "edge")[0]?.healthy).toBe(true);
+        expect(installedChromiumExtensionIds()).toEqual([storeId]);
+        uninstallBrowserHost(env, "edge");
+        expect(inspectBrowserHostStatus(env, "firefox")[0]?.healthy).toBe(true);
+        expect(installedChromiumExtensionIds()).toEqual([]);
+        expect(validatedNativeCaller([origin])).toBeUndefined();
+        // Malformed identity must not expand the allowlist.
+        writeFileSync(
+          join(managedHostDirectory(platform, dir, dir), "host-metadata.json"),
+          JSON.stringify({ version: "1.25.0", chromiumExtensionIds: [storeId, "*"] }),
+          { mode: 0o600 },
+        );
+        expect(installedChromiumExtensionIds()).toEqual([]);
+        expect(validatedNativeCaller([origin])).toBeUndefined();
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   test.skipIf(process.platform !== "win32")(
     "updates the shared Chrome registration through its Chrome for Testing alias",

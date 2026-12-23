@@ -61,9 +61,10 @@ describe("bounded authorized remote file discovery", () => {
         ),
       ).toBe(true);
       expect(
-        result.matches.some(
-          ({ path: file }) => file.includes("private") || file.includes("outside"),
-        ),
+        result.matches.some(({ path: file }) => {
+          const parts = file.split(/[\\/]/u);
+          return parts.includes("private") || parts.includes("outside");
+        }),
       ).toBe(false);
       expect(result.truncated).toBe(false);
     } finally {
