@@ -51,11 +51,11 @@ CodeQL previously had 7 open alerts, including one High severity finding
 of secret-leakage-through-logs risk this threat model calls out. All 8 were resolved
 2026-07-03 (1 fixed in code, 7 dismissed with re-verified rationale) — see
 [docs/repo-maturity-report.md](../repo-maturity-report.md) for the audit trail. Separately,
-adding Trivy container-image scanning the same day surfaced 50+ new findings against the
+adding Trivy container-image scanning the same day surfaced 50+ findings against the
 built Docker image (mostly the base image's bundled tooling, not this project's own
-code) — see "Package publishing maturity" in that same report. That backlog is
-untriaged as of this update and is the current live example of "detection isn't the
-same as resolution."
+code) — see "Package publishing maturity" in that same report. That July 2026 backlog
+is historical. On 2026-12-22, the Trivy analysis for `main` at `b403682` reported
+0 results, and the repository had 0 open Trivy code-scanning alerts.
 
 ## Out of scope (matches SECURITY.md)
 
