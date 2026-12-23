@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.41.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.40.9...ssh-mcp-pro-v1.41.0) (2026-12-23)
+
+
+### Features
+
+* **dashboard:** Let users delete their own hosted account ([#703](https://github.com/oaslananka/ssh-mcp-pro/issues/703)) ([db7fc5d](https://github.com/oaslananka/ssh-mcp-pro/commit/db7fc5dbe4e6a029bf9639c44aabf81a57893195))
+
+
+### Bug Fixes
+
+* **test:** Use a trusted Windows temp root for unit fixtures ([#699](https://github.com/oaslananka/ssh-mcp-pro/issues/699)) ([4010194](https://github.com/oaslananka/ssh-mcp-pro/commit/401019443d446598ae8de0c371c7b626c3658017))
+
 ## [1.40.9](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.40.8...ssh-mcp-pro-v1.40.9) (2026-12-22)
 
 
