@@ -1,4 +1,12 @@
-﻿import { chmodSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+﻿import {
+  chmodSync,
+  mkdtempSync,
+  mkdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
@@ -41,7 +49,7 @@ describe("resolve the two trusted maintenance CLIs", () => {
   test.each(["gh", "ssh-mcp-pro"])("resolves %s directly to an absolute path", (name) => {
     const dir = fixture();
     const bin = executable(dir, name);
-    expect(resolveExecutableOnPath(name, dir)).toBe(bin);
+    expect(resolveExecutableOnPath(name, dir)).toBe(realpathSync(bin));
   });
 
   test("skips empty and relative entries, preserving valid PATH order", () => {
@@ -49,7 +57,9 @@ describe("resolve the two trusted maintenance CLIs", () => {
     const sub = join(dir, "bin");
     mkdirSync(sub);
     const bin = executable(sub, "gh");
-    expect(resolveExecutableOnPath("gh", ["", "relative", sub].join(delimiter))).toBe(bin);
+    expect(resolveExecutableOnPath("gh", ["", "relative", sub].join(delimiter))).toBe(
+      realpathSync(bin),
+    );
   });
 
   // Windows access(X_OK) does not model POSIX executable permission bits.
@@ -65,7 +75,7 @@ describe("resolve the two trusted maintenance CLIs", () => {
     const dir = fixture();
     const exe = executable(dir, "gh.exe");
     executable(dir, "gh");
-    expect(resolveExecutableOnPath("gh", dir)).toBe(exe);
+    expect(resolveExecutableOnPath("gh", dir)).toBe(realpathSync(exe));
   });
 
   test.skipIf(process.platform === "win32")("skips world-writable PATH entries", () => {
@@ -74,7 +84,9 @@ describe("resolve the two trusted maintenance CLIs", () => {
     executable(unsafe, "gh");
     const safe = fixture();
     const preferred = executable(safe, "gh");
-    expect(resolveExecutableOnPath("gh", [unsafe, safe].join(delimiter))).toBe(preferred);
+    expect(resolveExecutableOnPath("gh", [unsafe, safe].join(delimiter))).toBe(
+      realpathSync(preferred),
+    );
   });
 
   test.skipIf(!canTestFileSymlinks)(
@@ -83,7 +95,7 @@ describe("resolve the two trusted maintenance CLIs", () => {
       const binDir = fixture();
       const target = executable(binDir, "original");
       symlinkSync(target, join(binDir, "ssh-mcp-pro"));
-      expect(resolveExecutableOnPath("ssh-mcp-pro", binDir)).toBe(target);
+      expect(resolveExecutableOnPath("ssh-mcp-pro", binDir)).toBe(realpathSync(target));
     },
   );
 
@@ -98,7 +110,7 @@ describe("resolve the two trusted maintenance CLIs", () => {
       const fallbackDir = fixture();
       const safeBinary = executable(fallbackDir, "gh");
       expect(resolveExecutableOnPath("gh", [safePath, fallbackDir].join(delimiter))).toBe(
-        safeBinary,
+        realpathSync(safeBinary),
       );
     },
   );

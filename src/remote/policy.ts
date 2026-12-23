@@ -1,5 +1,6 @@
 import path from "node:path";
 import { normalizeBrowserOrigins } from "./browser-origins.js";
+import { unfoldDarwinSystemAlias } from "./darwin-system-paths.js";
 import {
   CORE_CAPABILITIES,
   OPT_IN_CAPABILITIES,
@@ -137,7 +138,8 @@ function normalizePolicyPath(value: string): string {
     const normalized = path.win32.normalize(slashPath.replaceAll("/", "\\")).replaceAll("\\", "/");
     return (normalized.replace(/\/$/u, "") || "/").toLowerCase();
   }
-  return path.posix.normalize(slashPath).replace(/\/$/u, "") || "/";
+  const normalized = path.posix.normalize(slashPath).replace(/\/$/u, "") || "/";
+  return unfoldDarwinSystemAlias(normalized);
 }
 
 export function isPathAllowed(policy: AgentPolicy, filePath: string): boolean {

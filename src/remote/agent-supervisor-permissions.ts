@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
+import { unfoldDarwinSystemAlias } from "./darwin-system-paths.js";
 
 type PrivatePath = { path: string; kind: "file" | "directory" };
 
@@ -78,7 +79,7 @@ function assertWindowsAcl(paths: string[], ancestorOf?: string): void {
 }
 
 function validateLocalPath({ path, kind }: PrivatePath, ancestorMessage?: string): string {
-  const absolute = resolve(path);
+  const absolute = unfoldDarwinSystemAlias(resolve(path));
   const entry = lstatSync(absolute);
   if (kind === "file" ? !entry.isFile() || entry.nlink !== 1 : !entry.isDirectory())
     throw new Error("Supervisor path must be a real " + kind);

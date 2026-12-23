@@ -469,6 +469,9 @@ describe("remote agent CLI", { timeout: ENROLLMENT_TEST_TIMEOUT_MS }, () => {
       );
       expect(output).toContain("NSSM or PowerShell Scheduled Task");
       expect(output).toContain("Remove the Windows service");
+    } else if (process.platform === "darwin") {
+      expect(output).toContain("Create a launchd plist that runs:");
+      expect(output).toContain("Unload and remove the launchd plist");
     } else {
       expect(output).toContain("Create a systemd service with ExecStart:");
       expect(output).toContain("Agent=not-enrolled");
