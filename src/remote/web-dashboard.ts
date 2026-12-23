@@ -19,7 +19,9 @@ import { serveAgentScript } from "./web-dashboard-static.js";
 import { createDashboardClientConfigs } from "./web-dashboard-client-config.js";
 import { buildDashboardEnrollmentCommands } from "./dashboard-enrollment-commands.js";
 import { DashboardAuthHandler } from "./web-dashboard-auth.js";
+import { hostedAccountConfirmLabel } from "./hosted-account-identity.js";
 import { handleAdminRoute } from "./web-dashboard-admin-routes.js";
+import { handleSelfAccountDelete } from "./web-dashboard-account-routes.js";
 import {
   handleAiClientMutation,
   handleAiConnectionMutation,
@@ -214,6 +216,20 @@ export class WebDashboardHandler {
     }
     if (pathname === "/api/dashboard/settings/shell-tools" && req.method === "PUT") {
       await handleShellToolsSetting(this.deps, this.getPrincipalFromSession(req), req, res);
+      return true;
+    }
+    if (pathname === "/api/dashboard/account/delete" && req.method === "POST") {
+      await handleSelfAccountDelete(
+        {
+          store: this.deps.store,
+          agentHandler: this.deps.agentHandler,
+          audit: this.deps.audit,
+          clearSessionCookie: () => this.auth.clearSessionCookie(),
+        },
+        this.getPrincipalFromSession(req),
+        req,
+        res,
+      );
       return true;
     }
     if (pathname.startsWith("/api/dashboard/ai-clients/")) {
@@ -543,6 +559,9 @@ export class WebDashboardHandler {
             displayName: user?.displayName ?? principal.displayName ?? principal.githubLogin,
             email: user?.email ?? principal.email,
             provider: user?.provider ?? principal.provider ?? "github",
+            accountLabel: user
+              ? hostedAccountConfirmLabel(user)
+              : (principal.email ?? principal.displayName ?? principal.githubLogin),
             serviceOwner: this.auth.isUsageOwner(principal),
             userUsage: this.deps.store.getUserUsage(principal.userId),
           }

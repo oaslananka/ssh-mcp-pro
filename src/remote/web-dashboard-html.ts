@@ -2,6 +2,7 @@ import { DASHBOARD_DEVICE_MANAGEMENT_SCRIPT } from "./web-dashboard-device-manag
 import { DASHBOARD_DEVICE_HEALTH_SCRIPT } from "./web-dashboard-device-health-script.js";
 import { DASHBOARD_PAGE_RENDER_SCRIPT } from "./web-dashboard-page-render-script.js";
 import { DASHBOARD_ADMIN_SCRIPT } from "./web-dashboard-admin-script.js";
+import { DASHBOARD_ACCOUNT_SCRIPT } from "./web-dashboard-account-script.js";
 import { DASHBOARD_AI_REMOVAL_SCRIPT } from "./web-dashboard-ai-removal-script.js";
 import { DASHBOARD_AI_CLIENT_SCRIPT } from "./web-dashboard-ai-client-script.js";
 import { DASHBOARD_AI_PROFILE_SCRIPT } from "./web-dashboard-ai-profile-script.js";
@@ -365,7 +366,7 @@ ${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOV
         </div>
       \`;
 
-      return html;
+      return html + renderAccountDeleteCard();
     }
 
     async function loadUsage() {
@@ -393,6 +394,7 @@ ${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOV
 ${DASHBOARD_DEVICE_HEALTH_SCRIPT}
 ${DASHBOARD_AI_PROFILE_SCRIPT}
 ${DASHBOARD_ADMIN_SCRIPT}
+${DASHBOARD_ACCOUNT_SCRIPT}
 
     async function loadAudit() {
       auditLoaded = false;

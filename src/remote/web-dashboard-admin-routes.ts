@@ -1,7 +1,7 @@
-import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { URL } from "node:url";
 import type { AgentWebSocketHandler } from "./agent-handler.js";
+import { hostedAccountReference } from "./hosted-account-identity.js";
 import { addNoStore, readJson } from "./http-util.js";
 import type { RemoteStore } from "./store.js";
 import type { AuditEvent, RemotePrincipal } from "./types.js";
@@ -25,9 +25,8 @@ export interface AdminOwnerCheck {
   }): boolean;
 }
 
-/** Stable, non-reversible reference for audit records of erased accounts. */
 function accountReference(userId: string): string {
-  return createHash("sha256").update(userId).digest("hex").slice(0, 12);
+  return hostedAccountReference(userId);
 }
 
 function reasonFrom(body: Record<string, unknown>): string | null {

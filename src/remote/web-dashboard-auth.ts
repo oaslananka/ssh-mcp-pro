@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { URL } from "node:url";
 import { hashSecret, id, randomToken } from "./crypto.js";
+import { hostedAccountConfirmLabel } from "./hosted-account-identity.js";
 import { capabilitiesFromScopes } from "./scopes.js";
 import { addNoStore, redirect, safeError } from "./http-util.js";
 import type { OAuthHandler } from "./oauth-handler.js";
@@ -62,6 +63,10 @@ export class DashboardAuthHandler {
   private sessionCookie(value: string, maxAge = 86_400): string {
     const secure = this.deps.config.publicBaseUrl.startsWith("https://") ? "; Secure" : "";
     return `${this.sessionCookieName}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+  }
+
+  clearSessionCookie(): string {
+    return this.sessionCookie("", 0);
   }
 
   private authTransactionCookie(
@@ -333,6 +338,9 @@ export class DashboardAuthHandler {
           displayName: user?.displayName ?? principal.displayName ?? principal.githubLogin,
           email: user?.email ?? principal.email,
           provider: user?.provider ?? principal.provider ?? "github",
+          accountLabel: user
+            ? hostedAccountConfirmLabel(user)
+            : (principal.email ?? principal.displayName ?? principal.githubLogin),
           scopes: principal.scopes,
           serviceOwner: this.isUsageOwner(principal),
           userUsage,
