@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
@@ -54,11 +54,20 @@ describe("bounded authorized remote file discovery", () => {
       expect(result.matches.map(({ name }) => name).sort()).toEqual(
         ["config-prod.json", "config.json"].sort(),
       );
-      expect(result.matches.every(({ path: file }) => file.startsWith(env.allowed))).toBe(true);
+      const allowedRoot = realpathSync.native(env.allowed);
       expect(
-        result.matches.some(
-          ({ path: file }) => file.includes("private") || file.includes("outside"),
+        result.matches.every(
+          ({ path: file }) => file.startsWith(env.allowed) || file.startsWith(allowedRoot),
         ),
+      ).toBe(true);
+      expect(
+        result.matches.some(({ path: file }) => {
+          const relative = path.relative(allowedRoot, file);
+          const parts = relative.split(path.sep);
+          return (
+            parts.includes("private") || parts.includes("outside") || relative.startsWith("..")
+          );
+        }),
       ).toBe(false);
       expect(result.truncated).toBe(false);
     } finally {

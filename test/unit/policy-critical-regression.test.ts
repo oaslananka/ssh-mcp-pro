@@ -95,4 +95,13 @@ describe("policy critical-path regression fixtures", () => {
     expect(isPathAllowed(policy, "/etc/shadow")).toBe(false);
     expect(isPathAllowed(policy, "/")).toBe(false);
   });
+
+  test.skipIf(process.platform !== "darwin")(
+    "treats macOS /tmp and /private/tmp as the same policy root",
+    () => {
+      const policy = createAgentPolicy("read-only");
+      expect(isPathAllowed(policy, "/private/tmp/ssh-mcp-pro.txt")).toBe(true);
+      expect(isPathAllowed(policy, "/private/etc/shadow")).toBe(false);
+    },
+  );
 });

@@ -3,7 +3,7 @@ import type { ViteUserConfig } from "vitest/config";
 
 const nodeProjectConfig = {
   environment: "node" as const,
-  setupFiles: ["test/setup-windows-temp.ts", "test/setup-logs.ts"],
+  setupFiles: ["test/setup-windows-temp.ts", "test/setup-darwin-temp.ts", "test/setup-logs.ts"],
 };
 
 const sequentialForkConfig = {
