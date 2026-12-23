@@ -2,9 +2,9 @@ import type { ServerResponse } from "node:http";
 
 const TOKEN = /^[A-Za-z0-9._-]{8,2048}$/u;
 
-function challengeToken(name: string): string | undefined {
-  const value = process.env[name]?.trim();
-  return value && TOKEN.test(value) ? value : undefined;
+function challengeToken(value: string | undefined): string | undefined {
+  const token = value?.trim();
+  return token && TOKEN.test(token) ? token : undefined;
 }
 
 function sendChallenge(res: ServerResponse, contentType: string, body: string): void {
@@ -24,13 +24,13 @@ export function serveDomainChallenge(
 ): boolean {
   if (method !== "GET") return false;
   if (pathname === "/.well-known/openai-apps-challenge") {
-    const challenge = challengeToken("SSH_MCP_OPENAI_DOMAIN_CHALLENGE");
+    const challenge = challengeToken(process.env.SSH_MCP_OPENAI_DOMAIN_CHALLENGE);
     if (!challenge) return false;
     sendChallenge(res, "text/plain; charset=utf-8", challenge);
     return true;
   }
   if (pathname === "/.well-known/google-connected-apps") {
-    const token = challengeToken("SSH_MCP_GOOGLE_CONNECTED_APPS_TOKEN");
+    const token = challengeToken(process.env.SSH_MCP_GOOGLE_CONNECTED_APPS_TOKEN);
     if (!token) return false;
     sendChallenge(
       res,
