@@ -13,7 +13,7 @@
 <p align="center">
   <a href="https://www.npmjs.com/package/ssh-mcp-pro"><img alt="npm published version" src="https://img.shields.io/npm/v/ssh-mcp-pro?style=flat&amp;logo=npm" /></a>
   <a href="https://github.com/oaslananka/ssh-mcp-pro/releases/latest"><img alt="GitHub release version" src="https://img.shields.io/github/v/release/oaslananka/ssh-mcp-pro?style=flat&amp;label=GitHub%20Release" /></a>
-  <a href="#prerequisites"><img alt="Node.js supported major versions: 22, 24, 26" src="https://img.shields.io/badge/Node.js-22%20%7C%2024%20%7C%2026-43853d?style=flat&amp;logo=nodedotjs&amp;logoColor=white" /></a>
+  <a href="#prerequisites"><img alt="Node.js supported major versions: 24, 26" src="https://img.shields.io/badge/Node.js-24%20%7C%2026-43853d?style=flat&amp;logo=nodedotjs&amp;logoColor=white" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-blue" alt="AGPL-3.0-only license" /></a>
   <a href="https://oaslananka.github.io/ssh-mcp-pro/"><img alt="API documentation" src="https://img.shields.io/badge/Docs-API-2980b9?style=flat" /></a>
 </p>
@@ -81,10 +81,10 @@ pnpm dlx ssh-mcp-pro
 ```
 
 Container images are published to GitHub Container Registry for release tags.
-Choose the version from the [latest published release](https://github.com/oaslananka/ssh-mcp-pro/releases/latest). For example, to check version 1.20.1:
+Choose the version from the [latest published release](https://github.com/oaslananka/ssh-mcp-pro/releases/latest). For example, to check version 1.40.9:
 
 ```bash
-docker run --rm ghcr.io/oaslananka/ssh-mcp-pro:1.20.1 --version
+docker run --rm ghcr.io/oaslananka/ssh-mcp-pro:1.40.9 --version
 ```
 
 Images are published for `linux/amd64` and `linux/arm64` with exact semver and
