@@ -73,6 +73,9 @@ describe("release bundles", () => {
     expect(() => verifyBundle("claude-plugin", claude([file("bin/run", "x")]), version)).toThrow(
       "bin/",
     );
+    expect(() =>
+      verifyBundle("claude-plugin", claude([file(".claude-plugin/icon.png", "png")]), version),
+    ).toThrow("text-only");
     expect(() => readZip(Buffer.from("not a zip"))).toThrow("Not a ZIP");
   });
 });

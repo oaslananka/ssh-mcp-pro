@@ -103,6 +103,9 @@ const KIND_CHECKS = new Map(
       if (!names.some((name) => /^skills\/[^/]+\/SKILL\.md$/u.test(name))) {
         throw new Error("missing skills");
       }
+      if (names.some((name) => /\.(png|jpe?g|gif|webp|ico|woff2?|ttf|otf)$/iu.test(name))) {
+        throw new Error("hosted Claude plugin must stay text-only for directory updates");
+      }
     },
     "antigravity-plugin": (_kind, files) => {
       requireFiles(files, ["mcp_config.json", "assets/logo.png", "README.md"]);

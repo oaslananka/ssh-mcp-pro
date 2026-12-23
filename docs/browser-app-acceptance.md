@@ -17,7 +17,7 @@ Track each client independently. A passing check on a custom ChatGPT MCP connect
 
 ## Brand icon surface audit
 
-All packaged PNG assets (`apps/chatgpt/plugin/assets/icon-512.png`, `apps/claude/plugin/.claude-plugin/icon.png`, `apps/antigravity/plugin/assets/logo.png`, `assets/brand/icon-512.png`, `assets/ssh-mcp-pro-icon.png`, and `apps/browser-extension/icons/icon-{16,32,48,96,128}.png`) and MCP `serverInfo.icons` + per-tool `icons` (`https://ssh-mcp-pro.oaslananka.dev/brand/icon-512.png`, `512x512`, `image/png`) are verified in automated tests.
+All packaged PNG assets (`apps/chatgpt/plugin/assets/icon-512.png`, `apps/claude/directory-icon.png`, `apps/antigravity/plugin/assets/logo.png`, `assets/brand/icon-512.png`, `assets/ssh-mcp-pro-icon.png`, and `apps/browser-extension/icons/icon-{16,32,48,96,128}.png`) and MCP `serverInfo.icons` + per-tool `icons` (`https://ssh-mcp-pro.oaslananka.dev/brand/icon-512.png`, `512x512`, `image/png`) are verified in automated tests. The hosted Claude plugin folder stays text-only.
 
 | Surface | Controlled by | Notes |
 | --- | --- | --- |
