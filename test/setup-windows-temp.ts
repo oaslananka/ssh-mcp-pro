@@ -39,8 +39,11 @@ if (process.platform === "win32" && process.env[ready] !== "1") {
     },
   );
   const canonical = realpathSync.native(root);
-  process.env.TMP = canonical;
-  process.env.TEMP = canonical;
-  process.env.TMPDIR = canonical;
+  // The directory above has a protected ACL for this user, SYSTEM, and Administrators.
+  // Point the process temp variables at that private root so fixtures do not inherit
+  // a machine TEMP that grants mutation rights to an untrusted SID.
+  for (const name of ["TMP", "TEMP", "TMPDIR"]) {
+    process.env[name] = canonical;
+  }
   process.env[ready] = "1";
 }
