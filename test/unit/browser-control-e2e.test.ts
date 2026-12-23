@@ -442,7 +442,7 @@ describe("native host installer lifecycle and conflict safety", () => {
       expect(readFileSync(launcher, "utf8")).toBe(originalLauncher);
       expect(inspectBrowserHostStatus(envUpgrade, "chrome")[0]?.installedVersion).toBe("1.26.0");
     },
-    process.platform === "win32" ? 60_000 : 15_000,
+    process.platform === "win32" ? 120_000 : 15_000,
   );
 });
 

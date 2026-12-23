@@ -3,7 +3,7 @@ import { defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     environment: "node",
-    setupFiles: ["test/setup-logs.ts"],
+    setupFiles: ["test/setup-windows-temp.ts", "test/setup-logs.ts"],
     include: [
       "test/unit/auth.test.ts",
       "test/unit/config*.test.ts",

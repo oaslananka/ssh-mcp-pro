@@ -286,7 +286,7 @@ test("status rejects malformed and oversized lease records without modifying the
   } finally {
     f.cleanup();
   }
-}, 30000);
+}, 60_000);
 
 test("status refuses a WAL journal without creating sidecars", async () => {
   const f = fixture();
@@ -417,4 +417,4 @@ test("status distinguishes sealed Windows leases and other native identities wit
   } finally {
     f.cleanup();
   }
-}, 30000);
+}, 90_000);

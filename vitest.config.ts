@@ -3,7 +3,7 @@ import type { ViteUserConfig } from "vitest/config";
 
 const nodeProjectConfig = {
   environment: "node" as const,
-  setupFiles: ["test/setup-logs.ts"],
+  setupFiles: ["test/setup-windows-temp.ts", "test/setup-logs.ts"],
 };
 
 const sequentialForkConfig = {
@@ -23,6 +23,10 @@ export default {
         test: {
           name: "unit",
           include: ["test/unit/**/*.test.{ts,mjs}"],
+          // Windows private-path checks start PowerShell per operation. Several
+          // otherwise passing tests exceed the default 5s deadline on a loaded
+          // Windows workstation.
+          ...(process.platform === "win32" ? { testTimeout: 20_000 } : {}),
           ...nodeProjectConfig,
         },
       },

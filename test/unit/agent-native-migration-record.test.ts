@@ -398,7 +398,7 @@ test.each([false, true])(
       f.cleanup();
     }
   },
-  30_000,
+  60_000,
 );
 test("disabled-original continuation refuses missing first retry history, changed digest and wrong phase", () => {
   const f = windowsRetryFixture();
