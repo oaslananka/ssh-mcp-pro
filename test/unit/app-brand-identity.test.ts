@@ -148,7 +148,6 @@ describe("Cross-platform MCP app identity", () => {
     const pngMagic = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
     const iconPaths = [
       "apps/chatgpt/plugin/assets/icon-512.png",
-      "apps/claude/plugin/.claude-plugin/icon.png",
       "apps/claude/directory-icon.png",
       "apps/antigravity/plugin/assets/logo.png",
       "apps/grok/plugin/assets/logo.png",
@@ -168,6 +167,6 @@ describe("Cross-platform MCP app identity", () => {
       readFileSync("apps/claude/plugin/.claude-plugin/plugin.json", "utf8"),
     );
     expect(claudePlugin.displayName).toBe("SSH MCP Pro");
-    expect(claudePlugin.icon).toBe("./.claude-plugin/icon.png");
+    expect(claudePlugin.icon).toBeUndefined();
   });
 });

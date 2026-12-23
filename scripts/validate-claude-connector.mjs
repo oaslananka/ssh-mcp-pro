@@ -112,27 +112,14 @@ const plugin = JSON.parse(readFileSync("apps/claude/claude-plugin.json", "utf8")
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 
 const hosted = JSON.parse(readFileSync("apps/claude/plugin/.claude-plugin/plugin.json", "utf8"));
-const hostedIconPath = "apps/claude/plugin/.claude-plugin/icon.png";
-if (hosted.icon !== "./.claude-plugin/icon.png" || !existsSync(hostedIconPath)) {
-  throw new Error(
-    "Hosted Claude plugin must ship a square listing icon at .claude-plugin/icon.png.",
-  );
-}
-const hostedIcon = readFileSync(hostedIconPath);
+// Directory updates are auto-refused when a published text-only plugin later adds
+// an image. Keep the listing icon in the developer portal and apps/claude/directory-icon.png.
 if (
-  hostedIcon.length < 24 ||
-  hostedIcon[0] !== 0x89 ||
-  hostedIcon.subarray(1, 4).toString("ascii") !== "PNG"
+  "icon" in hosted ||
+  existsSync("apps/claude/plugin/.claude-plugin/icon.png") ||
+  existsSync("apps/claude/plugin/icon.png")
 ) {
-  throw new Error("Hosted Claude plugin icon must be a PNG file.");
-}
-const hostedIconWidth = hostedIcon.readUInt32BE(16);
-const hostedIconHeight = hostedIcon.readUInt32BE(20);
-if (hostedIconWidth !== hostedIconHeight || hostedIconWidth < 512 || hostedIconWidth > 2048) {
-  throw new Error("Hosted Claude plugin icon must be a square PNG between 512 and 2048 pixels.");
-}
-if (hostedIcon.length > 2 * 1024 * 1024) {
-  throw new Error("Hosted Claude plugin icon must be 2 MiB or smaller.");
+  throw new Error("Keep the listing logo outside the hosted Claude package.");
 }
 const remote = JSON.parse(readFileSync("apps/claude/plugin/.mcp.json", "utf8"));
 const readiness = JSON.parse(readFileSync("apps/claude/connector-readiness.json", "utf8"));
