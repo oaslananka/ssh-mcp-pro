@@ -23,7 +23,7 @@ installing the published package via npm/npx are unaffected — see
 | --- | --- | --- |
 | Linux | Passed | Primary CI target; SSH fixture-based integration/E2E tests |
 | Windows command paths | Passed | Dedicated `test:integration:windows` project on `windows-2022`; the `Windows Command-Path Integration` job validates local PowerShell and package-manager dispatch, not a real Windows OpenSSH server |
-| macOS | Unit tests in CI | Dedicated `Unit Tests (macOS)` job on `macos-15` with Node 24.24.0; this is not a real macOS OpenSSH server test |
+| macOS | Passed | Dedicated `Unit Tests (macOS)` job on `macos-15` with Node 24.24.0; this is not a real macOS OpenSSH server test |
 
 ## Container platforms
 
