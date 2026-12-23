@@ -19,9 +19,9 @@ import { serveAgentScript } from "./web-dashboard-static.js";
 import { createDashboardClientConfigs } from "./web-dashboard-client-config.js";
 import { buildDashboardEnrollmentCommands } from "./dashboard-enrollment-commands.js";
 import { DashboardAuthHandler } from "./web-dashboard-auth.js";
-import { hostedAccountConfirmLabel } from "./hosted-account-identity.js";
 import { handleAdminRoute } from "./web-dashboard-admin-routes.js";
-import { handleSelfAccountDelete } from "./web-dashboard-account-routes.js";
+import { handleSelfAccountRoute } from "./web-dashboard-account-routes.js";
+import { dashboardSessionUser } from "./web-dashboard-user.js";
 import {
   handleAiClientMutation,
   handleAiConnectionMutation,
@@ -218,18 +218,16 @@ export class WebDashboardHandler {
       await handleShellToolsSetting(this.deps, this.getPrincipalFromSession(req), req, res);
       return true;
     }
-    if (pathname === "/api/dashboard/account/delete" && req.method === "POST") {
-      await handleSelfAccountDelete(
-        {
-          store: this.deps.store,
-          agentHandler: this.deps.agentHandler,
-          audit: this.deps.audit,
-          clearSessionCookie: () => this.auth.clearSessionCookie(),
-        },
+    if (
+      await handleSelfAccountRoute(
+        this.deps,
+        this.auth,
         this.getPrincipalFromSession(req),
         req,
         res,
-      );
+        pathname,
+      )
+    ) {
       return true;
     }
     if (pathname.startsWith("/api/dashboard/ai-clients/")) {
@@ -554,17 +552,10 @@ export class WebDashboardHandler {
     const user = principal ? this.deps.store.getUserById(principal.userId) : undefined;
     const initialUserJson = JSON.stringify(
       principal
-        ? {
-            id: principal.userId,
-            displayName: user?.displayName ?? principal.displayName ?? principal.githubLogin,
-            email: user?.email ?? principal.email,
-            provider: user?.provider ?? principal.provider ?? "github",
-            accountLabel: user
-              ? hostedAccountConfirmLabel(user)
-              : (principal.email ?? principal.displayName ?? principal.githubLogin),
+        ? dashboardSessionUser(principal, user, {
             serviceOwner: this.auth.isUsageOwner(principal),
             userUsage: this.deps.store.getUserUsage(principal.userId),
-          }
+          })
         : null,
     );
 

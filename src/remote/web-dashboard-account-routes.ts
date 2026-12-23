@@ -10,6 +10,9 @@ export interface AccountRouteDependencies {
   store: RemoteStore;
   agentHandler: Pick<AgentWebSocketHandler, "disconnectRevokedAgent">;
   audit: (event: Omit<AuditEvent, "id" | "createdAt">) => void;
+}
+
+export interface AccountSessionClearer {
   clearSessionCookie: () => string;
 }
 
@@ -18,8 +21,24 @@ export interface AccountRouteDependencies {
  * already validated browser mutation headers. Confirmation must match the
  * account label exactly; the owner Admin tab remains a separate path.
  */
+export async function handleSelfAccountRoute(
+  deps: AccountRouteDependencies,
+  auth: AccountSessionClearer,
+  principal: RemotePrincipal | undefined,
+  req: IncomingMessage,
+  res: ServerResponse,
+  pathname: string,
+): Promise<boolean> {
+  if (pathname !== "/api/dashboard/account/delete" || req.method !== "POST") {
+    return false;
+  }
+  await handleSelfAccountDelete(deps, auth, principal, req, res);
+  return true;
+}
+
 export async function handleSelfAccountDelete(
   deps: AccountRouteDependencies,
+  auth: AccountSessionClearer,
   principal: RemotePrincipal | undefined,
   req: IncomingMessage,
   res: ServerResponse,
@@ -60,6 +79,6 @@ export async function handleSelfAccountDelete(
     res,
     200,
     { deleted: true },
-    addNoStore({ "Set-Cookie": deps.clearSessionCookie() }),
+    addNoStore({ "Set-Cookie": auth.clearSessionCookie() }),
   );
 }

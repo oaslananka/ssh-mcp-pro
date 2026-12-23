@@ -12,7 +12,7 @@ export function hostedAccountConfirmLabel(user: HostedAccountIdentity): string {
   if (user.provider === "github") {
     return user.githubLogin ?? user.displayName;
   }
-  return user.email ?? user.displayName ?? "Google account";
+  return user.email ?? user.displayName;
 }
 
 /** Stable, non-reversible reference for audit records of erased accounts. */
