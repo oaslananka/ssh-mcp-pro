@@ -199,6 +199,28 @@ function browserHarness(
 }
 
 describe("Dashboard same-device browser enrollment", () => {
+  test("shows only the approval for the waiting computer, with its name filled in", () => {
+    const page = browserHarness({ local: true });
+    const html = String(page.run("renderTabContent()"));
+    expect(html).toContain("Approve this computer");
+    expect(html).toContain('id="enrollAlias" type="text" value="local-wsl"');
+    expect(html).toContain('id="enrollProfile"');
+    expect(html).toContain('id="enrollShareActiveApps"');
+    // Nothing that reads as "install it again" or as an advanced path.
+    expect(html).not.toContain("Another computer without a browser");
+    expect(html).not.toContain("Connect a new device");
+    expect(html).not.toContain("Which operating system");
+    expect(html).not.toContain("install-agent");
+  });
+
+  test("leaves nothing to press again once the computer is approved", async () => {
+    const page = browserHarness({ local: true });
+    page.node("generateEnrollmentButton").style.display = "inline-block";
+    await page.run("generateEnrollment()");
+    expect(page.data.handoffs).toHaveLength(1);
+    expect(page.node("generateEnrollmentButton").style.display).toBe("none");
+  });
+
   test("an enrollment link suggests only an alias and waits for owner confirmation", async () => {
     const page = browserHarness({ hash: "#enroll=dev%26test&requested_profile=full-admin" });
     expect(await page.run("activeTab")).toBe("add-device");
