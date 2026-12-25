@@ -158,6 +158,43 @@ export const DASHBOARD_ENROLLMENT_FEEDBACK_SCRIPT = `
     }
 
 
+    // Name, access level and sharing: asked both when approving the waiting
+    // agent and when generating a setup token.
+    function renderEnrollmentFields(aliasValue) {
+      return (
+        '<div style="display:flex; gap:16px; margin-bottom:24px; flex-wrap:wrap;">' +
+        '<div style="flex:1; min-width:240px;">' +
+        '<label for="enrollAlias" style="display:block; font-size:13px; font-weight:600; margin-bottom:6px;">Device name</label>' +
+        '<input id="enrollAlias" type="text" value="' + escapeHtml(aliasValue) + '" placeholder="e.g. production-bastion, home-server" style="width:100%; padding:10px; border-radius:6px; background:#090d13; border:1px solid var(--card-border); color:#fff; font-size:14px;">' +
+        '</div>' +
+        '<div style="flex:1; min-width:240px;">' +
+        '<label for="enrollProfile" style="display:block; font-size:13px; font-weight:600; margin-bottom:6px;">Access level</label>' +
+        '<select id="enrollProfile" style="width:100%; padding:10px; border-radius:6px; background:#090d13; border:1px solid var(--card-border); color:#fff; font-size:14px;">' +
+        '<option value="read-only" selected>Read-Only (Status, Logs, Read Files)</option>' +
+        '<option value="operations">Operations (Restart Services, Docker, Safe Shell)</option>' +
+        '<option value="full-admin">Full Admin (Root sudo, File Write, Service Admin)</option>' +
+        '</select>' +
+        '</div>' +
+        '</div>' +
+        '<label style="display:flex;align-items:center;gap:8px;margin:0 0 16px;font-size:13px;color:var(--text-main);"><input id="enrollShareActiveApps" type="checkbox" checked> Automatically allow my active connected AI apps to access this device</label>'
+      );
+    }
+
+    // The agent on this computer is waiting: ask only what approval needs.
+    function renderLocalApproval() {
+      return '<div class="card" style="max-width:620px; margin:0 auto 30px;">' +
+        '<h2 style="margin-bottom:8px; font-size:18px;">Approve this computer</h2>' +
+        '<p style="color:var(--text-muted); font-size:13px; margin-bottom:12px;">The agent you just started is waiting. There is nothing to copy: your approval goes straight from this browser to it.</p>' +
+        '<p style="color:var(--text-muted); font-size:13px; margin-bottom:20px;">Chrome may ask to access other apps and services on this device. Choose Allow for this site. If you do not see the question, check the address bar, then press Approve again.</p>' +
+        renderEnrollmentFields(localBrowserLink.alias) +
+        '<button id="generateEnrollmentButton" type="button" class="btn btn-primary" onclick="generateEnrollment()">Approve This Device</button>' +
+        '<p id="enrollError" role="alert" hidden style="color:var(--danger, #f85149); margin-top:12px;"></p>' +
+        '<div id="enrollOutput" style="margin-top:24px; display:none;">' +
+        '<p id="enrollStatus" role="status" aria-live="polite" style="margin-bottom:12px; color:var(--text-muted);"></p>' +
+        '<button id="enrollViewDevice" type="button" class="btn btn-primary" hidden style="display:none;" onclick="switchTab(\\'devices\\')">View connected device</button>' +
+        '</div></div>';
+    }
+
     async function generateEnrollment() {
       if (enrollmentGenerationInFlight) return;
       enrollmentGenerationInFlight = true;
@@ -230,7 +267,9 @@ export const DASHBOARD_ENROLLMENT_FEEDBACK_SCRIPT = `
           }
           if (!delivered.ok) throw new Error('Local agent rejected this enrollment; check the terminal and retry.');
           completeLocalBrowserLink();
-          document.getElementById('manualInstallCommands').style.display = 'none';
+          const manual = document.getElementById('manualInstallCommands');
+          if (manual) manual.style.display = 'none';
+          if (button) button.style.display = 'none';
         } else {
           document.getElementById('cmdLinux').textContent = data.commands.linux;
           document.getElementById('cmdWindows').textContent = data.commands.windows;

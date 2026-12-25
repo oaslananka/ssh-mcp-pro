@@ -65,6 +65,41 @@ export class RemoteAgentOperations {
     return reviewerDemoToolResult(tool, args);
   }
 
+  /** Explains an empty device list without revealing devices the connection cannot see. */
+  private deviceSetupGuidance(
+    principal: RemotePrincipal,
+    visibleCount: number,
+  ): { setup?: { state: string; message: string; url: string } } {
+    if (visibleCount > 0) return {};
+    const connection = principal.connectionId
+      ? this.store.getOAuthConnection(principal.userId, principal.connectionId)
+      : undefined;
+    // A revoked connection learns nothing about the account.
+    if (principal.connectionId && connection?.status !== "active") return {};
+    const base = this.config.publicBaseUrl;
+    const enrolled = this.store
+      .listAgents(principal.userId)
+      .some((agent) => agent.status !== "revoked");
+    if (enrolled) {
+      const url = `${base}/dashboard?setup=check`;
+      return {
+        setup: {
+          state: "no_shared_devices",
+          message: `No device is shared with this AI connection yet. To choose devices for this app, open ${url}`,
+          url,
+        },
+      };
+    }
+    const url = `${base}/dashboard?setup=device`;
+    return {
+      setup: {
+        state: "no_devices",
+        message: `No devices are connected to this account yet. To add one, run \`npx --yes ssh-mcp-pro@latest remote --server ${base}\` on the computer you want to use (requires Node.js), or open ${url}`,
+        url,
+      },
+    };
+  }
+
   private mayAccessAgent(principal: RemotePrincipal, agent: RemoteAgentRecord): boolean {
     if (agent.userId !== principal.userId) return false;
     if (principal.connectionId) {
@@ -133,18 +168,23 @@ export class RemoteAgentOperations {
     }
 
     if (tool === "list_hosts") {
+      const visible = this.visibleAgents(principal);
       return {
-        hosts: this.visibleAgents(principal).map((agent) => ({
+        hosts: visible.map((agent) => ({
           id: agent.id,
           alias: agent.alias,
           status: agent.status,
           host: agent.hostMetadata,
         })),
+        ...this.deviceSetupGuidance(principal, visible.length),
       };
     }
     if (tool === "list_agents") {
       const visible = this.visibleAgents(principal);
-      return describeGrantedAgents(this.store, this.agentHandler, principal, visible);
+      return {
+        ...describeGrantedAgents(this.store, this.agentHandler, principal, visible),
+        ...this.deviceSetupGuidance(principal, visible.length),
+      };
     }
     if (tool === "create_enrollment_token") {
       return this.enrollment.prepareEnrollment(principal, args);

@@ -120,6 +120,7 @@ body{background:#090a0d;color:var(--text-main);font-family:Inter,ui-sans-serif,s
 .device-list-heading p{font-size:12px;color:#94a3b8;margin-top:4px}
 .device-entry{border-bottom:1px solid #1e2430;position:relative}
 .device-entry:last-child{border-bottom:0}
+.device-share-notice{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin:12px 14px 0;padding:10px 12px;border:1px solid #4a3a17;border-radius:10px;background:#1b1608;color:#f5d98a;font-size:13px}
 .device-row{padding:22px 25px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .device-info{display:flex;align-items:center;gap:16px;min-width:0}
 .device-icon{display:grid;place-items:center;width:48px;height:48px;border:1px solid #263145;border-radius:12px;background:#171d2b;color:#60a5fa;font-size:22px;flex-shrink:0}

@@ -2,12 +2,29 @@ function placeholder(name: string): string {
   return String.fromCodePoint(60) + name + String.fromCodePoint(62);
 }
 
+const HOSTED_SERVER_URL = "https://ssh-mcp-pro.oaslananka.dev";
+
+export const NOT_ENROLLED_MESSAGE = [
+  "Agent is not enrolled.",
+  "Connect this computer with:",
+  "  npx --yes ssh-mcp-pro@latest remote",
+  "Or enroll with a one-time token:",
+  `  npx --yes --package ssh-mcp-pro@latest ssh-mcp-pro-agent enroll --server ${placeholder("url")} --token ${placeholder("one-time-token")} --alias ${placeholder("alias")}`,
+].join("\n");
+
+/** `remote` is the one-command start, so it falls back to the hosted server. */
+export function remoteEnrollArguments(argv: string[]): string[] {
+  const server = argv.includes("--server") ? [] : ["--server", HOSTED_SERVER_URL];
+  return ["--browser", ...server, ...argv];
+}
+
 export function printAgentUsage(writeLine: (line: string) => void): void {
   const urlArg = placeholder("url");
   const tokenArg = placeholder("token");
   const aliasArg = placeholder("alias");
   const lines = [
     "Usage:",
+    "  ssh-mcp-pro remote [--server <url>] [--alias <name>]   # first run opens browser approval",
     `  ssh-mcp-pro-agent enroll --server ${urlArg} --token ${tokenArg} --alias ${aliasArg}`,
     `  ssh-mcp-pro-agent enroll --server ${urlArg} --browser --alias ${aliasArg}`,
     "  ssh-mcp-pro-agent run [--compact] [--hide-commands] [--verbose] [--show-commands] [--show-output]",

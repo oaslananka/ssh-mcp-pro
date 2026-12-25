@@ -112,6 +112,29 @@ describe("OAuth browser authorization boundary", () => {
         deviceSelection: "all",
       });
       expect(approval.body).toContain("Continue with GitHub");
+
+      // Devices are bound to their owner. An account that already has one returns
+      // straight to the client instead of being asked to add a computer first.
+      const now = new Date().toISOString();
+      const policy = createAgentPolicy("read-only");
+      const addDevice = (id: string, userId: string, status: "offline" | "revoked" = "offline") =>
+        store.insertAgent({
+          id,
+          userId,
+          alias: id,
+          status,
+          profile: policy.profile,
+          policy,
+          policyVersion: policy.version,
+          createdAt: now,
+          updatedAt: now,
+        });
+      identity.upsertGitHubUser(user);
+      store.upsertUser({ internalId: "github:82", id: "82", login: "other-owner", now });
+      addDevice("agt_current", "github:81");
+      addDevice("agt_revoked", "github:81", "revoked");
+      addDevice("agt_other", "github:82");
+
       const callback =
         "/oauth/callback/github?" +
         new URLSearchParams({ code: "fixture-code", state: transaction });
@@ -150,24 +173,6 @@ describe("OAuth browser authorization boundary", () => {
       ]);
 
       // The current-device option is bound to the authenticated account.
-      const now = new Date().toISOString();
-      const policy = createAgentPolicy("read-only");
-      const addDevice = (id: string, userId: string, status: "offline" | "revoked" = "offline") =>
-        store.insertAgent({
-          id,
-          userId,
-          alias: id,
-          status,
-          profile: policy.profile,
-          policy,
-          policyVersion: policy.version,
-          createdAt: now,
-          updatedAt: now,
-        });
-      store.upsertUser({ internalId: "github:82", id: "82", login: "other-owner", now });
-      addDevice("agt_current", "github:81");
-      addDevice("agt_revoked", "github:81", "revoked");
-      addDevice("agt_other", "github:82");
       // An independent registration has no eligible replacement candidate here.
       store.insertClient({
         ...store.getClient("fixture-client")!,

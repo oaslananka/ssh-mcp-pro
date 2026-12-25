@@ -184,6 +184,14 @@ export class RemoteControlPlane {
       "/oauth/register": { methods: ["POST"], handle: () => this.oauth.handleRegister(req, res) },
       "/oauth/authorize": { methods: ["GET"], handle: () => this.oauth.handleAuthorize(req, res) },
       "/oauth/approve": { methods: ["POST"], handle: () => this.oauth.handleApprove(req, res) },
+      "/oauth/setup": {
+        methods: ["GET"],
+        handle: () => this.oauth.handleDeviceSetupPage(req, res),
+      },
+      "/oauth/setup/devices": {
+        methods: ["GET"],
+        handle: () => this.oauth.handleDeviceSetupStatus(req, res),
+      },
       "/oauth/confirm-devices": {
         methods: ["POST"],
         handle: () => this.oauth.handleConfirmDevices(req, res),

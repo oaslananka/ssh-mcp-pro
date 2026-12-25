@@ -164,38 +164,7 @@ body {
 }
 .sidebar-usage-label{color:#8e9bb0;font-weight:500}
 .sidebar-usage-pct{color:#ffffff;font-weight:700}
-.sidebar-progress-track{
-  height:4px;
-  background:#1c2230;
-  border-radius:2px;
-  overflow:hidden;
-  margin-bottom:8px;
-}
-.sidebar-progress-fill{
-  height:100%;
-  background:#0084ff;
-  border-radius:2px;
-  transition:width .3s ease;
-}
-.sidebar-usage-detail{font-size:11px;color:#8e9bb0;line-height:1.35}
 .sidebar-usage-reset{font-size:11px;color:#647083;margin-top:2px}
-.sidebar-upgrade-btn{
-  width:100%;
-  background:#0084ff;
-  color:#ffffff;
-  border:none;
-  border-radius:6px;
-  padding:7px 0;
-  font-size:12px;
-  font-weight:700;
-  margin-top:10px;
-  cursor:pointer;
-  transition:background .15s ease;
-  display:block;
-  text-align:center;
-  text-decoration:none;
-}
-.sidebar-upgrade-btn:hover{background:#0070d9}
 .sidebar-account{display:flex;align-items:center;gap:10px;padding:12px 4px 10px}
 .account-avatar{width:32px;height:32px;border-radius:50%;background:#192438;color:#0084ff;font-weight:700;font-size:13px}
 .sidebar-account-text strong{font-size:12px;color:#fff}
@@ -260,43 +229,6 @@ body {
 
 
 /* Usage Page (matching Desktop Commander Screenshot 1) */
-.usage-banner {
-  background:#12151c;
-  border:1px solid #1e2430;
-  border-radius:12px;
-  padding:18px 24px;
-  display:flex;
-  justify-content:space-between;
-  align-items:center;
-  gap:16px;
-  margin-bottom:16px;
-}
-.usage-banner h3 {
-  font-size:14px;
-  font-weight:650;
-  color:#ffffff;
-  margin-bottom:3px;
-}
-.usage-banner p {
-  font-size:12px;
-  color:#8e9bb0;
-}
-.usage-banner-btn {
-  background:#161a22;
-  border:1px solid #283244;
-  color:#ffffff;
-  border-radius:8px;
-  padding:8px 16px;
-  font-size:13px;
-  font-weight:600;
-  cursor:pointer;
-  white-space:nowrap;
-  transition:all .15s ease;
-}
-.usage-banner-btn:hover {
-  background:#202734;
-  border-color:#3f4f6b;
-}
 .usage-stat-grid {
   display:grid;
   grid-template-columns:1.4fr 1fr;
@@ -325,24 +257,6 @@ body {
   font-weight:700;
   color:#ffffff;
   letter-spacing:-0.03em;
-}
-.stat-number-limit {
-  font-size:14px;
-  color:#647083;
-  font-weight:500;
-}
-.usage-progress-bar {
-  height:6px;
-  background:#1c2230;
-  border-radius:3px;
-  overflow:hidden;
-  margin:14px 0 10px;
-}
-.usage-progress-fill {
-  height:100%;
-  background:#0084ff;
-  border-radius:3px;
-  transition:width 0.3s ease;
 }
 .usage-card-footer {
   font-size:12px;
@@ -423,7 +337,6 @@ body {
   width:48px;
   background:#0084ff;
   border-radius:4px 4px 0 0;
-  min-height:4px;
   transition:height 0.3s ease,filter 0.2s ease;
 }
 .barchart-bar:hover {

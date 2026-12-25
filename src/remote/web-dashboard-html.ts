@@ -157,7 +157,7 @@ ${AI_CLIENT_STYLES}</style>
         clients: { title: 'AI Setup', description: 'Connect ChatGPT, Claude or another compatible AI app to your MCP endpoint.' },
         'ai-clients': { title: 'Connected AI Apps', description: 'Manage existing AI connections and their device access.' },
         audit: { title: 'Open activity', description: 'Review actions requested through your connected devices.' },
-        usage: { title: 'Usage', description: 'Tool calls, quota limits, and execution metrics for your account.' },
+        usage: { title: 'Usage', description: 'Tool calls made through your account.' },
         admin: { title: 'Admin', description: 'Accounts, usage and access controls for the whole service. Visible to service owners only.' },
       }[activeTab] || { title: 'Your devices', description: '' };
       const navSvg = paths => '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths + '</svg>';
@@ -178,23 +178,16 @@ ${AI_CLIENT_STYLES}</style>
       const renderSidebarUsageWidget = () => {
         const u = (currentUser && currentUser.userUsage) || (usageData && usageData.userUsage) || {
           callsThisMonth: 0,
-          limit: 10000,
-          percentUsed: 0,
           resetDate: 'next month'
         };
         const n = value => new Intl.NumberFormat('en-US').format(Number(value || 0));
         return \`
           <div class="sidebar-usage-widget">
             <div class="sidebar-usage-header">
-              <span class="sidebar-usage-label">Tool calls</span>
-              <span class="sidebar-usage-pct">\${u.percentUsed}%</span>
+              <span class="sidebar-usage-label">Tool calls this month</span>
+              <span class="sidebar-usage-pct">\${n(u.callsThisMonth)}</span>
             </div>
-            <div class="sidebar-progress-track">
-              <div class="sidebar-progress-fill" style="width:\${u.percentUsed}%;"></div>
-            </div>
-            <div class="sidebar-usage-detail">\${n(u.callsThisMonth)} of \${n(u.limit)} this month</div>
             <div class="sidebar-usage-reset">Resets on \${escapeHtml(u.resetDate)}</div>
-            <button class="sidebar-upgrade-btn" type="button" onclick="switchTab('usage')">Upgrade to Pro</button>
           </div>
         \`;
       };
@@ -298,37 +291,22 @@ ${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOV
       const n = value => new Intl.NumberFormat('en-US').format(Number(value || 0));
       const u = usageData.userUsage || usageData;
       const callsThisMonth = u.callsThisMonth ?? 0;
-      const limit = u.limit ?? 10000;
-      const remaining = Math.max(0, limit - callsThisMonth);
-      const percentUsed = u.percentUsed ?? Math.min(100, Math.round((callsThisMonth / limit) * 100));
       const dailyAvg = u.dailyAverage ?? 0;
       const resetDate = u.resetDate || 'next month';
       const daysRemaining = u.daysRemaining ?? 10;
       const history = (u.callsOverTime && u.callsOverTime.length) ? u.callsOverTime : [
         { month: 'This month', count: callsThisMonth }
       ];
-      const maxHistory = Math.max(10000, ...history.map(h => h.count));
+      const maxHistory = Math.max(10, ...history.map(h => h.count));
 
       let html = \`
-        <div class="usage-banner">
-          <div>
-            <h3>\${n(remaining)} tool calls left this month, resets on \${escapeHtml(resetDate)}</h3>
-            <p>Pro removes the monthly limit — $20 / month, plus VAT and other applicable taxes.</p>
-          </div>
-          <button class="usage-banner-btn" type="button" onclick="alert('Pro upgrade: available through billing portal.')">Upgrade to Pro</button>
-        </div>
-
         <div class="usage-stat-grid">
           <div class="usage-card">
             <div class="usage-card-label">Tool calls this month</div>
             <div class="usage-stat-val">
               <span class="stat-number-big">\${n(callsThisMonth)}</span>
-              <span class="stat-number-limit">/ \${n(limit)}</span>
             </div>
-            <div class="usage-progress-bar">
-              <div class="usage-progress-fill" style="width:\${percentUsed}%;"></div>
-            </div>
-            <div class="usage-card-footer">\${percentUsed}% used · Resets \${escapeHtml(resetDate)} (in \${daysRemaining} days)</div>
+            <div class="usage-card-footer" style="margin-top:28px;">Resets \${escapeHtml(resetDate)} (in \${daysRemaining} days)</div>
           </div>
           <div class="usage-card">
             <div class="usage-card-label">Daily average</div>
@@ -355,7 +333,7 @@ ${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOV
             </div>
             <div class="barchart-bars">
               \${history.map(m => {
-                const heightPct = Math.min(100, Math.max(3, Math.round((m.count / maxHistory) * 100)));
+                const heightPct = m.count ? Math.min(100, Math.max(3, Math.round((m.count / maxHistory) * 100))) : 0;
                 return \`<div class="barchart-col">
                   <div class="barchart-bar" style="height:\${heightPct}%;" title="\${escapeHtml(m.month)}: \${n(m.count)} calls"></div>
                   <span class="barchart-label">\${escapeHtml(m.month)}</span>

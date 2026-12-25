@@ -205,6 +205,14 @@ export class OAuthHandler {
     return this.authorizationFlow.handleApprove(req, res);
   }
 
+  async handleDeviceSetupPage(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    return this.authorizationFlow.deviceSetup.page(req, res);
+  }
+
+  async handleDeviceSetupStatus(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    return this.authorizationFlow.deviceSetup.status(req, res);
+  }
+
   async handleConfirmDevices(req: IncomingMessage, res: ServerResponse): Promise<void> {
     return this.authorizationFlow.handleConfirmDevices(req, res);
   }

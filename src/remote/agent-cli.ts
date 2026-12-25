@@ -25,7 +25,12 @@ import {
 import { installedPackageVersion } from "./package-version.js";
 import { runAgentUpdateCommand } from "./agent-update-release.js";
 import { collectLocalAgentRuntimeHealth } from "./agent-runtime-health.js";
-import { printAgentUsage, printInstallServiceGuidance } from "./agent-cli-help.js";
+import {
+  NOT_ENROLLED_MESSAGE,
+  printAgentUsage,
+  printInstallServiceGuidance,
+  remoteEnrollArguments,
+} from "./agent-cli-help.js";
 import {
   createDefaultLifecycleDeps,
   executeAgentServiceLifecycle,
@@ -94,13 +99,7 @@ function loadConfig(): AgentConfigFile {
 
 function requireConfig(): AgentConfigFile {
   if (!existsSync(configPath())) {
-    throw new Error(
-      [
-        "Agent is not enrolled.",
-        "Enroll this host first with:",
-        "  npx --yes --package ssh-mcp-pro@latest ssh-mcp-pro-agent enroll --server <url> --token <one-time-token> --alias <alias>",
-      ].join("\n"),
-    );
+    throw new Error(NOT_ENROLLED_MESSAGE);
   }
   return loadConfig();
 }
@@ -498,7 +497,7 @@ export async function runAgentCli(argv: string[], state?: AgentRuntimeState): Pr
     case "remote":
       if (!existsSync(configPath())) {
         output("SSH MCP Pro: device is not enrolled yet. Starting browser setup...");
-        await enroll(["--browser", ...argv.slice(1)]);
+        await enroll(remoteEnrollArguments(argv.slice(1)));
       }
       await runAgent(state, argv.slice(1));
       break;

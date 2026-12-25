@@ -3,6 +3,7 @@ import {
   landingLocalAsHtml,
   landingOnboardingAsHtml,
 } from "./web-dashboard-landing.js";
+import { CHROME_STORE_LISTING_URL, FIREFOX_STORE_LISTING_URL } from "./browser-store-listings.js";
 
 export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function humanizeAuditEvent(type) {
       const text = String(type || '').replace(/_/g, ' ').trim();
@@ -95,9 +96,17 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function humanizeAuditEvent(typ
         </div>
         \${body}</section>\`;
     }
+    function renderDeviceShareNotice(dev) {
+      const names = Array.from(new Set((dev.unsharedConnections || []).map(c => c.name))).join(' and ');
+      if (!names) return '';
+      return \`<div class="device-share-notice" role="note"><span>\${escapeHtml(names)} can’t see this device yet.</span>
+        <button type="button" class="btn btn-primary btn-sm" data-id="\${escapeHtml(dev.id)}" onclick="shareDevice(this)">Share with \${escapeHtml(names)}</button></div>\`;
+    }
+
     function renderDeviceEntry(dev) {
       const browserProfile=isPairedBrowser(dev);
       return \`<article class="device-entry\${browserProfile?' is-browser':''}">
+              \${renderDeviceShareNotice(dev)}
               <details class="device-controls"><summary class="device-row">
                 <span class="device-info">
                   <span class="device-icon" aria-hidden="true">\${deviceIconSvg(dev)}</span>
@@ -111,7 +120,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function humanizeAuditEvent(typ
                     \${!isPairedBrowser(dev) && dev.runtime_health?.repairRequired ? '<span class="device-chip chip-warn">Startup repair needed</span>' : ''}
                     \${dev.policy_application_state === 'pending' ? '<span class="device-chip chip-warn">Policy not yet applied</span>' : ''}
                   </span>
-                  <span class="device-meta">\${escapeHtml(browserProfile ? 'Browser profile' : dev.host_metadata?.hostname || 'Device')} · AI access: \${Array.isArray(dev.aiConnections) && dev.aiConnections.length ? escapeHtml(Array.from(new Set(dev.aiConnections.map(c => c.name))).join(', ')) : 'No explicitly shared AI connections'}\${strictVisibilityEnabled ? '' : ' · Legacy connections may still have access'}</span></span>
+                  <span class="device-meta">\${escapeHtml(browserProfile ? 'Browser profile' : dev.host_metadata?.hostname || 'Device')} · AI access: \${Array.isArray(dev.aiConnections) && dev.aiConnections.length ? escapeHtml(Array.from(new Set(dev.aiConnections.map(c => c.name))).join(', ')) : 'not shared with an AI app yet'}\${strictVisibilityEnabled ? '' : ' · Older AI sessions may still have access'}</span></span>
                 </span>
                 <span class="device-row-status"><span class="status-pill \${dev.isLiveConnected ? 'online' : dev.status === 'revoked' ? 'revoked' : dev.status === 'pending' ? 'pending' : 'offline'}"><span aria-hidden="true"></span>\${dev.isLiveConnected ? 'Online' : dev.status === 'revoked' ? 'Access revoked' : dev.status === 'pending' ? 'Awaiting setup' : 'Offline'}</span>
                   <span class="device-manage-label">Manage device <span aria-hidden="true">⌄</span></span>
@@ -240,6 +249,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function humanizeAuditEvent(typ
       }
 
       if (activeTab === 'add-device') {
+        if (localBrowserLink) return renderLocalApproval();
         const wizardMarkup = \`
           <div class="device-wizard">
             <div class="wizard-stepper">
@@ -261,7 +271,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function humanizeAuditEvent(typ
 
             <h2 class="wizard-title">Connect a new device</h2>
             <p class="wizard-subtitle">Install the agent on the computer you want to connect. If it is already enrolled, use Recover connection on the Devices page instead.</p>
-            <p class="wizard-note" id="addBrowserNote">Only want your AI to use a browser? Install the extension (<a href="https://chromewebstore.google.com/search/ssh%20mcp%20pro" target="_blank" rel="noopener noreferrer">Chrome</a> · <a href="https://addons.mozilla.org/firefox/addon/ssh-mcp-pro-browser-sharing/" target="_blank" rel="noopener noreferrer">Firefox</a>), open it and choose Connect browser. No agent install is needed. Devices belong to the account you are signed in with (\${escapeHtml(currentUser.provider === 'github' ? 'GitHub' : 'Google')}); another sign-in provider shows a separate list.</p>
+            <p class="wizard-note" id="addBrowserNote">Only want your AI to use a browser? Install the extension (<a href="${CHROME_STORE_LISTING_URL}" target="_blank" rel="noopener noreferrer">Chrome</a> · <a href="${FIREFOX_STORE_LISTING_URL}" target="_blank" rel="noopener noreferrer">Firefox</a>), open it and choose Connect browser. No agent install is needed. Devices belong to the account you are signed in with (\${escapeHtml(currentUser.provider === 'github' ? 'GitHub' : 'Google')}); another sign-in provider shows a separate list.</p>
 
             <div class="platform-segmented" role="tablist">
               <button type="button" class="platform-tab-btn \${selectedInstallOs === 'windows' ? 'active' : ''}" data-install-os="windows" onclick="chooseInstallOS('windows')">Windows</button>
@@ -388,10 +398,9 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function humanizeAuditEvent(typ
           </div>\`;
 
         const manualEnrollmentCard = \`
-          <details class="card" style="max-width:620px; margin:0 auto 30px;" \${localBrowserLink ? 'open' : ''}>
+          <details class="card" style="max-width:620px; margin:0 auto 30px;">
             <summary style="cursor:pointer; font-weight:600; font-size:15px; margin-bottom:12px;">Another computer without a browser, or a setup token (advanced)</summary>
-            <p style="color:var(--text-muted); font-size:13px; margin-bottom:20px;">\${localBrowserLink ? 'Approve the local agent waiting in your terminal. The one-time credential stays inside your browser and device; do not copy it into chat.' : 'For another device without a local browser, generate a short-lived setup token and run the matching command there. Do not share tokens in chat.'}</p>
-            \${localBrowserLink ? '<p style="color:var(--text-muted); font-size:13px; margin-bottom:16px;">Chrome may ask to access other apps and services on this device. Bring this browser window to the front and choose Allow for this trusted site. If the prompt is hidden, check Chrome’s address bar; the connection check stops after one minute so you can retry.</p>' : ''}
+            <p style="color:var(--text-muted); font-size:13px; margin-bottom:20px;">For another device without a local browser, generate a short-lived setup token and run the matching command there. Do not share tokens in chat.</p>
             <div class="os-chooser" aria-label="Choose device operating system" role="group">
               <span>Which operating system?</span>
               <div class="os-chooser-options">
@@ -400,7 +409,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function humanizeAuditEvent(typ
                 <button type="button" class="os-choice" data-install-os="macos" aria-pressed="false" onclick="chooseInstallOS('macos')">macOS</button>
               </div>
             </div>
-            <div data-os-section="linux" style="display:\${localBrowserLink ? 'none' : 'block'}; margin-bottom:20px; padding:14px; border:1px solid var(--card-border); border-radius:8px;">
+            <div data-os-section="linux" style="margin-bottom:20px; padding:14px; border:1px solid var(--card-border); border-radius:8px;">
               <h3 style="margin-bottom:8px; font-size:14px;">Linux / WSL: Set up with your browser</h3>
               <p style="color:var(--text-muted); font-size:13px; margin-bottom:12px;">Copy this command to the device you want to enroll. Open the URL printed in its terminal in a browser on that same device, sign in and approve. No token copying or sudo required.</p>
               <div class="code-box">
@@ -408,28 +417,14 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function humanizeAuditEvent(typ
                 <span id="cmdBrowser">\${escapeHtml(BROWSER_LINUX_COMMAND)}</span>
               </div>
             </div>
-            <div style="display:flex; gap:16px; margin-bottom:24px; flex-wrap:wrap;">
-              <div style="flex:1; min-width:240px;">
-                <label for="enrollAlias" style="display:block; font-size:13px; font-weight:600; margin-bottom:6px;">Device name</label>
-                <input id="enrollAlias" type="text" placeholder="e.g. production-bastion, home-server" style="width:100%; padding:10px; border-radius:6px; background:#090d13; border:1px solid var(--card-border); color:#fff; font-size:14px;">
-              </div>
-              <div style="flex:1; min-width:240px;">
-                <label for="enrollProfile" style="display:block; font-size:13px; font-weight:600; margin-bottom:6px;">Access level</label>
-                <select id="enrollProfile" style="width:100%; padding:10px; border-radius:6px; background:#090d13; border:1px solid var(--card-border); color:#fff; font-size:14px;">
-                  <option value="read-only" selected>Read-Only (Status, Logs, Read Files)</option>
-                  <option value="operations">Operations (Restart Services, Docker, Safe Shell)</option>
-                  <option value="full-admin">Full Admin (Root sudo, File Write, Service Admin)</option>
-                </select>
-              </div>
-            </div>
-            <label style="display:flex;align-items:center;gap:8px;margin:0 0 16px;font-size:13px;color:var(--text-main);"><input id="enrollShareActiveApps" type="checkbox" checked> Automatically allow my active connected AI apps to access this device</label>
-            <button id="generateEnrollmentButton" type="button" class="btn btn-primary" onclick="generateEnrollment()">\${localBrowserLink ? 'Approve This Device' : 'Generate setup commands'}</button>
+            \${renderEnrollmentFields('')}
+            <button id="generateEnrollmentButton" type="button" class="btn btn-primary" onclick="generateEnrollment()">Generate setup commands</button>
             <p id="enrollError" role="alert" hidden style="color:var(--danger, #f85149); margin-top:12px;"></p>
 
             <div id="enrollOutput" style="margin-top:24px; display:none;">
               <p id="enrollStatus" role="status" aria-live="polite" style="margin-bottom:12px; color:var(--text-muted);"></p>
               <button id="enrollViewDevice" type="button" class="btn btn-primary" hidden style="display:none; margin-bottom:16px;" onclick="switchTab('devices')">View connected device</button>
-              <div id="manualInstallCommands" style="display:\${localBrowserLink ? 'none' : 'block'};">
+              <div id="manualInstallCommands">
               <h3 style="margin-bottom:12px; color:#fff;">Step 2 — Run the setup command for your system:</h3>
 
               <div data-os-section="linux" style="margin-bottom:16px;">
@@ -459,7 +454,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function humanizeAuditEvent(typ
               </div>
             </div>
           </details>\`;
-        return localBrowserLink ? manualEnrollmentCard + wizardMarkup : wizardMarkup + manualEnrollmentCard;
+        return wizardMarkup + manualEnrollmentCard;
       }
 
       if (activeTab === 'clients') {

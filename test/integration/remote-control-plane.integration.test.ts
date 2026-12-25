@@ -1632,7 +1632,10 @@ describe("remote control plane and outbound agent flow", () => {
         `Bearer resource_metadata="${baseUrl}/.well-known/oauth-protected-resource", error="insufficient_scope", scope="hosts:read"`,
       ]);
       const listed = await a.callTool({ name: "list_agents", arguments: {} });
-      expect(listed.structuredContent).toEqual({ agents: [] });
+      expect(listed.structuredContent).toEqual({
+        agents: [],
+        setup: expect.objectContaining({ state: "no_devices" }),
+      });
       const meta = {
         "io.modelcontextprotocol/protocolVersion": "2026-07-28",
         "io.modelcontextprotocol/clientCapabilities": {},

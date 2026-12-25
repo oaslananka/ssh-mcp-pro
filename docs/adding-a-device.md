@@ -28,6 +28,19 @@ token and a chosen capability profile.
 Start with the least privilege a device needs. You can raise the profile
 later (see [Changing a policy later](#changing-a-policy-later)).
 
+## Quickest ways in
+
+- **While connecting an AI app.** An account without a computer is asked to add
+  one before returning to the app: run the shown command, approve the device,
+  and leave it checked to share it with that app. Skipping is allowed.
+- **One command.** `npx --yes ssh-mcp-pro@latest remote` enrolls with the hosted
+  service on first run and opens browser approval. Add `--server <url>` for your
+  own control plane. It runs in the foreground; use the installer below for
+  startup at login.
+
+The installers in those flows do not enable automatic updates. The dashboard
+shows how to turn them on for a device that does not have them.
+
 ## Step 1 — Create an enrollment token
 
 ### Option A: From the web dashboard (recommended)

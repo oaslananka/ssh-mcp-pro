@@ -9,6 +9,13 @@ import { createAgentPolicy, mergeCustomPolicy } from "../../src/remote/policy.js
 import type { RemotePrincipal } from "../../src/remote/types.js";
 import { request, testConfig } from "../helpers/web-dashboard-fixture.js";
 
+/** An empty list plus sharing guidance, with no hint of which devices exist. */
+async function expectNoDevices(result: Promise<unknown>, key: "agents" | "hosts") {
+  const value = await result;
+  expect(value).toMatchObject({ [key]: [], setup: { state: "no_shared_devices" } });
+  expect(JSON.stringify(value)).not.toMatch(/workstation|server"|agt_/u);
+}
+
 describe("remote device access isolation between AI connections", () => {
   test("filters inventory and rejects direct commands without affecting other clients", async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "ssh-ai-device-isolation-"));
@@ -75,8 +82,8 @@ describe("remote device access isolation between AI connections", () => {
         internal.authenticate(request("GET", "/api/agents", { authorization: "Bearer " + token }));
       const principalA = await auth(tokenA.token);
       const principalB = await auth(tokenB.token);
-      expect(await internal.callRemoteTool(principalA, "list_agents", {})).toEqual({ agents: [] });
-      expect(await internal.callRemoteTool(principalB, "list_hosts", {})).toEqual({ hosts: [] });
+      await expectNoDevices(internal.callRemoteTool(principalA, "list_agents", {}), "agents");
+      await expectNoDevices(internal.callRemoteTool(principalB, "list_hosts", {}), "hosts");
       expect((await auth(tokenLegacy.token)).connectionId).toBeUndefined();
 
       cp.store.setOAuthConnectionDevices("github:1", connectionA, ["agt_pc"], now);
@@ -128,7 +135,7 @@ describe("remote device access isolation between AI connections", () => {
       await expect(
         internal.callRemoteTool(browserPrincipal, "browser_read_page", browserArgs),
       ).rejects.toMatchObject({ code: "AGENT_NOT_FOUND" });
-      expect(await internal.callRemoteTool(principalA, "list_agents", {})).toEqual({ agents: [] });
+      await expectNoDevices(internal.callRemoteTool(principalA, "list_agents", {}), "agents");
       expect(
         ((await internal.callRemoteTool(principalB, "list_hosts", {})) as { hosts: unknown[] })
           .hosts,

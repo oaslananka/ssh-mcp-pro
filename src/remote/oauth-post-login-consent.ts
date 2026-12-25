@@ -176,7 +176,7 @@ function buildProfileSelector(profiles: readonly OAuthClientProfileSummary[]): s
   ];
 }
 
-const POST_LOGIN_CSS = [
+export const POST_LOGIN_CSS = [
   '*{box-sizing:border-box}body{background:radial-gradient(ellipse 60% 40% at 50% 0%,rgba(0,132,255,.14),transparent 70%),#090a0d;color:#f1f5f9;color-scheme:dark;font-family:Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:20px;}',
   ".card{background:#12151c;border:1px solid #1e2430;border-radius:16px;padding:30px;max-width:520px;width:100%;box-shadow:0 24px 64px rgba(0,0,0,.55);}",
   "h1{font-size:21px;font-weight:750;letter-spacing:-.025em;margin:0 0 8px;color:#ffffff;}p{font-size:14px;color:#94a3b8;line-height:1.55;margin:0 0 18px;}",

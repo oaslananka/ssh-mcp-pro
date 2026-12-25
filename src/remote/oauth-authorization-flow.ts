@@ -5,6 +5,8 @@ import { escape as escapeHtml } from "html-escaper";
 import { URL } from "node:url";
 import { hashSecret, id, nowIso, randomToken } from "./crypto.js";
 import { asString, readJsonOrForm, redirect, safeError, scopeList } from "./http-util.js";
+import { OAuthDeviceSetupStep } from "./oauth-device-setup.js";
+import { matchesTransaction, transactionCookie } from "./oauth-transaction-cookie.js";
 import type { RemoteStore } from "./store.js";
 import type { ReviewerSessionHandler } from "./reviewer-session.js";
 import type {
@@ -54,6 +56,8 @@ export interface PendingAuthorize {
   /** Bound post-login owner awaiting explicit per-device/profile confirmation. */
   authenticatedUserId?: string;
   confirmToken?: string;
+  /** The transaction is waiting on the add-your-computer step. */
+  deviceSetup?: boolean;
   confirmedSelection?: OAuthDeviceConnectionSelection;
   replaceConnectionId?: string;
 }
@@ -70,6 +74,7 @@ type AuthorizationIdentity = {
 export class OAuthAuthorizationFlow {
   private readonly clientValidator: OAuthClientValidator;
   private readonly clientMetadata: ClientMetadataResolver;
+  readonly deviceSetup: OAuthDeviceSetupStep;
 
   constructor(
     private readonly config: RemoteConfig,
@@ -82,21 +87,11 @@ export class OAuthAuthorizationFlow {
   ) {
     this.clientValidator = new OAuthClientValidator(config, store, audit);
     this.clientMetadata = new ClientMetadataResolver(store, audit, metadataFetcher);
+    this.deviceSetup = new OAuthDeviceSetupStep(config, store, authorizeTransactions);
   }
 
   private isReviewerEnabled(): boolean {
     return this.reviewerSessions.isEnabled();
-  }
-
-  private transactionCookie(value: string): string {
-    const secure = this.config.publicBaseUrl.startsWith("https://") ? "; Secure" : "";
-    return `ssh_mcp_oauth_tx=${value}; Path=/oauth; HttpOnly; SameSite=Lax; Max-Age=300${secure}`;
-  }
-
-  private matchingBrowser(req: IncomingMessage, transactionId: string): boolean {
-    return (req.headers.cookie ?? "")
-      .split(";")
-      .some((part) => part.trim() === `ssh_mcp_oauth_tx=${transactionId}`);
   }
 
   /** GET /oauth/authorize */
@@ -234,7 +229,7 @@ export class OAuthAuthorizationFlow {
       "Cache-Control": "no-store",
       "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; form-action ${formActions}; frame-ancestors 'none'; base-uri 'none'`,
       "X-Content-Type-Options": "nosniff",
-      "Set-Cookie": this.transactionCookie(transactionId),
+      "Set-Cookie": transactionCookie(this.config.publicBaseUrl, transactionId),
     });
 
     const buttonsAsHtml = renderConsentProviderButtonsAsHtml(
@@ -278,7 +273,7 @@ export class OAuthAuthorizationFlow {
     const transactionId = form.transaction ?? "";
     const provider = asString(form.provider) ?? "github";
     const pending = this.authorizeTransactions.get(transactionId);
-    if (!pending || pending.expiresAt < Date.now() || !this.matchingBrowser(req, transactionId)) {
+    if (!pending || pending.expiresAt < Date.now() || !matchesTransaction(req, transactionId)) {
       throw safeError("INVALID_TOKEN", "OAuth transaction is missing or expired", 403);
     }
     if (pending.approved) {
@@ -368,7 +363,7 @@ export class OAuthAuthorizationFlow {
       !pending?.approved ||
       pending.authenticatedUserId !== undefined ||
       pending.expiresAt < Date.now() ||
-      !this.matchingBrowser(req, state)
+      !matchesTransaction(req, state)
     ) {
       throw safeError("INVALID_TOKEN", "OAuth transaction is missing or expired");
     }
@@ -386,6 +381,10 @@ export class OAuthAuthorizationFlow {
       pending.clientId,
       pending.redirectUri,
     );
+    if (reconnectCandidates.length === 0 && this.deviceSetup.isNeeded(userId)) {
+      this.deviceSetup.start(res, state, pending, userId);
+      return;
+    }
     if (pending.deviceSelection === "select" || reconnectCandidates.length > 0) {
       const confirmToken = randomToken(24);
       pending.authenticatedUserId = userId;
@@ -416,7 +415,7 @@ export class OAuthAuthorizationFlow {
       !pending?.approved ||
       !pending.authenticatedUserId ||
       pending.expiresAt < Date.now() ||
-      !this.matchingBrowser(req, parsed.transactionId) ||
+      !matchesTransaction(req, parsed.transactionId) ||
       !matchingConfirmToken(pending.confirmToken, parsed.confirmToken)
     ) {
       throw safeError("INVALID_TOKEN", "OAuth device confirmation is missing or expired", 403);
@@ -451,7 +450,7 @@ export class OAuthAuthorizationFlow {
     destination.searchParams.set("code", authCode);
     destination.searchParams.set("iss", this.config.publicBaseUrl);
     if (pending.state) destination.searchParams.set("state", pending.state);
-    res.setHeader("Set-Cookie", this.transactionCookie("").replace("Max-Age=300", "Max-Age=0"));
+    res.setHeader("Set-Cookie", transactionCookie(this.config.publicBaseUrl, "", 0));
     continueBrowserNavigation(res, destination, "MCP client");
   }
 

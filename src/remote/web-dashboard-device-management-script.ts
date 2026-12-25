@@ -27,6 +27,41 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
       }
     }
 
+    async function shareDevice(control) {
+      if (control.disabled) return;
+      control.disabled = true;
+      const id = control.dataset.id;
+      // Reload first: the connection's list is replaced as a whole.
+      const fresh = await loadDevices();
+      const dev = devicesList.find(d => d.id === id);
+      const targets = dev?.unsharedConnections || [];
+      if (!fresh || !targets.length) {
+        control.disabled = false;
+        return;
+      }
+      let saved = true;
+      for (const target of targets) {
+        const deviceIds = devicesList
+          .filter(d => d.status !== 'revoked' && (d.aiConnections || []).some(c => c.id === target.id))
+          .map(d => d.id).concat(id);
+        try {
+          const res = await fetch('/api/dashboard/ai-connections/' + encodeURIComponent(target.id) + '/devices', {
+            method: 'PUT',
+            headers: { 'X-SSH-MCP-Dashboard': '1', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ deviceIds })
+          });
+          const result = await res.json();
+          if (!res.ok || !result.deviceIds?.includes(id)) saved = false;
+        } catch {
+          saved = false;
+        }
+      }
+      deviceNotice = saved
+        ? Array.from(new Set(targets.map(t => t.name))).join(' and ') + ' can now see ' + dev.alias + '.'
+        : 'Could not share ' + dev.alias + '. Check Connected AI Apps and try again.';
+      await loadDevices();
+    }
+
     async function saveBrowserProfile(control){
       if(control.disabled)return;
       const dev=devicesList.find(d=>d.id===control.dataset.id);
