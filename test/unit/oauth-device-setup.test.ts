@@ -1,0 +1,238 @@
+import { createServer, type Server } from "node:http";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, test } from "vitest";
+import { RemoteControlPlane } from "../../src/remote/control-plane.js";
+import { randomToken } from "../../src/remote/crypto.js";
+import { pkceChallenge } from "../../src/remote/http-util.js";
+import { createAgentPolicy } from "../../src/remote/policy.js";
+import { testConfig } from "../helpers/web-dashboard-fixture.js";
+
+const USER_ID = "github:owner";
+const cleanups: Array<() => Promise<void>> = [];
+
+afterEach(async () => {
+  while (cleanups.length > 0) await cleanups.pop()?.();
+});
+
+async function createHarness() {
+  const dir = mkdtempSync(join(tmpdir(), "ssh-device-setup-"));
+  let cp!: RemoteControlPlane;
+  const server: Server = createServer((req, res) => {
+    const pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+    void cp
+      .handleHttp(req, res, pathname)
+      .then((handled) => {
+        if (!handled && !res.writableEnded) {
+          res.writeHead(404);
+          res.end("Not found");
+        }
+      })
+      .catch((error: { status?: number }) => {
+        if (!res.writableEnded) {
+          res.writeHead(error.status ?? 500);
+          res.end("request_failed");
+        }
+      });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Missing server address");
+  const base = `http://127.0.0.1:${address.port}`;
+  cp = new RemoteControlPlane({
+    ...testConfig(dir),
+    publicBaseUrl: base,
+    mcpResourceUrl: `${base}/mcp`,
+    githubClientId: "gh-client",
+    githubClientSecret: "gh-secret",
+    githubCallbackUrl: `${base}/oauth/callback/github`,
+    allowAllUsers: true,
+    allowedClientRedirectHosts: ["claude.ai"],
+  });
+  await cp.initialize();
+  cp.oauth.fetchGitHubUser = async () => ({ id: "owner", login: "owner", name: "Owner" });
+  cleanups.push(async () => {
+    cp.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    rmSync(dir, { recursive: true, force: true });
+  });
+  cp.store.insertClient({
+    id: "oc_setup",
+    clientId: "cli_setup",
+    clientName: "ChatGPT",
+    redirectUris: ["https://claude.ai/callback"],
+    grantTypes: ["authorization_code", "refresh_token"],
+    responseTypes: ["code"],
+    tokenEndpointAuthMethod: "none",
+    createdAt: new Date().toISOString(),
+  });
+
+  /** Walk authorize → approve → provider callback, as a browser would. */
+  async function signIn(deviceAccess = "current", userAgent = "Mozilla/5.0 (X11; Linux x86_64)") {
+    const verifier = randomToken(32);
+    const url = new URL(`${base}/oauth/authorize`);
+    url.searchParams.set("client_id", "cli_setup");
+    url.searchParams.set("redirect_uri", "https://claude.ai/callback");
+    url.searchParams.set("response_type", "code");
+    url.searchParams.set("code_challenge", pkceChallenge(verifier));
+    url.searchParams.set("code_challenge_method", "S256");
+    url.searchParams.set("scope", "hosts:read agents:read status:read");
+    const start = await fetch(url);
+    const cookie = (start.headers.get("set-cookie") ?? "").split(";")[0]!;
+    const transaction = /name="transaction" value="([^"]+)"/u.exec(await start.text())![1]!;
+    await fetch(`${base}/oauth/approve`, {
+      method: "POST",
+      headers: { Cookie: cookie, "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        transaction,
+        provider: "github",
+        device_access: deviceAccess,
+        grant_mode: "read_only",
+      }),
+    });
+    const callback = await fetch(
+      `${base}/oauth/callback/github?code=gh&state=${encodeURIComponent(transaction)}`,
+      { headers: { Cookie: cookie }, redirect: "manual" },
+    );
+    const headers = { Cookie: cookie, "User-Agent": userAgent };
+    const setupUrl = `${base}/oauth/setup?transaction=${transaction}`;
+    const devicesUrl = `${base}/oauth/setup/devices?transaction=${transaction}`;
+    return { verifier, cookie, transaction, callback, headers, setupUrl, devicesUrl };
+  }
+
+  type Session = Awaited<ReturnType<typeof signIn>>;
+
+  /** Submit the setup form and redeem the code like the AI client. */
+  async function finish(session: Session, fields: Array<[string, string]>) {
+    const html = await (await fetch(session.setupUrl, { headers: session.headers })).text();
+    const body = new URLSearchParams([
+      ["transaction", session.transaction],
+      ["confirm_token", /name="confirm_token" value="([^"]+)"/u.exec(html)![1]!],
+      ...fields,
+    ]);
+    const confirm = await fetch(`${base}/oauth/confirm-devices`, {
+      method: "POST",
+      headers: { Cookie: session.cookie, "Content-Type": "application/x-www-form-urlencoded" },
+      body,
+    });
+    expect(confirm.status).toBe(200);
+    const code = /code=([A-Za-z0-9_-]+)/u.exec(await confirm.text())![1]!;
+    const token = await fetch(`${base}/oauth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        client_id: "cli_setup",
+        code,
+        redirect_uri: "https://claude.ai/callback",
+        code_verifier: session.verifier,
+      }),
+    });
+    expect(token.status).toBe(200);
+    return cp.store.listUserOAuthConnections(USER_ID)[0]!;
+  }
+
+  function addDevice(id: string, alias: string, status = "offline") {
+    const now = new Date().toISOString();
+    const policy = createAgentPolicy("read-only");
+    cp.store.insertAgent({
+      id,
+      alias,
+      userId: USER_ID,
+      status: status as "offline" | "pending" | "revoked",
+      profile: policy.profile,
+      policy,
+      policyVersion: policy.version,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
+  return { cp, base, signIn, finish, addDevice };
+}
+
+describe("add-your-computer step after signing in without a device", () => {
+  test("shows one command per system before returning to the AI app", async () => {
+    const h = await createHarness();
+    const session = await h.signIn();
+    expect(session.callback.status).toBe(302);
+    expect(session.callback.headers.get("location")).toBe(session.setupUrl);
+    expect(session.callback.headers.get("set-cookie")).toContain("Max-Age=900");
+
+    const page = await fetch(session.setupUrl, { headers: session.headers });
+    const html = await page.text();
+    expect(page.status).toBe(200);
+    expect(page.headers.get("cache-control")).toBe("no-store");
+    expect(page.headers.get("content-security-policy")).toMatch(/script-src 'nonce-[\w-]+'/u);
+    expect(html).toContain("install-agent.sh");
+    expect(html).toContain("install-agent.ps1");
+    expect(html).toContain("--browser");
+    expect(html).toContain("Skip for now");
+    expect(html).toContain('name="confirm_mode" value="later"');
+    // Linux visitor gets the shell command first.
+    expect(html.indexOf("install-agent.sh")).toBeLessThan(html.indexOf("install-agent.ps1"));
+    const windows = await fetch(session.setupUrl, {
+      headers: { ...session.headers, "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" },
+    });
+    const windowsHtml = await windows.text();
+    expect(windowsHtml.indexOf("install-agent.ps1")).toBeLessThan(
+      windowsHtml.indexOf("install-agent.sh"),
+    );
+  });
+
+  test("reports the computer once it connects, only to the signed-in browser", async () => {
+    const h = await createHarness();
+    const session = await h.signIn();
+    const list = async () =>
+      (await fetch(session.devicesUrl, { headers: session.headers })).json() as Promise<unknown>;
+    expect(await list()).toEqual({ devices: [] });
+    h.addDevice("agt_wait", "pending-box", "pending");
+    h.addDevice("agt_gone", "gone", "revoked");
+    expect(await list()).toEqual({ devices: [] });
+    h.addDevice("agt_new", "laptop");
+    expect(await list()).toEqual({ devices: [{ id: "agt_new", alias: "laptop" }] });
+    expect((await fetch(session.devicesUrl)).status).toBe(403);
+    expect((await fetch(session.setupUrl)).status).toBe(403);
+  });
+
+  test("shares the computer the user leaves checked", async () => {
+    const h = await createHarness();
+    const session = await h.signIn();
+    h.addDevice("agt_new", "laptop");
+    const html = await (await fetch(session.setupUrl, { headers: session.headers })).text();
+    expect(html).toContain('name="device_id" value="agt_new" checked');
+    expect(html).toContain("Continue to ChatGPT");
+    const connection = await h.finish(session, [
+      ["confirm_mode", "selected"],
+      ["device_id", "agt_new"],
+    ]);
+    expect(connection.deviceIds).toEqual(["agt_new"]);
+    expect(connection.allDevices).toBe(false);
+  });
+
+  test("lets the user skip and shares nothing", async () => {
+    const h = await createHarness();
+    const session = await h.signIn();
+    const connection = await h.finish(session, [["confirm_mode", "later"]]);
+    expect(connection.deviceIds).toEqual([]);
+  });
+
+  test("keeps an all-devices choice made on the consent screen", async () => {
+    const h = await createHarness();
+    const session = await h.signIn("all");
+    const html = await (await fetch(session.setupUrl, { headers: session.headers })).text();
+    expect(html).toContain('name="confirm_mode" value="all"');
+    const connection = await h.finish(session, [["confirm_mode", "all"]]);
+    expect(connection.allDevices).toBe(true);
+  });
+
+  test("is not shown to an account that already has a computer", async () => {
+    const h = await createHarness();
+    await h.signIn();
+    h.addDevice("agt_old", "server");
+    const again = await h.signIn();
+    expect(again.callback.status).toBe(200);
+    expect(await again.callback.text()).toContain("Return to MCP client");
+    expect((await fetch(again.setupUrl, { headers: again.headers })).status).toBe(403);
+  });
+});

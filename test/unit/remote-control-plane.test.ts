@@ -858,6 +858,10 @@ describe("remote control plane remote-agent contracts", () => {
         ),
       ).rejects.toMatchObject({ code: "INVALID_TOKEN", status: 502 });
 
+      // An account that already has a computer returns straight to the client.
+      const now = nowIso();
+      harness.store.upsertUser({ internalId: "github:1", id: "1", login: "tester", now });
+      harness.store.insertAgent(agentRecord({ id: "agt_existing", alias: "existing" }));
       harness.oauth.authorizeTransactions.set("tx-ok", {
         clientId: "cli_oauth",
         redirectUri: "http://localhost/callback",
@@ -1216,7 +1220,10 @@ describe("remote control plane remote-agent contracts", () => {
       expect(responseBody(listHosts)).toEqual(
         expect.objectContaining({
           result: expect.objectContaining({
-            structuredContent: { hosts: [] },
+            structuredContent: expect.objectContaining({
+              hosts: [],
+              setup: expect.objectContaining({ state: "no_devices" }),
+            }),
           }),
         }),
       );
