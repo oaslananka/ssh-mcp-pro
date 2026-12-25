@@ -1,6 +1,6 @@
 {
   "name": "ssh-mcp-pro",
-  "version": "1.41.3",
+  "version": "1.41.4",
   "description": "Inspect enrolled SSH MCP Pro computers and host aliases with read-only access by default.",
   "author": {
     "name": "Osman Aslan"
