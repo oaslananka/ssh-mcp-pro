@@ -17,6 +17,8 @@ interface DeviceSetupView {
   transactionId: string;
   confirmToken: string;
   clientLabel: string;
+  /** Name of the identity provider the user just signed in with. */
+  signedInWith: string;
   devices: readonly RemoteAgentRecord[];
   /** The user already chose "current and future devices" on the consent screen. */
   shareAll: boolean;
@@ -170,7 +172,7 @@ function renderDeviceSetupPage(res: ServerResponse, view: DeviceSetupView): void
             el("h1", {}, ["One last step: add your computer"]),
             el("p", {}, [
               escapeText(
-                `Run this on the computer you want ${view.clientLabel} to use. It installs the agent and opens a page where you approve it.`,
+                `Run this on the computer you want ${view.clientLabel} to use. It installs the agent and opens a page where you approve it. If that page asks you to sign in, choose ${view.signedInWith} again.`,
               ),
             ]),
             primary,
@@ -272,7 +274,8 @@ export class OAuthDeviceSetupStep {
 
   /** GET /oauth/setup */
   async page(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const { transactionId, pending, confirmToken, devices } = this.require(req);
+    const { transactionId, pending, confirmToken, userId, devices } = this.require(req);
+    const provider = this.store.getUserById(userId)?.provider;
     const redirectHost = new URL(pending.redirectUri).hostname;
     const clientName = this.store.getClient(pending.clientId)?.clientName.trim() ?? "";
     renderDeviceSetupPage(res, {
@@ -280,6 +283,7 @@ export class OAuthDeviceSetupStep {
       confirmToken,
       clientLabel: displayOAuthClientName(clientName, redirectHost),
       devices,
+      signedInWith: provider === "google" ? "Google" : "GitHub",
       shareAll: pending.deviceSelection === "all",
       publicBaseUrl: this.config.publicBaseUrl,
       preferWindows: (req.headers["user-agent"] ?? "").includes("Windows"),
@@ -310,7 +314,8 @@ export class OAuthDeviceSetupStep {
     ) {
       throw safeError("INVALID_TOKEN", "Device setup is missing or expired", 403);
     }
-    const devices = this.store.listAgents(pending.authenticatedUserId).filter(isReadyDevice);
-    return { transactionId, pending, confirmToken: pending.confirmToken, devices };
+    const userId = pending.authenticatedUserId;
+    const devices = this.store.listAgents(userId).filter(isReadyDevice);
+    return { transactionId, pending, confirmToken: pending.confirmToken, userId, devices };
   }
 }
