@@ -84,7 +84,7 @@ async function createHarness() {
     const start = await fetch(url);
     const issuedCookie = start.headers.get("set-cookie") ?? "";
     const cookie = issuedCookie.split(";")[0]!;
-    const transaction = hiddenValue(await start.text(), "transaction");
+    const transaction = hiddenFields(await start.text()).transaction!;
     await fetch(`${base}/oauth/approve`, {
       method: "POST",
       headers: { Cookie: cookie, "Content-Type": "application/x-www-form-urlencoded" },
@@ -120,7 +120,7 @@ async function createHarness() {
     const html = await (await fetch(setupPage, { headers: session.headers })).text();
     const body = new URLSearchParams([
       ["transaction", session.transaction],
-      ["confirm_token", hiddenValue(html, "confirm_token")],
+      ["confirm_token", hiddenFields(html).confirm_token!],
       ...fields,
     ]);
     const confirm = await fetch(`${base}/oauth/confirm-devices`, {
@@ -163,9 +163,11 @@ async function createHarness() {
   return { cp, base, consent, signIn, finish, addDevice };
 }
 
-/** The value of a named hidden input in a rendered form. */
-function hiddenValue(html: string, name: string): string {
-  return html.split(`name="${name}" value="`)[1]!.split('"')[0]!;
+/** Every named input value in a rendered form. */
+function hiddenFields(html: string): Record<string, string> {
+  return Object.fromEntries(
+    [...html.matchAll(/name="([^"]+)" value="([^"]*)"/g)].map((match) => [match[1]!, match[2]!]),
+  );
 }
 
 describe("add-your-computer step after signing in without a device", () => {
