@@ -1,3 +1,4 @@
+import { CHROME_STORE_LISTING_URL, FIREFOX_STORE_LISTING_URL } from "./browser-store-listings.js";
 import type { RemoteConfig } from "./types.js";
 import { publicLegalPages } from "./web-dashboard-public-legal.js";
 
@@ -86,7 +87,16 @@ export function publicPages(
       path: "/browser-setup",
       title: "Set up browser sharing — SSH MCP Pro",
       description: "Choose how to connect your browser to an authorized AI assistant.",
+      modified: "2026-12-25",
       sections: [
+        {
+          title: "Install the extension",
+          paragraphs: ["Add SSH MCP Pro to your browser from its store listing."],
+          links: [
+            { label: "Install for Chrome or Edge", href: CHROME_STORE_LISTING_URL },
+            { label: "Install for Firefox", href: FIREFOX_STORE_LISTING_URL },
+          ],
+        },
         {
           title: "Connect this browser",
           paragraphs: [

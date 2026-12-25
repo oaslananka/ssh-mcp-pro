@@ -1,3 +1,4 @@
+import { CHROME_STORE_LISTING_URL, FIREFOX_STORE_LISTING_URL } from "./browser-store-listings.js";
 import {
   landingHeroAsHtml,
   landingLocalAsHtml,
@@ -119,7 +120,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function humanizeAuditEvent(typ
                     \${!isPairedBrowser(dev) && dev.runtime_health?.repairRequired ? '<span class="device-chip chip-warn">Startup repair needed</span>' : ''}
                     \${dev.policy_application_state === 'pending' ? '<span class="device-chip chip-warn">Policy not yet applied</span>' : ''}
                   </span>
-                  <span class="device-meta">\${escapeHtml(browserProfile ? 'Browser profile' : dev.host_metadata?.hostname || 'Device')} · AI access: \${Array.isArray(dev.aiConnections) && dev.aiConnections.length ? escapeHtml(Array.from(new Set(dev.aiConnections.map(c => c.name))).join(', ')) : 'No explicitly shared AI connections'}\${strictVisibilityEnabled ? '' : ' · Legacy connections may still have access'}</span></span>
+                  <span class="device-meta">\${escapeHtml(browserProfile ? 'Browser profile' : dev.host_metadata?.hostname || 'Device')} · AI access: \${Array.isArray(dev.aiConnections) && dev.aiConnections.length ? escapeHtml(Array.from(new Set(dev.aiConnections.map(c => c.name))).join(', ')) : 'not shared with an AI app yet'}\${strictVisibilityEnabled ? '' : ' · Older AI sessions may still have access'}</span></span>
                 </span>
                 <span class="device-row-status"><span class="status-pill \${dev.isLiveConnected ? 'online' : dev.status === 'revoked' ? 'revoked' : dev.status === 'pending' ? 'pending' : 'offline'}"><span aria-hidden="true"></span>\${dev.isLiveConnected ? 'Online' : dev.status === 'revoked' ? 'Access revoked' : dev.status === 'pending' ? 'Awaiting setup' : 'Offline'}</span>
                   <span class="device-manage-label">Manage device <span aria-hidden="true">⌄</span></span>
@@ -269,7 +270,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function humanizeAuditEvent(typ
 
             <h2 class="wizard-title">Connect a new device</h2>
             <p class="wizard-subtitle">Install the agent on the computer you want to connect. If it is already enrolled, use Recover connection on the Devices page instead.</p>
-            <p class="wizard-note" id="addBrowserNote">Only want your AI to use a browser? Install the extension (<a href="https://chromewebstore.google.com/search/ssh%20mcp%20pro" target="_blank" rel="noopener noreferrer">Chrome</a> · <a href="https://addons.mozilla.org/firefox/addon/ssh-mcp-pro-browser-sharing/" target="_blank" rel="noopener noreferrer">Firefox</a>), open it and choose Connect browser. No agent install is needed. Devices belong to the account you are signed in with (\${escapeHtml(currentUser.provider === 'github' ? 'GitHub' : 'Google')}); another sign-in provider shows a separate list.</p>
+            <p class="wizard-note" id="addBrowserNote">Only want your AI to use a browser? Install the extension (<a href="${CHROME_STORE_LISTING_URL}" target="_blank" rel="noopener noreferrer">Chrome</a> · <a href="${FIREFOX_STORE_LISTING_URL}" target="_blank" rel="noopener noreferrer">Firefox</a>), open it and choose Connect browser. No agent install is needed. Devices belong to the account you are signed in with (\${escapeHtml(currentUser.provider === 'github' ? 'GitHub' : 'Google')}); another sign-in provider shows a separate list.</p>
 
             <div class="platform-segmented" role="tablist">
               <button type="button" class="platform-tab-btn \${selectedInstallOs === 'windows' ? 'active' : ''}" data-install-os="windows" onclick="chooseInstallOS('windows')">Windows</button>
