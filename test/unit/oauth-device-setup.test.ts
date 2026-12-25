@@ -68,20 +68,11 @@ async function createHarness() {
     createdAt: new Date().toISOString(),
   });
 
-  /** The identity provider sending the browser back after sign-in. */
-  function providerCallback({ transaction, cookie }: { transaction: string; cookie: string }) {
-    const url = new URL(`${base}/oauth/callback/github`);
-    url.searchParams.set("code", "gh");
-    url.searchParams.set("state", transaction);
-    return fetch(url, { headers: { Cookie: cookie }, redirect: "manual" });
-  }
+  /** What the next sign-in chooses on the consent screen. */
+  const consent = { deviceAccess: "current" };
 
   /** Walk authorize → approve → provider callback, as a browser would. */
-  // One options object: the SSRF scanner reads a two-parameter helper as a request handler.
-  async function signIn({
-    deviceAccess = "current",
-    userAgent = "Mozilla/5.0 (X11; Linux x86_64)",
-  } = {}) {
+  async function signIn() {
     const verifier = randomToken(32);
     const url = new URL(`${base}/oauth/authorize`);
     url.searchParams.set("client_id", "cli_setup");
@@ -100,12 +91,15 @@ async function createHarness() {
       body: new URLSearchParams({
         transaction,
         provider: "github",
-        device_access: deviceAccess,
+        device_access: consent.deviceAccess,
         grant_mode: "read_only",
       }),
     });
-    const callback = await providerCallback({ transaction, cookie });
-    const headers = { Cookie: cookie, "User-Agent": userAgent };
+    const callback = await fetch(
+      `${base}/oauth/callback/github?code=gh&state=${encodeURIComponent(transaction)}`,
+      { headers: { Cookie: cookie }, redirect: "manual" },
+    );
+    const headers = { Cookie: cookie, "User-Agent": "Mozilla/5.0 (X11; Linux x86_64)" };
     const setupUrl = `${base}/oauth/setup?transaction=${transaction}`;
     const devicesUrl = `${base}/oauth/setup/devices?transaction=${transaction}`;
     return { verifier, cookie, issuedCookie, transaction, callback, headers, setupUrl, devicesUrl };
@@ -166,7 +160,7 @@ async function createHarness() {
       updatedAt: now,
     });
   }
-  return { cp, base, signIn, finish, addDevice };
+  return { cp, base, consent, signIn, finish, addDevice };
 }
 
 /** The value of a named hidden input in a rendered form. */
@@ -265,7 +259,8 @@ describe("add-your-computer step after signing in without a device", () => {
 
   test("keeps an all-devices choice made on the consent screen", async () => {
     const h = await createHarness();
-    const session = await h.signIn({ deviceAccess: "all" });
+    h.consent.deviceAccess = "all";
+    const session = await h.signIn();
     const html = await (await fetch(session.setupUrl, { headers: session.headers })).text();
     expect(html).toContain('name="confirm_mode" value="all"');
     const connection = await h.finish({ session, fields: [["confirm_mode", "all"]] });
