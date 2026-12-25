@@ -9,7 +9,7 @@ export const NOT_ENROLLED_MESSAGE = [
   "Connect this computer with:",
   "  npx --yes ssh-mcp-pro@latest remote",
   "Or enroll with a one-time token:",
-  "  npx --yes --package ssh-mcp-pro@latest ssh-mcp-pro-agent enroll --server <url> --token <one-time-token> --alias <alias>",
+  `  npx --yes --package ssh-mcp-pro@latest ssh-mcp-pro-agent enroll --server ${placeholder("url")} --token ${placeholder("one-time-token")} --alias ${placeholder("alias")}`,
 ].join("\n");
 
 /** `remote` is the one-command start, so it falls back to the hosted server. */

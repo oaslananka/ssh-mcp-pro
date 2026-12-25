@@ -79,8 +79,9 @@ async function createHarness() {
     url.searchParams.set("code_challenge_method", "S256");
     url.searchParams.set("scope", "hosts:read agents:read status:read");
     const start = await fetch(url);
-    const cookie = (start.headers.get("set-cookie") ?? "").split(";")[0]!;
-    const transaction = /name="transaction" value="([^"]+)"/u.exec(await start.text())![1]!;
+    const issuedCookie = start.headers.get("set-cookie") ?? "";
+    const cookie = issuedCookie.split(";")[0]!;
+    const transaction = hiddenValue(await start.text(), "transaction");
     await fetch(`${base}/oauth/approve`, {
       method: "POST",
       headers: { Cookie: cookie, "Content-Type": "application/x-www-form-urlencoded" },
@@ -98,7 +99,7 @@ async function createHarness() {
     const headers = { Cookie: cookie, "User-Agent": userAgent };
     const setupUrl = `${base}/oauth/setup?transaction=${transaction}`;
     const devicesUrl = `${base}/oauth/setup/devices?transaction=${transaction}`;
-    return { verifier, cookie, transaction, callback, headers, setupUrl, devicesUrl };
+    return { verifier, cookie, issuedCookie, transaction, callback, headers, setupUrl, devicesUrl };
   }
 
   type Session = Awaited<ReturnType<typeof signIn>>;
@@ -108,7 +109,7 @@ async function createHarness() {
     const html = await (await fetch(session.setupUrl, { headers: session.headers })).text();
     const body = new URLSearchParams([
       ["transaction", session.transaction],
-      ["confirm_token", /name="confirm_token" value="([^"]+)"/u.exec(html)![1]!],
+      ["confirm_token", hiddenValue(html, "confirm_token")],
       ...fields,
     ]);
     const confirm = await fetch(`${base}/oauth/confirm-devices`, {
@@ -117,7 +118,7 @@ async function createHarness() {
       body,
     });
     expect(confirm.status).toBe(200);
-    const code = /code=([A-Za-z0-9_-]+)/u.exec(await confirm.text())![1]!;
+    const code = (await confirm.text()).split("code=")[1]!.split("&")[0]!;
     const token = await fetch(`${base}/oauth/token`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -151,19 +152,28 @@ async function createHarness() {
   return { cp, base, signIn, finish, addDevice };
 }
 
+/** The value of a named hidden input in a rendered form. */
+function hiddenValue(html: string, name: string): string {
+  return html.split(`name="${name}" value="`)[1]!.split('"')[0]!;
+}
+
 describe("add-your-computer step after signing in without a device", () => {
   test("shows one command per system before returning to the AI app", async () => {
     const h = await createHarness();
     const session = await h.signIn();
     expect(session.callback.status).toBe(302);
     expect(session.callback.headers.get("location")).toBe(session.setupUrl);
-    expect(session.callback.headers.get("set-cookie")).toContain("Max-Age=900");
+    // The cookie set before sign-in must outlast sign-in plus this step.
+    expect(session.issuedCookie).toContain("Max-Age=1200");
 
     const page = await fetch(session.setupUrl, { headers: session.headers });
     const html = await page.text();
     expect(page.status).toBe(200);
     expect(page.headers.get("cache-control")).toBe("no-store");
     expect(page.headers.get("content-security-policy")).toMatch(/script-src 'nonce-[\w-]+'/u);
+    // An edge script optimiser may rewrite the tag and load it through its own
+    // script, which the nonce policy blocks; the page would then never poll.
+    expect(html).toMatch(/<script data-cfasync="false" nonce="[\w-]+">/u);
     expect(html).toContain("install-agent.sh");
     expect(html).toContain("install-agent.ps1");
     expect(html).toContain("--browser");

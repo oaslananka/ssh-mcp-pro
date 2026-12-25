@@ -4,7 +4,7 @@ import { buildDashboardBrowserSetupCommands } from "./dashboard-enrollment-comma
 import { randomToken } from "./crypto.js";
 import { addNoStore, redirect, safeError } from "./http-util.js";
 import { el, POST_LOGIN_CSS } from "./oauth-post-login-consent.js";
-import { matchesOAuthTransaction, oauthTransactionCookie } from "./oauth-transaction-cookie.js";
+import { matchesTransaction } from "./oauth-transaction-cookie.js";
 import { displayOAuthClientName } from "./store-oauth-device-grants.js";
 import type { RemoteStore } from "./store.js";
 import type { RemoteAgentRecord, RemoteConfig } from "./types.js";
@@ -213,7 +213,9 @@ function renderDeviceSetupPage(res: ServerResponse, view: DeviceSetupView): void
             ]),
           ],
         ),
-        el("script", { nonce }, [SETUP_SCRIPT]),
+        // Cloudflare Rocket Loader would otherwise load this through its own script,
+        // which the nonce policy below blocks.
+        el("script", { "data-cfasync": "false", nonce }, [SETUP_SCRIPT]),
       ]),
     ]),
   ].join("");
@@ -263,10 +265,6 @@ export class OAuthDeviceSetupStep {
     pending.deviceSetup = true;
     pending.expiresAt = Date.now() + DEVICE_SETUP_SECONDS * 1000;
     this.transactions.set(transactionId, pending);
-    res.setHeader(
-      "Set-Cookie",
-      oauthTransactionCookie(this.config.publicBaseUrl, transactionId, DEVICE_SETUP_SECONDS),
-    );
     const page = new URL("/oauth/setup", this.config.publicBaseUrl);
     page.searchParams.set("transaction", transactionId);
     redirect(res, page.toString());
@@ -284,7 +282,7 @@ export class OAuthDeviceSetupStep {
       devices,
       shareAll: pending.deviceSelection === "all",
       publicBaseUrl: this.config.publicBaseUrl,
-      preferWindows: /Windows/u.test(req.headers["user-agent"] ?? ""),
+      preferWindows: (req.headers["user-agent"] ?? "").includes("Windows"),
     });
   }
 
@@ -308,7 +306,7 @@ export class OAuthDeviceSetupStep {
       !pending.authenticatedUserId ||
       !pending.confirmToken ||
       pending.expiresAt < Date.now() ||
-      !matchesOAuthTransaction(req, transactionId)
+      !matchesTransaction(req, transactionId)
     ) {
       throw safeError("INVALID_TOKEN", "Device setup is missing or expired", 403);
     }

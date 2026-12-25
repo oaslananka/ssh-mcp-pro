@@ -6,7 +6,7 @@ import { URL } from "node:url";
 import { hashSecret, id, nowIso, randomToken } from "./crypto.js";
 import { asString, readJsonOrForm, redirect, safeError, scopeList } from "./http-util.js";
 import { OAuthDeviceSetupStep } from "./oauth-device-setup.js";
-import { matchesOAuthTransaction, oauthTransactionCookie } from "./oauth-transaction-cookie.js";
+import { matchesTransaction, transactionCookie } from "./oauth-transaction-cookie.js";
 import type { RemoteStore } from "./store.js";
 import type { ReviewerSessionHandler } from "./reviewer-session.js";
 import type {
@@ -229,7 +229,7 @@ export class OAuthAuthorizationFlow {
       "Cache-Control": "no-store",
       "Content-Security-Policy": `default-src 'none'; style-src 'unsafe-inline'; form-action ${formActions}; frame-ancestors 'none'; base-uri 'none'`,
       "X-Content-Type-Options": "nosniff",
-      "Set-Cookie": oauthTransactionCookie(this.config.publicBaseUrl, transactionId),
+      "Set-Cookie": transactionCookie(this.config.publicBaseUrl, transactionId),
     });
 
     const buttonsAsHtml = renderConsentProviderButtonsAsHtml(
@@ -273,11 +273,7 @@ export class OAuthAuthorizationFlow {
     const transactionId = form.transaction ?? "";
     const provider = asString(form.provider) ?? "github";
     const pending = this.authorizeTransactions.get(transactionId);
-    if (
-      !pending ||
-      pending.expiresAt < Date.now() ||
-      !matchesOAuthTransaction(req, transactionId)
-    ) {
+    if (!pending || pending.expiresAt < Date.now() || !matchesTransaction(req, transactionId)) {
       throw safeError("INVALID_TOKEN", "OAuth transaction is missing or expired", 403);
     }
     if (pending.approved) {
@@ -367,7 +363,7 @@ export class OAuthAuthorizationFlow {
       !pending?.approved ||
       pending.authenticatedUserId !== undefined ||
       pending.expiresAt < Date.now() ||
-      !matchesOAuthTransaction(req, state)
+      !matchesTransaction(req, state)
     ) {
       throw safeError("INVALID_TOKEN", "OAuth transaction is missing or expired");
     }
@@ -419,7 +415,7 @@ export class OAuthAuthorizationFlow {
       !pending?.approved ||
       !pending.authenticatedUserId ||
       pending.expiresAt < Date.now() ||
-      !matchesOAuthTransaction(req, parsed.transactionId) ||
+      !matchesTransaction(req, parsed.transactionId) ||
       !matchingConfirmToken(pending.confirmToken, parsed.confirmToken)
     ) {
       throw safeError("INVALID_TOKEN", "OAuth device confirmation is missing or expired", 403);
@@ -454,7 +450,7 @@ export class OAuthAuthorizationFlow {
     destination.searchParams.set("code", authCode);
     destination.searchParams.set("iss", this.config.publicBaseUrl);
     if (pending.state) destination.searchParams.set("state", pending.state);
-    res.setHeader("Set-Cookie", oauthTransactionCookie(this.config.publicBaseUrl, "", 0));
+    res.setHeader("Set-Cookie", transactionCookie(this.config.publicBaseUrl, "", 0));
     continueBrowserNavigation(res, destination, "MCP client");
   }
 
