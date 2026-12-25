@@ -194,6 +194,7 @@ describe("add-your-computer step after signing in without a device", () => {
     expect(html).toContain('name="confirm_mode" value="later"');
     // Approving with the other provider would add the computer to another account.
     expect(html).toContain("If that page asks you to sign in, choose GitHub again.");
+    expect(html).toContain("keeps itself up to date when a recent GitHub CLI is installed");
     // Linux visitor gets the shell command first.
     expect(html.indexOf("install-agent.sh")).toBeLessThan(html.indexOf("install-agent.ps1"));
     const windows = await fetch(session.setupUrl, {

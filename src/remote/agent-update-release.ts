@@ -48,6 +48,7 @@ import { compareAgentVersion } from "./package-version.js";
 import { fetchBounded, fetchMetadata, fetchGitHubReleaseAsset } from "./agent-update-http.js";
 import {
   captureVerifiedReleaseAttestation,
+  assertAttestationSupport,
   verifyPublicReleaseAttestation,
   type ReleaseAttestationEvidence,
 } from "./agent-update-attestation.js";
@@ -455,6 +456,19 @@ async function installWindows(configPath: string, installedVersion: string) {
   );
 }
 
+const verifyWithSystemGh: typeof verifyPublicReleaseAttestation = (file, sha, source, fetcher) =>
+  verifyPublicReleaseAttestation(file, sha, source, fetcher, systemGhAttestationCommand);
+
+/** Installers ask this before choosing automatic updates: it proves releases can
+ * be verified here, with the GitHub CLI the supervisor will use, and changes nothing. */
+async function preflightAutomaticUpdates(installedVersion: string) {
+  const linux = process.platform === "linux";
+  await assertAttestationSupport(linux ? systemGhAttestationCommand : undefined);
+  return linux
+    ? verifyAgentRuntimeUpdate(installedVersion, fetch, verifyWithSystemGh)
+    : verifyAgentRuntimeUpdate(installedVersion);
+}
+
 async function installSystemd(configPath: string, installedVersion: string) {
   if (process.platform !== "linux")
     throw new Error("Fresh supervisor installation requires Linux user systemd");
@@ -462,8 +476,7 @@ async function installSystemd(configPath: string, installedVersion: string) {
     configPath,
     installedVersion,
     fetch,
-    (file, sha, source, fetcher) =>
-      verifyPublicReleaseAttestation(file, sha, source, fetcher, systemGhAttestationCommand),
+    verifyWithSystemGh,
   );
   return installFreshSystemdSupervisor(configPath, staged.deviceId, staged.baseline, () => {
     setAutomaticUpdate(configPath, true);
@@ -483,7 +496,7 @@ function migrationStatus(configPath: string) {
 }
 
 const simpleUpdateUsage =
-  "Usage: ssh-mcp-pro-agent update status|check|verify|verify-runtime|stage|prepare-migration|migration-status|inspect-systemd|backup-systemd|reconstruction-status|install-systemd|install-windows|prepare-windows-task|auto-enable|auto-disable|auto-status";
+  "Usage: ssh-mcp-pro-agent update status|check|verify|verify-runtime|stage|prepare-migration|migration-status|inspect-systemd|backup-systemd|reconstruction-status|auto-preflight|install-systemd|install-windows|prepare-windows-task|auto-enable|auto-disable|auto-status";
 
 function runReleaseCommand(
   command: string | undefined,
@@ -513,6 +526,8 @@ async function runSimpleUpdateCommand(
 ) {
   if (argv.length !== 2) throw new Error(simpleUpdateUsage);
   switch (argv[1]) {
+    case "auto-preflight":
+      return preflightAutomaticUpdates(installedVersion);
     case "install-windows":
       return installWindows(configPath, installedVersion);
     case "prepare-windows-task":

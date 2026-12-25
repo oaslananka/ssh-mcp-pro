@@ -38,8 +38,11 @@ later (see [Changing a policy later](#changing-a-policy-later)).
   own control plane. It runs in the foreground; use the installer below for
   startup at login.
 
-The installers in those flows do not enable automatic updates. The dashboard
-shows how to turn them on for a device that does not have them.
+The install command keeps the agent up to date by itself when a recent GitHub
+CLI is installed on that computer (Linux and Windows); see
+[Automatic stable updates](agent-runtime-config.md#automatic-stable-updates-native-supervised-agent).
+Otherwise, and for `remote`, updates are manual and the dashboard shows how to
+turn automatic updates on.
 
 ## Step 1 — Create an enrollment token
 

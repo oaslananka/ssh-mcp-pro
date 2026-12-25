@@ -290,10 +290,10 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function humanizeAuditEvent(typ
                   <div class="wizard-method-title">Automatic stable updates <span class="badge-recommended">Recommended</span></div>
                 </div>
                 <label style="display:flex;align-items:center;gap:8px;margin:6px 0 8px;font-size:13px"><input id="autoUpdateToggleWin" type="checkbox" checked onchange="toggleSetupAutoUpdate('windows', this.checked)"> Automatically install stable updates</label>
-                <p class="wizard-method-desc">Install a verified self-updating Windows agent. Requires trusted GitHub CLI on PATH. Uncheck to install with manual updates instead.</p>
+                <p class="wizard-method-desc">Updates itself when a recent GitHub CLI is installed; without it the agent is installed with manual updates. Uncheck to always update by hand.</p>
                 <div class="code-box">
                   <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy Windows automatic update setup" onclick="copySnippet('cmdWinAuto')">Copy</button>
-                  <span id="cmdWinAuto">\${escapeHtml(BROWSER_SETUP_COMMANDS.windowsAuto)}</span>
+                  <span id="cmdWinAuto">\${escapeHtml(BROWSER_SETUP_COMMANDS.windows)}</span>
                 </div>
               </div>
 
@@ -305,7 +305,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function humanizeAuditEvent(typ
                 <p class="wizard-method-desc">Open PowerShell on the new device and paste this command. Installs Node.js if needed; Windows may ask for approval.</p>
                 <div class="code-box">
                   <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy Windows setup command" onclick="copySnippet('cmdWinOneLiner')">Copy</button>
-                  <span id="cmdWinOneLiner">\${escapeHtml(BROWSER_SETUP_COMMANDS.windows)}</span>
+                  <span id="cmdWinOneLiner">\${escapeHtml(BROWSER_SETUP_COMMANDS.windowsManual)}</span>
                 </div>
                 <p style="font-size:11px; color:#647083; margin-top:8px;">Paste into PowerShell on the target computer, approve the browser request, then verify the device is Online.</p>
               </div>
@@ -359,10 +359,10 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function humanizeAuditEvent(typ
                   <div class="wizard-method-title">Automatic stable updates <span class="badge-recommended">Recommended</span></div>
                 </div>
                 <label style="display:flex;align-items:center;gap:8px;margin:6px 0 8px;font-size:13px"><input id="autoUpdateToggleLinux" type="checkbox" checked onchange="toggleSetupAutoUpdate('linux', this.checked)"> Automatically install stable updates</label>
-                <p class="wizard-method-desc">Install a verified self-updating Linux agent. Requires a user systemd session and root-owned GitHub CLI (<code>/usr/bin/gh</code> or <code>/usr/local/bin/gh</code>). Uncheck to install with manual updates instead.</p>
+                <p class="wizard-method-desc">Updates itself when a recent root-owned GitHub CLI (<code>/usr/bin/gh</code> or <code>/usr/local/bin/gh</code>) and a user systemd session are available; otherwise the agent is installed with manual updates. Uncheck to always update by hand.</p>
                 <div class="code-box">
                   <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy Linux automatic update setup" onclick="copySnippet('cmdLinuxAuto')">Copy</button>
-                  <span id="cmdLinuxAuto">\${escapeHtml(BROWSER_SETUP_COMMANDS.linuxAuto)}</span>
+                  <span id="cmdLinuxAuto">\${escapeHtml(BROWSER_SETUP_COMMANDS.unix)}</span>
                 </div>
               </div>
 
@@ -374,7 +374,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function humanizeAuditEvent(typ
                 <p class="wizard-method-desc">Requires Node.js 24.24.0+ (24 LTS recommended). Install Node.js first, then paste this command in your Linux terminal to install and start the user systemd service.</p>
                 <div class="code-box">
                   <button type="button" class="copy-btn" aria-live="polite" aria-label="Copy Linux setup command" onclick="copySnippet('cmdLinuxOneLiner')">Copy</button>
-                  <span id="cmdLinuxOneLiner">\${escapeHtml(BROWSER_SETUP_COMMANDS.unix)}</span>
+                  <span id="cmdLinuxOneLiner">\${escapeHtml(BROWSER_SETUP_COMMANDS.linuxManual)}</span>
                 </div>
                 <p style="text-align:center; font-size:11px; color:#647083; margin-top:10px;"><a href="https://github.com/oaslananka/ssh-mcp-pro" target="_blank" rel="noopener noreferrer" style="color:#647083;">All these scripts are open source. You can view them on GitHub ↗</a></p>
               </div>

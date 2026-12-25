@@ -126,7 +126,40 @@ describe.skipIf(process.platform !== "win32")("Windows restricted-policy enrollm
     }
   });
 
-  test("installs, enrolls and registers a task using CMD wrappers without executing PS1 shims", () => {
+  const manualTask = ["agent:enroll", "task:registered", "task:started"];
+  test.each([
+    {
+      name: "registers a manual task using CMD wrappers when releases cannot be verified",
+      args: "",
+      env: {},
+      steps: ["agent:update auto-preflight", ...manualTask],
+    },
+    {
+      name: "turns automatic updates on when releases can be verified",
+      args: "",
+      env: { TEST_AUTO: "1" },
+      steps: ["agent:update auto-preflight", "agent:enroll", "agent:update install-windows"],
+    },
+    {
+      name: "falls back to a manual task when the supervisor install leaves nothing behind",
+      args: "",
+      env: { TEST_AUTO: "1", TEST_AUTO_FAILS: "1" },
+      steps: [
+        "agent:update auto-preflight",
+        "agent:enroll",
+        "agent:update install-windows",
+        "agent:update auto-disable",
+        "task:registered",
+        "task:started",
+      ],
+    },
+    {
+      name: "keeps updates manual when asked to",
+      args: " -NoAutoUpdate",
+      env: { TEST_AUTO: "1" },
+      steps: manualTask,
+    },
+  ])("$name", ({ args, env, steps }) => {
     const root = mkdtempSync(path.join(os.tmpdir(), "ssh-agent-win-smoke-"));
     const shim = path.join(root, "shims");
     const log = path.join(root, "operations.txt");
@@ -139,7 +172,14 @@ describe.skipIf(process.platform !== "win32")("Windows restricted-policy enrollm
       writeFileSync(path.join(shim, "npm.ps1"), 'throw "npm.ps1 must not execute"\r\n');
       writeFileSync(
         path.join(shim, "ssh-mcp-pro-agent.cmd"),
-        '@echo off\r\necho agent:%1>>"%TEST_LOG%"\r\nexit /b 0\r\n',
+        [
+          "@echo off",
+          'if "%1"=="update" (echo agent:update %2>>"%TEST_LOG%") else (echo agent:%1>>"%TEST_LOG%")',
+          'if "%2"=="auto-preflight" if not "%TEST_AUTO%"=="1" exit /b 1',
+          'if "%2"=="install-windows" if "%TEST_AUTO_FAILS%"=="1" exit /b 1',
+          "exit /b 0",
+          "",
+        ].join("\r\n"),
       );
       writeFileSync(
         path.join(shim, "ssh-mcp-pro-agent.ps1"),
@@ -148,13 +188,15 @@ describe.skipIf(process.platform !== "win32")("Windows restricted-policy enrollm
 
       const wrapper = [
         '$ErrorActionPreference = "Stop"',
+        "function Get-ScheduledTask { }",
         'function New-ScheduledTaskAction { return "action" }',
         'function New-ScheduledTaskTrigger { return "trigger" }',
         'function New-ScheduledTaskSettingsSet { return "settings" }',
         'function Register-ScheduledTask { Add-Content $env:TEST_LOG "task:registered"; return "ok" }',
         'function Start-ScheduledTask { Add-Content $env:TEST_LOG "task:started" }',
         "$source = [System.IO.File]::ReadAllText($env:TEST_INSTALL_SCRIPT)",
-        '& ([scriptblock]::Create($source)) -Server "https://example.invalid" -Token "disposable-test" -Alias "test-device"',
+        '& ([scriptblock]::Create($source)) -Server "https://example.invalid" -Token "disposable-test" -Alias "test-device"' +
+          args,
       ].join("; ");
       const result = spawnSync(
         "powershell.exe",
@@ -165,18 +207,15 @@ describe.skipIf(process.platform !== "win32")("Windows restricted-policy enrollm
           env: {
             ...process.env,
             PATH: [shim, process.env.PATH ?? ""].join(path.delimiter),
+            SSHAUTOMATOR_AGENT_CONFIG: path.join(root, "agent.json"),
             TEST_LOG: log,
             TEST_INSTALL_SCRIPT: windowsScript,
+            ...env,
           },
         },
       );
       expect(result.status, result.stderr).toBe(0);
-      expect(readFileSync(log, "utf8").trim().split(/\r?\n/u)).toEqual([
-        "npm:install",
-        "agent:enroll",
-        "task:registered",
-        "task:started",
-      ]);
+      expect(readFileSync(log, "utf8").trim().split(/\r?\n/u)).toEqual(["npm:install", ...steps]);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -232,7 +271,16 @@ describe.skipIf(process.platform !== "linux" || process.getuid?.() === 0)(
 
       const agentBin = path.join(globalBin, "ssh-mcp-pro-agent");
       if (installAgent) {
-        stubFile(agentBin, 'printf "%s|%s\\n" "$(id -u)" "$*" >> "$MOCK_ENROLL_LOG"');
+        stubFile(
+          agentBin,
+          [
+            'printf "%s|%s\\n" "$(id -u)" "$*" >> "$MOCK_ENROLL_LOG"',
+            'case "$*" in',
+            '  "update auto-preflight") [[ "${MOCK_AUTO_AVAILABLE:-}" == "1" ]] || exit 1 ;;',
+            '  "update install-systemd") [[ "${MOCK_AUTO_INSTALL_FAILURE:-}" != "1" ]] || exit 1 ;;',
+            "esac",
+          ].join("\n"),
+        );
       }
 
       const env = {
@@ -502,6 +550,71 @@ describe.skipIf(process.platform !== "linux" || process.getuid?.() === 0)(
         expect(readFileSync(mock.installLog, "utf8")).toContain("installed");
         expect(() => readFileSync(mock.enrollLog, "utf8")).toThrow();
         expect(() => readFileSync(mock.serviceLog, "utf8")).toThrow();
+      } finally {
+        mock.cleanup();
+      }
+    });
+
+    const unitOf = (mock: ReturnType<typeof setupInstaller>) =>
+      path.join(mock.home, ".config/systemd/user/ssh-mcp-pro-agent.service");
+
+    test("turns automatic updates on for a new device that can verify releases", () => {
+      const mock = setupInstaller(true);
+      try {
+        Object.assign(mock.env, { MOCK_AUTO_AVAILABLE: "1" });
+        const result = mock.run();
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toContain("verified automatic stable updates enabled");
+        const calls = readFileSync(mock.enrollLog, "utf8");
+        expect(calls.indexOf("update auto-preflight")).toBeLessThan(calls.indexOf("enroll --"));
+        expect(calls).toContain("update install-systemd");
+        expect(existsSync(unitOf(mock))).toBe(false);
+      } finally {
+        mock.cleanup();
+      }
+    });
+
+    test("installs with manual updates when releases cannot be verified", () => {
+      const mock = setupInstaller(true);
+      try {
+        const result = mock.run();
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toContain("automatic updates are off");
+        expect(readFileSync(mock.enrollLog, "utf8")).not.toContain("update install-systemd");
+        expect(existsSync(unitOf(mock))).toBe(true);
+      } finally {
+        mock.cleanup();
+      }
+    });
+
+    test("still connects the device when the supervisor install leaves no service behind", () => {
+      const mock = setupInstaller(true);
+      try {
+        Object.assign(mock.env, { MOCK_AUTO_AVAILABLE: "1", MOCK_AUTO_INSTALL_FAILURE: "1" });
+        const result = mock.run();
+        expect(result.status, result.stderr).toBe(0);
+        expect(readFileSync(mock.enrollLog, "utf8")).toContain("update auto-disable");
+        expect(existsSync(unitOf(mock))).toBe(true);
+        expect(readFileSync(mock.serviceState, "utf8")).toBe("restarted\n");
+      } finally {
+        mock.cleanup();
+      }
+    });
+
+    test.each([
+      ["--no-auto-update was given", ["--no-auto-update"], false],
+      ["an agent service already exists", [], true],
+    ])("does not try automatic updates when %s", (_name, args, hasUnit) => {
+      const mock = setupInstaller(true);
+      try {
+        Object.assign(mock.env, { MOCK_AUTO_AVAILABLE: "1" });
+        if (hasUnit) {
+          mkdirSync(path.dirname(unitOf(mock)), { recursive: true, mode: 0o700 });
+          writeFileSync(unitOf(mock), "existing unit\n");
+        }
+        const result = mock.run(...args);
+        expect(result.status, result.stderr).toBe(0);
+        expect(readFileSync(mock.enrollLog, "utf8")).not.toContain("update ");
       } finally {
         mock.cleanup();
       }

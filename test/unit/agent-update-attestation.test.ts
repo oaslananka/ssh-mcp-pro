@@ -5,6 +5,7 @@ import {
   captureVerifiedReleaseAttestation,
   verifyRetainedReleaseAttestation,
   refreshVerifiedReleaseAttestation,
+  assertAttestationSupport,
   type AttestationCommand,
 } from "../../src/remote/agent-update-attestation.js";
 import { ReleaseSourceUnavailableError } from "../../src/remote/agent-update-http.js";
@@ -244,4 +245,15 @@ describe("release source availability", () => {
     });
     expect(error).not.toBeInstanceOf(ReleaseSourceUnavailableError);
   });
+});
+
+test("asks the GitHub CLI for attestation support without credentials or network input", async () => {
+  const command = vi.fn<AttestationCommand>(async () => "");
+  await assertAttestationSupport(command);
+  expect(command).toHaveBeenCalledWith(
+    ["attestation", "verify", "--help"],
+    expect.objectContaining({ GH_HOST: "github.com" }),
+  );
+  command.mockRejectedValueOnce(new Error("unknown command"));
+  await expect(assertAttestationSupport(command)).rejects.toThrow("unknown command");
 });

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   buildDashboardBrowserEnrollmentCommand,
+  buildDashboardBrowserSetupCommands,
   buildDashboardEnrollmentCommands,
 } from "../../src/remote/dashboard-enrollment-commands.js";
 
@@ -43,11 +44,10 @@ describe("dashboard agent enrollment commands", () => {
   });
 });
 
-test("Linux automatic setup is explicit and does not change the macOS command", () => {
-  expect(buildDashboardBrowserEnrollmentCommand("https://example.test", true)).toContain(
-    "--auto-update",
-  );
-  expect(buildDashboardBrowserEnrollmentCommand("https://example.test")).not.toContain(
-    "--auto-update",
-  );
+test("only the manual setup commands pin the update choice", () => {
+  const commands = buildDashboardBrowserSetupCommands("https://example.test");
+  expect(commands.windows).not.toContain("AutoUpdate");
+  expect(commands.unix).not.toContain("auto-update");
+  expect(commands.windowsManual).toContain("-Browser -NoAutoUpdate");
+  expect(commands.linuxManual).toContain("--browser --no-auto-update");
 });
