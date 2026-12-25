@@ -69,11 +69,11 @@ async function createHarness() {
   });
 
   /** The identity provider sending the browser back after sign-in. */
-  function providerCallback(browser: { transaction: string; cookie: string }) {
+  function providerCallback({ transaction, cookie }: { transaction: string; cookie: string }) {
     const url = new URL(`${base}/oauth/callback/github`);
     url.searchParams.set("code", "gh");
-    url.searchParams.set("state", browser.transaction);
-    return fetch(url, { headers: { Cookie: browser.cookie }, redirect: "manual" });
+    url.searchParams.set("state", transaction);
+    return fetch(url, { headers: { Cookie: cookie }, redirect: "manual" });
   }
 
   /** Walk authorize → approve → provider callback, as a browser would. */
