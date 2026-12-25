@@ -39,6 +39,9 @@ const SETUP_CSS = [
   ".connected .dot{background:#22c55e;animation:none;}@keyframes pulse{50%{opacity:.3}}",
   "@media (prefers-reduced-motion:reduce){.dot{animation:none}}",
   ".note{font-size:12px;margin:14px 0 0;}.note a{color:#60a5fa;}",
+  ".hint{font-size:11px;margin:6px 0 0;}",
+  ".other{margin:0 0 4px;}.other summary{font-size:12px;color:#60a5fa;cursor:pointer;margin-bottom:10px;}",
+  ".submit-btn.quiet{background:transparent;border-color:#2b3548;color:#cbd5e1;}.submit-btn.quiet:hover{background:#1b2130;}",
 ].join("");
 
 /** Static script; page data travels in data attributes, never in script text. */
@@ -79,7 +82,9 @@ function connected() {
   if (!known.size) return;
   status.classList.add('connected');
   status.lastElementChild.textContent = 'Your computer is connected.';
-  document.getElementById('continue').textContent = 'Continue to ' + client;
+  const go = document.getElementById('continue');
+  go.textContent = 'Continue to ' + client;
+  go.classList.remove('quiet');
   if (!shareAll) document.getElementById('confirmMode').value = 'selected';
 }
 const deadline = Date.now() + ${(DEVICE_SETUP_SECONDS - 30) * 1000};
@@ -102,13 +107,14 @@ connected();
 poll();
 `;
 
-function commandBlock(id: string, title: string, command: string): string {
+function commandBlock(id: string, title: string, command: string, hint?: string): string {
   return el("section", { class: "command" }, [
     el("h2", {}, [title]),
     el("div", { class: "command-row" }, [
       el("code", { id }, [escapeText(command)]),
       el("button", { type: "button", class: "copy", "data-copy": id }, ["Copy"]),
     ]),
+    ...(hint ? [el("p", { class: "hint" }, [hint])] : []),
   ]);
 }
 
@@ -130,7 +136,14 @@ function renderDeviceSetupPage(res: ServerResponse, view: DeviceSetupView): void
   const nonce = randomToken(16);
   const commands = buildDashboardBrowserSetupCommands(view.publicBaseUrl);
   const windows = commandBlock("cmdWindows", "Windows · PowerShell", commands.windows);
-  const unix = commandBlock("cmdUnix", "Linux or macOS · Terminal", commands.unix);
+  const unix = commandBlock(
+    "cmdUnix",
+    "Linux or macOS · Terminal",
+    commands.unix,
+    "On macOS, install Node.js 24 first.",
+  );
+  const [primary, other] = view.preferWindows ? [windows, unix] : [unix, windows];
+  const otherLabel = view.preferWindows ? "Linux or macOS instead?" : "Windows instead?";
   const ready = view.devices.filter(isReadyDevice);
   let mode = ready.length > 0 ? "selected" : "later";
   if (view.shareAll) mode = "all";
@@ -160,7 +173,8 @@ function renderDeviceSetupPage(res: ServerResponse, view: DeviceSetupView): void
                 `Run this on the computer you want ${view.clientLabel} to use. It installs the agent and opens a page where you approve it.`,
               ),
             ]),
-            ...(view.preferWindows ? [windows, unix] : [unix, windows]),
+            primary,
+            el("details", { class: "other" }, [el("summary", {}, [otherLabel]), other]),
             el("div", { class: "status", id: "status", role: "status" }, [
               el("span", { class: "dot" }),
               el("span", {}, ["Waiting for your computer…"]),
@@ -174,9 +188,15 @@ function renderDeviceSetupPage(res: ServerResponse, view: DeviceSetupView): void
                 { id: "devices" },
                 ready.map((device) => deviceRow(device, view)),
               ),
-              el("button", { type: "submit", class: "submit-btn", id: "continue" }, [
-                escapeText(ready.length > 0 ? `Continue to ${view.clientLabel}` : "Skip for now"),
-              ]),
+              el(
+                "button",
+                {
+                  type: "submit",
+                  class: ready.length > 0 ? "submit-btn" : "submit-btn quiet",
+                  id: "continue",
+                },
+                [escapeText(ready.length > 0 ? `Continue to ${view.clientLabel}` : "Skip for now")],
+              ),
             ]),
             el("p", { class: "note" }, [
               "No browser on that computer? Add it later with a one-time token from ",

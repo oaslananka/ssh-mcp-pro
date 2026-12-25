@@ -180,6 +180,20 @@ describe("add-your-computer step after signing in without a device", () => {
     );
   });
 
+  test("folds the other system away and keeps skipping secondary while waiting", async () => {
+    const h = await createHarness();
+    const session = await h.signIn();
+    const load = async () => (await fetch(session.setupUrl, { headers: session.headers })).text();
+    const waiting = await load();
+    const folded = waiting.indexOf("<details");
+    expect(waiting.indexOf("install-agent.sh")).toBeLessThan(folded);
+    expect(waiting.indexOf("install-agent.ps1")).toBeGreaterThan(folded);
+    expect(waiting).toContain('class="submit-btn quiet"');
+    expect(waiting).toContain("Node.js 24");
+    h.addDevice("agt_new", "laptop");
+    expect(await load()).toContain('class="submit-btn" id="continue"');
+  });
+
   test("reports the computer once it connects, only to the signed-in browser", async () => {
     const h = await createHarness();
     const session = await h.signIn();
