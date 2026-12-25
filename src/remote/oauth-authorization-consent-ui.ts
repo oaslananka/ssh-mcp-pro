@@ -72,7 +72,7 @@ export function renderConsentProviderButtonsAsHtml(
       ? [
           '<p><a href="',
           escapeAsHtml(reviewerLoginUrl.pathname + reviewerLoginUrl.search),
-          '">Sign in to the OpenAI reviewer sandbox</a></p>',
+          '">Sign in to the reviewer sandbox</a></p>',
         ].join("")
       : "";
   return reviewerAsHtml + googleAsHtml + githubAsHtml + reviewerLinkAsHtml;

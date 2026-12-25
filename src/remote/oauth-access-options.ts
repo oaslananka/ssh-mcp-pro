@@ -90,7 +90,9 @@ export function consentPermissions(
       readOnly,
     ].join("");
   }
-  const devices = renderConsentDeviceOptions();
+  const devices = renderConsentDeviceOptions(
+    scopeList(scope).some((entry) => entry.startsWith("browser:")),
+  );
   if (readOnlyScope && scopeList(readOnlyScope).length === scopeList(scope).length) {
     return [
       devices,

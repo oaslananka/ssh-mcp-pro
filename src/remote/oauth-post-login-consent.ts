@@ -70,7 +70,7 @@ function radioOption(
  * devices by default; post-login individual selection and future enrollment
  * are separate explicit choices.
  */
-export function renderConsentDeviceOptions(): string {
+export function renderConsentDeviceOptions(includeBrowserNote: boolean): string {
   return el("fieldset", { class: "permission-options" }, [
     el("legend", {}, ["Choose devices"]),
     radioOption(
@@ -98,10 +98,12 @@ export function renderConsentDeviceOptions(): string {
       "Choose devices later",
       "The AI sees no devices until you select them under Connected AI Apps in your workspace.",
     ),
-    el("p", { class: "empty-note" }, [
-      el("strong", {}, ["Browser control (optional)"]),
-      " — Pair a browser profile and approve sites, or enable local access and share a tab in the browser extension. Installing an extension alone does not grant access.",
-    ]),
+    includeBrowserNote
+      ? el("p", { class: "empty-note" }, [
+          el("strong", {}, ["Browser control (optional)"]),
+          " — Pair a browser profile and approve sites, or enable local access and share a tab in the browser extension. Installing an extension alone does not grant access.",
+        ])
+      : "",
   ]);
 }
 
