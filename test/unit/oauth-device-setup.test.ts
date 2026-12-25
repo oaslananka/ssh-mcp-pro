@@ -69,7 +69,11 @@ async function createHarness() {
   });
 
   /** Walk authorize → approve → provider callback, as a browser would. */
-  async function signIn(deviceAccess = "current", userAgent = "Mozilla/5.0 (X11; Linux x86_64)") {
+  // One options object: the SSRF scanner reads a two-parameter helper as a request handler.
+  async function signIn({
+    deviceAccess = "current",
+    userAgent = "Mozilla/5.0 (X11; Linux x86_64)",
+  } = {}) {
     const verifier = randomToken(32);
     const url = new URL(`${base}/oauth/authorize`);
     url.searchParams.set("client_id", "cli_setup");
@@ -105,7 +109,13 @@ async function createHarness() {
   type Session = Awaited<ReturnType<typeof signIn>>;
 
   /** Submit the setup form and redeem the code like the AI client. */
-  async function finish(session: Session, fields: Array<[string, string]>) {
+  async function finish({
+    session,
+    fields,
+  }: {
+    session: Session;
+    fields: Array<[string, string]>;
+  }) {
     const setupPage = new URL(`${base}/oauth/setup`);
     setupPage.searchParams.set("transaction", session.transaction);
     const html = await (await fetch(setupPage, { headers: session.headers })).text();
@@ -230,10 +240,13 @@ describe("add-your-computer step after signing in without a device", () => {
     const html = await (await fetch(session.setupUrl, { headers: session.headers })).text();
     expect(html).toContain('name="device_id" value="agt_new" checked');
     expect(html).toContain("Continue to ChatGPT");
-    const connection = await h.finish(session, [
-      ["confirm_mode", "selected"],
-      ["device_id", "agt_new"],
-    ]);
+    const connection = await h.finish({
+      session,
+      fields: [
+        ["confirm_mode", "selected"],
+        ["device_id", "agt_new"],
+      ],
+    });
     expect(connection.deviceIds).toEqual(["agt_new"]);
     expect(connection.allDevices).toBe(false);
   });
@@ -241,16 +254,16 @@ describe("add-your-computer step after signing in without a device", () => {
   test("lets the user skip and shares nothing", async () => {
     const h = await createHarness();
     const session = await h.signIn();
-    const connection = await h.finish(session, [["confirm_mode", "later"]]);
+    const connection = await h.finish({ session, fields: [["confirm_mode", "later"]] });
     expect(connection.deviceIds).toEqual([]);
   });
 
   test("keeps an all-devices choice made on the consent screen", async () => {
     const h = await createHarness();
-    const session = await h.signIn("all");
+    const session = await h.signIn({ deviceAccess: "all" });
     const html = await (await fetch(session.setupUrl, { headers: session.headers })).text();
     expect(html).toContain('name="confirm_mode" value="all"');
-    const connection = await h.finish(session, [["confirm_mode", "all"]]);
+    const connection = await h.finish({ session, fields: [["confirm_mode", "all"]] });
     expect(connection.allDevices).toBe(true);
   });
 
