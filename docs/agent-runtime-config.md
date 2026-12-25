@@ -105,13 +105,18 @@ maintenance procedure before migration.
 
 ### Automatic stable updates (native supervised agent)
 
-For a new Linux user-systemd device, choose **Automatic stable updates**
-in the device setup screen, or add the installer's --auto-update flag.
-The Windows setup screen offers the equivalent -AutoUpdate option with
-a native Scheduled Task. These choices require a trusted GitHub CLI
-installation and a published standalone runtime. Linux uses /usr/bin/gh;
-Windows requires trusted gh on PATH. Ordinary manual setup remains
-available without this extra requirement.
+The Linux and Windows installers turn automatic updates on for a new
+device when they can verify a published release on that computer. This
+needs a recent GitHub CLI with `gh attestation` (no sign-in required):
+root-owned /usr/bin/gh or /usr/local/bin/gh plus a user systemd session
+on Linux, trusted gh on PATH on Windows. Otherwise the installer says so
+and sets the device up with manual updates.
+
+Pass --auto-update / -AutoUpdate to require automatic updates (the
+installer fails instead of falling back), or --no-auto-update /
+-NoAutoUpdate to keep manual updates. Unchecking **Automatic stable
+updates** in the device setup screen adds the latter. macOS and --system
+services always use manual updates.
 
 The opted-in native supervisor schedules a stable release check five seconds
 after each authenticated connection, then every 15 to 20 minutes while online.

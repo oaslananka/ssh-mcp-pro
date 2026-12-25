@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { resolve, dirname, join } from "node:path";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { runAgentUpdateCommand } from "../../src/remote/agent-update-release.js";
@@ -34,6 +35,7 @@ const deps = vi.hoisted(() => ({
   controller: vi.fn(),
   buildTask: vi.fn(),
   verifyAttestation: vi.fn(),
+  attestationSupport: vi.fn(),
 }));
 vi.mock("../../src/remote/agent-windows-owner-recovery.js", () => ({
   prepareWindowsOwnerRecovery: deps.recoverWindows,
@@ -113,6 +115,7 @@ vi.mock("../../src/remote/agent-windows-supervisor.js", () => ({
 vi.mock("../../src/remote/agent-update-attestation.js", () => ({
   verifyPublicReleaseAttestation: deps.verifyAttestation,
   captureVerifiedReleaseAttestation: vi.fn(),
+  assertAttestationSupport: deps.attestationSupport,
 }));
 
 const config = resolve("fixture", "agent.json");
@@ -161,6 +164,29 @@ beforeEach(() => {
   vi.stubEnv("SystemRoot", "C:\\Windows");
 });
 afterEach(() => vi.unstubAllEnvs());
+test("auto-preflight proves releases can be verified here without enabling or staging", async () => {
+  deps.discover.mockResolvedValue({
+    ...baseline,
+    offeredVersion: baseline.version,
+    tag: "fixture",
+    filename: "agent.mjs",
+    size: 7,
+    sha256: createHash("sha256").update("fixture").digest("hex"),
+  });
+  expect(await run("auto-preflight")).toMatchObject({
+    runtimeProvenance: "verified",
+    activation: "not_performed",
+  });
+  expect(deps.verifyAttestation).toHaveBeenCalledTimes(1);
+  expect(deps.setAuto).not.toHaveBeenCalled();
+  expect(deps.retain).not.toHaveBeenCalled();
+});
+test("auto-preflight downloads nothing when the GitHub CLI cannot verify attestations", async () => {
+  deps.attestationSupport.mockRejectedValue(new Error("gh missing"));
+  await expect(run("auto-preflight")).rejects.toThrow("gh missing");
+  expect(deps.discover).not.toHaveBeenCalled();
+  expect(deps.fetchAsset).not.toHaveBeenCalled();
+});
 test("local status and opt-in preferences never imply a connection or activation", async () => {
   deps.status.mockReturnValue({ connection: "not_verified", deviceId: device });
   expect(await run("status")).toEqual({ connection: "not_verified", deviceId: device });

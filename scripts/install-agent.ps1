@@ -123,6 +123,24 @@ if ($LASTEXITCODE -ne 0) { Die "npm install failed" }
 $agentCmd = (Get-Command ssh-mcp-pro-agent.cmd -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
 if (-not $agentCmd) { Die "ssh-mcp-pro-agent.cmd not found on PATH after install" }
 
+# No explicit choice: a new device updates itself when the installed agent can
+# verify releases here. An existing enrollment or task is left as it is.
+$autoOptional = $false
+if (-not $AutoUpdate -and -not $NoAutoUpdate -and $TaskName -eq "ssh-mcp-pro-agent" -and
+    -not (Test-Path -LiteralPath $agentConfig) -and
+    -not (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)) {
+  Write-Host "install-agent: checking whether this computer can verify automatic updates"
+  # A failing native command that writes to stderr must not stop the script here.
+  $previousPreference = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  & $agentCmd update auto-preflight 2>$null | Out-Null
+  $autoOptional = $LASTEXITCODE -eq 0
+  $ErrorActionPreference = $previousPreference
+  if (-not $autoOptional) {
+    Write-Host "install-agent: automatic updates are off (they need a recent GitHub CLI); installing with manual updates"
+  }
+}
+
 Write-Host "install-agent: checking enrollment as alias '$Alias'"
 if ($Token) {
   & $agentCmd enroll --server $Server --token $Token --alias $Alias
@@ -132,12 +150,19 @@ if ($Token) {
 }
 if ($LASTEXITCODE -ne 0) { Die "enrollment failed" }
 
-if ($AutoUpdate) {
+if ($AutoUpdate -or $autoOptional) {
   Write-Host "install-agent: preparing verified automatic update supervisor"
   & $agentCmd update install-windows
-  if ($LASTEXITCODE -ne 0) { Die "Verified supervisor setup was not confirmed; enrollment is preserved." }
-  Write-Host "install-agent: connected; verified automatic stable updates enabled"
-  exit 0
+  if ($LASTEXITCODE -eq 0) {
+    Write-Host "install-agent: connected; verified automatic stable updates enabled"
+    exit 0
+  }
+  # Only an optional attempt that left no task behind may continue manually.
+  if (-not $autoOptional -or (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue)) {
+    Die "Verified supervisor setup was not confirmed; enrollment is preserved."
+  }
+  Write-Warning "install-agent: automatic updates could not be set up; continuing with manual updates"
+  & $agentCmd update auto-disable | Out-Null
 }
 
 # /d skips user AutoRun commands; /s ensures a quoted path survives /c.

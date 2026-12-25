@@ -15,8 +15,10 @@
 #   --browser          Approve enrollment through a browser on this same device, no token argument
 #   --alias   <name>    Agent alias shown in the fleet (default: hostname)
 #   --version <semver>  Package version to install (default: latest)
-#   --auto-update      Install verified automatic stable updates (Linux user service; requires gh)
-#   --no-auto-update   Keep manual updates explicitly (default when --auto-update is omitted)
+#   --auto-update      Require verified automatic stable updates (Linux user service; requires gh)
+#   --no-auto-update   Keep manual updates
+#                      Without either flag, a new Linux user service updates itself when
+#                      releases can be verified on this computer (recent GitHub CLI).
 #   --system            Install a system-wide service (needs root) instead of a user service
 #   -h, --help          Show this help and exit
 #
@@ -29,7 +31,7 @@ set -euo pipefail
 SERVER=""
 TOKEN=""
 BROWSER_ENROLL=false
-AUTO_UPDATE=false
+AUTO_UPDATE=""
 ALIAS="$(hostname)"
 VERSION="latest"
 SYSTEM_SCOPE="system"
@@ -140,8 +142,9 @@ else
 fi
 
 # Browser setup is for a new device. Preserve an existing identity and service.
+AGENT_CONFIG="${SSHAUTOMATOR_AGENT_CONFIG:-$HOME/.sshautomator/agent.json}"
+USER_UNIT="${HOME}/.config/systemd/user/ssh-mcp-pro-agent.service"
 if [[ "$BROWSER_ENROLL" == "true" || "$AUTO_UPDATE" == "true" ]]; then
-  AGENT_CONFIG="${SSHAUTOMATOR_AGENT_CONFIG:-$HOME/.sshautomator/agent.json}"
   if [[ -e "$AGENT_CONFIG" || -L "$AGENT_CONFIG" ]]; then
     die "This device is already enrolled. Use Recover connection in the dashboard to start the existing agent; do not re-enroll."
   fi
@@ -265,6 +268,21 @@ case "$SERVICE_PATH" in
   *) ;;
 esac
 
+# No explicit choice: a new device updates itself when the installed agent can
+# verify releases here. Anything already on this computer is left as it is.
+AUTO_OPTIONAL=false
+if [[ -z "$AUTO_UPDATE" && "$SCOPE" == "user" && "$(uname -s)" == "Linux" ]] &&
+  [[ ! -e "$AGENT_CONFIG" && ! -L "$AGENT_CONFIG" && ! -e "$USER_UNIT" && ! -L "$USER_UNIT" ]]; then
+  echo "install-agent: checking whether this computer can verify automatic updates"
+  if /usr/bin/env "PATH=$SERVICE_PATH" "HOME=$HOME" "$AGENT_BIN" update auto-preflight >/dev/null 2>&1 &&
+    systemctl --user show --property=LoadState -- ssh-mcp-pro-agent.service >/dev/null 2>&1; then
+    AUTO_UPDATE=true
+    AUTO_OPTIONAL=true
+  else
+    echo "install-agent: automatic updates are off (they need a recent GitHub CLI and a user systemd session); installing with manual updates"
+  fi
+fi
+
 echo "install-agent: enrolling as alias '${ALIAS}'"
 if [[ "$BROWSER_ENROLL" == "true" ]]; then
   /usr/bin/env "PATH=$SERVICE_PATH" "HOME=$HOME" "$AGENT_BIN" enroll --server "$SERVER" --browser --alias "$ALIAS"
@@ -277,14 +295,19 @@ fi
 
 if [[ "$AUTO_UPDATE" == "true" ]]; then
   echo "install-agent: installing verified native supervisor and enabling stable updates"
-  /usr/bin/env "PATH=$SERVICE_PATH" "HOME=$HOME" "$AGENT_BIN" update install-systemd ||
-    die "Automatic service setup was not confirmed (see the reason above). Enrollment is preserved; do not re-enroll. To keep the device connected meanwhile run: ${AGENT_BIN} run. After fixing the cause, finish with: ${AGENT_BIN} update install-systemd. Inspect: systemctl --user status ssh-mcp-pro-agent."
-  if ! loginctl enable-linger "$(id -un)" >/dev/null 2>&1; then
-    echo "install-agent: agent connected, but boot/logout persistence needs administrator approval: sudo loginctl enable-linger $(id -un)" >&2
+  if /usr/bin/env "PATH=$SERVICE_PATH" "HOME=$HOME" "$AGENT_BIN" update install-systemd; then
+    if ! loginctl enable-linger "$(id -un)" >/dev/null 2>&1; then
+      echo "install-agent: agent connected, but boot/logout persistence needs administrator approval: sudo loginctl enable-linger $(id -un)" >&2
+    fi
+    echo "install-agent: connected; verified automatic stable updates enabled"
+    echo "install-agent: manage the agent with: ${AGENT_BIN} status (the command is not on PATH; add $(dirname "$AGENT_BIN") to PATH to call it by name)"
+    exit 0
   fi
-  echo "install-agent: connected; verified automatic stable updates enabled"
-  echo "install-agent: manage the agent with: ${AGENT_BIN} status (the command is not on PATH; add $(dirname "$AGENT_BIN") to PATH to call it by name)"
-  exit 0
+  # Only an optional attempt that left no service behind may continue manually.
+  [[ "$AUTO_OPTIONAL" == "true" && ! -e "$USER_UNIT" && ! -L "$USER_UNIT" ]] ||
+    die "Automatic service setup was not confirmed (see the reason above). Enrollment is preserved; do not re-enroll. To keep the device connected meanwhile run: ${AGENT_BIN} run. After fixing the cause, finish with: ${AGENT_BIN} update install-systemd. Inspect: systemctl --user status ssh-mcp-pro-agent."
+  echo "install-agent: automatic updates could not be set up (see the reason above); continuing with manual updates" >&2
+  /usr/bin/env "PATH=$SERVICE_PATH" "HOME=$HOME" "$AGENT_BIN" update auto-disable >/dev/null 2>&1 || true
 fi
 
 write_unit() {

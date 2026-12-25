@@ -102,6 +102,14 @@ async function inIsolatedDirectory<T>(
   }
 }
 
+/** A cheap local question before any download: is there a GitHub CLI that can
+ * verify attestations? A missing or too old one fails here. */
+export async function assertAttestationSupport(
+  command: AttestationCommand = runCommand,
+): Promise<void> {
+  await inIsolatedDirectory((_directory, env) => command(["attestation", "verify", "--help"], env));
+}
+
 async function verifyEvidence(
   filename: string,
   evidence: ReleaseAttestationEvidence,

@@ -172,7 +172,7 @@ function renderDeviceSetupPage(res: ServerResponse, view: DeviceSetupView): void
             el("h1", {}, ["One last step: add your computer"]),
             el("p", {}, [
               escapeText(
-                `Run this on the computer you want ${view.clientLabel} to use. It installs the agent and opens a page where you approve it. If that page asks you to sign in, choose ${view.signedInWith} again.`,
+                `Run this on the computer you want ${view.clientLabel} to use. It installs the agent and opens a page where you approve it. If that page asks you to sign in, choose ${view.signedInWith} again. The agent keeps itself up to date when a recent GitHub CLI is installed.`,
               ),
             ]),
             primary,

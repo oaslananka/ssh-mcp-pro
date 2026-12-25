@@ -78,10 +78,10 @@ export const DASHBOARD_DEVICE_HEALTH_SCRIPT = `    function formatLastSeen(value
     function toggleSetupAutoUpdate(os, enabled) {
       if (os === 'windows') {
         const el = document.getElementById('cmdWinAuto');
-        if (el) el.textContent = enabled ? BROWSER_SETUP_COMMANDS.windowsAuto : BROWSER_SETUP_COMMANDS.windows;
+        if (el) el.textContent = enabled ? BROWSER_SETUP_COMMANDS.windows : BROWSER_SETUP_COMMANDS.windowsManual;
       } else if (os === 'linux') {
         const el = document.getElementById('cmdLinuxAuto');
-        if (el) el.textContent = enabled ? BROWSER_SETUP_COMMANDS.linuxAuto : BROWSER_SETUP_COMMANDS.unix;
+        if (el) el.textContent = enabled ? BROWSER_SETUP_COMMANDS.unix : BROWSER_SETUP_COMMANDS.linuxManual;
       }
     }
 `;
