@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { fetchBounded } from "./agent-update-http.js";
+import { fetchBounded, ReleaseSourceUnavailableError } from "./agent-update-http.js";
 
 const repository = "oaslananka/ssh-mcp-pro";
 const repositoryId = "1283304039";
@@ -174,7 +174,13 @@ export async function captureVerifiedReleaseAttestation(
   );
   if (!response.success) throw new Error("Missing or invalid public release attestations");
   return inIsolatedDirectory(async (directory, env) => {
-    const roots = await command(["attestation", "trusted-root"], env);
+    const roots = await command(["attestation", "trusted-root"], env).catch((error: unknown) => {
+      // A missing gh is a local fault; a gh that ran and failed got no roots.
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") throw error;
+      throw new ReleaseSourceUnavailableError("Independent trusted root acquisition failed", {
+        cause: error,
+      });
+    });
     if (!roots.trim()) throw new Error("Independent trusted root acquisition failed");
     const evidence = evidenceSchema.parse({
       schema: 1,

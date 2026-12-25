@@ -1,5 +1,15 @@
+import { createHash } from "node:crypto";
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, test, vi } from "vitest";
+import { generateEd25519PemKeyPair, nowIso } from "../../src/remote/crypto.js";
+import { createAgentPolicy } from "../../src/remote/policy.js";
+import { retainVerifiedRuntime } from "../../src/remote/agent-update-stage.js";
+import { ReleaseSourceUnavailableError } from "../../src/remote/agent-update-http.js";
+import { RuntimePreparationError } from "../../src/remote/agent-update-supervisor.js";
 import {
+  runLocalSupervisor,
   runSupervisorService,
   type SupervisorService,
 } from "../../src/remote/agent-supervisor-service.js";
@@ -112,3 +122,87 @@ test("backoff reaches its ceiling and never grows beyond thirty seconds", async 
   expect(f.delays).toEqual([1000, 2000, 4000, 8000, 16000, 30000, 30000, 30000]);
   expect(f.service.start).toHaveBeenCalledTimes(8);
 });
+
+function unreachable() {
+  return new ReleaseSourceUnavailableError("Release source unavailable: fetch failed");
+}
+
+test("an unreachable release source while preparing is retried, never launched", async () => {
+  const f = fixture();
+  vi.mocked(f.service.start).mockRejectedValue(
+    new RuntimePreparationError("fetch failed", { cause: unreachable() }),
+  );
+  await f.run();
+  expect(f.service.start).toHaveBeenCalledTimes(3);
+  expect(f.service.waitForExit).not.toHaveBeenCalled();
+  expect(f.states).not.toContain("ready");
+  expect(f.states.at(-1)).toBe("stopped");
+});
+
+test("a rejected preparation stays terminal", async () => {
+  const f = fixture();
+  vi.mocked(f.service.start).mockRejectedValue(
+    new RuntimePreparationError("Staged runtime identity does not match", {
+      cause: new Error("Staged runtime identity does not match"),
+    }),
+  );
+  await expect(f.run()).rejects.toThrow(/identity/i);
+  expect(f.pause).not.toHaveBeenCalled();
+});
+
+test("the store open at service start waits for the release source and releases its lease", async () => {
+  const root = mkdtempSync(join(realpathSync(tmpdir()), "ssh-supervisor-open-"));
+  try {
+    const configPath = join(root, "agent.json");
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        agentId: "agt_fixture",
+        alias: "Fixture",
+        server: "https://example.invalid",
+        websocketUrl: "wss://example.invalid/api/agents/connect",
+        ...generateEd25519PemKeyPair(),
+        controlPlanePublicKeyPem: generateEd25519PemKeyPair().publicKeyPem,
+        enrolledAt: nowIso(),
+        policy: createAgentPolicy("operations"),
+      }),
+      { mode: 0o600 },
+    );
+    const bytes = Buffer.from(
+      "#!/usr/bin/env node\n// ssh-mcp-pro-agent-runtime-version: 1.19.3\nfixture runtime",
+    );
+    const baseline = {
+      kind: "staged" as const,
+      version: "1.19.3",
+      sourceSha: "a".repeat(40),
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+    };
+    await retainVerifiedRuntime(
+      configPath,
+      { ...baseline, offeredVersion: baseline.version, size: bytes.length },
+      bytes,
+      async () => {},
+    );
+    const controller = new AbortController();
+    const states: string[] = [];
+    const verify = vi.fn(async () => {
+      throw unreachable();
+    });
+    await runLocalSupervisor({
+      configPath,
+      deviceId: "agt_fixture",
+      baseline,
+      verification: verify,
+      signal: controller.signal,
+      report: (state) => states.push(state),
+      pause: async () => {
+        if (verify.mock.calls.length === 2) controller.abort();
+      },
+    });
+    // A second attempt proves the first one did not keep the lease.
+    expect(verify).toHaveBeenCalledTimes(2);
+    expect(states).toEqual(["retrying", "retrying", "stopped"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 30_000);

@@ -1,3 +1,18 @@
+/** The release source could not be reached: nothing was verified or rejected,
+ * so a caller that launches nothing may safely try again later. */
+export class ReleaseSourceUnavailableError extends Error {}
+
+function unreachable(cause: unknown): ReleaseSourceUnavailableError {
+  const reason = cause instanceof Error ? cause.message : String(cause);
+  return new ReleaseSourceUnavailableError("Release source unavailable: " + reason, { cause });
+}
+
+function isTransientStatus(response: Response): boolean {
+  const { status } = response;
+  if (status === 403) return response.headers.get("x-ratelimit-remaining") === "0";
+  return status === 408 || status === 429 || status >= 500;
+}
+
 export async function fetchBounded(
   url: string,
   limit: number,
@@ -10,10 +25,15 @@ export async function fetchBounded(
       "User-Agent": "ssh-mcp-pro-agent-update",
       Accept: "application/json, application/octet-stream",
     },
+  }).catch((error: unknown) => {
+    throw unreachable(error);
   });
   if (!response.ok || !response.body) {
     await response.body?.cancel();
-    throw new Error("Update source unavailable (HTTP " + response.status + ")");
+    const message = "Update source unavailable (HTTP " + response.status + ")";
+    throw isTransientStatus(response)
+      ? new ReleaseSourceUnavailableError(message)
+      : new Error(message);
   }
   const contentLength = response.headers.get("content-length");
   if (contentLength !== null && Number(contentLength) > limit) {
@@ -22,11 +42,17 @@ export async function fetchBounded(
   }
   const chunks: Uint8Array[] = [];
   let total = 0;
-  for await (const value of response.body) {
-    total += value.byteLength;
-    if (total > limit) throw new Error("Update response exceeds the permitted size");
-    chunks.push(value);
+  try {
+    for await (const value of response.body) {
+      total += value.byteLength;
+      // Leaving the loop cancels the stream; the size is judged below.
+      if (total > limit) break;
+      chunks.push(value);
+    }
+  } catch (error) {
+    throw unreachable(error);
   }
+  if (total > limit) throw new Error("Update response exceeds the permitted size");
   return Buffer.concat(chunks, total);
 }
 
