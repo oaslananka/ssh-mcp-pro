@@ -96,10 +96,7 @@ async function createHarness() {
         grant_mode: "read_only",
       }),
     });
-    const callbackUrl = new URL(`${base}/oauth/callback/github`);
-    callbackUrl.searchParams.set("code", "gh");
-    callbackUrl.searchParams.set("state", transaction);
-    const callback = await fetch(callbackUrl, { headers: { Cookie: cookie }, redirect: "manual" });
+    const callback = await providerCallback({ base, transaction, cookie });
     const headers = { Cookie: cookie, "User-Agent": userAgent };
     const setupUrl = `${base}/oauth/setup?transaction=${transaction}`;
     const devicesUrl = `${base}/oauth/setup/devices?transaction=${transaction}`;
@@ -167,6 +164,13 @@ async function createHarness() {
 /** The value of a named hidden input in a rendered form. */
 function hiddenValue(html: string, name: string): string {
   return html.split(`name="${name}" value="`)[1]!.split('"')[0]!;
+}
+
+/** The identity provider sending the browser back after sign-in. */
+function providerCallback(browser: { base: string; transaction: string; cookie: string }) {
+  const url = new URL("/oauth/callback/github", browser.base);
+  url.search = new URLSearchParams({ code: "gh", state: browser.transaction }).toString();
+  return fetch(url, { headers: { Cookie: browser.cookie }, redirect: "manual" });
 }
 
 describe("add-your-computer step after signing in without a device", () => {
