@@ -40,6 +40,21 @@ export function dashboardDevices(
               }
             : {}),
         })),
+      // Live apps with their own device list that leave this device out.
+      unsharedConnections:
+        agent.status === "revoked"
+          ? []
+          : connections
+              .filter(
+                (connection) =>
+                  connection.status === "active" &&
+                  connection.renewableGrants > 0 &&
+                  !connection.profileId &&
+                  !connection.allDevices &&
+                  connection.deviceIds.length < 100 &&
+                  !connection.deviceIds.includes(agent.id),
+              )
+              .map((connection) => ({ id: connection.id, name: connection.clientName })),
       status: isOnline ? "online" : sanitized.status,
     };
   });

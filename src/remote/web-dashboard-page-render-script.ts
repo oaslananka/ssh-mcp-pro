@@ -95,9 +95,17 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function humanizeAuditEvent(typ
         </div>
         \${body}</section>\`;
     }
+    function renderDeviceShareNotice(dev) {
+      const names = Array.from(new Set((dev.unsharedConnections || []).map(c => c.name))).join(' and ');
+      if (!names) return '';
+      return \`<div class="device-share-notice" role="note"><span>\${escapeHtml(names)} can’t see this device yet.</span>
+        <button type="button" class="btn btn-primary btn-sm" data-id="\${escapeHtml(dev.id)}" onclick="shareDevice(this)">Share with \${escapeHtml(names)}</button></div>\`;
+    }
+
     function renderDeviceEntry(dev) {
       const browserProfile=isPairedBrowser(dev);
       return \`<article class="device-entry\${browserProfile?' is-browser':''}">
+              \${renderDeviceShareNotice(dev)}
               <details class="device-controls"><summary class="device-row">
                 <span class="device-info">
                   <span class="device-icon" aria-hidden="true">\${deviceIconSvg(dev)}</span>
