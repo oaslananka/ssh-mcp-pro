@@ -92,10 +92,10 @@ async function createHarness() {
         grant_mode: "read_only",
       }),
     });
-    const callback = await fetch(
-      `${base}/oauth/callback/github?code=gh&state=${encodeURIComponent(transaction)}`,
-      { headers: { Cookie: cookie }, redirect: "manual" },
-    );
+    const callbackUrl = new URL(`${base}/oauth/callback/github`);
+    callbackUrl.searchParams.set("code", "gh");
+    callbackUrl.searchParams.set("state", transaction);
+    const callback = await fetch(callbackUrl, { headers: { Cookie: cookie }, redirect: "manual" });
     const headers = { Cookie: cookie, "User-Agent": userAgent };
     const setupUrl = `${base}/oauth/setup?transaction=${transaction}`;
     const devicesUrl = `${base}/oauth/setup/devices?transaction=${transaction}`;
@@ -106,7 +106,9 @@ async function createHarness() {
 
   /** Submit the setup form and redeem the code like the AI client. */
   async function finish(session: Session, fields: Array<[string, string]>) {
-    const html = await (await fetch(session.setupUrl, { headers: session.headers })).text();
+    const setupPage = new URL(`${base}/oauth/setup`);
+    setupPage.searchParams.set("transaction", session.transaction);
+    const html = await (await fetch(setupPage, { headers: session.headers })).text();
     const body = new URLSearchParams([
       ["transaction", session.transaction],
       ["confirm_token", hiddenValue(html, "confirm_token")],

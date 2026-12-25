@@ -1,9 +1,9 @@
-import { CHROME_STORE_LISTING_URL, FIREFOX_STORE_LISTING_URL } from "./browser-store-listings.js";
 import {
   landingHeroAsHtml,
   landingLocalAsHtml,
   landingOnboardingAsHtml,
 } from "./web-dashboard-landing.js";
+import { CHROME_STORE_LISTING_URL, FIREFOX_STORE_LISTING_URL } from "./browser-store-listings.js";
 
 export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function humanizeAuditEvent(type) {
       const text = String(type || '').replace(/_/g, ' ').trim();
