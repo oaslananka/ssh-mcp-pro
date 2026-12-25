@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.41.3](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.41.2...ssh-mcp-pro-v1.41.3) (2026-12-25)
+
+
+### Bug Fixes
+
+* **oauth:** neutral sign-in wording and fuller Claude plugin README ([#709](https://github.com/oaslananka/ssh-mcp-pro/issues/709)) ([c5a9259](https://github.com/oaslananka/ssh-mcp-pro/commit/c5a9259b189c789bc0b2d878e8d48bfa66745d16))
+
 ## [1.41.2](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.41.1...ssh-mcp-pro-v1.41.2) (2026-12-23)
 
 
