@@ -600,6 +600,12 @@ the default; explicitly selected offline recovery re-verifies only retained
 evidence for the recorded active runtime and still requires a signed control
 plane connection to report readiness.
 
+The supervisor verifies the selected release online before it launches it. If
+the release source cannot be reached (network failure, timeout, HTTP 408, 429
+or 5xx, or an exhausted anonymous GitHub quota), nothing is launched and the
+supervisor retries with a delay of up to 30 seconds. A rejected or mismatched
+verification remains terminal.
+
 ### Linux native ownership (development-stage)
 
 The internal Linux user-service launcher is restricted to the existing

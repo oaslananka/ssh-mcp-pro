@@ -13,6 +13,7 @@ import {
   RuntimeTransportExitError,
   type RuntimeExit,
 } from "./agent-runtime-exit.js";
+import { ReleaseSourceUnavailableError } from "./agent-update-http.js";
 
 export interface SupervisorService {
   start(): Promise<void>;
@@ -93,9 +94,19 @@ async function stopService(
   }
 }
 
+/** Preparation verifies the release online before anything is launched. */
+function isReleaseSourceUnavailable(error: unknown): error is Error {
+  return (
+    error instanceof ReleaseSourceUnavailableError ||
+    (error instanceof RuntimePreparationError &&
+      error.cause instanceof ReleaseSourceUnavailableError)
+  );
+}
+
 /** Foreground lifecycle for the confirmed selection only. Retry only an observed
- * transport exit; integrity, authentication and uncertain process failures are
- * terminal. The native owner must retain its lease until stop has succeeded.
+ * transport exit or a release source that could not be reached before launch;
+ * integrity, authentication and uncertain process failures are terminal.
+ * The native owner must retain its lease until stop has succeeded.
  */
 export async function runSupervisorService(
   service: SupervisorService,
@@ -117,7 +128,13 @@ export async function runSupervisorService(
         if (exit?.code !== retryableTransportExitCode || exit.signal !== null)
           throw new Error("Unexpected runtime exited; explicit recovery required");
       } catch (error) {
-        if (!(error instanceof RuntimeTransportExitError)) throw error;
+        if (error instanceof RuntimeTransportExitError) {
+          // The child exited with the dedicated code; nothing else to report.
+        } else if (isReleaseSourceUnavailable(error)) {
+          process.stderr.write(`${error.message}\n`);
+        } else {
+          throw error;
+        }
       }
       if (signal.aborted) break;
       report("retrying");
@@ -183,19 +200,44 @@ interface LocalSupervisorOptions {
   updateFetcher?: typeof fetch;
 }
 
+/** Opening the store verifies the selected release, so a service that starts
+ * without network waits here. A failed open releases its lease, except during an
+ * explicit recovery, which therefore stays a single attempt.
+ */
+async function openDriverWhenReachable(options: LocalSupervisorOptions) {
+  const pause = options.pause ?? pauseUntilAborted;
+  let backoff = 1000;
+  while (!options.signal.aborted) {
+    try {
+      return await openLocalRuntimeDriver(
+        options.configPath,
+        options.deviceId,
+        options.baseline,
+        options.verification,
+        options.containment,
+        options.recovery,
+      );
+    } catch (error) {
+      if (options.recovery || !isReleaseSourceUnavailable(error)) throw error;
+      process.stderr.write(`${error.message}\n`);
+      options.report("retrying");
+      await pause(backoff, options.signal);
+      backoff = Math.min(backoff * 2, 30_000);
+    }
+  }
+  return null;
+}
+
 /** Internal service entrypoint for an already staged and verified enrollment.
  * Native migration must prove the legacy service has stopped before invoking it.
  * A failed close leaves the persistent lease in place for explicit recovery.
  */
 export async function runLocalSupervisor(options: LocalSupervisorOptions): Promise<void> {
-  const driver = await openLocalRuntimeDriver(
-    options.configPath,
-    options.deviceId,
-    options.baseline,
-    options.verification,
-    options.containment,
-    options.recovery,
-  );
+  const driver = await openDriverWhenReachable(options);
+  if (!driver) {
+    options.report("stopped");
+    return;
+  }
   try {
     const supervisor = new RuntimeSupervisor(
       driver.journal,
