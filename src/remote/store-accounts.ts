@@ -174,7 +174,7 @@ export class RemoteAccountStore {
     this.db
       .prepare(
         `INSERT INTO users (id, display_name, provider, created_at, updated_at)
-         VALUES (?, 'OpenAI Reviewer (Sample Tenant)', 'demo', ?, ?)
+         VALUES (?, 'Reviewer (Sample Tenant)', 'demo', ?, ?)
          ON CONFLICT(id) DO NOTHING`,
       )
       .run(REVIEWER_DEMO_USER_ID, now, now);

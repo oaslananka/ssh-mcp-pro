@@ -90,6 +90,22 @@ describe("OpenAI reviewer sandbox browser authentication", () => {
     }
   });
 
+  test("words the sign-in and ready pages for any AI provider", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "reviewer-wording-"));
+    const controlPlane = createControlPlane(dir);
+    try {
+      const page = await reviewerLoginPage(controlPlane);
+      expect(page.response.body).toContain("Reviewer sign in");
+      expect(page.response.body).not.toMatch(/OpenAI|ChatGPT/u);
+      const ready = await login(controlPlane);
+      expect(ready.response.body).toContain("REVIEWER SESSION READY");
+      expect(ready.response.body).not.toMatch(/OpenAI|ChatGPT/u);
+    } finally {
+      controlPlane.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("allows opaque-Origin reviewer POSTs only with same-origin Fetch Metadata", async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "reviewer-null-origin-"));
     const controlPlane = createControlPlane(dir);

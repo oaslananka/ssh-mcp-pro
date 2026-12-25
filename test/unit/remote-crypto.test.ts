@@ -206,7 +206,7 @@ describe("remote crypto helpers", () => {
       {
         id: REVIEWER_DEMO_USER_ID,
         provider: "demo",
-        displayName: "OpenAI Reviewer (Sample Tenant)",
+        displayName: "Reviewer (Sample Tenant)",
       },
       [...REVIEWER_DEMO_SCOPES],
     );

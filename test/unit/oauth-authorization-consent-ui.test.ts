@@ -4,6 +4,7 @@ import {
   renderClientIdentityAsHtml,
   renderConsentProviderButtonsAsHtml,
 } from "../../src/remote/oauth-authorization-consent-ui.js";
+import { consentPermissions } from "../../src/remote/oauth-access-options.js";
 import { RemoteStore } from "../../src/remote/store.js";
 
 describe("OAuth consent output encoding", () => {
@@ -65,5 +66,32 @@ describe("OAuth consent output encoding", () => {
         .childNodes,
     ).toHaveLength(1);
     expect(renderConsentProviderButtonsAsHtml(target, false, false, false, false, base)).toBe("");
+  });
+});
+
+describe("OAuth consent wording", () => {
+  test("offers the reviewer sandbox without naming one AI provider", () => {
+    const base = "https://gateway.example";
+    const html = renderConsentProviderButtonsAsHtml(
+      new URL("/oauth/authorize", base),
+      false,
+      true,
+      true,
+      true,
+      base,
+    );
+    expect(html).toContain("Sign in to the reviewer sandbox");
+    expect(html).not.toMatch(/OpenAI|ChatGPT/u);
+  });
+
+  test("mentions browser control only when a browser scope was requested", () => {
+    const readOnly = "hosts:read agents:read status:read";
+    expect(consentPermissions(false, readOnly, readOnly, readOnly)).not.toContain(
+      "Browser control (optional)",
+    );
+    const withBrowser = "hosts:read browser:read";
+    expect(consentPermissions(false, withBrowser, withBrowser, withBrowser)).toContain(
+      "Browser control (optional)",
+    );
   });
 });

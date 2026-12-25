@@ -19,7 +19,7 @@ describe("remote durable store", () => {
 
       expect(store.getUserById(REVIEWER_DEMO_USER_ID)).toMatchObject({
         id: REVIEWER_DEMO_USER_ID,
-        displayName: "OpenAI Reviewer (Sample Tenant)",
+        displayName: "Reviewer (Sample Tenant)",
         provider: "demo",
         githubId: undefined,
         githubLogin: undefined,
