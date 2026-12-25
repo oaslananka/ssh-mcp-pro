@@ -25,7 +25,12 @@ import {
 import { installedPackageVersion } from "./package-version.js";
 import { runAgentUpdateCommand } from "./agent-update-release.js";
 import { collectLocalAgentRuntimeHealth } from "./agent-runtime-health.js";
-import { printAgentUsage, printInstallServiceGuidance } from "./agent-cli-help.js";
+import {
+  NOT_ENROLLED_MESSAGE,
+  printAgentUsage,
+  printInstallServiceGuidance,
+  remoteEnrollArguments,
+} from "./agent-cli-help.js";
 import {
   createDefaultLifecycleDeps,
   executeAgentServiceLifecycle,
@@ -94,15 +99,7 @@ function loadConfig(): AgentConfigFile {
 
 function requireConfig(): AgentConfigFile {
   if (!existsSync(configPath())) {
-    throw new Error(
-      [
-        "Agent is not enrolled.",
-        "Connect this computer with:",
-        "  npx --yes ssh-mcp-pro@latest remote",
-        "Or enroll with a one-time token:",
-        "  npx --yes --package ssh-mcp-pro@latest ssh-mcp-pro-agent enroll --server <url> --token <one-time-token> --alias <alias>",
-      ].join("\n"),
-    );
+    throw new Error(NOT_ENROLLED_MESSAGE);
   }
   return loadConfig();
 }
@@ -190,14 +187,6 @@ async function enrollWithToken(server: string, token: string, alias: string): Pr
   assertWindowsEnrollmentStorage(configPath(), keyPath());
   output(`Agent enrolled: ${config.agentId} (${config.alias})`);
   output(`Config: ${configPath()}`);
-}
-
-const HOSTED_SERVER_URL = "https://ssh-mcp-pro.oaslananka.dev";
-
-/** `remote` is the one-command start, so it falls back to the hosted server. */
-export function remoteEnrollArguments(argv: string[]): string[] {
-  const server = argv.includes("--server") ? [] : ["--server", HOSTED_SERVER_URL];
-  return ["--browser", ...server, ...argv];
 }
 
 async function enroll(argv: string[]): Promise<void> {

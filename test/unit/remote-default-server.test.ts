@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { remoteEnrollArguments } from "../../src/remote/agent-cli.js";
+import { remoteEnrollArguments } from "../../src/remote/agent-cli-help.js";
 
 describe("first run of the remote command", () => {
   test("enrolls with the hosted server when none is given", () => {

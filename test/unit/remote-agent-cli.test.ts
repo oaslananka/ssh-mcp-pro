@@ -380,7 +380,9 @@ describe("remote agent CLI", { timeout: ENROLLMENT_TEST_TIMEOUT_MS }, () => {
       new RegExp(
         [
           "Agent is not enrolled\\.",
-          "Enroll this host first with:",
+          "Connect this computer with:",
+          "  npx --yes ssh-mcp-pro@latest remote",
+          "Or enroll with a one-time token:",
           `  ${AGENT_ENROLL_COMMAND} --server <url> --token <one-time-token> --alias <alias>`,
         ].join("\\n"),
         "u",
