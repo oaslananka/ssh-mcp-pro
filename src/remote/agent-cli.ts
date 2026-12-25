@@ -97,7 +97,9 @@ function requireConfig(): AgentConfigFile {
     throw new Error(
       [
         "Agent is not enrolled.",
-        "Enroll this host first with:",
+        "Connect this computer with:",
+        "  npx --yes ssh-mcp-pro@latest remote",
+        "Or enroll with a one-time token:",
         "  npx --yes --package ssh-mcp-pro@latest ssh-mcp-pro-agent enroll --server <url> --token <one-time-token> --alias <alias>",
       ].join("\n"),
     );
@@ -188,6 +190,14 @@ async function enrollWithToken(server: string, token: string, alias: string): Pr
   assertWindowsEnrollmentStorage(configPath(), keyPath());
   output(`Agent enrolled: ${config.agentId} (${config.alias})`);
   output(`Config: ${configPath()}`);
+}
+
+const HOSTED_SERVER_URL = "https://ssh-mcp-pro.oaslananka.dev";
+
+/** `remote` is the one-command start, so it falls back to the hosted server. */
+export function remoteEnrollArguments(argv: string[]): string[] {
+  const server = argv.includes("--server") ? [] : ["--server", HOSTED_SERVER_URL];
+  return ["--browser", ...server, ...argv];
 }
 
 async function enroll(argv: string[]): Promise<void> {
@@ -498,7 +508,7 @@ export async function runAgentCli(argv: string[], state?: AgentRuntimeState): Pr
     case "remote":
       if (!existsSync(configPath())) {
         output("SSH MCP Pro: device is not enrolled yet. Starting browser setup...");
-        await enroll(["--browser", ...argv.slice(1)]);
+        await enroll(remoteEnrollArguments(argv.slice(1)));
       }
       await runAgent(state, argv.slice(1));
       break;

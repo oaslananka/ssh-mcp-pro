@@ -30,6 +30,16 @@ const enrollmentHandoff = {
   additionalProperties: false,
 };
 
+/** Present only when the connection sees no device. */
+const DEVICE_SETUP_OUTPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    state: { type: "string", enum: ["no_devices", "no_shared_devices"] },
+    message: { type: "string" },
+    url: { type: "string" },
+  },
+};
+
 export const REMOTE_OUTPUT_SCHEMAS: Partial<Record<RemoteToolName, Record<string, unknown>>> = {
   ...DESKTOP_OUTPUT_SCHEMAS,
   ...BROWSER_OUTPUT_SCHEMAS,
@@ -37,6 +47,7 @@ export const REMOTE_OUTPUT_SCHEMAS: Partial<Record<RemoteToolName, Record<string
     type: "object",
     properties: {
       hosts: { type: "array", items: { type: "object" } },
+      setup: DEVICE_SETUP_OUTPUT_SCHEMA,
       ...SYNTHETIC_OUTPUT_PROPERTIES,
     },
     required: ["hosts"],
@@ -45,6 +56,7 @@ export const REMOTE_OUTPUT_SCHEMAS: Partial<Record<RemoteToolName, Record<string
     type: "object",
     properties: {
       agents: { type: "array", items: { type: "object" } },
+      setup: DEVICE_SETUP_OUTPUT_SCHEMA,
       ...SYNTHETIC_OUTPUT_PROPERTIES,
     },
     required: ["agents"],

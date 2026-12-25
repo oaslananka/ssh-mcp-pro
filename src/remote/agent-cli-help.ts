@@ -8,6 +8,7 @@ export function printAgentUsage(writeLine: (line: string) => void): void {
   const aliasArg = placeholder("alias");
   const lines = [
     "Usage:",
+    "  ssh-mcp-pro remote [--server <url>] [--alias <name>]   # first run opens browser approval",
     `  ssh-mcp-pro-agent enroll --server ${urlArg} --token ${tokenArg} --alias ${aliasArg}`,
     `  ssh-mcp-pro-agent enroll --server ${urlArg} --browser --alias ${aliasArg}`,
     "  ssh-mcp-pro-agent run [--compact] [--hide-commands] [--verbose] [--show-commands] [--show-output]",
