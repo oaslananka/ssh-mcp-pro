@@ -206,7 +206,7 @@ export const DASHBOARD_ADMIN_SCRIPT = `
         ['Registered accounts', su.registeredUsers, 'Accounts are not unique people'],
         ['Enrolled devices', su.registeredAgents, 'Online and offline agents'],
         ['Tool calls · 7 days', su.actionsLast7Days, 'Recorded agent actions'],
-        ['Tool calls · all time', su.totalActions, 'Not OAuth clients or login events']
+        ['Tool calls · on record', su.totalActions, 'Not OAuth clients or login events']
       ].map(function (item) {
         return '<div class="usage-stat"><div class="stat-label">' + escapeHtml(item[0]) + '</div><strong>' + n(item[1]) + '</strong><small>' + escapeHtml(item[2]) + '</small></div>';
       }).join('');

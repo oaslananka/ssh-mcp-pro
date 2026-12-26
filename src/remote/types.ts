@@ -563,4 +563,8 @@ export interface RemoteConfig {
   maxActionTimeoutSeconds: number;
   maxOutputBytes: number;
   maxOAuthClients: number;
+  /** Days before stored request arguments and results are cleared. */
+  actionContentRetentionDays?: number | undefined;
+  /** Days before action rows and audit events are deleted. */
+  activityRetentionDays?: number | undefined;
 }

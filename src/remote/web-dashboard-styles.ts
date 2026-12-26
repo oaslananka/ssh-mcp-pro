@@ -179,8 +179,8 @@ export const DASHBOARD_STYLES = `
       padding-right: 52px;
       overflow-wrap: anywhere;
     }
-    .card a { color: var(--blue); text-underline-offset: 2px; }
-    .card a:hover { color: #b0d4ff; }
+    .card a:where(:not(.btn)) { color: var(--blue); text-underline-offset: 2px; }
+    .card a:where(:not(.btn)):hover { color: #b0d4ff; }
     .copy-btn {
       position: absolute;
       top: 8px;

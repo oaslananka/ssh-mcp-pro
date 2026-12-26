@@ -48,7 +48,11 @@ import { jsonResponse } from "./util.js";
 
 export { REMOTE_MCP_SERVER_NAME } from "./control-plane-mcp.js";
 
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+
 export class RemoteControlPlane {
+  private lastHistoryPruneAt = Number.NEGATIVE_INFINITY;
   readonly config: RemoteConfig;
   readonly store: RemoteStore;
   private readonly authorizeTransactions = new Map<string, PendingAuthorize>();
@@ -150,11 +154,27 @@ export class RemoteControlPlane {
     try {
       // Reuse the existing minute timer, avoiding another background worker.
       this.store.pruneExpiredTransientRecords(new Date(now).toISOString());
+      if (now - this.lastHistoryPruneAt >= HOUR_MS) {
+        this.pruneRetainedRecords(now);
+        this.lastHistoryPruneAt = now;
+      }
     } catch {
       // A storage maintenance failure must not terminate the live MCP server.
       // The following cleanup tick retries without logging sensitive data.
-      console.error("Remote transient credential cleanup failed; will retry");
+      console.error("Remote record cleanup failed; will retry");
     }
+  }
+
+  private pruneRetainedRecords(now: number): void {
+    const daysAgo = (days: number) => new Date(now - days * DAY_MS).toISOString();
+    this.store.pruneHistory({
+      contentBefore: daysAgo(this.config.actionContentRetentionDays ?? 30),
+      historyBefore: daysAgo(this.config.activityRetentionDays ?? 365),
+    });
+    const signingIn = new Set(
+      [...this.authorizeTransactions.values()].map((pending) => pending.clientId),
+    );
+    this.store.pruneUnusedOAuthClients(daysAgo(1), signingIn);
   }
 
   private async handleGoogleOAuthCallback(

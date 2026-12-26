@@ -1,3 +1,5 @@
+import { insertAction, updateAction } from "./store-actions.js";
+import { pruneHistory, pruneUnusedOAuthClients, type HistoryCutoffs } from "./store-retention.js";
 import { insertAudit, listAudit } from "./store-audit.js";
 import { BrowserProfiles } from "./store-browser-profiles.js";
 import { createRequire } from "node:module";
@@ -83,6 +85,8 @@ export class RemoteStore {
     if (filePath !== ":memory:") prepareRemoteStoreFile(filePath);
     this.db = new DatabaseSync(filePath);
     this.db.exec("PRAGMA foreign_keys = ON");
+    // Overwrite deleted rows so expired commands and results leave the database file.
+    this.db.exec("PRAGMA secure_delete = ON");
     migrateRemoteStoreSchema(this.db);
     this.browserProfiles = new BrowserProfiles(this.db);
     this.accounts = new RemoteAccountStore(this.db);
@@ -134,9 +138,17 @@ export class RemoteStore {
     return this.accounts.getUserUsage(userId);
   }
 
+  pruneHistory(cutoffs: HistoryCutoffs): void {
+    pruneHistory(this.db, cutoffs);
+  }
+
+  pruneUnusedOAuthClients(createdBefore: string, signingIn: ReadonlySet<string>): void {
+    pruneUnusedOAuthClients(this.db, createdBefore, signingIn);
+  }
+
   /**
    * Reclaim expired credentials and unclaimed device placeholders. Real
-   * devices, accounts, actions and security audit history are preserved.
+   * devices and accounts are preserved; history has its own retention periods.
    */
   pruneExpiredTransientRecords(now: string): void {
     // Remove only placeholders that have never enrolled and have no usable
@@ -528,42 +540,11 @@ export class RemoteStore {
   }
 
   insertAction(action: ActionRecord): void {
-    this.db
-      .prepare(
-        `INSERT INTO actions
-         (id, user_id, agent_id, tool, capability, args_json, status, issued_at, deadline, completed_at, result_json, error_code)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        action.id,
-        action.userId,
-        action.agentId,
-        action.tool,
-        action.capability,
-        JSON.stringify(action.args),
-        action.status,
-        action.issuedAt,
-        action.deadline,
-        action.completedAt ?? null,
-        action.result ? JSON.stringify(action.result) : null,
-        action.errorCode ?? null,
-      );
+    insertAction(this.db, action);
   }
 
   updateAction(action: ActionRecord): void {
-    this.db
-      .prepare(
-        `UPDATE actions
-         SET status = ?, completed_at = ?, result_json = ?, error_code = ?
-         WHERE id = ?`,
-      )
-      .run(
-        action.status,
-        action.completedAt ?? null,
-        action.result ? JSON.stringify(action.result) : null,
-        action.errorCode ?? null,
-        action.id,
-      );
+    updateAction(this.db, action);
   }
 
   insertAudit(event: AuditEvent): void {

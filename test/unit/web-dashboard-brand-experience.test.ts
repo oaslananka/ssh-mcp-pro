@@ -348,7 +348,7 @@ describe("ssh-mcp-pro brand and first-use journey", () => {
         "Connect a device",
         "Connect an AI app",
         "You're ready to work",
-        "Open activity",
+        "Review actions requested through your connected devices.",
         "navItem('usage', 'Usage')",
         "navItem('admin', 'Admin')",
         "Advanced device controls",
@@ -458,5 +458,23 @@ describe("ssh-mcp-pro brand and first-use journey", () => {
       plane.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("launch copy and controls", () => {
+  test("card link colours never repaint buttons", () => {
+    const linkRules = markup().match(/\.card a[^{]*\{[^}]*color:/g) ?? [];
+    expect(linkRules.length).toBeGreaterThan(0);
+    for (const rule of linkRules) expect(rule).toContain(".card a:where(:not(.btn))");
+  });
+
+  test("the page claims no audit guarantees the service does not provide", () => {
+    expect(markup()).not.toMatch(/tamper-evident|audit chaining|chained in audit/i);
+  });
+
+  test("activity rows show the date as well as the time", () => {
+    const html = markup();
+    expect(html).toContain("dateStyle: 'medium', timeStyle: 'medium'");
+    expect(html).toContain("title: 'Activity'");
   });
 });
