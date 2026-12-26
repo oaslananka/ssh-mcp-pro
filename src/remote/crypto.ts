@@ -18,7 +18,7 @@ import {
   type RemotePrincipal,
   type RemoteScope,
 } from "./types.js";
-import { inspectResourceUrl, isKnownMcpResource } from "./mcp-resource.js";
+import { isKnownMcpResource, knownMcpResources } from "./mcp-resource.js";
 import { capabilitiesFromScopes, isReviewerScopeSubset } from "./scopes.js";
 
 export interface PemKeyPair {
@@ -237,7 +237,7 @@ export async function verifyRemoteAccessToken(
   }
   const { payload } = await jwtVerify(token, keyPair.publicKey, {
     issuer: config.publicBaseUrl,
-    audience: [config.mcpResourceUrl, inspectResourceUrl(config)],
+    audience: knownMcpResources(config),
     algorithms: ["EdDSA"],
     requiredClaims: ["iss", "aud", "exp", "iat", "sub", "jti"],
   });

@@ -3,9 +3,13 @@ import { scopeList } from "./http-util.js";
 import { browserConsentScope } from "./oauth-consent-scopes.js";
 import { el, renderConsentDeviceOptions } from "./oauth-post-login-consent.js";
 
-function shellScopeNote(scope: string): string {
+function canRunCommands(scope: string): boolean {
   const scopes = scopeList(scope);
-  if (!scopes.includes("shell:exec") && !scopes.includes("sudo:exec")) return "";
+  return scopes.includes("shell:exec") || scopes.includes("sudo:exec");
+}
+
+function shellScopeNote(scope: string): string {
+  if (!canRunCommands(scope)) return "";
   return el("small", { class: "shell-note" }, [
     "Shell commands stay off until you turn on ",
     el("strong", {}, ["Shell commands for AI"]),
@@ -50,7 +54,7 @@ function accessChoice(scope: string, readOnlyScope: string | undefined, hasBrows
       ? option(
           "requested",
           "Full access",
-          "Also change files, manage services and run commands, within what each device allows. Choose this only for an app you trust.",
+          `Also change files${canRunCommands(scope) ? ", manage services and run commands" : " and restart services"}, within what each device allows. Choose this only for an app you trust.`,
           scope,
         )
       : option(

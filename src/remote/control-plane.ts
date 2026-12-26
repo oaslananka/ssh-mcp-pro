@@ -1,6 +1,6 @@
 import { RemoteAgentOperations } from "./control-plane-agent-operations.js";
 import { RemoteMcpRequestHandler } from "./control-plane-mcp.js";
-import { MCP_INSPECT_PATH } from "./mcp-resource.js";
+import { MCP_DIRECTORY_PATH, MCP_INSPECT_PATH } from "./mcp-resource.js";
 import { describeTokenFailure, observeRequest } from "./request-log.js";
 import { logger } from "../logging.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -276,8 +276,9 @@ export class RemoteControlPlane {
       });
       return true;
     }
-    if (pathname === MCP_INSPECT_PATH) {
-      await this.mcpHandler.handleMcp(req, res, "inspect");
+    if (pathname === MCP_DIRECTORY_PATH || pathname === MCP_INSPECT_PATH) {
+      const profile = pathname === MCP_DIRECTORY_PATH ? "directory" : "inspect";
+      await this.mcpHandler.handleMcp(req, res, profile);
       return true;
     }
     if (pathname === "/mcp") {
@@ -307,6 +308,9 @@ export class RemoteControlPlane {
       pathname === "/.well-known/oauth-protected-resource/mcp"
     ) {
       return this.oauth.protectedResourceMetadata();
+    }
+    if (pathname === `/.well-known/oauth-protected-resource${MCP_DIRECTORY_PATH}`) {
+      return this.oauth.protectedResourceMetadata("directory");
     }
     if (pathname === `/.well-known/oauth-protected-resource${MCP_INSPECT_PATH}`) {
       return this.oauth.protectedResourceMetadata("inspect");

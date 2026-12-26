@@ -108,13 +108,14 @@ export class OAuthAuthorizationFlow {
     const requestedScopes = url.searchParams.get("scope")?.trim() ?? "";
     const requestedOrDefault =
       requestedScopes.length > 0 ? requestedScopes : DEFAULT_INSPECTION_SCOPES.join(" ");
-    // The inspection resource can never be granted more than read-only
-    // inspection, even when a client asks for every advertised scope.
+    // A limited resource can never be granted more than its own scopes, even
+    // when a client asks for every advertised scope.
+    const profile = profileForResource(this.config, resource);
     const scope =
-      profileForResource(this.config, resource) === "inspect"
-        ? narrowScopesForProfile(parseScopes(requestedOrDefault), "inspect").join(" ") ||
-          DEFAULT_INSPECTION_SCOPES.join(" ")
-        : requestedOrDefault;
+      profile === "full"
+        ? requestedOrDefault
+        : narrowScopesForProfile(parseScopes(requestedOrDefault), profile).join(" ") ||
+          DEFAULT_INSPECTION_SCOPES.join(" ");
 
     // An https client_id names a Client ID Metadata Document (CIMD).
     await this.clientMetadata.ensureClient(clientId);

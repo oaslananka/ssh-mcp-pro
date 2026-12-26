@@ -34,8 +34,8 @@ import type {
   RemoteScope,
   RemoteConfig,
 } from "./types.js";
-import { inspectResourceUrl, isKnownMcpResource, type McpProfile } from "./mcp-resource.js";
-import { DEFAULT_INSPECTION_SCOPES, PUBLIC_REMOTE_SCOPES, REVIEWER_DEMO_USER_ID } from "./types.js";
+import { describeResource, isKnownMcpResource, type McpProfile } from "./mcp-resource.js";
+import { PUBLIC_REMOTE_SCOPES, REVIEWER_DEMO_USER_ID } from "./types.js";
 import { jsonResponse } from "./util.js";
 
 export type { PendingAuthorize } from "./oauth-authorization-flow.js";
@@ -100,13 +100,10 @@ export class OAuthHandler {
 
   /** GET /.well-known/oauth-protected-resource */
   protectedResourceMetadata(profile: McpProfile = "full"): Record<string, unknown> {
-    const inspect = profile === "inspect";
     return {
-      resource: inspect ? inspectResourceUrl(this.config) : this.config.mcpResourceUrl,
-      resource_name: inspect ? "ssh-mcp-pro read-only inspection" : "ssh-mcp-pro",
+      ...describeResource(this.config, profile),
       authorization_servers: [this.config.publicBaseUrl],
       bearer_methods_supported: ["header"],
-      scopes_supported: inspect ? DEFAULT_INSPECTION_SCOPES : PUBLIC_REMOTE_SCOPES,
     };
   }
 

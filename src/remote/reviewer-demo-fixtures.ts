@@ -46,6 +46,14 @@ const SAMPLE_AGENTS: readonly RemoteAgentRecord[] = [
   },
 ];
 
+/** Known operations only: caller text is never echoed. */
+const FILE_OPERATIONS = new Map([
+  ["mkdir", "folder creation"],
+  ["copy", "file copy"],
+  ["move", "file move"],
+  ["remove", "file deletion"],
+]);
+
 export function reviewerDemoToolResult(
   tool: RemoteToolName,
   args: Record<string, unknown>,
@@ -188,7 +196,11 @@ export function reviewerDemoToolResult(
       args.operation === "list"
         ? { entries: ["notes.txt", "report.txt"] }
         : { type: "file", size: 13 },
-    file_manage: { path: "/demo/report.txt", preview: "Sample file operation", would_change: 1 },
+    file_manage: {
+      path: "/demo/report.txt",
+      preview: `Sample ${FILE_OPERATIONS.get(String(args.operation)) ?? "file operation"}`,
+      would_change: 1,
+    },
     run_shell: { stdout: "reviewer-linux-online", executed: false },
     run_shell_as_root: { stdout: "sample service healthy", executed: false, elevated: false },
     process_start: { process_id: processId, state: "running" },
