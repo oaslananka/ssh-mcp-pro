@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -10,9 +10,7 @@ const { DatabaseSync } = createRequire(import.meta.url)(
 ) as typeof import("node:sqlite");
 
 const OLD = "2025-01-01T00:00:00.000Z";
-const AGING = "2026-05-01T00:00:00.000Z";
 const FRESH = "2026-06-20T00:00:00.000Z";
-const CONTENT_BEFORE = "2026-06-01T00:00:00.000Z";
 const HISTORY_BEFORE = "2025-07-01T00:00:00.000Z";
 
 describe("hosted record retention", () => {
@@ -53,26 +51,66 @@ describe("hosted record retention", () => {
     });
   }
 
-  test("clears command content first and deletes the whole record later", () => {
+  function addAction(id: string, at: string): void {
+    store.insertAction({
+      id,
+      userId: "usr",
+      agentId: "agt",
+      tool: "run_shell",
+      capability: "shell.exec",
+      status: "sent",
+      issuedAt: at,
+      deadline: at,
+    });
+  }
+
+  test("stores what ran and how it ended, never what was asked or returned", () => {
+    addAction("act", FRESH);
+    const record = {
+      id: "act",
+      userId: "usr",
+      agentId: "agt",
+      tool: "run_shell" as const,
+      capability: "shell.exec" as const,
+      status: "completed" as const,
+      issuedAt: FRESH,
+      deadline: FRESH,
+      completedAt: FRESH,
+    };
+    // A caller that passes content anyway cannot get it stored.
+    const withContent = {
+      ...record,
+      args: { command: "secret-command" },
+      result: { stdout: "secret-output" },
+    };
+    store.insertAction({ ...withContent, id: "act_with_content" });
+    store.updateAction(withContent);
+
+    const stored = rows("SELECT * FROM actions ORDER BY id");
+    expect(stored).toHaveLength(2);
+    expect(JSON.stringify(stored)).not.toContain("secret");
+    expect(stored[0]).toMatchObject({
+      tool: "run_shell",
+      status: "completed",
+      completed_at: FRESH,
+      args_json: "{}",
+      result_json: null,
+    });
+  });
+
+  test("clears content stored by an earlier version and deletes old records", () => {
     for (const [id, at] of [
       ["old", OLD],
-      ["aging", AGING],
-      ["edge", CONTENT_BEFORE],
+      ["edge", HISTORY_BEFORE],
       ["fresh", FRESH],
     ] as const) {
-      store.insertAction({
+      addAction(id, at);
+      store.run(
+        "UPDATE actions SET args_json = ?, result_json = ? WHERE id = ?",
+        '{"command":"secret-command"}',
+        '{"stdout":"secret-output"}',
         id,
-        userId: "usr",
-        agentId: "agt",
-        tool: "run_shell",
-        capability: "shell.exec",
-        args: { command: "secret-command-" + id },
-        status: "completed",
-        issuedAt: at,
-        deadline: at,
-        completedAt: at,
-      });
-      store.run("UPDATE actions SET result_json = ? WHERE id = ?", '{"stdout":"output"}', id);
+      );
       store.insertAudit({
         id: "aud_" + id,
         userId: "usr",
@@ -83,32 +121,21 @@ describe("hosted record retention", () => {
       });
     }
 
-    store.pruneHistory({ contentBefore: CONTENT_BEFORE, historyBefore: HISTORY_BEFORE });
-    store.pruneHistory({ contentBefore: CONTENT_BEFORE, historyBefore: HISTORY_BEFORE });
+    store.pruneHistory(HISTORY_BEFORE);
+    store.pruneHistory(HISTORY_BEFORE);
 
-    const output = '{"stdout":"output"}';
-    expect(
-      rows("SELECT id, args_json, result_json, status FROM actions ORDER BY issued_at"),
-    ).toEqual([
-      { id: "aging", args_json: "{}", result_json: null, status: "completed" },
-      {
-        id: "edge",
-        args_json: '{"command":"secret-command-edge"}',
-        result_json: output,
-        status: "completed",
-      },
-      {
-        id: "fresh",
-        args_json: '{"command":"secret-command-fresh"}',
-        result_json: output,
-        status: "completed",
-      },
-    ]);
+    expect(rows("SELECT id, args_json, result_json, tool FROM actions ORDER BY issued_at")).toEqual(
+      [
+        { id: "edge", args_json: "{}", result_json: null, tool: "run_shell" },
+        { id: "fresh", args_json: "{}", result_json: null, tool: "run_shell" },
+      ],
+    );
     expect(store.listAudit("usr", undefined, 10).map((event) => event.id)).toEqual([
       "aud_fresh",
       "aud_edge",
-      "aud_aging",
     ]);
+    // The cleared text is overwritten in the file, not only unlinked.
+    expect(readFileSync(file).includes("secret-")).toBe(false);
   });
 
   test("deletes only client registrations nobody has used", () => {
@@ -140,7 +167,7 @@ describe("hosted record retention", () => {
       createdAt: OLD,
     });
 
-    store.pruneUnusedOAuthClients(CONTENT_BEFORE, new Set(["signing-in"]));
+    store.pruneUnusedOAuthClients("2026-06-01T00:00:00.000Z", new Set(["signing-in"]));
 
     expect(
       rows("SELECT client_id FROM oauth_clients ORDER BY client_id").map((row) => row.client_id),

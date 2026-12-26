@@ -1,8 +1,4 @@
 import { describe, expect, test } from "vitest";
-import {
-  safeStoredActionArgs,
-  safeStoredActionResult,
-} from "../../src/remote/action-record-sanitize.js";
 import { policyDigest } from "../../src/remote/agent-policy-evidence.js";
 import { toCallToolResult, toolErrorResult } from "../../src/remote/control-plane-mcp.js";
 import {
@@ -25,7 +21,6 @@ import {
   DESKTOP_TOOLS,
   TOOL_CAPABILITY_MAP,
   isDesktopTool,
-  type ActionResultEnvelope,
   type RemoteAgentRecord,
 } from "../../src/remote/types.js";
 
@@ -149,30 +144,6 @@ describe("desktop support and dashboard policy input", () => {
       expect.objectContaining({ code: "UNSUPPORTED_PLATFORM", status: 409 }),
     );
     expect(dashboardPolicyInput(old, { desktop: "off" })).toMatchObject({ profile: "operations" });
-  });
-});
-
-describe("desktop data stays out of durable records", () => {
-  test("redacts typed text and strips screenshot images", () => {
-    expect(
-      safeStoredActionArgs("desktop_type_text", { text: "secret", agent_id_or_alias: "a" }),
-    ).toEqual({ text: "[redacted]", agent_id_or_alias: "a" });
-    const envelope: ActionResultEnvelope = {
-      type: "action.result",
-      action_id: "act",
-      agent_id: "agt",
-      nonce: "n",
-      status: "ok",
-      stdout: JSON.stringify({ screenshot: { image_width: 10 }, image: { data: "AAAA" } }),
-      started_at: "2026-12-14T00:00:00.000Z",
-      finished_at: "2026-12-14T00:00:01.000Z",
-    } as ActionResultEnvelope;
-    const stored = safeStoredActionResult("desktop_screenshot", envelope);
-    expect(stored.stdout).toBe(JSON.stringify({ screenshot: { image_width: 10 } }));
-    expect(
-      safeStoredActionResult("desktop_click", { ...envelope, stdout: "not json" }).stdout,
-    ).toBe("[desktop result omitted]");
-    expect(safeStoredActionResult("run_shell", envelope)).toBe(envelope);
   });
 });
 

@@ -2290,10 +2290,7 @@ describe("remote control plane remote-agent contracts", () => {
       harness.cleanupEphemeralState(cleanupTime);
 
       expect(pruneHistory).toHaveBeenCalledTimes(1);
-      expect(pruneHistory).toHaveBeenCalledWith({
-        contentBefore: daysAgo(30),
-        historyBefore: daysAgo(365),
-      });
+      expect(pruneHistory).toHaveBeenCalledWith(daysAgo(365));
       expect(pruneClients).toHaveBeenCalledWith(daysAgo(1), new Set());
 
       expect(prune).toHaveBeenCalledWith(new Date(cleanupTime).toISOString());

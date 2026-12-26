@@ -1278,12 +1278,12 @@ describe("remote control plane and outbound agent flow", () => {
       expect(insertAction.mock.calls.length).toBeGreaterThanOrEqual(3);
       expect(updateAction.mock.calls.length).toBeGreaterThanOrEqual(3);
       for (const [record] of insertAction.mock.calls) {
-        expect(record.args).toEqual({ redacted: true });
+        expect(record).not.toHaveProperty("args");
       }
       for (const [record] of updateAction.mock.calls) {
         expect(JSON.stringify(record)).not.toContain(privateContent);
         expect(JSON.stringify(record)).not.toContain(typedContent);
-        if (record.result) expect(record.result.stdout).toBe("[browser result omitted]");
+        expect(record).not.toHaveProperty("result");
       }
       expect(transportError).toBeUndefined();
     } finally {

@@ -140,12 +140,6 @@ export function loadRemoteConfig(): RemoteConfig {
     maxActionTimeoutSeconds: parseInteger(process.env.MAX_ACTION_TIMEOUT_SECONDS, 120),
     maxOutputBytes: parseInteger(process.env.MAX_OUTPUT_BYTES, 200_000),
     maxOAuthClients: parseInteger(process.env.OAUTH_DCR_MAX_CLIENTS, 10_000),
-    actionContentRetentionDays: parseBoundedInteger(
-      process.env.ACTION_CONTENT_RETENTION_DAYS,
-      30,
-      1,
-      3_650,
-    ),
     activityRetentionDays: parseBoundedInteger(process.env.ACTIVITY_RETENTION_DAYS, 365, 1, 3_650),
     billingServiceUrl: parseBillingServiceUrl(process.env.BILLING_SERVICE_URL),
     billingServiceToken: process.env.BILLING_SERVICE_TOKEN?.trim(),

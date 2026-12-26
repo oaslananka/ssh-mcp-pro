@@ -180,10 +180,7 @@ export class RemoteControlPlane {
 
   private pruneRetainedRecords(now: number): void {
     const daysAgo = (days: number) => new Date(now - days * DAY_MS).toISOString();
-    this.store.pruneHistory({
-      contentBefore: daysAgo(this.config.actionContentRetentionDays ?? 30),
-      historyBefore: daysAgo(this.config.activityRetentionDays ?? 365),
-    });
+    this.store.pruneHistory(daysAgo(this.config.activityRetentionDays ?? 365));
     const signingIn = new Set(
       [...this.authorizeTransactions.values()].map((pending) => pending.clientId),
     );

@@ -1,9 +1,5 @@
 import Ajv from "ajv/dist/2020.js";
 import { describe, expect, test } from "vitest";
-import {
-  safeStoredActionArgs,
-  safeStoredActionResult,
-} from "../../src/remote/action-record-sanitize.js";
 import { AgentExecutor } from "../../src/remote/agent-executor.js";
 import { generateEd25519PemKeyPair } from "../../src/remote/crypto.js";
 import { policyDigest } from "../../src/remote/agent-policy-evidence.js";
@@ -12,7 +8,7 @@ import { listRemoteToolDescriptors, remoteToolAnnotations } from "../../src/remo
 import { createAgentPolicy, mergeCustomPolicy } from "../../src/remote/policy.js";
 import { parseAgentPolicy } from "../../src/remote/schemas.js";
 import { BROWSER_TOOLS, REMOTE_CAPABILITIES, TOOL_CAPABILITY_MAP } from "../../src/remote/types.js";
-import type { ActionResultEnvelope, ActionRequestEnvelope } from "../../src/remote/types.js";
+import type { ActionRequestEnvelope } from "../../src/remote/types.js";
 
 describe("browser control draft security boundary", () => {
   test("keeps browser capabilities off even for full-admin and preserves legacy signed policy", () => {
@@ -193,32 +189,6 @@ describe("browser control draft security boundary", () => {
       }
     } finally {
       executor.dispose();
-    }
-  });
-
-  test("browser arguments and results never retain page data in action records", () => {
-    const result = {
-      type: "action.result",
-      action_id: "fixture",
-      agent_id: "fixture",
-      nonce: "fixture",
-      status: "error",
-      stdout: "private page",
-      stderr: "private error",
-      message: "private detail",
-      started_at: "2026-12-14T00:00:00.000Z",
-      finished_at: "2026-12-14T00:00:01.000Z",
-      signature: "",
-      truncated: false,
-      error_code: "POLICY_DENIED",
-    } satisfies ActionResultEnvelope;
-    for (const tool of BROWSER_TOOLS) {
-      expect(
-        safeStoredActionArgs(tool, { text: "private", url: "private", ref: "private" }),
-      ).toEqual({ redacted: true });
-      const stored = safeStoredActionResult(tool, result);
-      expect(JSON.stringify(stored)).not.toContain("private");
-      expect(stored).toMatchObject({ status: "error", error_code: "POLICY_DENIED" });
     }
   });
 });
