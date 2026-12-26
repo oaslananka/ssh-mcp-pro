@@ -33,6 +33,7 @@ function option(
 
 /** The one question everybody answers: look only, or act as well. */
 function accessChoice(scope: string, readOnlyScope: string | undefined, hasBrowser: boolean) {
+  const elevatedInput = hasBrowser ? "radio" : "checkbox";
   return el("fieldset", { class: "permission-options" }, [
     el("legend", {}, ["What may this app do?"]),
     readOnlyScope
@@ -58,7 +59,7 @@ function accessChoice(scope: string, readOnlyScope: string | undefined, hasBrows
           "These permissions are not read-only. Device and account policies still apply.",
           scope,
           true,
-          hasBrowser ? "radio" : "checkbox",
+          elevatedInput,
         ),
   ]);
 }

@@ -24,11 +24,15 @@ export const oauthAuthorizeStylesAsHtml = [
  * Friendly name for the app, taken from where sign-in returns. The name a client
  * registers is its own claim, so it never appears in the page heading.
  */
-export function consentAppName(redirectHost: string): string {
+function consentAppName(redirectHost: string): string {
   if (["chatgpt.com", "chat.openai.com"].includes(redirectHost)) return "ChatGPT";
   if (["claude.ai", "claude.com"].includes(redirectHost)) return "Claude";
   if (["localhost", "127.0.0.1", "[::1]"].includes(redirectHost)) return "an app on this computer";
   return redirectHost;
+}
+
+export function renderConsentHeadingAsHtml(redirectHost: string): string {
+  return `<h1>Connect ${escapeAsHtml(consentAppName(redirectHost))} to your devices</h1>`;
 }
 
 /** Presentation-only OAuth consent HTML; never authorizes access itself. */

@@ -2,7 +2,7 @@
  * Plan card on the Account page. It stays hidden unless the server reports a plan.
  * Keep it free of template literals: it is embedded in a template string.
  */
-export const DASHBOARD_PLAN_SCRIPT = `
+export const DASHBOARD_PLAN_SCRIPT = String.raw`
     let accountPlan = null;
     let planNotice = '';
     let planBusy = false;
@@ -12,7 +12,7 @@ export const DASHBOARD_PLAN_SCRIPT = `
       const pro = accountPlan.tier === 'pro';
       const devices = n => n + ' device' + (n === 1 ? '' : 's');
       const until = pro && accountPlan.expiresAt ? new Date(accountPlan.expiresAt) : null;
-      const button = (kind, label, style) => '<button type="button" class="btn ' + style + '" onclick="openPaymentPage(\\'' + kind + '\\')"' + (planBusy ? ' disabled' : '') + '>' + label + '</button>';
+      const button = (kind, label, style) => '<button type="button" class="btn ' + style + '" onclick="openPaymentPage(\'' + kind + '\')"' + (planBusy ? ' disabled' : '') + '>' + label + '</button>';
       return '<section class="card" style="margin-bottom:18px" aria-labelledby="planHeading">' +
         '<h2 id="planHeading">' + (pro ? 'Pro plan' : 'Free plan') + '</h2>' +
         '<p>' + accountPlan.devicesUsed + ' of ' + devices(accountPlan.deviceLimit) + ' used.' +

@@ -21,9 +21,9 @@ import { parseScopes } from "./scopes.js";
 import { DEFAULT_INSPECTION_SCOPES, REVIEWER_DEMO_USER_ID } from "./types.js";
 import { continueBrowserNavigation } from "./oauth-browser-navigation.js";
 import {
-  consentAppName,
   oauthAuthorizeStylesAsHtml,
   renderClientIdentityAsHtml,
+  renderConsentHeadingAsHtml,
   renderConsentProviderButtonsAsHtml,
 } from "./oauth-authorization-consent-ui.js";
 import { OAuthClientValidator } from "./oauth-client-validator.js";
@@ -251,9 +251,7 @@ export class OAuthAuthorizationFlow {
         "</style></head><body>",
         '<div class="card">',
         '<div class="brand-pill">SSH MCP Pro</div>',
-        "<h1>Connect ",
-        escapeHtml(consentAppName(redirectHost)),
-        " to your devices</h1>",
+        renderConsentHeadingAsHtml(redirectHost),
         '<p>After you sign in, you return to <strong style="color:#ffffff;">',
         hostname,
         "</strong>.</p>",
