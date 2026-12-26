@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.44.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.43.1...ssh-mcp-pro-v1.44.0) (2026-12-26)
+
+
+### Features
+
+* **remote:** simplify onboarding and support hosted plans ([#719](https://github.com/oaslananka/ssh-mcp-pro/issues/719)) ([139bfb3](https://github.com/oaslananka/ssh-mcp-pro/commit/139bfb33875443fed3f1a7a91cfa93598b99161f))
+
 ## [1.43.1](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.43.0...ssh-mcp-pro-v1.43.1) (2026-12-26)
 
 
