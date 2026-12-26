@@ -22,7 +22,6 @@ import {
   landingOnboardingAsHtml,
 } from "./web-dashboard-landing.js";
 import { DASHBOARD_STYLES } from "./web-dashboard-styles.js";
-import { el, text } from "./web-markup.js";
 
 type PublicConfig = Pick<
   RemoteConfig,
@@ -191,7 +190,10 @@ interface PageShell {
 }
 
 function navLinkAsHtml(href: string, label: string, currentPath: string): string {
-  return el("a", { href, "aria-current": href === currentPath ? "page" : false }, [text(label)]);
+  const openAsHtml = '<a href="' + escapeAsHtml(href) + '"';
+  const labelAsHtml = escapeAsHtml(label);
+  if (href === currentPath) return openAsHtml + ' aria-current="page">' + labelAsHtml + "</a>";
+  return openAsHtml + ">" + labelAsHtml + "</a>";
 }
 
 /** Same header, footer and discovery metadata on every public page. */
