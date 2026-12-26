@@ -174,7 +174,8 @@ export function redirectHostnames(redirectUris: string): string[] {
 function redirectHostSignature(redirectUris: string): string {
   const hosts = redirectHostnames(redirectUris);
   if (hosts.some((host) => ["localhost", "127.0.0.1", "[::1]"].includes(host))) return "";
-  return hosts.toSorted((a, b) => a.localeCompare(b)).join(",");
+  hosts.sort((a, b) => a.localeCompare(b));
+  return hosts.join(",");
 }
 
 /**
