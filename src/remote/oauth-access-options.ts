@@ -39,6 +39,9 @@ function option(
 /** The one question everybody answers: look only, or act as well. */
 function accessChoice(scope: string, readOnlyScope: string | undefined, hasBrowser: boolean) {
   const elevatedInput = hasBrowser ? "radio" : "checkbox";
+  const changes = canRunCommands(scope)
+    ? "change files, manage services and run commands"
+    : "change files and restart services";
   return el("fieldset", { class: "permission-options" }, [
     el("legend", {}, ["What may this app do?"]),
     readOnlyScope
@@ -55,7 +58,7 @@ function accessChoice(scope: string, readOnlyScope: string | undefined, hasBrows
       ? option(
           "requested",
           "Full access",
-          `Also change files${canRunCommands(scope) ? ", manage services and run commands" : " and restart services"}, within what each device allows. Choose this only for an app you trust.`,
+          `Also ${changes}, within what each device allows. Choose this only for an app you trust.`,
           scope,
         )
       : option(
