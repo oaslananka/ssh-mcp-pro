@@ -228,7 +228,6 @@ export const DASHBOARD_STYLES = `
     .auth-buttons{justify-content:flex-start;gap:12px}
     .auth-btn{border-radius:10px;padding:13px 22px;min-height:46px}
     .card{border-radius:14px;padding:clamp(20px,2.4vw,28px);background:#12151c;box-shadow:0 10px 28px rgba(0,0,0,.28);transition:border-color .2s ease}
-    .card:hover{border-color:#2e384b}
     .container>.card:first-child{background:linear-gradient(145deg,#131824,#0f131d);border-color:#242e42}
     .btn{border-radius:8px;min-height:40px;justify-content:center;font-size:13px}
     .btn-primary{color:#ffffff;background:#0084ff;border-color:#2596ff}

@@ -29,45 +29,46 @@ export const DASHBOARD_DEVICE_HEALTH_SCRIPT = `    function formatLastSeen(value
 
     // Only the device owner can turn automatic updates on (a server action never can),
     // so a device that is not updating itself gets a copyable one-step command.
-    function renderAutoUpdateHint(dev, h) {
+    function renderAutoUpdateHint(dev) {
       if (dev.status === 'revoked' || dev.status === 'pending') return '';
-      const off = !h || h.automaticUpdates === false || h.automaticUpdates === null || h.automaticUpdates === undefined;
+      const h = dev.runtime_health || null;
       const paused = h && h.automaticUpdates === true && h.launchMode === 'standalone';
-      if (!off && !paused) return '';
+      if (h && h.automaticUpdates === true && !paused) return '';
       const id = 'auto-update-cmd-' + escapeHtml(dev.id);
-      const lead = paused
-        ? 'Automatic updates are on but paused: this agent is not running under the supervised service, so it cannot update itself. Re-run the install command from Add a device with "Automatically install stable updates" checked.'
-        : 'This device updates only when you install a new version by hand. To let it update itself when a new stable version is published, run this on the device (it takes effect once the agent runs under the supervised service):';
-      return '<div class="card" role="note" style="margin:6px 0 10px;padding:10px 12px;font-size:12.5px"><strong>Keep this device up to date</strong><p style="margin:6px 0 8px">' + lead + '</p>' +
-        (paused ? '' : '<div class="code-box"><button type="button" class="copy-btn" onclick="copySnippet(this.dataset.snippetId)" data-snippet-id="' + id + '">Copy</button><code id="' + id + '">ssh-mcp-pro-agent update auto-enable</code></div>') +
-        '</div>';
+      const title = dev.agent_update_status === 'older_than_server' ? 'A newer version is available' : 'Keep this device up to date';
+      if (paused) {
+        return '<div class="device-tip" role="note"><strong>Automatic updates are paused</strong><p>That is because the agent was not started by its background service. Run the install command from Add a computer again with automatic updates checked.</p></div>';
+      }
+      return '<div class="device-tip" role="note"><strong>' + title + '</strong><p>Run this once on the device and it keeps itself up to date:</p>' +
+        '<div class="code-box"><button type="button" class="copy-btn" aria-label="Copy automatic update command" onclick="copySnippet(this.dataset.snippetId)" data-snippet-id="' + id + '">Copy</button><code id="' + id + '">ssh-mcp-pro-agent update auto-enable</code></div>' +
+        '<p>If the agent does not run as a background service there, follow the <a href="https://github.com/oaslananka/ssh-mcp-pro/blob/main/docs/agent-runtime-config.md#automatic-stable-updates-native-supervised-agent" target="_blank" rel="noopener noreferrer">upgrade steps</a> first.</p></div>';
     }
 
-    function renderDeviceHealthGrid(dev) {
-      if (isPairedBrowser(dev)) return '';
+    function renderDeviceRepair(dev) {
       const h = dev.runtime_health || null;
-      const liveText = dev.isLiveConnected ? 'Online now' : dev.status === 'revoked' ? 'Access revoked' : dev.status === 'pending' ? 'Awaiting setup' : 'Offline';
-      const repairBanner = h && h.repairRequired && h.warningMessage ? (
-        '<div class="card feedback-error" role="status" style="margin:10px 0;padding:12px">' +
+      if (!h || !h.repairRequired || !h.warningMessage) return '';
+      const id = escapeHtml(dev.id);
+      return '<div class="card feedback-error" role="status" style="margin:0 0 16px;padding:14px">' +
         '<strong>' + escapeHtml(h.warningMessage) + '</strong>' +
         '<p style="margin:6px 0 8px">Run this local repair command on the device under the account that installed the agent. Startup is marked verified only after the next sign-in.</p>' +
         (h.primaryAction ? (
-          '<button type="button" class="btn btn-primary btn-sm" onclick="toggleStartupRepairHelp(this.dataset.deviceId)" data-device-id="' + escapeHtml(dev.id) + '">' + escapeHtml(h.primaryAction.label) + '</button>' +
-          '<div id="startup-repair-' + escapeHtml(dev.id) + '" hidden style="margin-top:8px">' +
-          '<div class="code-box"><button type="button" class="copy-btn" onclick="copySnippet(this.dataset.snippetId)" data-snippet-id="repair-cmd-' + escapeHtml(dev.id) + '">Copy</button>' +
-          '<code id="repair-cmd-' + escapeHtml(dev.id) + '">' + escapeHtml(h.primaryAction.command) + '</code></div>' +
+          '<button type="button" class="btn btn-primary btn-sm" onclick="toggleStartupRepairHelp(this.dataset.deviceId)" data-device-id="' + id + '">' + escapeHtml(h.primaryAction.label) + '</button>' +
+          '<div id="startup-repair-' + id + '" hidden style="margin-top:8px">' +
+          '<div class="code-box"><button type="button" class="copy-btn" onclick="copySnippet(this.dataset.snippetId)" data-snippet-id="repair-cmd-' + id + '">Copy</button>' +
+          '<code id="repair-cmd-' + id + '">' + escapeHtml(h.primaryAction.command) + '</code></div>' +
           '<p style="margin:6px 0 0;font-size:12px">Inspect local state anytime with <code>ssh-mcp-pro-agent update status</code>. Existing disabled tasks are never re-enabled silently.</p></div>'
-        ) : '') + '</div>'
-      ) : '';
-      return repairBanner + renderAutoUpdateHint(dev, h) +
-        '<dl class="device-health-grid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin:10px 0;font-size:12.5px">' +
-        '<div><dt style="font-weight:600">Live connection</dt><dd style="margin:2px 0 0">' + escapeHtml(liveText) + '</dd></div>' +
-        '<div><dt style="font-weight:600">Last seen</dt><dd style="margin:2px 0 0">' + escapeHtml(formatLastSeen(dev.last_seen_at)) + '</dd></div>' +
-        '<div><dt style="font-weight:600">Start on sign-in</dt><dd style="margin:2px 0 0">' + escapeHtml(startupStatusLabel(h)) + '</dd></div>' +
-        '<div><dt style="font-weight:600">Automatic updates</dt><dd style="margin:2px 0 0">' + escapeHtml(autoUpdateStatusLabel(h, dev)) + '</dd></div>' +
-        '</dl>' +
-        '<details style="margin:6px 0 10px;font-size:12px"><summary style="cursor:pointer">Update channels</summary>' +
-        '<p style="margin:6px 0 0">Computer agent updates via signed GitHub releases. Store browser extensions update via Chrome Web Store / Firefox AMO (unpacked developer extensions require manual reload). Server and ChatGPT/Claude app listings update through their respective platforms.</p></details>';
+        ) : '') + '</div>';
+    }
+
+    function renderDeviceHealthGrid(dev) {
+      const h = dev.runtime_health || null;
+      const live = dev.isLiveConnected ? 'Online now' : dev.status === 'revoked' ? 'Access revoked' : dev.status === 'pending' ? 'Awaiting setup' : 'Offline';
+      return '<dl class="device-facts">' + [
+        ['Connection', live],
+        ['Last seen', formatLastSeen(dev.last_seen_at)],
+        ['Starts on sign-in', startupStatusLabel(h)],
+        ['Automatic updates', autoUpdateStatusLabel(h, dev)]
+      ].map(fact => '<div><dt>' + fact[0] + '</dt><dd>' + escapeHtml(fact[1]) + '</dd></div>').join('') + '</dl>';
     }
 
     function toggleStartupRepairHelp(id) {

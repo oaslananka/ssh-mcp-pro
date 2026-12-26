@@ -108,7 +108,7 @@ describe("watchSetupConnection server-bound verification", () => {
     await h.tick();
     expect(h.intervals.size).toBe(0);
     expect(h.statusEl.textContent).toContain("Target PC is connected");
-    expect(h.statusEl.textContent).toContain("Connected AI Apps");
+    expect(h.statusEl.textContent).toContain("AI apps");
   });
 
   test("stops on 401 session expiry without infinite polling", async () => {

@@ -58,10 +58,10 @@ describe("dashboard device metadata contract", () => {
     ]) {
       expect(markup).toContain(field);
     }
-    expect(markup).toContain("Any site I explicitly share (recommended)");
-    expect(markup).toContain("Update options");
+    expect(markup).toContain("Any site I share");
+    expect(markup).toContain("A newer version is available");
     expect(markup).toContain("Automatic stable updates");
-    expect(markup).toContain("copyAgentUpdateCommand");
+    expect(markup).toContain("ssh-mcp-pro-agent update auto-enable");
     expect(markup).toContain("changeBrowserSiteMode");
     expect(markup).toContain("Not reported");
     expect(markup).toContain("https://github.com/oaslananka/ssh-mcp-pro/releases/latest");

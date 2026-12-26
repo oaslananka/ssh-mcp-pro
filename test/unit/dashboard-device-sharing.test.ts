@@ -127,8 +127,6 @@ describe("sharing a device from its row", () => {
     f.fetch.mockResolvedValueOnce(response({ error: "no" }, 403));
     f.fetch.mockResolvedValueOnce(response({ devices: before }));
     await f.share();
-    expect(f.context.deviceNotice).toBe(
-      "Could not share Laptop. Check Connected AI Apps and try again.",
-    );
+    expect(f.context.deviceNotice).toBe("Could not share Laptop. Check AI apps and try again.");
   });
 });

@@ -13,6 +13,7 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
         devicesList = data.devices;
         if (typeof data.strictVisibility === 'boolean') strictVisibilityEnabled = data.strictVisibility;
         devicesError = '';
+        devicesCheckedAt = new Date().toLocaleTimeString();
         return true;
       } catch (e) {
         if (generation !== deviceLoadGeneration) return false;
@@ -25,6 +26,29 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
           if (activeTab === 'devices') renderApp();
         }
       }
+    }
+
+    let deviceNoticeTimer = null;
+    function closeDeviceNotice() {
+      deviceNotice = '';
+      const node = document.getElementById('deviceNotice');
+      if (node) node.hidden = true;
+    }
+    // A confirmation leaves by itself. A problem stays until it is read and closed.
+    function expireDeviceNotice() {
+      clearTimeout(deviceNoticeTimer);
+      if (!deviceNotice || /^(Could not|Copy unavailable)|not yet verified/.test(deviceNotice)) return;
+      const shown = deviceNotice;
+      deviceNoticeTimer = setTimeout(() => {
+        if (deviceNotice === shown) closeDeviceNotice();
+      }, 8000);
+    }
+
+    async function refreshDevices(button) {
+      if (button.disabled) return;
+      button.disabled = true;
+      button.textContent = 'Checking…';
+      await loadDevices();
     }
 
     async function shareDevice(control) {
@@ -58,7 +82,7 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
       }
       deviceNotice = saved
         ? Array.from(new Set(targets.map(t => t.name))).join(' and ') + ' can now see ' + dev.alias + '.'
-        : 'Could not share ' + dev.alias + '. Check Connected AI Apps and try again.';
+        : 'Could not share ' + dev.alias + '. Check AI apps and try again.';
       await loadDevices();
       showAddBrowser();
     }
@@ -273,7 +297,7 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
               const sharedCount = Array.isArray(matched.aiConnections) ? matched.aiConnections.length : 0;
               const shareNote = sharedCount > 0
                 ? ' Your AI app can use it now.'
-                : ' Next: open Connected AI Apps and share it with your AI app.';
+                : ' Next: open AI apps and share it with your AI app.';
               setSetupWatchContent(matched.alias + ' is connected.' + shareNote, false);
             }
             return;
@@ -285,7 +309,7 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
             const sharedCount = Array.isArray(created.aiConnections) ? created.aiConnections.length : 0;
             const shareNote = sharedCount > 0
               ? ' Your AI app can use it now.'
-              : ' Next: open Connected AI Apps and share it with your AI app.';
+              : ' Next: open AI apps and share it with your AI app.';
             setSetupWatchContent(created.alias + ' is connected.' + shareNote, false);
           } else if (newlyRegistered.length > 1) {
             stopSetupWatch();
@@ -345,23 +369,6 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
         deviceNotice = 'Could not confirm the browser access change. ' + e.message;
       }
       await loadDevices();
-    }
-
-    function showAgentUpdateHelp(id) {
-      const help = document.getElementById('agent-update-help-' + id);
-      if (help) help.hidden = !help.hidden;
-    }
-
-    async function copyAgentUpdateCommand(id) {
-      const help = document.getElementById('agent-update-help-' + id);
-      if (!help || help.hidden) return;
-      try {
-        await navigator.clipboard.writeText('ssh-mcp-pro-agent update auto-enable');
-        deviceNotice = 'Automatic update command copied. Run it on this device.';
-      } catch {
-        deviceNotice = 'Copy unavailable. Run ssh-mcp-pro-agent update auto-enable on this device.';
-      }
-      renderApp();
     }
 
     async function changeBrowserSiteMode(id, mode) {

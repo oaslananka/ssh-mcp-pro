@@ -100,7 +100,7 @@ describe("Web Dashboard and Multi-provider OAuth", () => {
       expect(res.body).toContain("aria-current=");
       expect(res.body).toContain('for="enrollAlias"');
       expect(res.body).toContain('for="enrollProfile"');
-      expect(res.body).toContain('aria-label="Policy for');
+      expect(res.body).toContain("What your AI may do here");
       expect(res.body).toContain("minmax(min(100%, 320px), 1fr)");
       expect(res.body).toContain('class="device-control-actions"');
       expect(res.body).toContain("Prefer to stay local?");

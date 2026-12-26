@@ -17,6 +17,7 @@ export const DASHBOARD_ADMIN_SCRIPT = `
     let adminSearchTimer = 0;
     let adminListBusy = false;
     let adminRequestSeq = 0;
+    let adminCheckedAt = '';
     const ADMIN_PAGE_SIZE = 25;
 
     function adminDate(value) {
@@ -68,7 +69,10 @@ export const DASHBOARD_ADMIN_SCRIPT = `
         if (seq !== adminRequestSeq) return;
         adminUsers = results[0].users || [];
         adminTotal = results[0].total || 0;
-        if (results[1]) adminOverview = results[1];
+        if (results[1]) {
+          adminOverview = results[1];
+          adminCheckedAt = new Date().toLocaleTimeString();
+        }
         adminLoaded = true;
         adminListBusy = false;
         refreshAdminPanel();
@@ -78,6 +82,13 @@ export const DASHBOARD_ADMIN_SCRIPT = `
         adminError = error.message || 'Could not load accounts';
         refreshAdminPanel();
       });
+    }
+
+    function refreshAdmin(button) {
+      if (button.disabled) return;
+      button.disabled = true;
+      button.textContent = 'Checking…';
+      loadAdmin(true);
     }
 
     function refreshAdminPanel() {
@@ -217,11 +228,11 @@ export const DASHBOARD_ADMIN_SCRIPT = `
       }).join('') || '<tr><td colspan="6">No accounts match your search.</td></tr>';
       const first = adminTotal === 0 ? 0 : adminOffset + 1;
       const last = Math.min(adminTotal, adminOffset + adminUsers.length);
-      return '<section class="usage-head"><p class="device-scope-note" style="margin:0">Live numbers. Command output and file contents are never shown.</p>' +
-        '<button class="btn btn-outline btn-sm" type="button" onclick="loadAdmin(true)">Refresh</button></section>' +
+      return '<section class="usage-head"><p class="device-scope-note" style="margin:0">Command output and file contents are never shown.</p>' +
+        '<div class="refresh-group"><span role="status">' + (adminCheckedAt ? 'Checked at ' + escapeHtml(adminCheckedAt) : '') + '</span><button class="btn btn-outline btn-sm" type="button" onclick="refreshAdmin(this)">Refresh</button></div></section>' +
         '<div class="usage-grid">' + stats + '</div>' + renderAdminDetail() +
         '<section class="card" id="adminAccounts" style="margin-top:16px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><h3 style="margin:0">Accounts</h3>' +
-        '<input id="adminSearch" class="input" type="search" style="min-width:260px" placeholder="Search by email, name or ID" aria-label="Search accounts" value="' + escapeHtml(adminQuery) + '" oninput="adminSearchInput(this.value)"></div>' +
+        '<input id="adminSearch" class="input" type="search" style="flex:0 1 260px;min-width:min(260px,100%)" placeholder="Search by email, name or ID" aria-label="Search accounts" value="' + escapeHtml(adminQuery) + '" oninput="adminSearchInput(this.value)"></div>' +
         '<div class="usage-table-wrap"><table class="usage-table admin-table"><thead><tr><th>Account</th><th>Status</th><th class="num">Devices</th><th class="num">Tool calls</th><th>Last sign-in</th><th>Joined</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
         '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px"><span class="device-scope-note" style="margin:0">' + first + '–' + last + ' of ' + n(adminTotal) + '</span>' +
         '<span><button type="button" class="btn btn-outline btn-sm" onclick="adminPage(-1)"' + (adminOffset === 0 ? ' disabled' : '') + '>Previous</button> <button type="button" class="btn btn-outline btn-sm" onclick="adminPage(1)"' + (adminOffset + ADMIN_PAGE_SIZE >= adminTotal ? ' disabled' : '') + '>Next</button></span></div></section>';

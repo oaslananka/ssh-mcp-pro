@@ -95,7 +95,7 @@ export function publicPages(
     },
     {
       path: "/browser-setup",
-      title: "Set up browser sharing — SSH MCP Pro",
+      title: "Connect a browser — SSH MCP Pro",
       heading: "Connect your browser",
       description:
         "Three quick steps. Then your AI can open pages and work on the sites you allow.",

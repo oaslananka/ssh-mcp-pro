@@ -32,7 +32,8 @@ export const HIERARCHY_STYLES = `
 .admin-detail-facts li{display:grid;gap:2px;font-size:12px;color:var(--text-secondary)}
 .admin-detail-facts strong{color:#f1f5f9;font-size:16px;font-variant-numeric:tabular-nums}
 .admin-detail details{border-top:1px solid #1e2430;margin-top:10px;padding-top:6px}
-.admin-detail details>summary{cursor:pointer;min-height:36px;display:flex;align-items:center;color:#cbd5e1;font-weight:650;font-size:13px}
+.admin-detail details>summary{cursor:pointer;padding:9px 0;color:#cbd5e1;font-weight:650;font-size:13px}
+.admin-detail details>summary:hover{color:#fff}
 .admin-detail details.danger>summary{color:#ff9aab}
 
 `;

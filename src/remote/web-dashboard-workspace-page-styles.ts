@@ -6,6 +6,43 @@ export const WORKSPACE_PAGE_STYLES = `
 .heading-actions{display:flex;flex-wrap:wrap;gap:10px}
 .sidebar-label:first-child{margin-top:0}
 .device-list-heading h2>span{color:#a3b1c6;font-weight:500}
+.refresh-group{display:flex;align-items:center;gap:12px;color:#8b98ac;font-size:12px}
+.link-button{padding:0;border:0;background:none;color:#7ebbff;font:inherit;font-weight:600;cursor:pointer}
+.link-button:hover{color:#b0d4ff;text-decoration:underline}
+.workspace-mobile-links{display:none}
+.device-notice{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.device-notice[hidden]{display:none}
+.notice-close{flex:none;width:28px;height:28px;border:0;border-radius:6px;background:none;color:inherit;font-size:20px;line-height:1;cursor:pointer}
+.notice-close:hover{background:rgba(255,255,255,.12)}
+.is-pointed-at .usage-card{animation:pointed-at 1.4s ease-out}
+@keyframes pointed-at{0%,40%{border-color:#4aa8ff;box-shadow:0 0 0 3px rgba(74,168,255,.22)}}
+.admin-table .badge{justify-self:start}
+/* One device: settings first, each with its explanation beside the control. */
+.device-control-panel p{margin:0}
+.device-group{margin-bottom:22px}
+.device-group>h3{margin:0 0 4px;font-size:14px}
+.device-setting{display:grid;grid-template-columns:minmax(0,1fr) minmax(200px,280px);align-items:center;gap:8px 24px;padding:14px 0;border-bottom:1px solid #1e2636}
+.device-control-panel .device-setting label,.device-control-panel .device-sites label{display:block;margin:0 0 3px;font-size:14px;font-weight:600}
+.device-control-panel .device-setting select{margin:0;text-align:left}
+.device-setting p,.device-setting-note,.device-tip p,.device-more p{color:#a3b1c6;font-size:13px;line-height:1.5}
+.device-setting-note{padding:12px 0 0}
+.device-setting:last-child{border-bottom:0}
+.device-group-actions{display:flex;flex-wrap:wrap;gap:8px;padding-top:4px}
+.device-sites{display:grid;justify-items:start;gap:8px;padding:14px 0;border-bottom:1px solid #1e2636}
+.device-sites[hidden]{display:none}
+.device-sites textarea{width:100%;font-family:var(--font-mono);font-size:13px;resize:vertical}
+.device-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px 20px;margin:12px 0 0}
+.device-facts dt{color:#8b98ac;font-size:12px}
+.device-facts dd{margin:2px 0 0;color:#e2e8f0;font-size:13px;overflow-wrap:anywhere}
+.device-tip{margin-top:16px;padding:14px 16px;border:1px solid #24324a;border-radius:10px;background:#101827}
+.device-tip strong{display:block;margin-bottom:4px;font-size:14px}
+.device-tip .code-box{margin:10px 0}
+.device-control-panel .device-more{margin:0 0 18px}
+.device-controls .device-more>summary{display:list-item;min-height:0;padding:6px 0;border:0;border-radius:4px;background:none;color:#cbd5e1;font-size:13px;list-style:revert}
+.device-controls .device-more>summary::-webkit-details-marker{display:revert}
+.device-controls .device-more>summary:hover{color:#fff}
+.device-more .device-facts{margin-bottom:14px}
+.code-box>code{display:block;padding-right:62px;overflow-wrap:anywhere}
 #planHeading,#signInHeading{font-size:18px;letter-spacing:-.02em}
 .account-delete summary{cursor:pointer;color:#a3b1c6;font-weight:600}
 .account-delete[open] summary{margin-bottom:14px;color:#fff}
@@ -99,5 +136,13 @@ export const WORKSPACE_PAGE_STYLES = `
   .workspace-nav{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;overflow:visible;padding:0;-webkit-mask-image:none;mask-image:none}
   .workspace-nav-item{flex-direction:column;justify-content:center;gap:2px;min-width:0;padding:8px 2px;font-size:12px;text-align:center}
   .workspace-nav .sidebar-label{display:none}
+  .workspace-mobile-links{display:flex;justify-content:center;gap:24px;margin-top:32px;font-size:13px}
+  .workspace-mobile-links a{padding:8px 4px;color:#8b98ac;text-decoration:none}
+}
+@media(max-width:640px) {
+  .device-setting{grid-template-columns:minmax(0,1fr)}
+}
+@media(prefers-reduced-motion:reduce) {
+  .is-pointed-at .usage-card{animation:none;border-color:#4aa8ff}
 }
 `;

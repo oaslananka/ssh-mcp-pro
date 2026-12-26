@@ -17,7 +17,6 @@ function fixture() {
     deviceNotice: button(),
     "browser-origins-agt_sample": { value: "https://example.com" },
     "browser-advanced-agt_sample": { hidden: true },
-    "agent-update-help-agt_sample": { hidden: true },
   };
   const fetch = vi.fn<typeof globalThis.fetch>();
   const context = createContext({
@@ -174,13 +173,36 @@ describe("device management browser workflow", () => {
     expect(f.context.deviceNotice).toContain("Could not update browser site access");
   });
 
-  test("shows native update guidance without executing software remotely", async () => {
+  test("a confirmation closes by itself, a problem stays until it is closed", () => {
     const f = fixture();
-    f.run("showAgentUpdateHelp('agt_sample')");
-    expect(f.elements["agent-update-help-agt_sample"].hidden).toBe(false);
-    await f.run<Promise<void>>("copyAgentUpdateCommand('agt_sample')");
-    expect(f.context.deviceNotice).toContain("Run it on this device");
-    expect(f.fetch).not.toHaveBeenCalled();
+    const timers: Array<() => void> = [];
+    f.context.clearTimeout = vi.fn();
+    f.context.setTimeout = (callback: () => void) => timers.push(callback);
+    f.context.deviceNotice = "Desktop access turned off.";
+    f.run("expireDeviceNotice()");
+    expect(timers).toHaveLength(1);
+    timers[0]?.();
+    expect(f.context.deviceNotice).toBe("");
+    expect(f.elements.deviceNotice.hidden).toBe(true);
+    f.context.deviceNotice = "Could not save allowed browser sites.";
+    f.run("expireDeviceNotice()");
+    expect(timers).toHaveLength(1);
+    f.run("closeDeviceNotice()");
+    expect(f.context.deviceNotice).toBe("");
+  });
+
+  test("Refresh shows that it is working and records when the list was checked", async () => {
+    const f = fixture();
+    const button = { disabled: false, textContent: "Refresh" };
+    f.context.button = button;
+    f.fetch.mockResolvedValueOnce(response({ devices: [sample] }));
+    const pending = f.run<Promise<void>>("refreshDevices(button)");
+    expect(button).toEqual({ disabled: true, textContent: "Checking…" });
+    await f.run<Promise<void>>("refreshDevices(button)");
+    await pending;
+    expect(f.fetch).toHaveBeenCalledOnce();
+    expect(f.context.devicesCheckedAt).not.toBe("");
+    expect(f.context.renderApp).toHaveBeenCalled();
   });
 
   test("does not claim allowed sites were saved when the browser is off", async () => {
