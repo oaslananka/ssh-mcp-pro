@@ -22,6 +22,7 @@ import {
   landingOnboardingAsHtml,
 } from "./web-dashboard-landing.js";
 import { DASHBOARD_STYLES } from "./web-dashboard-styles.js";
+import { el } from "./web-markup.js";
 
 type PublicConfig = Pick<
   RemoteConfig,
@@ -66,6 +67,18 @@ function publicInlineAsHtml(text: string): string {
   return resultAsHtml + escapeAsHtml(plain.slice(cursor));
 }
 
+/** A glossary line, "Term: meaning", with the term in bold. */
+function termAsHtml(paragraph: string): string {
+  const splitAt = paragraph.indexOf(": ");
+  if (splitAt < 1) return publicInlineAsHtml(paragraph);
+  return (
+    "<strong>" +
+    escapeAsHtml(paragraph.slice(0, splitAt)) +
+    "</strong>: " +
+    publicInlineAsHtml(paragraph.slice(splitAt + 2))
+  );
+}
+
 function paragraphsAsHtml(paragraphs: readonly string[], boldTerms = false): string {
   let resultAsHtml = "";
   let listOpen = false;
@@ -77,15 +90,8 @@ function paragraphsAsHtml(paragraphs: readonly string[], boldTerms = false): str
     } else {
       if (listOpen) resultAsHtml += "</ul>";
       listOpen = false;
-      const splitAt = boldTerms ? paragraph.indexOf(": ") : -1;
-      const contentAsHtml =
-        splitAt > 0
-          ? "<strong>" +
-            escapeAsHtml(paragraph.slice(0, splitAt)) +
-            "</strong>: " +
-            publicInlineAsHtml(paragraph.slice(splitAt + 2))
-          : publicInlineAsHtml(paragraph);
-      resultAsHtml += "<p>" + contentAsHtml + "</p>";
+      resultAsHtml +=
+        "<p>" + (boldTerms ? termAsHtml(paragraph) : publicInlineAsHtml(paragraph)) + "</p>";
     }
   }
   return resultAsHtml + (listOpen ? "</ul>" : "");
@@ -185,6 +191,12 @@ interface PageShell {
 }
 
 /** Same header, footer and discovery metadata on every public page. */
+function navLinkAsHtml(href: string, label: string, currentPath: string): string {
+  return el("a", { href, "aria-current": href === currentPath ? "page" : false }, [
+    escapeAsHtml(label),
+  ]);
+}
+
 function shellAsHtml({ page, config, stylesheet, mainAsHtml }: PageShell): string {
   const canonical = publicUrl(config, page.path);
   const titleAsHtml = escapeAsHtml(page.title);
@@ -192,8 +204,6 @@ function shellAsHtml({ page, config, stylesheet, mainAsHtml }: PageShell): strin
   const canonicalAsHtml = escapeAsHtml(canonical);
   const markdownAsHtml = escapeAsHtml(markdownPath(page.path));
   const fingerprintAsHtml = escapeAsHtml(DASHBOARD_BRAND_FINGERPRINT);
-  const browserCurrent = page.path === "/browser-setup" ? ' aria-current="page"' : "";
-  const supportCurrent = page.path === "/support" ? ' aria-current="page"' : "";
   return (
     '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">\n<title>' +
     titleAsHtml +
@@ -217,11 +227,10 @@ function shellAsHtml({ page, config, stylesheet, mainAsHtml }: PageShell): strin
     serializeJsonLdAsHtml(page, canonical) +
     '</script></head>\n<body><a class="skip" href="#main">Skip to content</a>\n<header class="public-header"><a class="logo-area" href="/" aria-label="SSH MCP Pro home"><img class="brand-mark" src="/brand/ssh-mcp-pro-icon.png?v=' +
     fingerprintAsHtml +
-    '" width="46" height="46" alt=""><span><span class="brand-title">SSH MCP Pro</span><span class="brand-sub">Your computers, connected to AI</span></span></a><nav class="public-nav" aria-label="Public navigation"><a href="/browser-setup"' +
-    browserCurrent +
-    '>Browser</a><a href="/support"' +
-    supportCurrent +
-    '>Support</a><a class="btn btn-outline btn-sm" href="/dashboard">Open workspace</a></nav></header>\n<main id="main" class="container">' +
+    '" width="46" height="46" alt=""><span><span class="brand-title">SSH MCP Pro</span><span class="brand-sub">Your computers, connected to AI</span></span></a><nav class="public-nav" aria-label="Public navigation">' +
+    navLinkAsHtml("/browser-setup", "Browser", page.path) +
+    navLinkAsHtml("/support", "Support", page.path) +
+    '<a class="btn btn-outline btn-sm" href="/dashboard">Open workspace</a></nav></header>\n<main id="main" class="container">' +
     mainAsHtml +
     '</main>\n<footer class="site-footer"><span>SSH MCP Pro · Open source</span><nav aria-label="Documentation and legal"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a><a href="/glossary">Glossary</a><a href="/openapi.json">API reference</a><a href="/sitemap.md">Sitemap</a><a href="' +
     markdownAsHtml +
