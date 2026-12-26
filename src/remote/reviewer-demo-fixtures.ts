@@ -5,6 +5,8 @@ import { REVIEWER_DEMO_USER_ID, type RemoteAgentRecord, type RemoteToolName } fr
 
 const SAMPLE_POLICY = createAgentPolicy("read-only");
 const SAMPLE_CREATED_AT = "2026-11-01T09:00:00.000Z";
+/** SHA-256 of the sample file content, "sample ready" and a line break. */
+const SAMPLE_FILE_SHA256 = "49b51ab26d107f21bc0d839d063bba150b8ad903899f17d084a5a32e0d67cea1";
 const SAMPLE_STATUS_AT = "2026-11-18T10:30:00.000Z";
 
 const SAMPLE_AGENTS: readonly RemoteAgentRecord[] = [
@@ -191,6 +193,7 @@ export function reviewerDemoToolResult(
       would_replace: 1,
       before: "sample ready",
       after: "sample updated",
+      before_sha256: SAMPLE_FILE_SHA256,
     },
     file_inspect:
       args.operation === "list"

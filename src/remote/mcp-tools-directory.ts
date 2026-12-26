@@ -194,7 +194,7 @@ const TOOLS = new Map<string, DirectoryTool>(
     preview_file_edit: {
       title: "Preview File Edit",
       description:
-        "Show what replacing one piece of text in a file would change, without changing it. Returns the sha256 that edit_file needs.",
+        "Show what replacing one piece of text in a file would change, without changing it. Returns the before_sha256 that edit_file needs.",
       source: "file_replace",
       fixedArgs: { dry_run: true },
       scopes: FILE_READ_AND_CHANGE,
@@ -205,7 +205,7 @@ const TOOLS = new Map<string, DirectoryTool>(
     edit_file: {
       title: "Edit File",
       description:
-        "Replace one piece of text in an existing file. Needs the sha256 from preview_file_edit and stops if the file changed since then.",
+        "Replace one piece of text in an existing file. Needs the before_sha256 from preview_file_edit and stops if the file changed since then.",
       source: "file_replace",
       fixedArgs: { dry_run: false },
       scopes: FILE_READ_AND_CHANGE,
@@ -217,7 +217,7 @@ const TOOLS = new Map<string, DirectoryTool>(
         expected_sha256: {
           type: "string",
           pattern: "^[a-f0-9]{64}$",
-          description: "The sha256 returned by preview_file_edit.",
+          description: "The before_sha256 returned by preview_file_edit.",
         },
       },
       required: ["device", "path", "old_text", "new_text", "expected_sha256"],
