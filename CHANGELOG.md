@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.45.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.44.0...ssh-mcp-pro-v1.45.0) (2026-12-26)
+
+
+### Features
+
+* **remote:** connect a second sign-in to one hosted account ([#721](https://github.com/oaslananka/ssh-mcp-pro/issues/721)) ([ef9eee2](https://github.com/oaslananka/ssh-mcp-pro/commit/ef9eee26fc1d8df6d2177116dbdd98a1aad267e3))
+
 ## [1.44.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.43.1...ssh-mcp-pro-v1.44.0) (2026-12-26)
 
 
