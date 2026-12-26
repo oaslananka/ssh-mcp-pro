@@ -1,11 +1,16 @@
 import { escape as escapeText } from "html-escaper";
 import { scopeList } from "./http-util.js";
 import { browserConsentScope } from "./oauth-consent-scopes.js";
-import { el, renderConsentDeviceOptions } from "./oauth-post-login-consent.js";
+import { renderConsentDeviceOptions } from "./oauth-post-login-consent.js";
+import { el } from "./web-markup.js";
+
+function canRunCommands(scope: string): boolean {
+  const scopes = scopeList(scope);
+  return scopes.includes("shell:exec") || scopes.includes("sudo:exec");
+}
 
 function shellScopeNote(scope: string): string {
-  const scopes = scopeList(scope);
-  if (!scopes.includes("shell:exec") && !scopes.includes("sudo:exec")) return "";
+  if (!canRunCommands(scope)) return "";
   return el("small", { class: "shell-note" }, [
     "Shell commands stay off until you turn on ",
     el("strong", {}, ["Shell commands for AI"]),
@@ -34,6 +39,9 @@ function option(
 /** The one question everybody answers: look only, or act as well. */
 function accessChoice(scope: string, readOnlyScope: string | undefined, hasBrowser: boolean) {
   const elevatedInput = hasBrowser ? "radio" : "checkbox";
+  const changes = canRunCommands(scope)
+    ? "change files, manage services and run commands"
+    : "change files and restart services";
   return el("fieldset", { class: "permission-options" }, [
     el("legend", {}, ["What may this app do?"]),
     readOnlyScope
@@ -50,7 +58,7 @@ function accessChoice(scope: string, readOnlyScope: string | undefined, hasBrows
       ? option(
           "requested",
           "Full access",
-          "Also change files, manage services and run commands, within what each device allows. Choose this only for an app you trust.",
+          `Also ${changes}, within what each device allows. Choose this only for an app you trust.`,
           scope,
         )
       : option(

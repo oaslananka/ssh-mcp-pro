@@ -9,9 +9,9 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
       const cards = renewable.length
         ? '<section aria-label="Active AI connections" class="ai-provider-list">' +
           renderAiProviderGroups(renewable) + '</section>'
-        : '<section class="card ai-clients-empty"><h3>No renewable AI connections</h3>' +
-          '<p>Finish authorization in your AI app or reconnect an existing integration. ' +
-          'Previously issued short-lived access tokens may remain valid until expiry.</p></section>';
+        : '<section class="card ai-clients-empty"><h3>No AI app connected yet</h3>' +
+          '<p>Connect ChatGPT, Claude or another app, then choose which devices it may use.</p>' +
+          '<button type="button" class="btn btn-primary" onclick="switchTab(\\'clients\\')">Connect an AI app</button></section>';
       return cards + (needsAttention.length ? renderAiConnectionsNeedingAttention(needsAttention) : '') +
         (disconnected.length ? renderDisconnectedAiConnections(disconnected) : '');
     }
@@ -31,23 +31,21 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
         if (!groups.has(key)) groups.set(key, { name, provider: connection.providerGroup, connections: [] });
         groups.get(key).connections.push(connection);
       }
-      return Array.from(groups.values()).sort((a, b) => a.name.localeCompare(b.name)).map(group => {
+      return Array.from(groups.values()).sort((a, b) => a.name.localeCompare(b.name)).map((group, index, all) => {
         const count = group.connections.length;
-        const renewable = group.connections.filter(c => Number(c.renewableGrants) > 0).length;
         const browserControl = group.connections.filter(c =>
           Array.isArray(c.scopes) && c.scopes.includes('browser:read') && c.scopes.includes('browser:control')).length;
         const browserReadOnly = group.connections.filter(c =>
           Array.isArray(c.scopes) && c.scopes.includes('browser:read') && !c.scopes.includes('browser:control')).length;
         const ofConnections = n => n === count ? (count === 1 ? '' : ' · all ' + count) : ' · ' + n + ' of ' + count + ' connections';
         const readinessLabel = browserControl > 0
-          ? 'Browser read & control' + ofConnections(browserControl)
+          ? 'Can use your devices and browser tabs' + ofConnections(browserControl)
           : browserReadOnly > 0
-            ? 'Browser read only' + ofConnections(browserReadOnly)
-            : 'Device access only · no browser read scope';
-        return '<details class="card ai-provider-group"><summary><span><strong>' +
-          escapeHtml(group.name) + '</strong><small>' + count + (count === 1 ? ' connection' : ' connections') +
-          ' · ' + renewable + ' renewable · ' + readinessLabel + '</small></span></summary>' +
-          '<p class="ai-profile-note">Connections are grouped by recognized callback provider. Separate integrations, OAuth clients, and permissions remain independent and are never merged or auto-switched.</p>' +
+            ? 'Can use your devices and read browser tabs' + ofConnections(browserReadOnly)
+            : 'Can use your devices, not your browser';
+        return '<details class="card ai-provider-group"' + (all.length === 1 ? ' open' : '') + '><summary><span><strong>' +
+          escapeHtml(group.name) + '</strong><small>' + (count === 1 ? '' : count + ' connections · ') + readinessLabel + '</small></span></summary>' +
+          (count === 1 ? '' : '<p class="ai-profile-note">Each connection keeps its own permissions.</p>') +
           renderAiProviderDeviceControls(group) +
           '<div class="ai-connection-grid">' + group.connections.map(renderActiveAiConnection).join('') +
           '</div></details>';
@@ -106,14 +104,13 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
 
     function renderAiConnectionsNeedingAttention(connections) {
       return '<details class="card ai-connection-history" id="aiConnectionAttention"><summary>' +
-        'Connections needing attention (' + connections.length + ')</summary>' +
-        '<p>Authorization may still be pending or an earlier grant may need renewal. ' +
-        'These entries are not counted as renewable connections. Short-lived access tokens ' +
-        'may remain valid until expiry. Disconnect an entry only if you no longer use it.</p>' +
+        'Unfinished connections (' + connections.length + ')</summary>' +
+        '<p>Sign-in was not finished, or the app has to connect again. ' +
+        'Disconnect the ones you no longer use. Short-lived access tokens may remain valid until they expire.</p>' +
         connections.map(connection => {
           const i = aiConnectionsList.indexOf(connection);
           const pending = Number(connection.pendingAuthorizations) > 0;
-          const state = pending ? 'Authorization not yet completed' :
+          const state = pending ? 'Sign-in not finished' :
             connection.lastTokenAt ? 'Reconnect needed' : 'Setup never completed';
           return '<article class="ai-disconnected-row"><div class="ai-disconnected-info"><h3>' +
             escapeHtml(connection.clientName) + '</h3>' + renderAiHosts(connection) +
@@ -282,13 +279,12 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
     function renderAiClientsPanel() {
       if (!aiClientsLoaded) return '<div class="card device-loading" role="status">Loading AI clients…</div>';
       if (aiClientsError) return '<div class="card feedback-error" role="alert"><h2>AI clients unavailable</h2><p>Your permissions have not changed.</p><button class="btn btn-primary" onclick="loadAiClients()">Retry</button></div>';
-      const heading = '<div class="ai-clients-intro"><div><span class="eyebrow">ACCOUNT ACCESS</span><h2>Authorized AI clients</h2><p>Assistants with renewable OAuth grants for this ' + escapeHtml(currentUser.provider === 'google' ? 'Google' : 'GitHub') + ' account.</p></div><button class="btn btn-outline btn-sm" onclick="loadAiClients()">Refresh</button></div>';
       const notice = aiClientNotice ? '<p id="aiClientNotice" tabindex="-1" class="ai-client-notice" role="status">' + escapeHtml(aiClientNotice) + '</p>' : '';
       const profilesHtml = typeof renderAiProfilesSection === 'function' ? renderAiProfilesSection() : '';
       const deviceControls = renderAiConnectionCards() + renderShellToolsCard() +
         (profilesHtml ? '<details class="card ai-connection-history"><summary>Advanced · shared device profiles</summary>' +
           profilesHtml + '</details>' : '');
-      if (!aiClientsList.length) return heading + notice + deviceControls;
+      if (!aiClientsList.length) return notice + deviceControls;
       const retained = aiClientsList.filter(c => c.canRemove !== true);
       const inactive = aiClientsList.filter(c => c.canRemove === true);
       const rows = retained.map(c => {
@@ -318,17 +314,17 @@ export const DASHBOARD_AI_CLIENT_SCRIPT = `    function renderAiConnectionCards(
           '</h3>' + renderAiHosts(c) + '<small>Client ' + escapeHtml(c.clientId.slice(-8)) + ' · No renewable grants</small></div>' +
           '<button type="button" class="btn btn-outline btn-sm ai-remove-btn" data-client-id="' + escapeHtml(c.clientId) +
           '" onclick="openOAuthRemoveDialog(this.dataset.clientId)">Remove history</button></article>').join('') + '</details>' : '';
-      return heading + notice + deviceControls + '<details class="card ai-connection-history ai-oauth-details"' +
+      return notice + deviceControls + '<details class="card ai-connection-history ai-oauth-details"' +
         (aiOAuthOpen ? ' open' : '') + ' ontoggle="aiOAuthOpen=this.open"><summary>Advanced · OAuth client grants (' + aiClientsList.length + ')</summary>' +
         table + history + '<p class="ai-client-footnote">Shows renewable OAuth grants for this account, not all registered clients. Revocation disables future refreshes, without changing other users or shared registrations. Previously issued access tokens may remain valid until expiry before device restrictions are enabled. Device-scoped connections are checked on each request. Older unbound connections need to reconnect after device controls are enabled. Local stdio MCP has separate permissions.</p></details>';
     }
 
     function renderShellToolsCard() {
       const state = shellToolsEnabled
-        ? 'AI connections that were granted shell access can run commands on your shared devices, limited by each device\u2019s permission profile.'
-        : 'Hidden from every AI connection. Status, logs, files and desktop tools keep working.';
-      return '<section class="card shell-tools-card" aria-labelledby="shellToolsTitle"><div class="shell-tools-copy"><span class="eyebrow">COMMAND TOOLS</span>' +
-        '<h3 id="shellToolsTitle">Shell commands for AI</h3><p>' + escapeHtml(state) + '</p><small>Covers run_shell, managed processes and run_shell_as_root.</small></div>' +
+        ? 'Apps with full access can run commands on the devices you share, within each device\u2019s permissions.'
+        : 'No app can run commands. Status, logs and files keep working.';
+      return '<section class="card shell-tools-card" aria-labelledby="shellToolsTitle"><div class="shell-tools-copy">' +
+        '<h3 id="shellToolsTitle">Shell commands for AI</h3><p>' + escapeHtml(state) + '</p></div>' +
         '<label class="shell-tools-switch"><input type="checkbox" role="switch" ' + (shellToolsEnabled ? 'checked ' : '') +
         'onchange="changeShellTools(this)" aria-label="Shell commands for AI"><span>' + (shellToolsEnabled ? 'On' : 'Off') + '</span></label></section>';
     }

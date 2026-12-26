@@ -203,7 +203,7 @@ describe("Dashboard same-device browser enrollment", () => {
     const page = browserHarness({ local: true });
     const html = String(page.run("renderTabContent()"));
     expect(html).toContain("Approve this computer");
-    expect(html).toContain('id="enrollAlias" type="text" value="local-wsl"');
+    expect(html).toContain('id="enrollAlias" class="input" type="text" value="local-wsl"');
     expect(html).toContain('id="enrollProfile"');
     expect(html).toContain('id="enrollShareActiveApps"');
     // Nothing that reads as "install it again" or as an advanced path.
@@ -311,8 +311,8 @@ describe("Dashboard first-run live connection feedback", () => {
       JSON.stringify("https://example.test/mcp"),
       JSON.stringify("https://example.test"),
     );
-    expect(html).toContain("Manual Node CLI (foreground)");
-    expect(html).toContain("terminal must stay open");
+    expect(html).toContain("Run it once without installing");
+    expect(html).toContain("Keep the window open.");
   });
 
   test("tracks the newly enrolled agent, not another tenant/device, until Live Online", async () => {
@@ -436,8 +436,7 @@ describe("guided setup clipboard actions", () => {
     expect(html).not.toContain("Download and run");
     expect(html).not.toContain("22.12");
     expect(html).toContain("24.24.0");
-    expect(html).toContain("Recover connection");
-    expect(html).toContain("same device");
-    expect(html).toContain("another device");
+    expect(html).toContain("That computer has no browser");
+    expect(html).toContain("one-time setup command");
   });
 });

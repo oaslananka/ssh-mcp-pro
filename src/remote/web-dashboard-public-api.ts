@@ -65,6 +65,14 @@ export function publicOpenApi(config: Pick<RemoteConfig, "publicBaseUrl">): obje
           responses: { "200": jsonResponse },
         },
       },
+      "/.well-known/oauth-protected-resource/mcp/devices": {
+        get: {
+          operationId: "getDeviceProtectedResourceMetadata",
+          summary: "Discover OAuth protected-resource metadata for the device tools",
+          security: [],
+          responses: { "200": jsonResponse },
+        },
+      },
       "/.well-known/oauth-protected-resource/mcp/inspect": {
         get: {
           operationId: "getInspectionProtectedResourceMetadata",
@@ -90,13 +98,22 @@ export function publicOpenApi(config: Pick<RemoteConfig, "publicBaseUrl">): obje
         },
       },
       "/mcp": mcpMessage,
+      "/mcp/devices": {
+        post: {
+          ...mcpMessage.post,
+          operationId: "sendMcpDeviceMessage",
+          summary: "Send an MCP request limited to the device tools",
+          description:
+            "Directory-facing resource. Each tool does one operation: device status, logs, files and service restarts. It never offers shell, desktop or browser control, whatever scopes the token carries. OAuth protected-resource metadata is published at /.well-known/oauth-protected-resource/mcp/devices.",
+        },
+      },
       "/mcp/inspect": {
         post: {
           ...mcpMessage.post,
           operationId: "sendMcpInspectionMessage",
           summary: "Send an MCP request limited to read-only device inspection",
           description:
-            "Directory-facing resource. It never offers more than list_hosts, list_agents and get_system_status, whatever scopes the token carries. OAuth protected-resource metadata is published at /.well-known/oauth-protected-resource/mcp/inspect.",
+            "Read-only resource. It never offers more than list_hosts, list_agents and get_system_status, whatever scopes the token carries. OAuth protected-resource metadata is published at /.well-known/oauth-protected-resource/mcp/inspect.",
         },
       },
     },

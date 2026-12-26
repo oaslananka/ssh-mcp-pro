@@ -3,7 +3,10 @@ import { parse } from "parse5";
 import type { DefaultTreeAdapterMap } from "parse5";
 import { Script } from "node:vm";
 import { renderDashboardHtml } from "../../src/remote/web-dashboard-html.js";
-import { DASHBOARD_PAGE_RENDER_SCRIPT } from "../../src/remote/web-dashboard-page-render-script.js";
+import {
+  DASHBOARD_LANDING_HTML_SCRIPT,
+  DASHBOARD_PAGE_RENDER_SCRIPT,
+} from "../../src/remote/web-dashboard-page-render-script.js";
 import { DASHBOARD_AI_REMOVAL_SCRIPT } from "../../src/remote/web-dashboard-ai-removal-script.js";
 import { DASHBOARD_AI_CLIENT_SCRIPT } from "../../src/remote/web-dashboard-ai-client-script.js";
 import { DASHBOARD_BRAND_FINGERPRINT } from "../../src/remote/web-dashboard-brand.js";
@@ -34,11 +37,12 @@ describe("dashboard browser script composition", () => {
     const script = findScript(parse(html));
     expect(script).toBeDefined();
     const text = script!;
-    expect(DASHBOARD_PAGE_RENDER_SCRIPT).toContain("function renderLanding()");
+    expect(DASHBOARD_LANDING_HTML_SCRIPT).toContain("function renderLanding()");
     expect(DASHBOARD_PAGE_RENDER_SCRIPT).toContain("function renderTabContent()");
-    expect(DASHBOARD_PAGE_RENDER_SCRIPT).toContain(DASHBOARD_BRAND_FINGERPRINT);
+    expect(DASHBOARD_LANDING_HTML_SCRIPT).toContain(DASHBOARD_BRAND_FINGERPRINT);
     expect(DASHBOARD_AI_CLIENT_SCRIPT).toContain("function renderAiConnectionCards()");
     expect(DASHBOARD_AI_CLIENT_SCRIPT).toContain("async function revokeAiClient(");
+    expect(text.split(DASHBOARD_LANDING_HTML_SCRIPT)).toHaveLength(2);
     expect(text.split(DASHBOARD_PAGE_RENDER_SCRIPT)).toHaveLength(2);
     expect(text.split(DASHBOARD_AI_CLIENT_SCRIPT)).toHaveLength(2);
     const pageStart = text.indexOf(DASHBOARD_PAGE_RENDER_SCRIPT);

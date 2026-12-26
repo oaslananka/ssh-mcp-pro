@@ -170,7 +170,6 @@ function createPairingDialog() {
       & [hidden], & [role=status]:empty { display: none }
       & header, & section, & footer { display: grid; gap: 12px; padding: 18px 24px; background: none; position: static; width: auto; height: auto; border: 0; text-align: left }
       & header { gap: 4px; border-bottom: 1px solid #1e2738; background: #0f131d }
-      & header small { color: #60a5fa; font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase }
       & h2 { font-size: 21px; font-weight: 700; letter-spacing: -.025em }
       & p, & small { display: block; color: #94a3b8; font-size: 13px }
       & label { display: grid; gap: 6px; font-size: 13px; font-weight: 600; color: #e2e8f0 }
@@ -181,11 +180,10 @@ function createPairingDialog() {
         font-size: 14px; font-weight: 400; appearance: auto; text-overflow: ellipsis;
       }
       & select:focus-visible, & input[type=text]:focus-visible { border-color: #3b82f6; outline: 2px solid rgba(59,130,246,.45); outline-offset: 1px }
-      & .profile { display: grid; grid-template-columns: 2fr 3fr; gap: 12px }
       & details { border: 1px solid #1e2738; border-radius: 10px; padding: 10px 12px; background: #0d1119 }
       & summary { cursor: pointer; font-weight: 600; color: #93c5fd; font-size: 13px }
       & details[open] > summary { margin-bottom: 10px }
-      & .quick-card { background: rgba(59,130,246,.1); border: 1px solid rgba(59,130,246,.32); border-radius: 10px; padding: 10px 12px; color: #dbeafe }
+      & details > label + label { margin-top: 12px }
       & label:not([hidden]):has(input[type=checkbox]) { display: flex; align-items: start; font-weight: 400; gap: 9px }
       & input[type=checkbox] { accent-color: #3b82f6; width: 16px; height: 16px; flex: none; margin-top: 2px }
       & .grants { color: #bfdbfe; background: rgba(59,130,246,.12); border: 1px solid rgba(59,130,246,.25); padding: 10px 12px; border-radius: 9px }
@@ -200,7 +198,6 @@ function createPairingDialog() {
       & :disabled { opacity: .65; cursor: wait }
       @media (max-width: 420px) {
         & header, & section, & footer { padding: 14px 16px }
-        & .profile { grid-template-columns: 1fr }
         & button { padding-inline: 12px }
       }
     }
@@ -233,7 +230,6 @@ function createPairingDialog() {
     return el;
   }
   const header = element(modal, "header");
-  element(header, "small", "SSH MCP Pro  /  Browser companion");
   element(header, "h2", "Connect this browser").id = "ssh-mcp-pair-title";
   element(header, "p", "Signed in as " + (me.user.displayName || me.user.email));
   const body = element(modal, "section");
@@ -249,55 +245,45 @@ function createPairingDialog() {
     (device) =>
       !device.id.startsWith("agt_browser_") && ["online", "offline"].includes(device.status),
   );
-  const computer = choose(body, "Link with computer", "Independent browser");
+  const field = element(element(body, "label", "Name"), "input");
+  field.type = "text";
+  field.setAttribute("aria-label", "Browser name");
+  field.value = friendlyBrowserName(family, devices.devices);
+  field.maxLength = 64;
+  // Rarely needed choices stay folded; the usual path is one button.
+  const more = document.createElement("details");
+  element(more, "summary", "More options");
+  const computer = choose(more, "Belongs to computer", "None");
   for (const device of computers) {
     computer.add(new Option(device.alias, device.id));
   }
   element(
     computer.parentElement,
     "small",
-    "Optional label that lets your AI reach this browser through the computer name.",
+    "Lets your AI find this browser by the computer's name.",
   );
-  const app = choose(body, "Share with AI connection", "No additional access");
+  const app = choose(body, "AI app that can use it", "None for now");
   const { inherited, eligible } = addConnections(app, apps);
-  if (eligible.length === 1 && !inherited.length) {
-    const single = eligible[0];
-    app.value = single.id;
-    const quick = element(
-      body,
-      "p",
-      `Selected ${single.clientName} automatically so it can use this browser right away.`,
-    );
-    quick.className = "quick-card";
-  }
+  app.parentElement.hidden = eligible.length === 0;
+  if (eligible.length === 1 && !inherited.length) app.value = eligible[0].id;
   if (inherited.length)
     element(
       body,
       "p",
-      "Already included through all-device access (new profiles inherit this): " +
-        inherited.join(", "),
+      inherited.join(", ") + " can use it too, because you gave access to all your devices.",
     ).className = "grants";
-  const advanced = element(body, "details");
-  element(advanced, "summary", "Browser name & type");
-  // The name shows up in the dashboard and in AI tools, so make it visible
-  // instead of tucking it away behind a customization toggle.
-  advanced.open = true;
-  const profileRow = element(advanced, "div");
-  profileRow.className = "profile";
-  const familyChoice = choose(profileRow, "Browser family", family);
+  else if (!eligible.length)
+    element(body, "p", "You have not connected an AI app yet. You can do that next.");
+  const familyChoice = choose(more, "Browser", family);
   for (const name of ["Chrome", "Chromium", "Edge", "Firefox"]) {
     if (name !== family) familyChoice.add(new Option(name, name));
   }
-  const field = element(element(profileRow, "label", "Browser name"), "input");
-  field.type = "text";
-  field.setAttribute("aria-label", "Browser name");
-  field.value = friendlyBrowserName(family, devices.devices);
   const suffix = field.value.slice(family.length).replace(/ \d+$/u, "");
   familyChoice.onchange = () => {
     if (["Chrome", "Chromium", "Edge", "Firefox"].some((name) => field.value === name + suffix))
       field.value = (familyChoice.value || family) + suffix;
   };
-  field.maxLength = 64;
+  // Replacing a default is a real change, so this choice is never folded away.
   const preferred = offerDefault(body, apps.connections, computer, app, familyChoice);
   const onlineComputers = computers.filter((device) => device.status === "online");
   if (
@@ -313,9 +299,9 @@ function createPairingDialog() {
   element(
     body,
     "p",
-    "On approved sites, AI apps can use signed-in accounts in new tabs and receive page text, links and actions via SSH MCP Pro. Use a separate profile to isolate accounts.",
+    "On sites you allow, your AI can use the accounts you are signed in to. Page text, links and actions go through SSH MCP Pro to that AI app. Pause it in the extension at any time.",
   );
-  element(body, "small", "Pause in the extension or manage access in Connected AI Apps.");
+  body.append(more);
   const footer = element(modal, "footer");
   const feedback = element(footer, "p");
   feedback.setAttribute("role", "status");
@@ -395,8 +381,7 @@ function createPairingDialog() {
         );
       if (!(await send("finish", paired)))
         throw Error("Pairing expired. Open the extension again.");
-      feedback.textContent =
-        "Paired. Review access in Connected AI Apps; the extension asks you only if a site needs approval.";
+      feedback.textContent = "Paired. The extension asks you only if a site needs approval.";
       confirm.dataset.done = "yes";
       confirm.textContent = "Manage AI access";
       cancel.textContent = "Done";

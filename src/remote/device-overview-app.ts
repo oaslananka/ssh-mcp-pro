@@ -124,8 +124,8 @@ const DEVICE_OVERVIEW_HTML = `<!doctype html>
             try { data = JSON.parse(text); } catch { return null; }
           }
         }
-        if (!data || !Array.isArray(data.agents)) return null;
-        return data;
+        const devices = data && (Array.isArray(data.agents) ? data.agents : data.devices);
+        return Array.isArray(devices) ? { ...data, agents: devices } : null;
       }
       function render(result) {
         const data = readDevices(result);
@@ -147,7 +147,8 @@ const DEVICE_OVERVIEW_HTML = `<!doctype html>
           const body = document.createElement("div");
           const label = document.createElement("div");
           label.className = "label";
-          label.textContent = typeof item.alias === "string" ? item.alias : "Device";
+          const name = item.alias ?? item.name;
+          label.textContent = typeof name === "string" ? name : "Device";
           body.append(label);
           const details = document.createElement("div");
           details.className = "details";
@@ -181,7 +182,7 @@ const DEVICE_OVERVIEW_HTML = `<!doctype html>
         setRefreshPending(true);
         setStatus("Refreshing device status…");
         try {
-          const result = await sendRequest("tools/call", { name: "list_agents", arguments: {} });
+          const result = await sendRequest("tools/call", { name: "__DEVICE_LIST_TOOL__", arguments: {} });
           if (result?.isError) throw new Error("Device read was denied");
           render(result);
         } catch {
@@ -247,7 +248,11 @@ const DEVICE_OVERVIEW_HTML = `<!doctype html>
 </body>
 </html>`;
 
-export function createDeviceOverviewAppResource(publicBaseUrl: string, sandboxDomain?: string) {
+export function createDeviceOverviewAppResource(
+  publicBaseUrl: string,
+  sandboxDomain?: string,
+  deviceListTool: "list_agents" | "list_devices" = "list_agents",
+) {
   const dashboardUrl = new URL("/dashboard", publicBaseUrl).toString();
   // Escape HTML delimiters even if a future configurable URL gains a path.
   const safeJson = JSON.stringify(dashboardUrl).replace(
@@ -257,7 +262,10 @@ export function createDeviceOverviewAppResource(publicBaseUrl: string, sandboxDo
   return {
     uri: DEVICE_OVERVIEW_RESOURCE_URI,
     mimeType: DEVICE_OVERVIEW_MIME,
-    text: DEVICE_OVERVIEW_HTML.replace("__DASHBOARD_JSON__", safeJson),
+    text: DEVICE_OVERVIEW_HTML.replace("__DASHBOARD_JSON__", safeJson).replace(
+      "__DEVICE_LIST_TOOL__",
+      deviceListTool,
+    ),
     _meta: {
       ui: {
         domain: sandboxDomain ?? new URL(publicBaseUrl).origin,

@@ -1,6 +1,6 @@
 import { RemoteAgentOperations } from "./control-plane-agent-operations.js";
 import { RemoteMcpRequestHandler } from "./control-plane-mcp.js";
-import { MCP_INSPECT_PATH } from "./mcp-resource.js";
+import { MCP_DIRECTORY_PATH, MCP_INSPECT_PATH } from "./mcp-resource.js";
 import { describeTokenFailure, observeRequest } from "./request-log.js";
 import { logger } from "../logging.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -252,15 +252,11 @@ export class RemoteControlPlane {
       res.setHeader("Strict-Transport-Security", "max-age=31536000");
     }
     if (req.method === "GET") {
-      const metadata = this.protectedResourceMetadataFor(pathname);
+      const metadata = this.oauthMetadataFor(pathname);
       if (metadata) {
         jsonResponse(res, 200, metadata, addNoStore());
         return true;
       }
-    }
-    if (pathname === "/.well-known/oauth-authorization-server" && req.method === "GET") {
-      jsonResponse(res, 200, this.oauth.authorizationServerMetadata(), addNoStore());
-      return true;
     }
     if (await this.handleOAuthRequest(req, res, pathname)) {
       return true;
@@ -276,8 +272,9 @@ export class RemoteControlPlane {
       });
       return true;
     }
-    if (pathname === MCP_INSPECT_PATH) {
-      await this.mcpHandler.handleMcp(req, res, "inspect");
+    if (pathname === MCP_DIRECTORY_PATH || pathname === MCP_INSPECT_PATH) {
+      const profile = pathname === MCP_DIRECTORY_PATH ? "directory" : "inspect";
+      await this.mcpHandler.handleMcp(req, res, profile);
       return true;
     }
     if (pathname === "/mcp") {
@@ -300,13 +297,19 @@ export class RemoteControlPlane {
     return false;
   }
 
-  /** Protected-resource metadata for a well-known path, if the path names one. */
-  private protectedResourceMetadataFor(pathname: string): Record<string, unknown> | undefined {
+  /** OAuth discovery metadata for a well-known path, if the path names one. */
+  private oauthMetadataFor(pathname: string): Record<string, unknown> | undefined {
+    if (pathname === "/.well-known/oauth-authorization-server") {
+      return this.oauth.authorizationServerMetadata();
+    }
     if (
       pathname === "/.well-known/oauth-protected-resource" ||
       pathname === "/.well-known/oauth-protected-resource/mcp"
     ) {
       return this.oauth.protectedResourceMetadata();
+    }
+    if (pathname === `/.well-known/oauth-protected-resource${MCP_DIRECTORY_PATH}`) {
+      return this.oauth.protectedResourceMetadata("directory");
     }
     if (pathname === `/.well-known/oauth-protected-resource${MCP_INSPECT_PATH}`) {
       return this.oauth.protectedResourceMetadata("inspect");

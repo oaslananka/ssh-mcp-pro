@@ -1,9 +1,11 @@
 import { spawnSync } from "node:child_process";
+import { Script } from "node:vm";
 import { describe, expect, test } from "vitest";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { ServerResponse } from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { DASHBOARD_CONNECT_AI_SCRIPT } from "../../src/remote/web-dashboard-connect-ai-script.js";
 import { RemoteControlPlane } from "../../src/remote/control-plane.js";
 import { hashSecret, randomToken } from "../../src/remote/crypto.js";
 import { REVIEWER_DEMO_USER_ID } from "../../src/remote/types.js";
@@ -40,45 +42,43 @@ describe("Web Dashboard and Multi-provider OAuth", () => {
       expect(res.body).toContain("ssh-mcp-pro");
       expect(res.body).toContain("Continue with Google");
       expect(res.body).toContain("Continue with GitHub");
-      for (const snippetId of ["cfgClaudeRemote", "cfgClaudeCode", "cfgChatGptMcp"]) {
-        expect(res.body).toContain('id="' + snippetId + '"');
-      }
       expect(res.body).toContain("Add custom connector");
       expect(res.body).toContain("Add custom MCP server");
       expect(res.body).not.toContain("ChatGPT Actions / MCP Connector");
-      for (const snippetId of ["cfgVsCode", "cfgVsCodePortable", "cfgCursor", "cfgWindsurf"]) {
-        expect(res.body).toContain('id="' + snippetId + '"');
-      }
       expect(res.body).not.toContain('"mcp.servers"');
       expect(res.body).toContain("Gemini API (Interactions)");
-      expect(res.body).toContain('"type": "mcp_server"');
-      expect(res.body).toContain('"name": "ssh_mcp_pro"');
       expect(res.body).not.toContain('"endpoint":');
       expect(res.body).toContain("the URL alone does not authenticate");
       expect(res.body).toContain("Copilot portable");
-      const parseSetupSnippet = (id: string) => {
+      const url = "http://127.0.0.1:3000/mcp";
+      const guide = String(
+        new Script(DASHBOARD_CONNECT_AI_SCRIPT + "; renderConnectAi()").runInNewContext({
+          MCP_URL: url,
+          escapeHtml: (value: string) => value,
+        }),
+      );
+      const setupSnippet = (id: string) => {
         const marker = '<span id="' + id + '">';
-        const start = res.body.indexOf(marker);
-        expect(start).toBeGreaterThanOrEqual(0);
-        const end = res.body.indexOf("</span>", start + marker.length);
-        expect(end).toBeGreaterThan(start);
-        return JSON.parse(
-          res.body
-            .slice(start + marker.length, end)
-            .replace(/\\n/gu, "\n")
-            .replaceAll("$" + "{MCP_URL}", "http://127.0.0.1:3000/mcp"),
-        );
+        const start = guide.indexOf(marker);
+        expect(start, id).toBeGreaterThanOrEqual(0);
+        return guide.slice(start + marker.length, guide.indexOf("</span>", start));
       };
-      expect(parseSetupSnippet("cfgGemini")).toEqual({
+      expect(setupSnippet("sharedMcpUrl")).toBe(url);
+      expect(setupSnippet("cfgClaudeCode")).toContain(url);
+      expect(JSON.parse(setupSnippet("cfgGemini"))).toEqual({
         type: "mcp_server",
         name: "ssh_mcp_pro",
-        url: "http://127.0.0.1:3000/mcp",
+        url,
       });
-      expect(parseSetupSnippet("cfgVsCodePortable")).toEqual({
-        mcpServers: {
-          "ssh-mcp-pro": { type: "http", url: "http://127.0.0.1:3000/mcp" },
-        },
-      });
+      for (const [id, root, server] of [
+        ["cfgVsCodePortable", "mcpServers", { type: "http", url }],
+        ["cfgVsCode", "servers", { type: "http", url }],
+        ["cfgCursor", "mcpServers", { url }],
+        ["cfgWindsurf", "mcpServers", { serverUrl: url }],
+        ["cfgClaudeLocal", "mcpServers", { command: "ssh-mcp-pro", args: [] }],
+      ] as const) {
+        expect(JSON.parse(setupSnippet(id))).toEqual({ [root]: { "ssh-mcp-pro": server } });
+      }
       expect(res.body).toContain(".mcp.json");
       expect(res.body).toContain('aria-label="Workspace navigation"');
       expect(res.body).toContain("Showing devices for your ");
@@ -88,7 +88,7 @@ describe("Web Dashboard and Multi-provider OAuth", () => {
       expect(providerHintAt).toBeGreaterThan(0);
       expect(providerHintAt).toBeLessThan(replaceableDevicePanelAt);
       expect(res.body).toContain(
-        "escapeHtml(currentUser.provider === 'github' ? 'GitHub' : 'Google')",
+        "currentUser.provider === 'github' ? 'GitHub account' : 'Google account'",
       );
       expect(res.body).toContain(
         "Already connected a device? Sign in with the same account to find it.",
@@ -105,12 +105,12 @@ describe("Web Dashboard and Multi-provider OAuth", () => {
       expect(res.body).toContain('class="device-control-actions"');
       expect(res.body).toContain("Prefer to stay local?");
       expect(res.body).toContain(".code-box > span");
-      expect(res.body).toContain("escapeHtml(row.target)");
+      expect(res.body).toContain("escapeHtml(about)");
       expect(res.body).toContain("function groupAuditEvents(events)");
       expect(res.body).toContain("sharedAiApps.length");
       expect(res.body).toContain(".workspace-sidebar");
       expect(res.body).toContain(".status-pill.online");
-      expect(res.body).toContain('aria-label="Copy ChatGPT MCP URL"');
+      expect(res.body).toContain('aria-label="Copy MCP server URL"');
       expect(res.body).toContain('aria-live="polite"');
       expect(res.body).toContain("feedback('Copy failed')");
       expect(res.body).not.toContain("alert('Copied to clipboard!')");
@@ -139,7 +139,7 @@ describe("Web Dashboard and Multi-provider OAuth", () => {
       expect(res.getHeader("content-security-policy")).toContain("frame-ancestors 'none'");
       expect(res.getHeader("content-security-policy")).toContain("default-src 'none'");
       expect(res.getHeader("x-content-type-options")).toBe("nosniff");
-      expect(res.body).toContain("Installing the extension is only the first step.");
+      expect(res.body).toContain("Press Connect browser");
       expect(res.body).toContain('href="/dashboard"');
       expect(res.body).toContain("http://127.0.0.1:3000/mcp");
       expect(res.body).toContain("ChatGPT");

@@ -69,7 +69,11 @@ async function createHarness() {
   });
 
   /** What the next sign-in chooses on the consent screen. */
-  const consent = { deviceAccess: "current" };
+  const consent = {
+    deviceAccess: "current",
+    grantMode: "read_only",
+    scope: "hosts:read agents:read status:read",
+  };
 
   /** Walk authorize → approve → provider callback, as a browser would. */
   async function signIn() {
@@ -80,7 +84,7 @@ async function createHarness() {
     url.searchParams.set("response_type", "code");
     url.searchParams.set("code_challenge", pkceChallenge(verifier));
     url.searchParams.set("code_challenge_method", "S256");
-    url.searchParams.set("scope", "hosts:read agents:read status:read");
+    url.searchParams.set("scope", consent.scope);
     const start = await fetch(url);
     const issuedCookie = start.headers.get("set-cookie") ?? "";
     const cookie = issuedCookie.split(";")[0]!;
@@ -92,7 +96,7 @@ async function createHarness() {
         transaction,
         provider: "github",
         device_access: consent.deviceAccess,
-        grant_mode: "read_only",
+        grant_mode: consent.grantMode,
       }),
     });
     const callback = await fetch(
@@ -204,6 +208,20 @@ describe("add-your-computer step after signing in without a device", () => {
     expect(windowsHtml.indexOf("install-agent.ps1")).toBeLessThan(
       windowsHtml.indexOf("install-agent.sh"),
     );
+  });
+
+  test("offers a browser instead only when the app may use one", async () => {
+    const h = await createHarness();
+    const load = async () => {
+      const session = await h.signIn();
+      return (await fetch(session.setupUrl, { headers: session.headers })).text();
+    };
+    h.consent.scope += " browser:read browser:control";
+    expect(await load()).not.toContain("Use my browser instead");
+    h.consent.grantMode = "requested";
+    const html = await load();
+    expect(html).toContain("Use my browser instead");
+    expect(html).toContain(`href="${h.base}/browser-setup"`);
   });
 
   test("folds the other system away and keeps skipping secondary while waiting", async () => {

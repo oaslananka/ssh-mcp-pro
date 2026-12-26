@@ -1,3 +1,4 @@
+import { browserFamilyFromUserAgent } from "./web-dashboard-browser-steps.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { RemoteConfig } from "./types.js";
 import {
@@ -262,6 +263,12 @@ export function servePublicDiscovery(
   return serveDiscoveryFile(req, res, pathname, config, pages);
 }
 
+/** The browser guide shows the button that matches the visitor's browser. */
+function pageVary(pathname: string): string {
+  if (pathname === "/") return "Accept, Cookie";
+  return pathname === "/browser-setup" ? "Accept, User-Agent" : "Accept";
+}
+
 function servePage(
   req: IncomingMessage,
   res: ServerResponse,
@@ -273,7 +280,7 @@ function servePage(
   const representation =
     pathname === page.path ? negotiatePublicPage(req.headers.accept) : "markdown";
   const headers = {
-    Vary: pathname === "/" ? "Accept, Cookie" : "Accept",
+    Vary: pageVary(pathname),
     Link: publicLinks(page, config),
     ...(pathname === "/" ? { "Cache-Control": "private, no-store" } : {}),
   };
@@ -289,7 +296,8 @@ function servePage(
   if (representation === "markdown") {
     send(req, res, "text/markdown", () => renderPageMarkdown(page, pages, config), headers);
   } else {
-    send(req, res, "text/html", () => renderPublicPageAsHtml(page, config), headers);
+    const browser = browserFamilyFromUserAgent(req.headers["user-agent"]);
+    send(req, res, "text/html", () => renderPublicPageAsHtml(page, config, browser), headers);
   }
 }
 

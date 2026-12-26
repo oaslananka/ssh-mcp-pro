@@ -1,5 +1,7 @@
 import { CHROME_STORE_LISTING_URL, FIREFOX_STORE_LISTING_URL } from "./browser-store-listings.js";
 import type { RemoteConfig } from "./types.js";
+import { BROWSER_STEPS } from "./web-dashboard-browser-steps.js";
+import { LANDING_STEPS } from "./web-dashboard-landing.js";
 import { publicLegalPages } from "./web-dashboard-public-legal.js";
 
 import type { PublicPage } from "./web-dashboard-public-types.js";
@@ -27,58 +29,66 @@ export function publicPages(
       path: "/",
       title: "SSH MCP Pro — Connect your devices to AI",
       description: PUBLIC_DESCRIPTION,
+      modified: "2026-12-26",
+      illustratedSections: 1,
       sections: [
         {
-          title: "How SSH MCP Pro works",
+          title: "Quick start: three steps to connected",
+          paragraphs: LANDING_STEPS.map((step) => step.text),
+          links: [{ label: "Open workspace", href: "/dashboard" }],
+        },
+        {
+          title: "How does it work?",
           paragraphs: [
-            "Connect a workstation, laptop or server you own to a compatible ChatGPT, Claude, Gemini or other Model Context Protocol client. The hosted gateway connects the authorized AI client to your enrolled device agent. Support depends on the client, its account and its supported MCP transport.",
-            "The device agent enforces local policy. SSH host-key checks, non-root defaults and audit records help constrain remote operations. Your AI connection is not unrestricted access to every device or file.",
+            "You run a small agent on your computer, or add an extension to your browser. Your AI app connects to this service, and the service passes its requests only to the devices you shared. You do not open any ports.",
           ],
           links: [
             { label: "Technical documentation", href: "https://oaslananka.github.io/ssh-mcp-pro/" },
           ],
         },
         {
-          title: "Quick start: three steps to connected",
+          title: "What can the AI do on my computer?",
           paragraphs: [
-            "1. Authenticate your workspace. Use a configured Google or GitHub sign-in provider. Use the same account to find devices you previously enrolled. To use both providers with one account, connect the second one under Account.",
-            "2. Enroll your computer. Open the workspace, add a device, follow the platform-specific agent installation guide and choose the permissions it should have. Windows, Linux and macOS are supported.",
-            "3. Connect your AI assistant. In the workspace, open AI apps, choose Connect an AI app and follow the instructions for your compatible client. The MCP URL alone does not authenticate a client; complete its authorization flow and confirm the devices and access you intend to grant.",
-          ],
-          links: [{ label: "Open workspace", href: "/dashboard" }],
-        },
-        {
-          title: "Browser sharing",
-          paragraphs: [
-            "In supported releases, Agent tabs connects a browser profile directly to your account. Choose which sites and AI apps may use new tabs. Full access also allows existing tabs. For single-tab sharing, use the local device agent. Each mode has separate pause and stop controls.",
-          ],
-          links: [{ label: "Browser sharing setup guide", href: "/browser-setup" }],
-        },
-        {
-          title: "Security and access",
-          paragraphs: [
-            "Only connect systems you own or have permission to manage. The gateway requires authenticated MCP requests and applies the granted scope and device access policy. Check the effective permission before requesting changes. Review actions and disconnect AI apps from the workspace when access is no longer needed.",
-            "Prefer to stay local? The open-source server also supports local stdio use. Start a local web dashboard with npx -y ssh-mcp-pro web; its sign-in needs a configured OAuth provider.",
-          ],
-          links: [
-            { label: "Privacy policy", href: "/privacy" },
-            { label: "Terms of service", href: "/terms" },
-            { label: "Source code", href: "https://github.com/oaslananka/ssh-mcp-pro" },
+            "Only what you allow. A new computer starts as read only: status, logs and files. Changing files, restarting services, running commands and using the desktop are separate choices, and the agent on your computer checks every request again.",
           ],
         },
         {
-          title: "MCP integration and documentation",
+          title: "Can it use my browser?",
           paragraphs: [
-            "The hosted MCP endpoint is " +
+            "Yes. Add the extension, connect the browser and choose the sites. Your AI works in its own tabs, and you can pause it at any time. You do not need to connect a computer for this.",
+          ],
+          links: [{ label: "Connect your browser", href: "/browser-setup" }],
+        },
+        {
+          title: "Which AI apps work?",
+          paragraphs: [
+            "ChatGPT, Claude, Gemini and other apps that support the Model Context Protocol (MCP). What you can add depends on your app, plan and region.",
+            "The address is " +
               endpoint.href +
-              ". Compatible clients use the MCP protocol, not separate REST operations for each tool. Discover the OAuth protected-resource and authorization-server metadata before authenticating. Discover the tool inventory with the authenticated MCP tools/list request; available tools depend on granted permissions.",
-            "Public documentation describes the integration, not anyone’s devices, account records, access tokens or private tool results.",
+              ". Your app then asks you to sign in and choose what it may use.",
+          ],
+        },
+        {
+          title: "Who can see my devices?",
+          paragraphs: [
+            "Only your account. Your workspace shows what each AI app did, and you can disconnect an app or a device whenever you want. To sign in with both Google and GitHub, connect the second one under Account.",
+            "Connect only systems you own or have permission to manage.",
           ],
           links: [
-            { label: "Glossary", href: "/glossary" },
+            { label: "Privacy", href: "/privacy" },
+            { label: "Terms", href: "/terms" },
+          ],
+        },
+        {
+          title: "I am building an MCP client. Where do I start?",
+          paragraphs: [
+            "Use the MCP protocol, not separate REST calls. Read the OAuth metadata, authenticate, then request tools/list. The available tools depend on the granted permissions.",
+          ],
+          links: [
             { label: "OpenAPI transport reference", href: "/openapi.json" },
             { label: "OAuth resource metadata", href: "/.well-known/oauth-protected-resource" },
-            { label: "Help and support", href: "/support" },
+            { label: "Glossary", href: "/glossary" },
+            { label: "Source code", href: "https://github.com/oaslananka/ssh-mcp-pro" },
           ],
         },
       ],
@@ -86,57 +96,64 @@ export function publicPages(
     {
       path: "/browser-setup",
       title: "Set up browser sharing — SSH MCP Pro",
-      description: "Choose how to connect your browser to an authorized AI assistant.",
-      modified: "2026-12-25",
+      heading: "Connect your browser",
+      description:
+        "Three quick steps. Then your AI can open pages and work on the sites you allow.",
+      modified: "2026-12-26",
+      illustratedSections: BROWSER_STEPS.length,
       sections: [
+        ...BROWSER_STEPS.map((step, index) => ({
+          title: step.title,
+          paragraphs: [step.text],
+          links:
+            index === 0
+              ? [
+                  { label: "Install for Chrome or Edge", href: CHROME_STORE_LISTING_URL },
+                  { label: "Install for Firefox", href: FIREFOX_STORE_LISTING_URL },
+                ]
+              : [],
+        })),
         {
-          title: "Install the extension",
-          paragraphs: ["Add SSH MCP Pro to your browser from its store listing."],
-          links: [
-            { label: "Install for Chrome or Edge", href: CHROME_STORE_LISTING_URL },
-            { label: "Install for Firefox", href: FIREFOX_STORE_LISTING_URL },
-          ],
-        },
-        {
-          title: "Connect this browser",
+          title: "What can my AI do in my browser?",
           paragraphs: [
-            "Installing the extension is only the first step. In versions with Agent tabs, choose Sign in and connect. Confirm the account and optional computer label. Select a connection or use Connected AI Apps later. Existing all-device grants include new profiles.",
-            "Agent tabs can use your signed-in accounts. Approved page text, URLs and actions pass through the hosted service to authorized AI apps. Choose a dedicated profile to separate accounts. Allow sites in the extension and pause access there at any time.",
-            "When a new site is requested, open Agent tabs and check the app name and site. Always allow remembers the site for all authorized connections on this profile. Only the pending new tab can continue, for up to 45 seconds. If it expires, request a new tab.",
-            "If you only see Start sharing, your version supports the local workflow below.",
-          ],
-          links: [{ label: "Privacy and data use", href: "/privacy" }],
-        },
-        {
-          title: "Optional local sharing",
-          paragraphs: [
-            "Sign in, add your computer and follow its agent installation instructions. The native browser host is installed on that computer as part of browser setup.",
-          ],
-          links: [{ label: "Open SSH MCP Pro dashboard", href: "/dashboard" }],
-        },
-        {
-          title: "Connect your AI assistant",
-          paragraphs: [
-            "In a compatible ChatGPT, Claude, Gemini (where available) or other MCP client, add the SSH MCP Pro MCP server using " +
-              endpoint.href +
-              " and complete authorization.",
-            "Open AI apps and choose Connect an AI app for platform-specific guidance. Connection options depend on your AI app and account.",
-          ],
-        },
-        {
-          title: "Share an existing tab through the computer agent",
-          paragraphs: [
-            "Enable browser access in the device policy. Updated agents do not require individual website entries; advanced restrictions remain optional. Open the tab, click the extension icon and select Start sharing. Use Pause, Resume or Stop sharing at any time. Read only is optional.",
-            "The extension operates only on the tab you share within device policy and AI connection permissions. Closing the tab, leaving its origin or disconnecting ends sharing.",
+            "It opens its own tabs, on sites you approve one by one, with the accounts you are signed in to there. If you tick Full access in the extension, it can use every open tab and HTTPS site, including cookies and history.",
+            "Page text, addresses and actions pass through this service to the AI apps you authorized. To keep accounts apart, connect a separate browser profile.",
           ],
           links: [
-            {
-              label: "Source code and technical documentation",
-              href: "https://github.com/oaslananka/ssh-mcp-pro",
-            },
             { label: "Privacy", href: "/privacy" },
-            { label: "Support", href: "/support" },
+            { label: "Source code", href: "https://github.com/oaslananka/ssh-mcp-pro" },
           ],
+        },
+        {
+          title: "Why does the extension ask me about a site?",
+          paragraphs: [
+            "Your AI wants to open a site you have not allowed yet. Check the app name and the site, then choose. Always allow remembers the site for every AI app connected to this browser.",
+            "A request waits up to 45 seconds. If it expires, ask your AI again.",
+          ],
+        },
+        {
+          title: "How do I pause or remove it?",
+          paragraphs: [
+            "Open the extension to pause or disconnect. You can also remove the browser under Devices in your workspace.",
+          ],
+          links: [{ label: "Open workspace", href: "/dashboard" }],
+        },
+        {
+          title: "Which AI app can use this browser?",
+          paragraphs: [
+            "The one you pick while connecting. Change it at any time under AI apps in your workspace. An app that may use all your devices can use a new browser too.",
+            "To add ChatGPT, Claude or another AI app, use the address " +
+              endpoint.href +
+              " and sign in.",
+          ],
+        },
+        {
+          title: "I only see Start sharing",
+          paragraphs: [
+            "This mode shares one open tab through the agent on your computer. Turn on browser access for that computer, open the tab, click the extension and press Start sharing. Choose Read only if the AI should just look.",
+            "Sharing ends when you stop it, close the tab or leave the site.",
+          ],
+          links: [{ label: "Support", href: "/support" }],
         },
       ],
     },

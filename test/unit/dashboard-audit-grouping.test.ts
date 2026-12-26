@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { DASHBOARD_PAGE_RENDER_SCRIPT } from "../../src/remote/web-dashboard-page-render-script.js";
+import { DASHBOARD_ACTIVITY_SCRIPT } from "../../src/remote/web-dashboard-activity-script.js";
 
 interface AuditRow {
   time: string;
@@ -11,12 +11,9 @@ interface AuditRow {
 
 /** The dashboard ships this helper as browser source; evaluate that exact text. */
 function loadGrouping(): (events: unknown[]) => AuditRow[] {
-  const start = DASHBOARD_PAGE_RENDER_SCRIPT.indexOf("function humanizeAuditEvent");
-  const end = DASHBOARD_PAGE_RENDER_SCRIPT.indexOf("function renderLanding");
-  expect(start).toBeGreaterThanOrEqual(0);
-  expect(end).toBeGreaterThan(start);
-  const source = DASHBOARD_PAGE_RENDER_SCRIPT.slice(start, end);
-  return new Function(source + "\nreturn groupAuditEvents;")() as (events: unknown[]) => AuditRow[];
+  return new Function(DASHBOARD_ACTIVITY_SCRIPT + "\nreturn groupAuditEvents;")() as (
+    events: unknown[],
+  ) => AuditRow[];
 }
 
 const base = { severity: "info", agentId: "agt_1", agentAlias: "msi" };

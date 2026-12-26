@@ -2,8 +2,9 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { escape as escapeText } from "html-escaper";
 import { buildDashboardBrowserSetupCommands } from "./dashboard-enrollment-commands.js";
 import { randomToken } from "./crypto.js";
-import { addNoStore, redirect, safeError } from "./http-util.js";
-import { el, POST_LOGIN_CSS } from "./oauth-post-login-consent.js";
+import { addNoStore, redirect, safeError, scopeList } from "./http-util.js";
+import { POST_LOGIN_CSS } from "./oauth-post-login-consent.js";
+import { el } from "./web-markup.js";
 import { matchesTransaction } from "./oauth-transaction-cookie.js";
 import { displayOAuthClientName } from "./store-oauth-device-grants.js";
 import type { RemoteStore } from "./store.js";
@@ -24,6 +25,8 @@ interface DeviceSetupView {
   shareAll: boolean;
   publicBaseUrl: string;
   preferWindows: boolean;
+  /** The app asked for browser access, so a browser alone is useful to it. */
+  offerBrowser: boolean;
 }
 
 /** A device that finished enrolling; a pending one has no agent yet. */
@@ -41,6 +44,7 @@ const SETUP_CSS = [
   ".connected .dot{background:#22c55e;animation:none;}@keyframes pulse{50%{opacity:.3}}",
   "@media (prefers-reduced-motion:reduce){.dot{animation:none}}",
   ".note{font-size:12px;margin:14px 0 0;}.note a{color:#60a5fa;}",
+  ".instead{display:block;margin:14px 0 0;padding:12px 14px;border:1px solid #2b3548;border-radius:10px;text-decoration:none;}.instead:hover{border-color:#0084ff;}.instead strong{display:block;color:#f1f5f9;font-size:14px;}.instead span{color:#94a3b8;font-size:12px;}",
   ".hint{font-size:11px;margin:6px 0 0;}",
   ".other{margin:0 0 4px;}.other summary{font-size:12px;color:#60a5fa;cursor:pointer;margin-bottom:10px;}",
   ".submit-btn.quiet{background:transparent;border-color:#2b3548;color:#cbd5e1;}.submit-btn.quiet:hover{background:#1b2130;}",
@@ -83,7 +87,7 @@ function add(device) {
 function connected() {
   if (!known.size) return;
   status.classList.add('connected');
-  status.lastElementChild.textContent = 'Your computer is connected.';
+  status.lastElementChild.textContent = 'Connected.';
   const go = document.getElementById('continue');
   go.textContent = 'Continue to ' + client;
   go.classList.remove('quiet');
@@ -172,14 +176,31 @@ function renderDeviceSetupPage(res: ServerResponse, view: DeviceSetupView): void
             el("h1", {}, ["One last step: add your computer"]),
             el("p", {}, [
               escapeText(
-                `Run this on the computer you want ${view.clientLabel} to use. It installs the agent and opens a page where you approve it. If that page asks you to sign in, choose ${view.signedInWith} again. The agent keeps itself up to date when a recent GitHub CLI is installed.`,
+                `Run this on the computer you want ${view.clientLabel} to use, then approve it on the page that opens. If that page asks you to sign in, choose ${view.signedInWith} again.`,
               ),
             ]),
             primary,
             el("details", { class: "other" }, [el("summary", {}, [otherLabel]), other]),
+            ...(view.offerBrowser
+              ? [
+                  el(
+                    "a",
+                    {
+                      class: "instead",
+                      href: new URL("/browser-setup", view.publicBaseUrl).href,
+                      target: "_blank",
+                      rel: "noopener",
+                    },
+                    [
+                      el("strong", {}, ["Use my browser instead"]),
+                      el("span", {}, ["Add an extension. Nothing to install on the computer."]),
+                    ],
+                  ),
+                ]
+              : []),
             el("div", { class: "status", id: "status", role: "status" }, [
               el("span", { class: "dot" }),
-              el("span", {}, ["Waiting for your computer…"]),
+              el("span", {}, ["Waiting for it to connect…"]),
             ]),
             el("form", { method: "post", action: "/oauth/confirm-devices" }, [
               el("input", { type: "hidden", name: "transaction", value: view.transactionId }),
@@ -201,7 +222,7 @@ function renderDeviceSetupPage(res: ServerResponse, view: DeviceSetupView): void
               ),
             ]),
             el("p", { class: "note" }, [
-              "No browser on that computer? Add it later with a one-time token from ",
+              "The agent keeps itself up to date when a recent GitHub CLI is installed. For a server without a browser, skip this step and add it with a one-time token from ",
               el(
                 "a",
                 {
@@ -236,6 +257,7 @@ function renderDeviceSetupPage(res: ServerResponse, view: DeviceSetupView): void
 interface DeviceSetupTransaction {
   clientId: string;
   redirectUri: string;
+  scope: string;
   expiresAt: number;
   deviceSelection?: string;
   authenticatedUserId?: string;
@@ -286,6 +308,7 @@ export class OAuthDeviceSetupStep {
       signedInWith: provider === "google" ? "Google" : "GitHub",
       shareAll: pending.deviceSelection === "all",
       publicBaseUrl: this.config.publicBaseUrl,
+      offerBrowser: scopeList(pending.scope).some((scope) => scope.startsWith("browser:")),
       preferWindows: (req.headers["user-agent"] ?? "").includes("Windows"),
     });
   }

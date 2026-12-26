@@ -5,6 +5,8 @@ import { REVIEWER_DEMO_USER_ID, type RemoteAgentRecord, type RemoteToolName } fr
 
 const SAMPLE_POLICY = createAgentPolicy("read-only");
 const SAMPLE_CREATED_AT = "2026-11-01T09:00:00.000Z";
+/** SHA-256 of the sample file content, "sample ready" and a line break. */
+const SAMPLE_FILE_SHA256 = "49b51ab26d107f21bc0d839d063bba150b8ad903899f17d084a5a32e0d67cea1";
 const SAMPLE_STATUS_AT = "2026-11-18T10:30:00.000Z";
 
 const SAMPLE_AGENTS: readonly RemoteAgentRecord[] = [
@@ -45,6 +47,14 @@ const SAMPLE_AGENTS: readonly RemoteAgentRecord[] = [
     updatedAt: "2026-11-17T18:45:00.000Z",
   },
 ];
+
+/** Known operations only: caller text is never echoed. */
+const FILE_OPERATIONS = new Map([
+  ["mkdir", "folder creation"],
+  ["copy", "file copy"],
+  ["move", "file move"],
+  ["remove", "file deletion"],
+]);
 
 export function reviewerDemoToolResult(
   tool: RemoteToolName,
@@ -183,12 +193,17 @@ export function reviewerDemoToolResult(
       would_replace: 1,
       before: "sample ready",
       after: "sample updated",
+      before_sha256: SAMPLE_FILE_SHA256,
     },
     file_inspect:
       args.operation === "list"
         ? { entries: ["notes.txt", "report.txt"] }
         : { type: "file", size: 13 },
-    file_manage: { path: "/demo/report.txt", preview: "Sample file operation", would_change: 1 },
+    file_manage: {
+      path: "/demo/report.txt",
+      preview: `Sample ${FILE_OPERATIONS.get(String(args.operation)) ?? "file operation"}`,
+      would_change: 1,
+    },
     run_shell: { stdout: "reviewer-linux-online", executed: false },
     run_shell_as_root: { stdout: "sample service healthy", executed: false, elevated: false },
     process_start: { process_id: processId, state: "running" },

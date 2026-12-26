@@ -14,15 +14,16 @@ export const DASHBOARD_ACCOUNT_SCRIPT = `
 
     function renderAccountDeleteCard() {
       const label = accountConfirmLabel();
-      return '<section class="card" style="margin-top:18px">' +
-        '<h3>Delete this account</h3>' +
-        '<p class="device-scope-note">Permanently removes this hosted account, its devices, AI connections and activity. This cannot be undone. Type <code>' + escapeHtml(label) + '</code> to confirm.</p>' +
+      const open = accountDeleteBusy || accountDeleteNotice;
+      return '<details class="card account-delete" style="margin-top:18px"' + (open ? ' open' : '') + '>' +
+        '<summary>Delete this account</summary>' +
+        '<p class="device-scope-note">Removes this account, its devices, AI connections and activity for good. This cannot be undone. Type <code>' + escapeHtml(label) + '</code> to confirm.</p>' +
         renderPlanDeletionNote() +
         (accountDeleteNotice ? '<p class="device-scope-note" role="status">' + escapeHtml(accountDeleteNotice) + '</p>' : '') +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
         '<input id="accountDeleteConfirm" class="input" style="min-width:240px;flex:1" autocomplete="off" aria-label="Type the account name to confirm" placeholder="' + escapeHtml(label) + '">' +
         '<button type="button" class="btn btn-danger btn-sm" onclick="deleteOwnAccount()"' + (accountDeleteBusy ? ' disabled' : '') + '>Delete permanently</button>' +
-        '</div></section>';
+        '</div></details>';
     }
 
     function deleteOwnAccount() {

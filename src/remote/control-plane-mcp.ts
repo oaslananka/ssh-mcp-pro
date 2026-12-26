@@ -9,7 +9,9 @@ import {
   readJson,
 } from "./http-util.js";
 import {
+  acceptsAudience,
   claudeSandboxDomain,
+  directoryResourceUrl,
   inspectResourceUrl,
   isClaudeClient,
   narrowPrincipalForProfile,
@@ -18,6 +20,12 @@ import {
 } from "./mcp-resource.js";
 import { toolAuthChallenge } from "./mcp-tool-auth.js";
 import { listRemoteToolDescriptors } from "./mcp-tools.js";
+import { DIRECTORY_DEVICE_LIST_TOOL } from "./mcp-tools-directory-catalog.js";
+import {
+  DIRECTORY_TOOL_NAMES,
+  callDirectoryTool,
+  listDirectoryToolDescriptors,
+} from "./mcp-tools-directory.js";
 import type { RemoteConfig, RemotePrincipal, RemoteToolName } from "./types.js";
 import { REMOTE_ERROR_CODES, TOOL_CAPABILITY_MAP } from "./types.js";
 import { jsonResponse } from "./util.js";
@@ -122,8 +130,31 @@ export class RemoteMcpRequestHandler {
     return principal.audience === inspectResourceUrl(this.config);
   }
 
+  /** True when the principal was narrowed to the directory-facing device tools. */
+  private onDirectoryResource(principal: RemotePrincipal): boolean {
+    return principal.audience === directoryResourceUrl(this.config);
+  }
+
+  private isKnownTool(principal: RemotePrincipal, name: string): boolean {
+    return this.onDirectoryResource(principal)
+      ? DIRECTORY_TOOL_NAMES.includes(name)
+      : Object.hasOwn(TOOL_CAPABILITY_MAP, name);
+  }
+
+  /** The advertised tools without the capability name that older clients still receive. */
+  private modernTools(principal: RemotePrincipal) {
+    const publicFields = <T extends object>({
+      capability: _capability,
+      ...tool
+    }: T & { capability?: unknown }) => tool;
+    return this.advertisedTools(principal).map((tool) => publicFields(tool));
+  }
+
   private advertisedTools(principal: RemotePrincipal) {
     const { icons } = this.serverInfo();
+    if (this.onDirectoryResource(principal)) {
+      return listDirectoryToolDescriptors(principal).map((tool) => ({ ...tool, icons }));
+    }
     // The reviewer sandbox lists its whole synthetic catalog, which the
     // inspection resource must never offer. Its capabilities already hold only
     // the read-only scopes, so list by capability alone there.
@@ -135,10 +166,10 @@ export class RemoteMcpRequestHandler {
   }
 
   /**
-   * Authenticate and fit the principal to the resource. A token issued for the
-   * inspection resource is not valid at the full endpoint; the inspection
-   * endpoint accepts either token but never offers more than read-only
-   * inspection. Sends the 401 itself and returns undefined when refused.
+   * Authenticate and fit the principal to the resource. A token issued for a
+   * limited resource is valid only there; a limited resource also accepts a
+   * full token but never offers more than its own tools. Sends the 401 itself
+   * and returns undefined when refused.
    */
   private async authenticateForProfile(
     req: IncomingMessage,
@@ -152,11 +183,7 @@ export class RemoteMcpRequestHandler {
       this.sendUnauthorized(res, profile);
       return undefined;
     }
-    const wrongAudience =
-      profile === "full" &&
-      principal.audience !== undefined &&
-      principal.audience !== this.config.mcpResourceUrl;
-    if (wrongAudience) {
+    if (!acceptsAudience(this.config, profile, principal.audience)) {
       this.sendUnauthorized(res, profile);
       return undefined;
     }
@@ -348,22 +375,18 @@ export class RemoteMcpRequestHandler {
           return { contents: [resource] };
         });
         server.server.setRequestHandler("tools/list", () => ({
-          tools: this.advertisedTools(principal).map(({ capability: _capability, ...tool }) => ({
+          tools: this.modernTools(principal).map((tool) => ({
             ...tool,
             inputSchema: { ...tool.inputSchema, type: "object" as const },
           })),
         }));
         server.server.setRequestHandler("tools/call", async (rpc) => {
           const name = rpc.params.name;
-          if (!Object.hasOwn(TOOL_CAPABILITY_MAP, name)) {
+          if (!this.isKnownTool(principal, name)) {
             throw safeError("INVALID_SCOPE", "Unknown tool", 400);
           }
           try {
-            const result = await this.runTool(
-              principal,
-              name as RemoteToolName,
-              rpc.params.arguments ?? {},
-            );
+            const result = await this.runTool(principal, name, rpc.params.arguments ?? {});
             return toCallToolResult(result);
           } catch (error) {
             // Interrupted executions, policy, capability and device failures are
@@ -371,7 +394,7 @@ export class RemoteMcpRequestHandler {
             const outcome = this.toolFailure(
               error,
               principal,
-              name as RemoteToolName,
+              name,
               rpc.params.arguments?.operation,
             );
             if (outcome) return outcome;
@@ -395,7 +418,7 @@ export class RemoteMcpRequestHandler {
   private toolFailure(
     error: unknown,
     principal: RemotePrincipal,
-    name: RemoteToolName,
+    name: string,
     operation: unknown,
   ) {
     const outcome = toolErrorResult(error);
@@ -406,19 +429,19 @@ export class RemoteMcpRequestHandler {
     };
   }
 
-  /** Run a tool, refusing any the inspection resource does not advertise. */
-  private async runTool(
-    principal: RemotePrincipal,
-    name: RemoteToolName,
-    args: Record<string, unknown>,
-  ) {
+  /** Run a tool, refusing any a limited resource does not advertise. */
+  private async runTool(principal: RemotePrincipal, name: string, args: Record<string, unknown>) {
+    if (this.onDirectoryResource(principal)) {
+      const { publicBaseUrl } = this.config;
+      return callDirectoryTool(principal, name, args, publicBaseUrl, this.callRemoteTool);
+    }
     if (
       this.onInspectionResource(principal) &&
       !this.advertisedTools(principal).some((tool) => tool.name === name)
     ) {
       throw safeError("INVALID_SCOPE", "Tool is not available on the inspection resource", 403);
     }
-    return this.callRemoteTool(principal, name, args);
+    return this.callRemoteTool(principal, name as RemoteToolName, args);
   }
 
   private async handleMcpToolCall(
@@ -428,9 +451,9 @@ export class RemoteMcpRequestHandler {
     res: ServerResponse,
   ): Promise<void> {
     const params = isRecord(body.params) ? body.params : {};
-    const name = asString(params.name) as RemoteToolName | undefined;
+    const name = asString(params.name);
     const args = isRecord(params.arguments) ? params.arguments : {};
-    if (!name || !Object.hasOwn(TOOL_CAPABILITY_MAP, name)) {
+    if (!name || !this.isKnownTool(principal, name)) {
       jsonResponse(res, 200, {
         jsonrpc: "2.0",
         id: rpcId,
@@ -489,7 +512,11 @@ export class RemoteMcpRequestHandler {
   private readAppResource(principal: RemotePrincipal, uri: unknown) {
     const domain = this.sandboxDomain(principal);
     if (uri === DEVICE_OVERVIEW_RESOURCE_URI && principal.capabilities.includes("agents.read")) {
-      return createDeviceOverviewAppResource(this.config.publicBaseUrl, domain);
+      return createDeviceOverviewAppResource(
+        this.config.publicBaseUrl,
+        domain,
+        this.onDirectoryResource(principal) ? DIRECTORY_DEVICE_LIST_TOOL : "list_agents",
+      );
     }
     if (uri === DESKTOP_VIEWER_RESOURCE_URI && principal.capabilities.includes("desktop.view")) {
       return createDesktopViewerAppResource(this.config.publicBaseUrl, domain);

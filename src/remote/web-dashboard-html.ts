@@ -1,6 +1,9 @@
 import { DASHBOARD_DEVICE_MANAGEMENT_SCRIPT } from "./web-dashboard-device-management-script.js";
 import { DASHBOARD_DEVICE_HEALTH_SCRIPT } from "./web-dashboard-device-health-script.js";
-import { DASHBOARD_PAGE_RENDER_SCRIPT } from "./web-dashboard-page-render-script.js";
+import {
+  DASHBOARD_LANDING_HTML_SCRIPT,
+  DASHBOARD_PAGE_RENDER_SCRIPT,
+} from "./web-dashboard-page-render-script.js";
 import { DASHBOARD_ADMIN_SCRIPT } from "./web-dashboard-admin-script.js";
 import { DASHBOARD_ACCOUNT_SCRIPT } from "./web-dashboard-account-script.js";
 import { DASHBOARD_SIGN_IN_SCRIPT } from "./web-dashboard-sign-in-script.js";
@@ -15,6 +18,8 @@ import { DASHBOARD_BRAND_FINGERPRINT } from "./web-dashboard-brand.js";
 import { EXPERIENCE_STYLES } from "./web-dashboard-experience-styles.js";
 import { HIERARCHY_STYLES } from "./web-dashboard-hierarchy-styles.js";
 import { AI_CLIENT_STYLES } from "./web-dashboard-ai-client-styles.js";
+import { BROWSER_STEPS_STYLES } from "./web-dashboard-browser-steps.js";
+import { WORKSPACE_PAGE_STYLES } from "./web-dashboard-workspace-page-styles.js";
 import { DASHBOARD_ENROLLMENT_FEEDBACK_SCRIPT } from "./dashboard-enrollment-feedback-script.js";
 export function renderDashboardHtml(
   initialUserBase64: string,
@@ -40,7 +45,9 @@ export function renderDashboardHtml(
 ${BRAND_STYLES}
 ${EXPERIENCE_STYLES}
 ${HIERARCHY_STYLES}
-${AI_CLIENT_STYLES}</style>
+${AI_CLIENT_STYLES}
+${BROWSER_STEPS_STYLES}
+${WORKSPACE_PAGE_STYLES}</style>
 </head>
 <body>
   <header class="public-header">
@@ -48,7 +55,7 @@ ${AI_CLIENT_STYLES}</style>
       <img class="brand-mark" src="/brand/ssh-mcp-pro-icon.png?v=${DASHBOARD_BRAND_FINGERPRINT}" width="46" height="46" alt="SSH MCP Pro">
       <span><span class="brand-title">SSH MCP Pro</span><span class="brand-sub">Your computers, connected to AI</span></span>
     </a>
-    <div class="user-area" id="headerUserArea"></div>
+    <nav class="public-nav" aria-label="Public navigation"><a href="/browser-setup">Browser</a><a href="/support">Support</a><span id="headerUserArea"></span></nav>
   </header>
 
   <div class="container" id="appRoot">
@@ -79,7 +86,6 @@ ${AI_CLIENT_STYLES}</style>
     const AUTH_PROVIDERS = ${authProvidersJson};
     const PUBLIC_URL = ${publicUrlJson};
     const BROWSER_SETUP_COMMANDS = ${JSON.stringify(buildDashboardBrowserSetupCommands(JSON.parse(publicUrlJson) as string))};
-    const BROWSER_LINUX_COMMAND = BROWSER_SETUP_COMMANDS.unix;
 
     let currentUser = INITIAL_USER;
     let activeTab = 'devices';
@@ -134,7 +140,7 @@ ${AI_CLIENT_STYLES}</style>
         container.innerHTML = '<a class="btn btn-outline btn-sm" href="/dashboard">Open workspace</a>';
       } else if (AUTH_PROVIDERS.google || AUTH_PROVIDERS.github) {
         container.innerHTML = '<a href="' + (AUTH_PROVIDERS.google ? '/auth/login/google' : '/auth/login/github') +
-          '" class="btn btn-primary btn-sm">Open workspace</a>';
+          '" class="btn btn-outline btn-sm">Open workspace</a>';
       } else {
         container.innerHTML = '<span class="badge badge-gray">Local setup</span>';
       }
@@ -154,12 +160,15 @@ ${AI_CLIENT_STYLES}</style>
         return;
       }
       const pageMeta = {
-        devices: { title: 'Your devices', description: 'The computers and servers you have connected to SSH MCP Pro.' },
-        'add-device': { title: 'Connect a device', description: 'Add a computer you own and choose what AI can do on it.' },
-        clients: { title: 'Connect an AI app', description: 'Add SSH MCP Pro to ChatGPT, Claude or another compatible AI app.' },
-        'ai-clients': { title: 'Connected AI Apps', description: 'Choose which devices each AI app may use, or disconnect it.' },
-        audit: { title: 'Activity', description: 'Review actions requested through your connected devices.' },
-        usage: { title: 'Account', description: 'Your usage and account settings.' },
+        devices: devicesLoaded && !devicesError && devicesList.length === 0
+          ? { title: 'What should your AI use first?', description: 'Pick one to start. Your AI can only use what you connect here.' }
+          : { title: 'Your devices', description: 'The computers and browsers your AI apps can use.' },
+        'add-device': { title: 'Connect a computer', description: 'One command on the computer you want to connect.' },
+        'add-browser': { title: 'Connect a browser', description: 'Three quick steps. Nothing else to install.' },
+        clients: { title: 'Connect an AI app', description: 'Let ChatGPT, Claude or another AI app use your devices.' },
+        'ai-clients': { title: 'Connected AI Apps', description: 'Choose which devices each app may use, or disconnect it.' },
+        audit: { title: 'Activity', description: 'What your AI apps did on your devices.' },
+        usage: { title: 'Account', description: 'Your plan, usage and sign-in.' },
         admin: { title: 'Admin', description: 'Accounts, usage and access controls for the whole service. Visible to service owners only.' },
       }[activeTab] || { title: 'Your devices', description: '' };
       const navSvg = paths => '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths + '</svg>';
@@ -171,13 +180,15 @@ ${AI_CLIENT_STYLES}</style>
         admin: navSvg('<path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6l8-3Z"/><path d="m9 12 2 2 4-4"/>'),
       };
       // Setup steps open from their section instead of having menu entries of their own.
-      const navSection = tab => ({ 'add-device': 'devices', clients: 'ai-clients' })[tab] || tab;
+      const navSection = tab => ({ 'add-device': 'devices', 'add-browser': 'devices', clients: 'ai-clients' })[tab] || tab;
       const headingButton = (tab, label, style) => '<button class="btn ' + style + '" type="button" onclick="switchTab(\\'' + tab + '\\')">' + label + '</button>';
       const headingAction = tab => ({
-        devices: headingButton('add-device', '<span aria-hidden="true">+</span> Add a device', 'btn-primary'),
-        'add-device': headingButton('devices', 'Back to devices', 'btn-outline'),
-        'ai-clients': headingButton('clients', '<span aria-hidden="true">+</span> Connect an AI app', 'btn-primary'),
-        clients: headingButton('ai-clients', 'Back to AI apps', 'btn-outline'),
+        devices: devicesList.length ? headingButton('add-browser', 'Add a browser', 'btn-outline') + headingButton('add-device', 'Add a computer', 'btn-primary') : '',
+        'add-device': headingButton('devices', 'Back to devices', 'btn-outline heading-back'),
+        'add-browser': headingButton('devices', 'Back to devices', 'btn-outline heading-back'),
+        // The empty page has the same button in its card.
+        'ai-clients': aiConnectionsList.some(connection => connection.status === 'active' && Number(connection.renewableGrants) > 0) ? headingButton('clients', '<span aria-hidden="true">+</span> Connect an AI app', 'btn-primary') : '',
+        clients: headingButton('ai-clients', 'Back to AI apps', 'btn-outline heading-back'),
       })[tab] || '';
       const navItem = (tab, title) => \`
         <button type="button" data-dashboard-tab="\${tab}" aria-current="\${navSection(activeTab) === tab ? 'page' : 'false'}"
@@ -214,7 +225,6 @@ ${AI_CLIENT_STYLES}</style>
               <img src="/brand/ssh-mcp-pro-icon.png?v=${DASHBOARD_BRAND_FINGERPRINT}" alt="SSH MCP Pro" width="46" height="46" class="brand-mark">
               <span><strong>SSH MCP Pro</strong><small>Cloud workspace</small></span>
             </a>
-            <p class="sidebar-label">WORKSPACE</p>
             <nav class="workspace-nav" aria-label="Workspace navigation">
               \${navItem('devices', 'Devices')}
               \${navItem('ai-clients', 'AI apps')}
@@ -233,19 +243,15 @@ ${AI_CLIENT_STYLES}</style>
             </div>
           </aside>
           <main class="workspace-main" id="mainContent">
-            <div class="workspace-topbar">
-              <span class="workspace-breadcrumb">Workspace <span aria-hidden="true">/</span> \${escapeHtml(pageMeta.title)}</span>
-              <div class="workspace-top-status"><span class="live-indicator" aria-hidden="true"></span> \${(currentUser.signInMethods || []).length > 1 ? 'Signed in' : 'Signed in with ' + escapeHtml(currentUser.provider === 'github' ? 'GitHub' : 'Google')}</div>
-            </div>
             <div class="workspace-page-heading">
-              <div><p class="eyebrow">\${navSection(activeTab) === 'ai-clients' ? 'AI ACCESS · YOUR CONTROL' : activeTab === 'admin' ? 'SERVICE OWNER' : activeTab === 'usage' ? 'YOUR ACCOUNT' : 'YOUR DEVICES · YOUR CONTROL'}</p><h1>\${escapeHtml(pageMeta.title)}</h1><p>\${escapeHtml(pageMeta.description)}</p></div>
-              \${headingAction(activeTab)}
+              <div><h1>\${escapeHtml(pageMeta.title)}</h1><p>\${escapeHtml(pageMeta.description)}</p></div>
+              <div class="heading-actions">\${headingAction(activeTab)}</div>
             </div>
             \${activeTab === 'devices' && !(devicesLoaded && !devicesError && total === 0) ? \`
               <section class="connection-summary" aria-label="Connection overview">
                 <div class="connection-summary-primary"><span class="summary-pulse" aria-hidden="true"></span><div>
-                  <strong>\${devicesError ? 'Device status unavailable' : !devicesLoaded ? 'Checking your devices…' : online > 0 ? "You're ready to work" : total > 0 && revoked === total ? 'Access is revoked for all devices' : pending > 0 ? 'Device setup is incomplete' : total > 0 ? 'Your devices are offline' : 'Connect your first device'}</strong>
-                  <span>\${devicesError ? 'Please retry to check the current device status' : !devicesLoaded ? 'Loading live connection status' : online > 0 ? online + ' connected device' + (online === 1 ? '' : 's') + (sharedAiApps.length ? ' · ' + sharedAiApps.length + ' AI app' + (sharedAiApps.length === 1 ? '' : 's') + ' can use them' : ' · Connect an AI app to start') : total > 0 && revoked === total ? 'Remove devices you no longer need or enroll again' : pending > 0 ? 'Finish enrolling your devices to connect' : total > 0 ? 'Check the agent on your computer to reconnect' : 'Your AI assistant needs a connected computer to get started'}</span>
+                  <strong>\${devicesError ? 'Device status unavailable' : !devicesLoaded ? 'Checking your devices…' : online > 0 ? (sharedAiApps.length ? "You're ready to work" : 'One step left: connect an AI app') : total > 0 && revoked === total ? 'Access is revoked for all devices' : pending > 0 ? 'Device setup is incomplete' : total > 0 ? 'Your devices are offline' : 'Connect your first device'}</strong>
+                  <span>\${devicesError ? 'Please retry to check the current device status' : !devicesLoaded ? 'Loading live connection status' : online > 0 ? online + ' connected device' + (online === 1 ? '' : 's') + (sharedAiApps.length ? ' · ' + sharedAiApps.length + ' AI app' + (sharedAiApps.length === 1 ? '' : 's') + ' can use them' : '. No AI app can use ' + (online === 1 ? 'it' : 'them') + ' yet') : total > 0 && revoked === total ? 'Remove devices you no longer need or enroll again' : pending > 0 ? 'Finish enrolling your devices to connect' : total > 0 ? 'Check the agent on your computer to reconnect' : 'Your AI assistant needs a connected computer to get started'}</span>
                 </div></div>
                 \${devicesLoaded && !devicesError && total > revoked ? \`<button class="btn btn-soft" type="button" onclick="\${online > 0 ? (sharedAiApps.length ? "switchTab('ai-clients')" : "switchTab('clients')") : 'retryDevices()'}">\${online > 0 ? (sharedAiApps.length ? 'Manage AI apps' : 'Connect an AI app') : 'Check connection'} <span aria-hidden="true">→</span></button>\` : ''}
               </section>
@@ -268,6 +274,7 @@ ${AI_CLIENT_STYLES}</style>
         chooseInstallOS(selectedInstallOs);
         showDeviceLimit();
       }
+      if (activeTab === 'add-browser' && !connectedBrowserId) watchBrowserConnection();
       if (activeTab === 'ai-clients') loadAiClients();
       if (activeTab === 'audit') loadAudit();
       if (activeTab === 'usage') loadUsage();
@@ -289,6 +296,8 @@ ${AI_CLIENT_STYLES}</style>
 
     function switchTab(tab) {
       stopEnrollmentPolling();
+      stopBrowserWatch();
+      connectedBrowserId = '';
       if (tab === 'devices' && activeTab !== tab) { devicesLoaded = false; devicesError = ''; }
       if (tab === 'audit' && activeTab !== tab) { auditLoaded = false; auditError = ''; }
       if (tab === 'ai-clients' && activeTab !== tab) { aiClientsLoaded = false; aiClientsError = ''; }
@@ -297,7 +306,7 @@ ${AI_CLIENT_STYLES}</style>
       document.querySelector('[data-dashboard-tab="' + tab + '"]')?.focus({ preventScroll: true });
     }
 
-${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOVAL_SCRIPT}    function renderUsagePanel() {
+${DASHBOARD_LANDING_HTML_SCRIPT}${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOVAL_SCRIPT}    function renderUsagePanel() {
       if (!usageData) return '<div class="card" role="status">Loading usage…</div>';
       const n = value => new Intl.NumberFormat('en-US').format(Number(value || 0));
       const u = usageData.userUsage || usageData;
@@ -305,9 +314,7 @@ ${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOV
       const dailyAvg = u.dailyAverage ?? 0;
       const resetDate = u.resetDate || 'next month';
       const daysRemaining = u.daysRemaining ?? 10;
-      const history = (u.callsOverTime && u.callsOverTime.length) ? u.callsOverTime : [
-        { month: 'This month', count: callsThisMonth }
-      ];
+      const history = u.callsOverTime || [];
       const maxHistory = Math.max(10, ...history.map(h => h.count));
 
       let html = \`
@@ -317,18 +324,17 @@ ${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOV
             <div class="usage-stat-val">
               <span class="stat-number-big">\${n(callsThisMonth)}</span>
             </div>
-            <div class="usage-card-footer" style="margin-top:28px;">Resets \${escapeHtml(resetDate)} (in \${daysRemaining} days)</div>
+            <div class="usage-card-footer">Resets \${escapeHtml(resetDate)} (in \${daysRemaining} days)</div>
           </div>
           <div class="usage-card">
             <div class="usage-card-label">Daily average</div>
             <div class="usage-stat-val">
               <span class="stat-number-big">\${n(dailyAvg)}</span>
             </div>
-            <div class="usage-card-footer" style="margin-top:28px;">Calls so far this month ÷ days elapsed.</div>
+            <div class="usage-card-footer">Average per day this month</div>
           </div>
         </div>
-
-        <div class="chart-card">
+        \${history.some(h => h.count) ? \`<div class="chart-card">
           <h3>Calls over time</h3>
           <p>Last 6 months, grouped by month</p>
           <div class="barchart-container">
@@ -352,10 +358,10 @@ ${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOV
               }).join('')}
             </div>
           </div>
-        </div>
+        </div>\` : ''}
       \`;
 
-      return renderPlanCard() + renderSignInMethodsCard() + html + renderAccountDeleteCard();
+      return renderPlanCard() + html + renderSignInMethodsCard() + renderAccountDeleteCard();
     }
 
     async function loadUsage() {
@@ -430,7 +436,7 @@ ${DASHBOARD_PLAN_SCRIPT}${DASHBOARD_SIGN_IN_SCRIPT}${DASHBOARD_ACCOUNT_SCRIPT}
       navigator.clipboard.writeText(source.textContent || '')
         .then(() => {
           feedback('Copied');
-          if (['cmdWinAuto', 'cmdWinOneLiner', 'cmdLinuxAuto', 'cmdLinuxOneLiner', 'cmdMacOneLiner', 'cmdBrowser'].includes(id)) {
+          if (['cmdWinAuto', 'cmdWinOneLiner', 'cmdLinuxAuto', 'cmdLinuxOneLiner', 'cmdMacOneLiner'].includes(id)) {
             if (typeof watchSetupConnection === 'function') watchSetupConnection();
           }
         })
@@ -441,6 +447,7 @@ ${DASHBOARD_PLAN_SCRIPT}${DASHBOARD_SIGN_IN_SCRIPT}${DASHBOARD_ACCOUNT_SCRIPT}
     const setupTask = typeof window !== 'undefined' ? new URLSearchParams(window.location?.search || '').get('setup') : null;
     if (currentUser && !localBrowserLink) {
       if (setupTask === 'device') activeTab = 'add-device';
+      else if (setupTask === 'browser') activeTab = 'add-browser';
       else if (setupTask === 'check') activeTab = 'ai-clients';
       else if (setupTask === 'account') {
         activeTab = 'usage';
@@ -463,7 +470,7 @@ ${DASHBOARD_PLAN_SCRIPT}${DASHBOARD_SIGN_IN_SCRIPT}${DASHBOARD_ACCOUNT_SCRIPT}
       }
     }
   </script>
-  <footer class="site-footer"><span>SSH MCP Pro · Designed for controlled remote operations</span><span><a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="https://github.com/oaslananka/ssh-mcp-pro/issues" rel="noopener noreferrer">Support</a></span></footer>
+  <footer class="site-footer"><span>SSH MCP Pro · Open source</span><nav aria-label="Documentation and legal"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a><a href="/glossary">Glossary</a></nav></footer>
 </body>
 </html>`;
 }

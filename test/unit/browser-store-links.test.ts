@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { browserFamilyFromUserAgent } from "../../src/remote/web-dashboard-browser-steps.js";
 import { publicPages } from "../../src/remote/web-dashboard-public-content.js";
 import { renderPublicPageAsHtml } from "../../src/remote/web-dashboard-public-html.js";
 import { DASHBOARD_PAGE_RENDER_SCRIPT } from "../../src/remote/web-dashboard-page-render-script.js";
@@ -16,7 +17,23 @@ describe("browser extension install links", () => {
     expect(html).toContain(`href="${CHROME_LISTING}"`);
     expect(html).toContain(`href="${FIREFOX_LISTING}"`);
     // Installing comes first, ahead of the explanations.
-    expect(html.indexOf(CHROME_LISTING)).toBeLessThan(html.indexOf("Connect this browser"));
+    expect(html.indexOf(CHROME_LISTING)).toBeLessThan(html.indexOf("Press Connect browser"));
+  });
+
+  test("the page offers the store of the visitor's browser and says so to caches", () => {
+    const config = testConfig(".");
+    const page = publicPages(config).find((entry) => entry.path === "/browser-setup")!;
+    for (const [family, agent] of [
+      ["chrome", "Mozilla/5.0 (Windows NT 10.0) Chrome/143.0 Safari/537.36"],
+      ["edge", "Mozilla/5.0 (Windows NT 10.0) Chrome/143.0 Safari/537.36 Edg/143.0"],
+      ["firefox", "Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0"],
+      ["other", "Mozilla/5.0 (Linux; Android 16) Chrome/143.0 Mobile Safari/537.36"],
+      ["other", "Mozilla/5.0 (Macintosh) Version/26.0 Safari/605.1.15"],
+      ["other", ""],
+    ] as const) {
+      expect(browserFamilyFromUserAgent(agent)).toBe(family);
+      expect(renderPublicPageAsHtml(page, config, family)).toContain(`data-browser="${family}"`);
+    }
   });
 
   test("the add-device note links to the listings, not a store search", () => {

@@ -1,5 +1,7 @@
 import { escape as escapeAsHtml } from "html-escaper";
 import { DASHBOARD_BRAND_FINGERPRINT } from "./web-dashboard-brand.js";
+import { GITHUB_MARK_HTML, GOOGLE_MARK_HTML } from "./provider-marks.js";
+import { el, text } from "./web-markup.js";
 
 /**
  * Landing markup shared by the signed-out dashboard (rendered by its client
@@ -11,18 +13,33 @@ export interface LandingProviders {
   github: boolean;
 }
 
+/** Also used by the public home page's text version. */
+export const LANDING_STEPS = [
+  {
+    title: "Sign in",
+    text: "Use your Google or GitHub account. Only your account can see the devices you add.",
+  },
+  {
+    title: "Add a computer or a browser",
+    text: "A computer needs one command on Windows, Linux or macOS. A browser needs only an extension.",
+  },
+  {
+    title: "Connect your AI app",
+    text: "Add the address to ChatGPT, Claude or Gemini, sign in and start asking.",
+  },
+] as const;
+
 const HERO_TOP_HTML = `<section class="landing-hero">
   <div class="landing-copy">
-    <div class="eyebrow"><span class="mini-spark" aria-hidden="true"></span> YOUR DEVICES IN CHATGPT, CLAUDE AND GEMINI</div>
     <h1>Your machines. <em>Inside your AI chat.</em></h1>
-    <p>Connect your workstations and servers to ChatGPT, Claude or Gemini. You choose what AI may do on each device, review its recent activity, and can revoke access at any time.</p>
+    <p>Connect your computers and your browser to ChatGPT, Claude or Gemini. You choose what AI may do on each one, see what it did, and can stop it at any time.</p>
     <div class="auth-buttons">
 `;
 const HERO_GOOGLE_HTML = `<a href="/auth/login/google" class="auth-btn auth-btn-google">
-        <span class="google-icon" aria-hidden="true">G</span> Continue with Google
+        ${GOOGLE_MARK_HTML} Continue with Google
       </a>`;
 const HERO_GITHUB_HTML = `<a href="/auth/login/github" class="auth-btn auth-btn-github">
-        <span class="github-icon" aria-hidden="true">⌘</span> Continue with GitHub
+        ${GITHUB_MARK_HTML} Continue with GitHub
       </a>`;
 const HERO_MIDDLE_HTML = `    </div>
     <div class="landing-specs" aria-label="Security features">
@@ -35,11 +52,10 @@ const HERO_MIDDLE_HTML = `    </div>
     <p id="providerSetup" class="device-scope-note" role="status" hidden>Local sign-in is not configured yet. Configure a supported OAuth provider or use the <a href="https://ssh-mcp-pro.oaslananka.dev/">hosted dashboard</a>.</p>
   </div>
   <div class="product-stage" aria-label="Illustration of SSH MCP Pro connecting AI clients to your device. Not a live session.">
-    <div class="stage-overline">WORK WITH YOUR FAVORITE ASSISTANT</div>
     <div class="stage-clients">
-      <div class="assistant-chip"><span class="assistant-mark gpt-mark" aria-hidden="true">✳</span> ChatGPT<span class="chip-status">OpenAI MCP</span></div>
-      <div class="assistant-chip"><span class="assistant-mark claude-mark" aria-hidden="true">✺</span> Claude<span class="chip-status">Desktop &amp; Web</span></div>
-      <div class="assistant-chip"><span class="assistant-mark gemini-mark" aria-hidden="true">✦</span> Gemini<span class="chip-status">CLI &amp; Custom Apps</span></div>
+      <div class="assistant-chip"><span class="assistant-mark gpt-mark" aria-hidden="true">✳</span> ChatGPT</div>
+      <div class="assistant-chip"><span class="assistant-mark claude-mark" aria-hidden="true">✺</span> Claude</div>
+      <div class="assistant-chip"><span class="assistant-mark gemini-mark" aria-hidden="true">✦</span> Gemini</div>
     </div>
     <div class="stage-connector" aria-hidden="true"><span></span><i></i><span></span></div>
     <div class="stage-gateway">
@@ -75,7 +91,7 @@ export function landingHeroAsHtml({ google, github }: LandingProviders): string 
 }
 
 const EXAMPLES_HTML = `<section class="onboarding-section" aria-labelledby="examples-heading">
-  <div class="onboarding-section-head"><p class="eyebrow">WHAT YOU CAN ASK</p><h2 id="examples-heading">Ask in plain words.</h2><p>Each device needs the permission shown. You turn permissions on yourself.</p></div>
+  <div class="onboarding-section-head"><h2 id="examples-heading">Ask in plain words.</h2><p>Each device needs the permission shown. You turn permissions on yourself.</p></div>
   <ul class="ask-grid">
     <li><q>Which of my computers are online?</q><small>View only</small></li>
     <li><q>Show the latest errors from the nginx service on web-01.</q><small>View only</small></li>
@@ -87,12 +103,14 @@ const EXAMPLES_HTML = `<section class="onboarding-section" aria-labelledby="exam
 </section>`;
 
 const ONBOARDING_HTML = `<section class="onboarding-section" aria-labelledby="start-heading">
-  <div class="onboarding-section-head"><p class="eyebrow">HOW TO START</p><h2 id="start-heading">Quick start: three steps to connected.</h2><p>Sign in, add a device, then connect your AI app.</p></div>
-  <div class="onboarding-steps">
-    <article><span class="step-number">01</span><h3>Sign in</h3><p>Use your Google or GitHub account. Only your account can see the devices you add.</p></article>
-    <article><span class="step-number">02</span><h3>Add a device</h3><p>Install the agent on your Windows, Linux or macOS machine and choose what AI may do there.</p></article>
-    <article><span class="step-number">03</span><h3>Connect your AI app</h3><p>Add the MCP address to ChatGPT, Claude or Gemini and start working.</p></article>
-  </div>
+  <div class="onboarding-section-head"><h2 id="start-heading">Quick start: three steps to connected.</h2></div>
+  <ol class="onboarding-steps">${LANDING_STEPS.map((step, index) =>
+    el("li", {}, [
+      el("span", { class: "bs-number", "aria-hidden": "true" }, [String(index + 1)]),
+      el("h3", {}, [text(step.title)]),
+      el("p", {}, [text(step.text)]),
+    ]),
+  ).join("")}</ol>
 </section>`;
 
 const LOCAL_HTML = `<section class="landing-local"><div><span class="landing-local-symbol" aria-hidden="true">⌘</span><div><h2>Prefer to stay local?</h2><p>Start your own local dashboard. Sign-in requires a Google or GitHub OAuth provider.</p></div></div><code>npx -y ssh-mcp-pro web</code></section>`;

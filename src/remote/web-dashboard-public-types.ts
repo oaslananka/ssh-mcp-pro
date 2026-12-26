@@ -10,7 +10,11 @@ export interface PublicSection {
 export interface PublicPage {
   path: string;
   title: string;
+  /** Page headline when it should differ from the indexable title. */
+  heading?: string;
   description: string;
+  /** Leading sections that the page already shows as artwork; the rest become questions. */
+  illustratedSections?: number;
   sections: readonly PublicSection[];
   modified?: string;
   intro?: readonly string[];

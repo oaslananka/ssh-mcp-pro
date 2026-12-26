@@ -69,7 +69,7 @@ describe("watchSetupConnection server-bound verification", () => {
     h.fetch.mockImplementation(async () => Response.json({ devices: [] }));
     for (let i = 0; i < 37; i++) await h.tick();
     expect(h.intervals.size).toBe(0);
-    expect(h.statusEl.innerHTML).toContain("No new device connected after 3 minutes");
+    expect(h.statusEl.innerHTML).toContain("No new computer after 3 minutes");
     expect(h.statusEl.innerHTML).toContain("Check again");
   });
 
@@ -83,7 +83,7 @@ describe("watchSetupConnection server-bound verification", () => {
     );
     await h.tick();
     expect(h.intervals.size).toBe(0);
-    expect(h.statusEl.innerHTML).toContain("Multiple new devices connected concurrently");
+    expect(h.statusEl.innerHTML).toContain("Several new devices connected");
     expect(h.statusEl.innerHTML).toContain("Desk A");
     expect(h.statusEl.innerHTML).toContain("Desk B");
   });
@@ -107,8 +107,8 @@ describe("watchSetupConnection server-bound verification", () => {
     );
     await h.tick();
     expect(h.intervals.size).toBe(0);
-    expect(h.statusEl.textContent).toContain("Target PC (agt_target_1) heartbeat is online");
-    expect(h.statusEl.textContent).toContain("Not yet shared with an AI app");
+    expect(h.statusEl.textContent).toContain("Target PC is connected");
+    expect(h.statusEl.textContent).toContain("Connected AI Apps");
   });
 
   test("stops on 401 session expiry without infinite polling", async () => {

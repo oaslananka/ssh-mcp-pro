@@ -35,7 +35,7 @@ export const DASHBOARD_SIGN_IN_SCRIPT = String.raw`
         const method = methods.find(item => item.provider === provider);
         const name = SIGN_IN_NAMES[provider];
         let action = '';
-        if (!method) action = button('connectSignIn', provider, 'Connect ' + name, 'btn-primary');
+        if (!method) action = button('connectSignIn', provider, 'Connect ' + name, 'btn-outline');
         else if (method.main) action = '<span class="device-scope-note" style="margin:0">Main sign-in</span>';
         else if (signInDisconnecting === provider) {
           action = button('disconnectSignIn', provider, 'Yes, disconnect', 'btn-danger') + button('askDisconnectSignIn', '', 'Cancel', 'btn-outline');
@@ -51,7 +51,7 @@ export const DASHBOARD_SIGN_IN_SCRIPT = String.raw`
       return '<section class="card" style="margin-bottom:18px" aria-labelledby="signInHeading">' +
         '<h2 id="signInHeading">Sign-in methods</h2>' +
         '<p class="device-scope-note">' + (missing
-          ? 'Connect a second sign-in to reach the same devices and plan with either one. If it already has its own account here, that account must be empty and is removed.'
+          ? 'Connect both to open this account with either one. If the second one already has its own account here, that account must be empty and is removed.'
           : 'Both sign-ins open this account.') + '</p>' +
         (signInNotice ? '<p class="device-scope-note" role="status">' + escapeHtml(signInNotice) + '</p>' : '') +
         (signInAgain ? '<p><a class="btn btn-primary btn-sm" href="/auth/login/' + main.provider + '?next=account">Sign in with ' + SIGN_IN_NAMES[main.provider] + ' again</a></p>' : '') +

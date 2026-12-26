@@ -162,32 +162,24 @@ export const DASHBOARD_ENROLLMENT_FEEDBACK_SCRIPT = `
     // agent and when generating a setup token.
     function renderEnrollmentFields(aliasValue) {
       return (
-        '<div style="display:flex; gap:16px; margin-bottom:24px; flex-wrap:wrap;">' +
-        '<div style="flex:1; min-width:240px;">' +
-        '<label for="enrollAlias" style="display:block; font-size:13px; font-weight:600; margin-bottom:6px;">Device name</label>' +
-        '<input id="enrollAlias" type="text" value="' + escapeHtml(aliasValue) + '" placeholder="e.g. production-bastion, home-server" style="width:100%; padding:10px; border-radius:6px; background:#090d13; border:1px solid var(--card-border); color:#fff; font-size:14px;">' +
-        '</div>' +
-        '<div style="flex:1; min-width:240px;">' +
-        '<label for="enrollProfile" style="display:block; font-size:13px; font-weight:600; margin-bottom:6px;">Access level</label>' +
-        '<select id="enrollProfile" style="width:100%; padding:10px; border-radius:6px; background:#090d13; border:1px solid var(--card-border); color:#fff; font-size:14px;">' +
-        '<option value="read-only" selected>Read-Only (Status, Logs, Read Files)</option>' +
-        '<option value="operations">Operations (Restart Services, Docker, Safe Shell)</option>' +
-        '<option value="full-admin">Full Admin (Root sudo, File Write, Service Admin)</option>' +
-        '</select>' +
-        '</div>' +
-        '</div>' +
-        '<label style="display:flex;align-items:center;gap:8px;margin:0 0 16px;font-size:13px;color:var(--text-main);"><input id="enrollShareActiveApps" type="checkbox" checked> Automatically allow my active connected AI apps to access this device</label>'
+        '<div class="enroll-fields">' +
+        '<label for="enrollAlias">Name<input id="enrollAlias" class="input" type="text" value="' + escapeHtml(aliasValue) + '" placeholder="e.g. home-server"></label>' +
+        '<label for="enrollProfile">What your AI may do<select id="enrollProfile" class="input">' +
+        '<option value="read-only" selected>View only: status, logs and files</option>' +
+        '<option value="operations">Operations: also restart services, Docker and safe commands</option>' +
+        '<option value="full-admin">Full admin: also change files and run commands as root</option>' +
+        '</select></label>' +
+        '<label class="enroll-share"><input id="enrollShareActiveApps" type="checkbox" checked> <span>Let my connected AI apps use this computer</span></label>' +
+        '</div>'
       );
     }
-
-    // The agent on this computer is waiting: ask only what approval needs.
     function renderLocalApproval() {
-      return '<div class="card" style="max-width:620px; margin:0 auto 30px;">' +
-        '<h2 style="margin-bottom:8px; font-size:18px;">Approve this computer</h2>' +
-        '<p style="color:var(--text-muted); font-size:13px; margin-bottom:12px;">The agent you just started is waiting. There is nothing to copy: your approval goes straight from this browser to it.</p>' +
-        '<p style="color:var(--text-muted); font-size:13px; margin-bottom:20px;">Chrome may ask to access other apps and services on this device. Choose Allow for this site. If you do not see the question, check the address bar, then press Approve again.</p>' +
+      return '<div class="card device-wizard">' +
+        '<h2>Approve this computer</h2>' +
+        '<p class="device-scope-note">The agent you started is waiting for you. Nothing to copy.</p>' +
         renderEnrollmentFields(localBrowserLink.alias) +
         '<button id="generateEnrollmentButton" type="button" class="btn btn-primary" onclick="generateEnrollment()">Approve This Device</button>' +
+        '<p class="device-scope-note" style="margin:14px 0 0">Chrome may ask to access other apps on this device. Choose Allow, then press the button again.</p>' +
         '<p id="enrollError" role="alert" hidden style="color:var(--danger, #f85149); margin-top:12px;"></p>' +
         '<div id="enrollOutput" style="margin-top:24px; display:none;">' +
         '<p id="enrollStatus" role="status" aria-live="polite" style="margin-bottom:12px; color:var(--text-muted);"></p>' +
