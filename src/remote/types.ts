@@ -567,4 +567,7 @@ export interface RemoteConfig {
   actionContentRetentionDays?: number | undefined;
   /** Days before action rows and audit events are deleted. */
   activityRetentionDays?: number | undefined;
+  /** Central billing service; without both values there are no plans or device limits. */
+  billingServiceUrl?: string | undefined;
+  billingServiceToken?: string | undefined;
 }

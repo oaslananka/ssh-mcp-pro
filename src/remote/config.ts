@@ -35,6 +35,17 @@ function stripTrailingSlash(value: string): string {
   return value.slice(0, end);
 }
 
+/** The service token travels with each request, so plain HTTP is never accepted. */
+function parseBillingServiceUrl(value: string | undefined): string | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed) return undefined;
+  const url = new URL(trimmed);
+  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
+    throw new Error("BILLING_SERVICE_URL must be a plain https address");
+  }
+  return url.href.replace(/\/$/u, "");
+}
+
 export function loadRemoteConfig(): RemoteConfig {
   const publicBaseUrl = stripTrailingSlash(
     process.env.PUBLIC_BASE_URL ??
@@ -128,5 +139,7 @@ export function loadRemoteConfig(): RemoteConfig {
       3_650,
     ),
     activityRetentionDays: parseBoundedInteger(process.env.ACTIVITY_RETENTION_DAYS, 365, 1, 3_650),
+    billingServiceUrl: parseBillingServiceUrl(process.env.BILLING_SERVICE_URL),
+    billingServiceToken: process.env.BILLING_SERVICE_TOKEN?.trim(),
   };
 }

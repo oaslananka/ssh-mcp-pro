@@ -136,6 +136,15 @@ Both accept 1 to 3650 days; the hosted service must match its published
 [privacy policy](../security/privacy-policy.md). `OAUTH_DCR_MAX_CLIENTS` (default
 10000) caps registered OAuth clients; unused registrations are deleted after 24 hours.
 
+### Hosted plans
+
+`BILLING_SERVICE_URL` (https only) and `BILLING_SERVICE_TOKEN` connect a hosted
+control plane to a central billing service. Self-hosted installations leave both
+unset: there are then no plans and no device limits. Plan names, device limits and
+prices are managed in the billing service. A limit applies only when a new device is
+added, existing devices stay connected, and an unreachable service does not block
+accounts. Requests contain only the account ID.
+
 ### Tool exposure and connectors
 
 `SSH_MCP_TOOL_PROFILE` / `SSH_MCP_CONNECTOR_PROFILE`,

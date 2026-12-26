@@ -31,6 +31,7 @@ import { hasCapability, withoutAccountGatedCapabilities } from "./scopes.js";
 import { RemoteStore } from "./store.js";
 import { OAuthHandler, type PendingAuthorize } from "./oauth-handler.js";
 import { WebDashboardHandler } from "./web-dashboard.js";
+import { AccountPlans, assertRoomForDevice } from "./account-plans.js";
 import { AgentEnrollmentService } from "./agent-enrollment.js";
 import {
   AgentWebSocketHandler,
@@ -66,12 +67,14 @@ export class RemoteControlPlane {
   readonly agentHandler: AgentWebSocketHandler;
   readonly dashboard: WebDashboardHandler;
   private readonly enrollment: AgentEnrollmentService;
+  private readonly plans: AccountPlans;
   private readonly agentOperations: RemoteAgentOperations;
   private readonly mcpHandler: RemoteMcpRequestHandler;
 
   constructor(config = loadRemoteConfig()) {
     this.config = config;
     this.store = new RemoteStore(config.databaseUrl);
+    this.plans = new AccountPlans(config);
     this.controlPlaneKeyPair = ensurePemKeyPair(config.controlPlaneSigningKeyPath);
     this.oauth = new OAuthHandler(
       config,
@@ -117,14 +120,21 @@ export class RemoteControlPlane {
       agentHandler: this.agentHandler,
       getJwtKeyPair: () => this.requireJwtKeyPair(),
       audit: (event) => this.audit(event),
-      createEnrollmentToken: (principal, args) =>
-        this.enrollment.createEnrollmentToken(principal, args),
+      plans: this.plans,
+      createEnrollmentToken: (principal, args) => this.addDevice(principal, args),
       updateAgentPolicy: (principal, agent, policy) =>
         this.updateAgentPolicy(principal, agent, policy),
       revokeAgent: (principal, agent) => this.revokeAgent(principal, agent),
     });
     this.cleanupInterval = setInterval(() => this.cleanupEphemeralState(), 60_000);
     this.cleanupInterval.unref?.();
+  }
+
+  private async addDevice(principal: RemotePrincipal, args: Record<string, unknown>) {
+    const plan = await this.plans.current(principal.userId);
+    // Count and create without waiting in between, so parallel requests cannot pass the limit.
+    assertRoomForDevice(plan, this.store, principal.userId, this.config.enrollmentTokenTtlSeconds);
+    return this.enrollment.createEnrollmentToken(principal, args);
   }
 
   async initialize(): Promise<void> {
@@ -330,7 +340,7 @@ export class RemoteControlPlane {
     const principal = await this.authenticate(req);
     if (pathname === "/api/agents/enrollment-tokens" && req.method === "POST") {
       const body = await readJson(req);
-      const result = this.enrollment.createEnrollmentToken(principal, body);
+      const result = await this.addDevice(principal, body);
       jsonResponse(res, 201, result, addNoStore());
       return;
     }

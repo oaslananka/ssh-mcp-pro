@@ -427,7 +427,9 @@ ${DEVICE_WIZARD_STYLES}/* Product stage & terminal preview */
   .workspace-page-heading h1{font-size:24px}
   .wizard-stepper{gap:6px}
   .stepper-line{width:35px}
-  .barchart-bar{width:32px}
+  .barchart-bars{min-width:0}
+  .barchart-col{flex:1;width:auto;min-width:0}
+  .barchart-bar{width:min(32px,80%)}
   .product-stage{padding:18px 14px 14px}
 }
 /* Consistency pass. The older teal palette in the brand layer still styled the

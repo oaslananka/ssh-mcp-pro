@@ -3,6 +3,7 @@ import { DASHBOARD_DEVICE_HEALTH_SCRIPT } from "./web-dashboard-device-health-sc
 import { DASHBOARD_PAGE_RENDER_SCRIPT } from "./web-dashboard-page-render-script.js";
 import { DASHBOARD_ADMIN_SCRIPT } from "./web-dashboard-admin-script.js";
 import { DASHBOARD_ACCOUNT_SCRIPT } from "./web-dashboard-account-script.js";
+import { DASHBOARD_PLAN_SCRIPT } from "./web-dashboard-plan-script.js";
 import { DASHBOARD_AI_REMOVAL_SCRIPT } from "./web-dashboard-ai-removal-script.js";
 import { DASHBOARD_AI_CLIENT_SCRIPT } from "./web-dashboard-ai-client-script.js";
 import { DASHBOARD_AI_PROFILE_SCRIPT } from "./web-dashboard-ai-profile-script.js";
@@ -349,13 +350,16 @@ ${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOV
         </div>
       \`;
 
-      return html + renderAccountDeleteCard();
+      return renderPlanCard() + html + renderAccountDeleteCard();
     }
 
     async function loadUsage() {
       const target = document.getElementById('tabContent');
       try {
-        const userRes = await fetch('/api/dashboard/user-usage', { cache: 'no-store' });
+        const [userRes] = await Promise.all([
+          fetch('/api/dashboard/user-usage', { cache: 'no-store' }),
+          loadPlan(),
+        ]);
         if (!userRes.ok) throw new Error('User usage data unavailable');
         const userUsage = await userRes.json();
         usageData = { ...(usageData || {}), userUsage };
@@ -377,7 +381,7 @@ ${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOV
 ${DASHBOARD_DEVICE_HEALTH_SCRIPT}
 ${DASHBOARD_AI_PROFILE_SCRIPT}
 ${DASHBOARD_ADMIN_SCRIPT}
-${DASHBOARD_ACCOUNT_SCRIPT}
+${DASHBOARD_PLAN_SCRIPT}${DASHBOARD_ACCOUNT_SCRIPT}
 
     async function loadAudit() {
       auditLoaded = false;
