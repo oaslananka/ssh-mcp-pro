@@ -165,7 +165,8 @@ export class RemoteAccountStore {
       .prepare(
         `INSERT INTO users (id, github_id, github_login, display_name, provider, created_at, updated_at)
          VALUES (?, ?, ?, ?, 'github', ?, ?)
-         ON CONFLICT(id) DO UPDATE SET github_id = excluded.github_id, github_login = excluded.github_login, display_name = excluded.display_name, updated_at = excluded.updated_at`,
+         ON CONFLICT(id) DO UPDATE SET github_id = excluded.github_id, github_login = excluded.github_login,
+           display_name = CASE WHEN provider = 'github' THEN excluded.display_name ELSE display_name END, updated_at = excluded.updated_at`,
       )
       .run(user.internalId, user.id, user.login, user.login, user.now, user.now);
   }
@@ -188,7 +189,8 @@ export class RemoteAccountStore {
       .prepare(
         `INSERT INTO users (id, google_id, email, display_name, provider, created_at, updated_at)
          VALUES (?, ?, ?, ?, 'google', ?, ?)
-         ON CONFLICT(id) DO UPDATE SET google_id = excluded.google_id, email = excluded.email, display_name = excluded.display_name, updated_at = excluded.updated_at`,
+         ON CONFLICT(id) DO UPDATE SET google_id = excluded.google_id, email = excluded.email,
+           display_name = CASE WHEN provider = 'google' THEN excluded.display_name ELSE display_name END, updated_at = excluded.updated_at`,
       )
       .run(user.internalId, user.id, user.email, user.name, user.now, user.now);
   }

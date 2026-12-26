@@ -7,6 +7,7 @@ import { migrateRemoteStoreSchema } from "./store-schema.js";
 import { prepareRemoteStoreFile } from "./store-file-permissions.js";
 import { RemoteAccountStore } from "./store-accounts.js";
 import { RemoteAdminStore } from "./store-admin.js";
+import { RemoteSignInMethodStore } from "./store-sign-in-methods.js";
 import { agentFromRow } from "./store-agent-row.js";
 import {
   RemoteOAuthStore,
@@ -78,6 +79,7 @@ export class RemoteStore {
   readonly browserProfiles: BrowserProfiles;
   readonly oauthProfiles: RemoteOAuthProfileStore;
   readonly admin: RemoteAdminStore;
+  readonly signInMethods: RemoteSignInMethodStore;
 
   constructor(databaseUrl: string, options: RemoteStoreOptions = {}) {
     const filePath = dbPathFromUrl(databaseUrl);
@@ -93,6 +95,7 @@ export class RemoteStore {
     this.oauth = new RemoteOAuthStore(this.db);
     this.oauthProfiles = new RemoteOAuthProfileStore(this.db);
     this.admin = new RemoteAdminStore(this.db);
+    this.signInMethods = new RemoteSignInMethodStore(this.db);
   }
 
   /** True when a service owner has blocked this account. */

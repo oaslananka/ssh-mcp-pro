@@ -10,7 +10,7 @@ It does not claim legal compliance. The published retention periods are in the
 
 | Category | Recorded data | Implementation evidence |
 | --- | --- | --- |
-| Account identity | GitHub ID/login/name or Google ID/email/name when configured | SQLite `users` in [remote store](../../src/remote/store.ts) |
+| Account identity | GitHub ID/login/name or Google ID/email/name when configured; both when the user connects a second sign-in | SQLite `users` in [remote store](../../src/remote/store.ts) |
 | Dashboard sessions | Random browser session token, a stored token hash, user ID and expiry | `dashboard_sessions` in [remote store](../../src/remote/store.ts) and [dashboard](../../src/remote/web-dashboard.ts) |
 | OAuth clients/codes | Client identity, redirect URIs, scopes and hashed authorization codes with expiry and use status | `oauth_clients` and `oauth_authorization_codes` in [remote store](../../src/remote/store.ts) |
 | OAuth refresh sessions | Hashed rotating refresh tokens bound to OAuth client, user, resource and scopes, with a fixed 30-day maximum lifetime, use/revocation timestamps and family-replay invalidation | `oauth_refresh_tokens` in [remote store](../../src/remote/store.ts) |

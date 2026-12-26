@@ -98,7 +98,7 @@ Each release attaches ready-to-use ZIPs for the Chrome and Firefox extensions an
 
 ## Cloud dashboard and AI connectors
 
-The optional [ssh-mcp-pro Cloud](https://ssh-mcp-pro.oaslananka.dev/) lets you sign in with Google or GitHub, enroll your own devices, and connect an OAuth-capable AI client to `https://ssh-mcp-pro.oaslananka.dev/mcp`. Your SSH private keys remain on your devices.
+The optional [ssh-mcp-pro Cloud](https://ssh-mcp-pro.oaslananka.dev/) lets you sign in with Google or GitHub, enroll your own devices, and connect an OAuth-capable AI client to `https://ssh-mcp-pro.oaslananka.dev/mcp`. Your SSH private keys remain on your devices. Google and GitHub sign-ins open separate accounts until you connect the second one under **Account → Sign-in methods**; accounts are never matched by email address.
 
 After installing the package, start a **local web dashboard with one command**:
 

@@ -82,8 +82,8 @@ describe("Web Dashboard and Multi-provider OAuth", () => {
       expect(res.body).toContain(".mcp.json");
       expect(res.body).toContain('aria-label="Workspace navigation"');
       expect(res.body).toContain("Showing devices for your ");
-      expect(res.body).toContain("Other sign-in providers have separate device lists.");
-      const providerHintAt = res.body.indexOf("Showing devices for your ");
+      expect(res.body).toContain("To use the same account with ");
+      const providerHintAt = res.body.indexOf("total > 0 ? renderDeviceAccountNote()");
       const replaceableDevicePanelAt = res.body.indexOf('<div id="tabContent">');
       expect(providerHintAt).toBeGreaterThan(0);
       expect(providerHintAt).toBeLessThan(replaceableDevicePanelAt);

@@ -324,7 +324,7 @@ export class OAuthHandler {
     return { id: internalId, githubId: githubUser.id, githubLogin: githubUser.login };
   }
 
-  private isGitHubUserAllowed(user: GitHubUser): boolean {
+  isGitHubUserAllowed(user: GitHubUser): boolean {
     return (
       this.config.allowAllUsers ||
       this.config.allowedGitHubIds.includes(user.id) ||
@@ -549,14 +549,14 @@ export class OAuthHandler {
     if (userId.startsWith("github:")) {
       const githubId = userId.slice("github:".length);
       const user = this.store.getUserByGitHubId(githubId);
-      if (user) {
+      if (user?.id === userId) {
         return user;
       }
     }
     if (userId.startsWith("google:")) {
       const googleId = userId.slice("google:".length);
       const user = this.store.getUserByGoogleId(googleId);
-      if (user) {
+      if (user?.id === userId) {
         return user;
       }
     }
