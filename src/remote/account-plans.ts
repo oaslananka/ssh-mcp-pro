@@ -7,6 +7,8 @@ export interface AccountPlan {
   tier: "free" | "pro";
   deviceLimit: number;
   expiresAt: string | null;
+  /** The buyer cancelled: the plan ends at expiresAt instead of renewing. */
+  cancelled: boolean;
   /** Device limit after an upgrade; null while no upgrade can be bought. */
   upgradeLimit: number | null;
 }
@@ -16,10 +18,14 @@ interface CachedPlan {
   refreshAfter: number;
   /** When the service last confirmed this plan. */
   confirmedAt: number;
+  /** Until then a purchase or cancellation may arrive, so answers are kept only briefly. */
+  changingUntil: number;
 }
 
 const FRESH_MS = 60_000;
 const RETRY_MS = 15_000;
+const CHANGING_MS = 3_600_000;
+const CHANGING_FRESH_MS = 5_000;
 /** Keep the last confirmed plan this long while the billing service cannot be reached. */
 const STALE_MS = 72 * 3_600_000;
 const TIMEOUT_MS = 4_000;
@@ -39,6 +45,7 @@ function parsePlan(body: Record<string, unknown>): AccountPlan | undefined {
     tier: body.tier,
     deviceLimit,
     expiresAt: typeof body.expires_at === "string" ? body.expires_at : null,
+    cancelled: body.tier === "pro" && body.cancelled === true,
     upgradeLimit:
       body.tier === "free" && upgradeLimit !== null && upgradeLimit > deviceLimit
         ? upgradeLimit
@@ -82,10 +89,12 @@ export class AccountPlans {
     if (cached && this.now() < cached.refreshAfter) return cached.plan;
     try {
       const plan = parsePlan(await this.call("entitlement", userId));
+      const changingUntil = this.changingUntil(userId);
       this.remember(userId, {
         plan,
-        refreshAfter: this.now() + FRESH_MS,
+        refreshAfter: this.now() + (this.now() < changingUntil ? CHANGING_FRESH_MS : FRESH_MS),
         confirmedAt: this.now(),
+        changingUntil,
       });
       return plan;
     } catch {
@@ -95,6 +104,7 @@ export class AccountPlans {
         plan: usable?.plan,
         refreshAfter: this.now() + RETRY_MS,
         confirmedAt: usable?.confirmedAt ?? 0,
+        changingUntil: this.changingUntil(userId),
       });
       return usable?.plan;
     }
@@ -111,8 +121,14 @@ export class AccountPlans {
         503,
       );
     } finally {
-      // The next look at the plan must show what was bought or cancelled.
-      this.cache.delete(userId);
+      // What is bought or cancelled there reaches the billing service a little later.
+      const cached = this.cache.get(userId);
+      this.remember(userId, {
+        plan: cached?.plan,
+        refreshAfter: 0,
+        confirmedAt: cached?.confirmedAt ?? 0,
+        changingUntil: this.now() + CHANGING_MS,
+      });
     }
   }
 
@@ -142,6 +158,10 @@ export class AccountPlans {
     const body: unknown = await response.json();
     if (!body || typeof body !== "object") throw new Error("Unexpected billing answer");
     return body as Record<string, unknown>;
+  }
+
+  private changingUntil(userId: string): number {
+    return this.cache.get(userId)?.changingUntil ?? 0;
   }
 
   private remember(userId: string, entry: CachedPlan): void {

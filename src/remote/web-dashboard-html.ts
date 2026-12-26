@@ -252,6 +252,7 @@ ${AI_CLIENT_STYLES}</style>
               \${!devicesLoaded ? '' : total > 0 ? renderDeviceAccountNote() : ''}
             \` : ''}
             <div id="deviceNotice" tabindex="-1" role="status" aria-live="polite" class="device-notice" \${activeTab === 'devices' && deviceNotice ? '' : 'hidden'}>\${escapeHtml(deviceNotice)}</div>
+            \${activeTab === 'add-device' ? '<div id="deviceLimitNote" role="status"></div>' : ''}
             <div id="tabContent">\${renderTabContent()}</div>
           </main>
         </div>
@@ -263,7 +264,10 @@ ${AI_CLIENT_STYLES}</style>
         navBar.scrollLeft = Math.max(0, offset - (navBar.clientWidth - activeNav.offsetWidth) / 2);
       }
       if (activeTab === 'devices' && !devicesLoaded) loadDevices();
-      if (activeTab === 'add-device') chooseInstallOS(selectedInstallOs);
+      if (activeTab === 'add-device') {
+        chooseInstallOS(selectedInstallOs);
+        showDeviceLimit();
+      }
       if (activeTab === 'ai-clients') loadAiClients();
       if (activeTab === 'audit') loadAudit();
       if (activeTab === 'usage') loadUsage();
@@ -441,6 +445,9 @@ ${DASHBOARD_PLAN_SCRIPT}${DASHBOARD_SIGN_IN_SCRIPT}${DASHBOARD_ACCOUNT_SCRIPT}
       else if (setupTask === 'account') {
         activeTab = 'usage';
         readSignInResult(window.location.search);
+      } else if (setupTask === 'paid') {
+        activeTab = 'usage';
+        confirmPayment();
       }
     }
     // An MCP link may suggest a device name, never permissions or automatic enrollment.

@@ -23,7 +23,7 @@ import { DashboardAuthHandler } from "./web-dashboard-auth.js";
 import { handleAdminRoute } from "./web-dashboard-admin-routes.js";
 import type { AccountPlans } from "./account-plans.js";
 import { handleSelfAccountRoute } from "./web-dashboard-account-routes.js";
-import { handlePlanRoute } from "./web-dashboard-plan-routes.js";
+import { handlePlanRoute, redirectPaymentReturn } from "./web-dashboard-plan-routes.js";
 import { dashboardSessionUser } from "./web-dashboard-user.js";
 import {
   handleAiClientMutation,
@@ -343,7 +343,7 @@ export class WebDashboardHandler {
   ): boolean {
     // 4. HTML Dashboard & Landing
     if (pathname === "/dashboard" && req.method === "GET") {
-      this.serveDashboardHtml(req, res);
+      if (!redirectPaymentReturn(req, res)) this.serveDashboardHtml(req, res);
       return true;
     }
 

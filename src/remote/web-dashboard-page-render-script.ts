@@ -271,7 +271,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function humanizeAuditEvent(typ
 
             <h2 class="wizard-title">Connect a new device</h2>
             <p class="wizard-subtitle">Install the agent on the computer you want to connect. If it is already enrolled, use Recover connection on the Devices page instead.</p>
-            <p class="wizard-note" id="addBrowserNote">Only want your AI to use a browser? Install the extension (<a href="${CHROME_STORE_LISTING_URL}" target="_blank" rel="noopener noreferrer">Chrome</a> · <a href="${FIREFOX_STORE_LISTING_URL}" target="_blank" rel="noopener noreferrer">Firefox</a>), open it and choose Connect browser. No agent install is needed. Devices belong to the account you are signed in with (\${escapeHtml(currentUser.provider === 'github' ? 'GitHub' : 'Google')}); another sign-in provider shows a separate list.</p>
+            <p class="wizard-note" id="addBrowserNote">Only want your AI to use a browser? Install the extension (<a href="${CHROME_STORE_LISTING_URL}" target="_blank" rel="noopener noreferrer">Chrome</a> · <a href="${FIREFOX_STORE_LISTING_URL}" target="_blank" rel="noopener noreferrer">Firefox</a>), open it and choose Connect browser. No agent install is needed. Devices belong to the account you are signed in with (\${escapeHtml(currentUser.provider === 'github' ? 'GitHub' : 'Google')}).</p>
 
             <div class="platform-segmented" role="tablist">
               <button type="button" class="platform-tab-btn \${selectedInstallOs === 'windows' ? 'active' : ''}" data-install-os="windows" onclick="chooseInstallOS('windows')">Windows</button>
