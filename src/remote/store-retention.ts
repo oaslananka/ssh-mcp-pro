@@ -1,20 +1,16 @@
 import type { DatabaseSync } from "node:sqlite";
 
-export interface HistoryCutoffs {
-  /** Clear request arguments and results of actions issued before this time. */
-  contentBefore: string;
-  /** Delete action rows and audit events recorded before this time. */
-  historyBefore: string;
-}
-
-/** Enforce the published retention periods for commands, results and activity. */
-export function pruneHistory(db: DatabaseSync, cutoffs: HistoryCutoffs): void {
-  db.prepare("DELETE FROM actions WHERE issued_at < ?").run(cutoffs.historyBefore);
-  db.prepare("DELETE FROM audit_events WHERE created_at < ?").run(cutoffs.historyBefore);
-  db.prepare(
+/**
+ * Delete action rows and audit events recorded before this time. Also clear any
+ * request arguments and results that an earlier version stored, whatever their age.
+ */
+export function pruneHistory(db: DatabaseSync, historyBefore: string): void {
+  db.prepare("DELETE FROM actions WHERE issued_at < ?").run(historyBefore);
+  db.prepare("DELETE FROM audit_events WHERE created_at < ?").run(historyBefore);
+  db.exec(
     `UPDATE actions SET args_json = '{}', result_json = NULL
-     WHERE issued_at < ? AND (args_json <> '{}' OR result_json IS NOT NULL)`,
-  ).run(cutoffs.contentBefore);
+     WHERE args_json <> '{}' OR result_json IS NOT NULL`,
+  );
 }
 
 /**

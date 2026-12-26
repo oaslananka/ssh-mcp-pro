@@ -1,5 +1,5 @@
 import { insertAction, updateAction } from "./store-actions.js";
-import { pruneHistory, pruneUnusedOAuthClients, type HistoryCutoffs } from "./store-retention.js";
+import { pruneHistory, pruneUnusedOAuthClients } from "./store-retention.js";
 import { insertAudit, listAudit } from "./store-audit.js";
 import { BrowserProfiles } from "./store-browser-profiles.js";
 import { createRequire } from "node:module";
@@ -142,8 +142,8 @@ export class RemoteStore {
     return this.accounts.getUserUsage(userId);
   }
 
-  pruneHistory(cutoffs: HistoryCutoffs): void {
-    pruneHistory(this.db, cutoffs);
+  pruneHistory(historyBefore: string): void {
+    pruneHistory(this.db, historyBefore);
   }
 
   pruneUnusedOAuthClients(createdBefore: string, signingIn: ReadonlySet<string>): void {

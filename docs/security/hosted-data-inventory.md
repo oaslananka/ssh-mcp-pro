@@ -2,7 +2,7 @@
 
 **Engineering evidence only — not a privacy notice or terms of service.**
 This document describes the repository's remote control-plane source
-on 2026-12-26, **not necessarily the version deployed in production**.
+on 2026-12-27, **not necessarily the version deployed in production**.
 It does not claim legal compliance. The published retention periods are in the
 [privacy policy](privacy-policy.md).
 
@@ -16,7 +16,7 @@ It does not claim legal compliance. The published retention periods are in the
 | OAuth refresh sessions | Hashed rotating refresh tokens bound to OAuth client, user, resource and scopes, with a fixed 30-day maximum lifetime, use/revocation timestamps and family-replay invalidation | `oauth_refresh_tokens` in [remote store](../../src/remote/store.ts) |
 | Devices | Alias, public key, policy, status, host metadata and last seen | `agents` in [remote store](../../src/remote/store.ts) |
 | Enrollment | Hashed one-time tokens with expiration and use status | `agent_enrollment_tokens` in [remote store](../../src/remote/store.ts) |
-| Remote actions | Tool and capability, **arguments**, status, deadline, **result**, and error details | `actions` in [remote store](../../src/remote/store.ts) |
+| Remote actions | Tool and capability, device, status, times and error code; **never arguments or results** | `actions` in [action store](../../src/remote/store-actions.ts) |
 | Security events | Event type/severity/time, optional user/device/action IDs and metadata | `audit_events` in [remote store](../../src/remote/store.ts) |
 | Hosted plans | Only the account ID is sent to the billing service; the answered plan is kept in memory and never written to the database | [account plans](../../src/remote/account-plans.ts) |
 | Local agent credentials | Agent private key, server URL, device ID and execution policy | Local file described in [agent CLI](../../src/remote/agent-cli.ts) |
@@ -24,8 +24,9 @@ It does not claim legal compliance. The published retention periods are in the
 Remote actions can return stdout, stderr, file output and host logs.
 The [executor](../../src/remote/agent-executor.ts) bounds output sizes,
 but bounded size is **not** automatic secret redaction. Arguments and
-results can contain sensitive host information and are persisted as JSON
-in the action table.
+results can contain sensitive host information, so the control plane only
+relays them between the AI client and the device. The `args_json` and
+`result_json` columns of the action table remain for compatibility and stay empty.
 
 ## Expiration and erasure: observed behavior
 
@@ -41,9 +42,8 @@ in the action table.
   It does **not** impose automatic retention/deletion on users, enrolled
   devices or infrastructure logs.
 - An hourly pass in [store retention](../../src/remote/store-retention.ts)
-  clears action arguments and results after `ACTION_CONTENT_RETENTION_DAYS`
-  (default 30) and deletes action rows and audit events after
-  `ACTIVITY_RETENTION_DAYS` (default 365). It also deletes OAuth clients older
+  deletes action rows and audit events after `ACTIVITY_RETENTION_DAYS`
+  (default 365) and clears any arguments or results an earlier version stored. It also deletes OAuth clients older
   than 24 hours that have no connection, token or authorization code.
 - `scripts/deploy-hosted.sh` keeps the five newest data archives, which can hold
   records that the live database has already deleted.
@@ -79,7 +79,7 @@ inferred from the repository's database schema**.
 2. Verify actual hosting region, infrastructure/OAuth processors, logs and
    their configured retention; do not purchase new services to do so.
 3. Decide accurate retention and deletion behavior for identities, sessions,
-   authorization records, command args/results and audit events. Explain
+   authorization records, action records and audit events. Explain
    the surviving audit trail after Remove device.
 4. Define an actionable access/correction/deletion request process before
    promising rights, methods or timelines.

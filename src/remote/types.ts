@@ -239,18 +239,21 @@ export interface AgentHostMetadata {
   runtime_health?: AgentRuntimeHealth | undefined;
 }
 
+/**
+ * What the control plane keeps about a tool call: who, which device and tool,
+ * when and how it ended. What was asked and returned is only relayed, so the
+ * record has no field for it.
+ */
 export interface ActionRecord {
   id: string;
   userId: string;
   agentId: string;
   tool: RemoteToolName;
   capability: RemoteCapability;
-  args: Record<string, unknown>;
   status: "pending" | "sent" | "completed" | "denied" | "timeout" | "error";
   issuedAt: string;
   deadline: string;
   completedAt?: string | undefined;
-  result?: ActionResultEnvelope | undefined;
   errorCode?: RemoteErrorCode | undefined;
 }
 
@@ -578,8 +581,6 @@ export interface RemoteConfig {
   maxActionTimeoutSeconds: number;
   maxOutputBytes: number;
   maxOAuthClients: number;
-  /** Days before stored request arguments and results are cleared. */
-  actionContentRetentionDays?: number | undefined;
   /** Days before action rows and audit events are deleted. */
   activityRetentionDays?: number | undefined;
   /** Central billing service; without both values there are no plans or device limits. */

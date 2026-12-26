@@ -7,7 +7,6 @@ import { requireKnownToolCapability } from "./mcp-tool-auth.js";
 import { canInspectSample } from "./reviewer-catalog.js";
 import { reviewerDemoToolResult } from "./reviewer-demo-fixtures.js";
 import { mergeCustomPolicy } from "./policy.js";
-import { safeStoredActionArgs, safeStoredActionResult } from "./action-record-sanitize.js";
 import { callDesktopTool } from "./control-plane-desktop.js";
 import {
   callAuthorizedBrowserTool,
@@ -450,7 +449,6 @@ export class RemoteAgentOperations {
       agentId: agent.id,
       tool,
       capability,
-      args: safeStoredActionArgs(tool, args),
       status: "sent",
       issuedAt,
       deadline,
@@ -535,7 +533,6 @@ export class RemoteAgentOperations {
       ...action,
       status: result.status === "ok" ? "completed" : "error",
       completedAt: nowIso(),
-      result: safeStoredActionResult(tool, result),
       errorCode: result.error_code,
     });
     this.audit({

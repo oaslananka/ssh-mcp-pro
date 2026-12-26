@@ -1,6 +1,6 @@
 # Privacy Policy for SSH MCP Pro
 
-Last updated: December 26, 2026
+Last updated: December 27, 2026
 
 This notice describes the hosted SSH MCP Pro service at https://ssh-mcp-pro.oaslananka.dev and its locally installed open-source server. This notice does not replace the policies of AI host platforms.
 
@@ -8,7 +8,7 @@ This notice describes the hosted SSH MCP Pro service at https://ssh-mcp-pro.oasl
 
 - Accounts: GitHub and Google account identifiers, display names, login names and email addresses where provided through authentication. If you connect a second sign-in, both are stored with one account until you disconnect it or delete the account.
 - Devices: Enrolled agent identifiers, aliases, public keys, device profiles, operating-system metadata, connection state and timestamps. SSH private keys remain on the user's device.
-- Operations: Authorized agent requests, tool names, timestamps, status, request arguments, operation results, and security/audit event metadata. These records may contain command output or file metadata despite redaction of selected sensitive fields; avoid transmitting secrets in requests or outputs. These records are kept in the hosted database for troubleshooting, access control and security auditing.
+- Operations: For each authorized request, the tool name, device, AI connection, timestamps, status and error code, together with security/audit event metadata. These records are kept in the hosted database for usage figures, access control and security auditing. What you ask a tool to do and what it returns, including commands, command output and file contents, passes through the service to your AI app and is not stored in the hosted database.
 - Authentication: Hashed dashboard sessions, OAuth client registrations, token hashes and related metadata needed to maintain sessions and revoke access.
 - Paid plans: If hosted plans are active, the service sends your account identifier to the maintainer's separate billing service, which runs on Cloudflare. That service keeps a hashed form of the identifier with your plan, its end date, and customer and order references from the payment provider. It receives no devices, requests or results.
 - Diagnostics: Limited security events, request counts, failures and latencies may be processed to protect and operate the service.
@@ -38,10 +38,10 @@ Payments are handled by Polar Software, Inc., the merchant of record. Polar coll
 
 - Signing out deletes the dashboard session. The service removes expired sessions, authorization codes, refresh tokens and one-time device enrollment tokens during cleanup.
 - Revoking device access stops new requests. Removing the revoked device also deletes its device record, enrollment tokens and action records from the service database. Separate security audit events survive device removal.
-- Request arguments and operation results, including command output, are cleared 30 days after the request.
-- The remaining action record (tool name, device, time and status) and security audit events are deleted after 365 days.
+- Request arguments and operation results are not stored. Before December 27, 2026 they were kept for up to 30 days; that stored content has been deleted from the live database.
+- The action record (tool name, device, time and status) and security audit events are deleted after 365 days.
 - AI app registrations that nobody has signed in with are deleted after about 24 hours.
-- Up to five recent deployment backups may hold older copies of these records until newer deployments replace them.
+- Backups on the same server may hold older copies of these records, including content stored before December 27, 2026: up to five recent deployment backups until newer deployments replace them, and encrypted daily backups for about a week.
 - Billing and purchase records are kept for as long as tax and accounting law requires, also after the account is deleted. Deleting the account does not cancel a subscription.
 - Account records and enrolled devices are kept until you remove them. A signed-in user can permanently delete their own hosted account from the Account page by typing the account name. That deletion removes the account, devices, AI connections, sessions and stored activity. A hashed account reference remains in the service audit trail for up to 365 days. Contact the maintainer through the project's GitHub Issues or private Security Advisories for other retention requests. Keep personal details, credentials and device logs out of public issues.
 

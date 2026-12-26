@@ -89,13 +89,9 @@ from `PATH`.
 
 ## Privacy and audit
 
-- Screenshots are returned to the AI client only. They are not written to the
-  action history; the stored record keeps size and display metadata.
-- Text sent with `desktop_type_text` or written with `desktop_clipboard` is
-  stored as `[redacted]` in the action history, and clipboard text read back to
-  you is dropped from the stored result. The program named in
-  `desktop_launch_app` is recorded for audit; its arguments are redacted.
-- Every call is still recorded with tool name, device, time and outcome.
+- Screenshots, typed text, clipboard contents and program arguments are relayed
+  between the AI client and the device. The hosted service does not store them.
+- Every call is recorded with tool name, device, time and outcome only.
 - All input tools are annotated as non-read-only, and click, drag, typing and
   key presses as destructive, so AI clients ask for confirmation according to
   their own approval settings.

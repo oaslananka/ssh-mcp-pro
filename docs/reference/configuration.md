@@ -130,10 +130,9 @@ See [docs/remote-mcp-hardening.md](../remote-mcp-hardening.md) for operational g
 
 ### Hosted record retention and client limit
 
-`ACTION_CONTENT_RETENTION_DAYS` (default 30) clears stored request arguments and
-results. `ACTIVITY_RETENTION_DAYS` (default 365) deletes action rows and audit events.
-Both accept 1 to 3650 days; the hosted service must match its published
-[privacy policy](../security/privacy-policy.md). `OAUTH_DCR_MAX_CLIENTS` (default
+Request arguments and results are relayed and never stored. `ACTIVITY_RETENTION_DAYS`
+(default 365, 1 to 3650) deletes action rows and audit events; the hosted service must
+match its published [privacy policy](../security/privacy-policy.md). `OAUTH_DCR_MAX_CLIENTS` (default
 10000) caps registered OAuth clients; unused registrations are deleted after 24 hours.
 
 ### Hosted plans
