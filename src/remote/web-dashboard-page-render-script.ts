@@ -7,6 +7,7 @@ import { DASHBOARD_ACTIVITY_SCRIPT } from "./web-dashboard-activity-script.js";
 import { DASHBOARD_ADD_BROWSER_SCRIPT } from "./web-dashboard-add-browser-script.js";
 import { DASHBOARD_ADD_DEVICE_SCRIPT } from "./web-dashboard-add-device-script.js";
 import { DASHBOARD_CONNECT_AI_SCRIPT } from "./web-dashboard-connect-ai-script.js";
+import { DASHBOARD_DEVICE_PANEL_SCRIPT } from "./web-dashboard-device-panel-script.js";
 
 /** The signed-out page. Its markup is static and shared with the public home page. */
 export const DASHBOARD_LANDING_HTML_SCRIPT = `    function renderLanding() {
@@ -20,7 +21,8 @@ export const DASHBOARD_LANDING_HTML_SCRIPT = `    function renderLanding() {
     }
 `;
 
-export const DASHBOARD_PAGE_RENDER_SCRIPT = `${DASHBOARD_ACTIVITY_SCRIPT}
+export const DASHBOARD_PAGE_RENDER_SCRIPT = `${DASHBOARD_ACTIVITY_SCRIPT}${DASHBOARD_DEVICE_PANEL_SCRIPT}
+    let devicesCheckedAt = '';
     function isPairedBrowser(dev) {
       return typeof dev.id === 'string' && dev.id.startsWith('agt_browser_');
     }
@@ -38,16 +40,17 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `${DASHBOARD_ACTIVITY_SCRIPT}
     }
     function renderBrowserProfile(dev) {
       const link=dev.browserProfile || {};
-      const disabled=dev.status==='revoked'?'disabled':'';
+      const revoked=dev.status==='revoked';
+      const id='browser-computer-'+escapeHtml(dev.id);
       const options=devicesList.filter(d=>!isPairedBrowser(d) && ['online','offline'].includes(d.status))
         .map(d=>\`<option value="\${escapeHtml(d.id)}" \${d.id===link.computerId?'selected':''}>\${escapeHtml(d.alias)}</option>\`).join('');
       const defaults=(dev.aiConnections||[]).filter(c=>typeof c.defaultBrowser==='boolean').map(c=>
-        \`<button class="btn btn-outline btn-sm" type="button" data-id="\${escapeHtml(dev.id)}" data-connection="\${escapeHtml(c.id)}" onclick="saveBrowserProfile(this)" \${c.defaultBrowser?'disabled':disabled}>\${c.defaultBrowser?'Default for ':'Use as default for '}\${escapeHtml(c.name)}</button>\`).join('');
-      return \`<h3>Agent tabs</h3>
-        <p>Group this profile with a computer you own. This label does not verify its location or change AI access. Manage sites in the extension.</p>
-        <label>Computer<select class="btn btn-outline btn-sm" data-id="\${escapeHtml(dev.id)}" onchange="saveBrowserProfile(this)" \${disabled}>
-        <option value="">Independent browser</option>\${options}</select></label>
-        \${defaults}<button type="button" class="btn btn-outline btn-sm" onclick="switchTab('ai-clients')">Manage AI access</button>\`;
+        \`<button class="btn btn-outline btn-sm" type="button" data-id="\${escapeHtml(dev.id)}" data-connection="\${escapeHtml(c.id)}" onclick="saveBrowserProfile(this)" \${c.defaultBrowser||revoked?'disabled':''}>\${c.defaultBrowser?'Default for ':'Use as default for '}\${escapeHtml(c.name)}</button>\`).join('');
+      return '<section class="device-group"><h3>Organize</h3>' +
+        deviceSetting(id, 'Computer', 'Shows this browser under one of your computers. It does not change what your AI may use.',
+          \`<select id="\${id}" aria-describedby="\${id}-help" class="btn btn-outline btn-sm" data-id="\${escapeHtml(dev.id)}" onchange="saveBrowserProfile(this)" \${revoked?'disabled':''}>
+          <option value="">Independent browser</option>\${options}</select>\`) +
+        '<div class="device-group-actions">' + defaults + \`<button type="button" class="btn btn-outline btn-sm" onclick="switchTab('ai-clients')">Choose which AI apps may use it</button></div></section>\`;
     }
     function renderLinkedBrowsers(computer) {
       const children=devicesList.filter(dev=>{
@@ -85,13 +88,13 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `${DASHBOARD_ACTIVITY_SCRIPT}
       const browserProfile=isPairedBrowser(dev);
       return \`<article class="device-entry\${browserProfile?' is-browser':''}">
               \${renderDeviceShareNotice(dev)}
-              <details class="device-controls"><summary class="device-row">
+              <details class="device-controls" data-keep="\${escapeHtml(dev.id)}"><summary class="device-row">
                 <span class="device-info">
                   <span class="device-icon" aria-hidden="true">\${deviceIconSvg(dev)}</span>
                   <span class="device-ident"><span class="device-name">\${escapeHtml(dev.alias)}</span>
                   <span class="device-chips">
                     <span class="device-chip">\${escapeHtml(isPairedBrowser(dev) ? (dev.browserProfile?.family || 'Paired browser') : ({ win32: 'Windows', darwin: 'macOS', linux: 'Linux', freebsd: 'FreeBSD' })[dev.host_metadata?.platform] || dev.host_metadata?.os || 'Computer')}</span>
-                    \${browserProfile ? '' : \`<span class="device-chip">\${escapeHtml(dev.profile === 'full-admin' ? 'Full admin' : dev.profile === 'operations' ? 'Operations' : dev.profile === 'read-only' ? 'Read only' : dev.profile)}</span>\`}
+                    \${browserProfile ? '' : \`<span class="device-chip">\${escapeHtml(dev.profile === 'full-admin' ? 'Full admin' : dev.profile === 'operations' ? 'Operations' : dev.profile === 'read-only' ? 'Read only' : dev.profile === 'custom' ? 'Custom' : dev.profile)}</span>\`}
                     \${dev.desktop?.control ? '<span class="device-chip chip-accent">Desktop control</span>' : dev.desktop?.view ? '<span class="device-chip chip-accent">Desktop view</span>' : ''}
                     \${dev.browser?.control ? '<span class="device-chip chip-accent">Browser control</span>' : dev.browser?.read ? '<span class="device-chip chip-accent">Browser read</span>' : ''}
                     \${!isPairedBrowser(dev) && dev.agent_update_status === 'older_than_server' ? '<span class="device-chip chip-warn">Update recommended</span>' : ''}
@@ -104,60 +107,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `${DASHBOARD_ACTIVITY_SCRIPT}
                   <span class="device-manage-label">Manage <span aria-hidden="true"></span></span>
                 </span>
               </summary>
-                    <div class="device-control-panel">
-                      \${isPairedBrowser(dev) ? renderBrowserProfile(dev) : \`
-                      <h3>Advanced device controls</h3>
-                      \${typeof renderDeviceHealthGrid === 'function' ? renderDeviceHealthGrid(dev) : ''}
-                      <p><a href="https://github.com/oaslananka/ssh-mcp-pro/releases/latest" target="_blank" rel="noopener noreferrer">Check agent releases</a></p>
-                      <p>Permission changes affect what this device can do. You can revoke or remove it at any time.</p>
-                      \${!isPairedBrowser(dev) && dev.agent_update_status === 'older_than_server' ? \`
-                        <p class="device-desktop-help">A newer agent is available. Verified automatic updates work with an enrolled native supervisor.</p>
-                        <button type="button" class="btn btn-outline btn-sm" onclick="showAgentUpdateHelp(this.dataset.deviceId)" data-device-id="\${escapeHtml(dev.id)}">Update options</button>
-                        <div id="agent-update-help-\${escapeHtml(dev.id)}" class="device-desktop-help" hidden>
-                          <p>On a device already using the native Linux user service or Windows task, run once:</p>
-                          <code>ssh-mcp-pro-agent update auto-enable</code>
-                          <button type="button" class="btn btn-outline btn-sm" onclick="copyAgentUpdateCommand(this.dataset.deviceId)" data-device-id="\${escapeHtml(dev.id)}">Copy automatic update command</button>
-                          <p>The verified supervisor checks and installs eligible stable updates. Legacy, unsupervised installations must follow the <a href="https://github.com/oaslananka/ssh-mcp-pro/blob/main/docs/agent-runtime-config.md#automatic-stable-updates-native-supervised-agent" target="_blank" rel="noopener noreferrer">native upgrade instructions</a> first. This action does not silently run software on a remote device.</p>
-                        </div>
-                      \` : ''}
-                      <p class="device-technical-meta">Agent \${escapeHtml(dev.agent_version && dev.agent_version !== 'unknown' ? dev.agent_version : 'version not reported')} · Server \${escapeHtml(dev.server_version || 'not reported')} · Configured policy v\${escapeHtml(dev.policy_version ?? '—')} · \${dev.policy_application_state === 'applied' ? 'Verified applied v' + escapeHtml(dev.applied_policy_version) : dev.policy_application_state === 'pending' ? 'Not yet verified (last reported v' + escapeHtml(dev.applied_policy_version ?? '—') + ') — check agent logs' : dev.status === 'revoked' ? 'Application unknown (access revoked)' : dev.isLiveConnected ? 'Application unknown — update agent or check logs' : 'Application unknown — reconnect device'}</p>
-                      <p class="device-technical-meta">Host: \${escapeHtml(dev.host_metadata?.hostname || 'Not reported')} · OS: \${escapeHtml(dev.host_metadata?.os || 'Not reported')} · Architecture: \${escapeHtml(dev.host_metadata?.arch || 'Not reported')} · Platform: \${escapeHtml(dev.host_metadata?.platform || 'Not reported')}</p>
-                      <label for="profile-\${escapeHtml(dev.id)}">Permission profile</label>
-                      <select id="profile-\${escapeHtml(dev.id)}" aria-label="Policy for \${escapeHtml(dev.alias)}" class="btn btn-outline btn-sm" onchange="changePolicy(this.dataset.deviceId, this.value)" data-device-id="\${escapeHtml(dev.id)}" \${dev.status === 'revoked' ? 'disabled' : ''}>
-                        <option value="read-only" \${dev.profile === 'read-only' ? 'selected' : ''}>Read only</option>
-                        <option value="operations" \${dev.profile === 'operations' ? 'selected' : ''}>Operations</option>
-                        <option value="full-admin" \${dev.profile === 'full-admin' ? 'selected' : ''}>Full admin</option>
-                      </select>
-                      <label for="desktop-\${escapeHtml(dev.id)}">Desktop access</label>
-                      <select id="desktop-\${escapeHtml(dev.id)}" aria-label="Desktop access for \${escapeHtml(dev.alias)}" aria-describedby="desktop-help-\${escapeHtml(dev.id)}" class="btn btn-outline btn-sm" onchange="changeDesktopAccess(this.dataset.deviceId, this.value)" data-device-id="\${escapeHtml(dev.id)}" \${dev.status === 'revoked' || !dev.desktop?.supported ? 'disabled' : ''}>
-                        <option value="off" \${!dev.desktop?.view ? 'selected' : ''}>Off</option>
-                        <option value="view" \${dev.desktop?.view && !dev.desktop?.control ? 'selected' : ''}>View screen</option>
-                        <option value="control" \${dev.desktop?.control ? 'selected' : ''}>View and control (mouse and keyboard)</option>
-                      </select>
-                      <p class="device-desktop-help" id="desktop-help-\${escapeHtml(dev.id)}">\${dev.desktop?.supported ? 'Lets your AI see this screen and, with control, click and type as you. The device owner can switch it off locally with SSH_MCP_AGENT_DESKTOP=off.' : 'Update the agent on this device to enable desktop access.'}</p>
-                      \` }
-                      <label for="browser-\${escapeHtml(dev.id)}">Browser access</label>
-                      <select id="browser-\${escapeHtml(dev.id)}" aria-label="Browser access for \${escapeHtml(dev.alias)}" aria-describedby="browser-help-\${escapeHtml(dev.id)}" class="btn btn-outline btn-sm" onchange="changeBrowserAccess(this.dataset.deviceId, this.value)" data-device-id="\${escapeHtml(dev.id)}" \${dev.status === 'revoked' || !dev.browser?.supported ? 'disabled' : ''}>
-                        <option value="off" \${!dev.browser?.read ? 'selected' : ''}>Off</option>
-                        \${isPairedBrowser(dev) ? '' : \`<option value="read" \${dev.browser?.read && !dev.browser?.control ? 'selected' : ''}>Read shared tabs</option>\`}
-                        <option value="control" \${dev.browser?.control ? 'selected' : ''}>\${isPairedBrowser(dev) ? 'Open and control agent tabs' : 'Read and control shared tabs'}</option>
-                      </select>
-                      <p class="device-desktop-help" id="browser-help-\${escapeHtml(dev.id)}">\${isPairedBrowser(dev) ? 'New agent tabs use this profile’s signed-in accounts on permitted sites. Pause or remove access in the extension.' : dev.browser?.supported ? 'Only the tab you explicitly share can be accessed by an authorized AI connection. Stop sharing in the extension at any time. Browser access stays off by default.' : 'Update this agent to enable browser access.'}</p>
-                      \${dev.browser?.supports_shared_tabs ? \`
-                        <label for="browser-site-mode-\${escapeHtml(dev.id)}">Sites for browser sharing</label>
-                        <select id="browser-site-mode-\${escapeHtml(dev.id)}" class="btn btn-outline btn-sm" onchange="changeBrowserSiteMode(this.dataset.deviceId, this.value)" data-device-id="\${escapeHtml(dev.id)}" \${dev.status === 'revoked' || !dev.browser?.read ? 'disabled' : ''}>
-                          <option value="shared" \${dev.browser.allowed_origins.length === 1 && dev.browser.allowed_origins[0] === 'shared-tabs' ? 'selected' : ''}>Any site I explicitly share (recommended)</option>
-                          <option value="restricted" \${dev.browser.allowed_origins[0] !== 'shared-tabs' ? 'selected' : ''}>Restrict to specific sites (advanced)</option>
-                        </select>
-                      \` : \`<p class="device-desktop-help">This older agent needs an update before it can use the simpler shared-tab site setting.</p>\`}
-                      <div id="browser-advanced-\${escapeHtml(dev.id)}" \${dev.browser?.supports_shared_tabs && dev.browser?.allowed_origins?.length === 1 && dev.browser.allowed_origins[0] === 'shared-tabs' ? 'hidden' : ''}>
-                        <label for="browser-origins-\${escapeHtml(dev.id)}">Specific sites (advanced; one exact site per line)</label>
-                        <textarea id="browser-origins-\${escapeHtml(dev.id)}" rows="2" class="btn btn-outline btn-sm" style="width:100%;text-align:left;font-family:monospace" placeholder="https://example.com" \${dev.status === 'revoked' || !dev.browser?.supported || !dev.browser?.read ? 'disabled' : ''}>\${escapeHtml((dev.browser?.allowed_origins || []).filter(site => site !== 'shared-tabs').join('\\n'))}</textarea>
-                        <div><button class="btn btn-outline btn-sm" type="button" onclick="saveBrowserOrigins(this.dataset.deviceId)" data-device-id="\${escapeHtml(dev.id)}" \${dev.status === 'revoked' || !dev.browser?.supported || !dev.browser?.read ? 'disabled' : ''}>Save restricted sites</button></div>
-                      </div>
-                      <div class="device-control-actions"><button class="btn btn-outline btn-sm" type="button" onclick="revokeDevice(this.dataset.deviceId)" data-device-id="\${escapeHtml(dev.id)}" \${dev.status === 'revoked' ? 'disabled' : ''}>\${dev.status === 'revoked' ? 'Revoked' : 'Revoke access'}</button>
-                      <button class="btn btn-danger btn-sm" type="button" onclick="removeDevice(this.dataset.deviceId)" data-device-id="\${escapeHtml(dev.id)}">Remove device</button></div>
-                    </div>
+                    \${renderDevicePanel(dev)}
               </details>
               \${renderDeviceRecovery(dev)}
               \${isPairedBrowser(dev) ? '' : renderLinkedBrowsers(dev)}
@@ -190,7 +140,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `${DASHBOARD_ACTIVITY_SCRIPT}
         (platform === 'linux' ? '<p>Choose only the service type you originally installed.</p>' : '') +
         (!['win32', 'linux', 'darwin'].includes(platform) ? '<p>Platform not reported. Use the diagnostics below and follow the installation guide for your system.</p>' : '') +
         snippets + '<p>These commands do not re-enroll your device. After starting the existing agent, select Refresh to check the live connection. If the service is missing or a command fails, see <a href="https://github.com/oaslananka/ssh-mcp-pro/blob/main/docs/adding-a-device.md" target="_blank" rel="noopener noreferrer">connection help</a>.</p>' +
-        '<button type="button" class="btn btn-outline btn-sm" onclick="loadDevices()">Refresh device status</button></details>';
+        '<button type="button" class="btn btn-outline btn-sm" onclick="refreshDevices(this)">Refresh device status</button></details>';
     }
     function renderDevicesPanel() {
       if (!devicesLoaded) {
@@ -211,7 +161,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `${DASHBOARD_ACTIVITY_SCRIPT}
       }
       const count = devicesList.length;
       return \`<section class="device-list-card card" aria-label="Your enrolled devices">
-          <div class="device-list-heading"><h2>\${count} device\${count === 1 ? '' : 's'} <span>· \${devicesList.filter(d => d.isLiveConnected).length} online</span></h2><button class="btn btn-outline btn-sm" type="button" onclick="loadDevices()">Refresh</button></div>
+          <div class="device-list-heading"><h2>\${count} device\${count === 1 ? '' : 's'} <span>· \${devicesList.filter(d => d.isLiveConnected).length} online</span></h2><div class="refresh-group"><span role="status">\${devicesCheckedAt ? 'Checked at ' + escapeHtml(devicesCheckedAt) : ''}</span><button class="btn btn-outline btn-sm" type="button" onclick="refreshDevices(this)">Refresh</button></div></div>
           <div class="device-list-body">
           \${devicesList.filter(dev=>!isPairedBrowser(dev)).map(renderDeviceEntry).join('')}
           \${renderLinkedBrowsers(null)}

@@ -216,7 +216,7 @@ function shareBrowser(
     .listUserOAuthConnections(owner)
     .find((c) => c.id === connectionId && c.status === "active");
   if (!app || app.profileId || app.allDevices || app.deviceIds.length >= 100)
-    throw safeError("FORBIDDEN", "Manage this connection in Connected AI Apps", 409);
+    throw safeError("FORBIDDEN", "Manage this connection in AI apps", 409);
   if (!app.deviceIds.includes(browser.id))
     store.setOAuthConnectionDevices(
       owner,

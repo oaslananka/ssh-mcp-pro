@@ -68,13 +68,13 @@ export function renderConsentDeviceOptions(includeBrowserNote: boolean): string 
       "device_access",
       "all",
       "Current and future devices",
-      "Also shares devices you add later. Each device's profile still limits the AI. Change access any time under Connected AI Apps.",
+      "Also shares devices you add later. Each device's profile still limits the AI. Change access any time under AI apps.",
     ),
     radioOption(
       "device_access",
       "later",
       "Choose devices later",
-      "The AI sees no devices until you select them under Connected AI Apps in your workspace.",
+      "The AI sees no devices until you select them under AI apps in your workspace.",
     ),
     includeBrowserNote
       ? el("p", { class: "empty-note" }, [
@@ -298,7 +298,7 @@ export function renderPostLoginDeviceSelectionPage(
                   reconnectOptions.length
                     ? "New independent connection · choose devices later"
                     : "Choose devices later",
-                  "Start with no shared devices until you pick them under Connected AI Apps.",
+                  "Start with no shared devices until you pick them under AI apps.",
                 ),
               ]),
               el("button", { type: "submit", class: "submit-btn" }, [

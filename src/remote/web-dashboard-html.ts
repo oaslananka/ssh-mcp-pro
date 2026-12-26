@@ -148,6 +148,9 @@ ${WORKSPACE_PAGE_STYLES}</style>
 
     function renderApp() {
       const root = document.getElementById('appRoot');
+      // Saving a setting redraws the page: keep what the person had open and where they were.
+      const openPanels = Array.from(root.querySelectorAll?.('details[data-keep][open]') || []).map(panel => panel.dataset.keep);
+      const focusedId = document.activeElement?.id;
       document.body?.classList?.toggle('workspace-active', !!currentUser);
       if (!currentUser) {
         root.innerHTML = renderLanding();
@@ -166,7 +169,7 @@ ${WORKSPACE_PAGE_STYLES}</style>
         'add-device': { title: 'Connect a computer', description: 'One command on the computer you want to connect.' },
         'add-browser': { title: 'Connect a browser', description: 'Three quick steps. Nothing else to install.' },
         clients: { title: 'Connect an AI app', description: 'Let ChatGPT, Claude or another AI app use your devices.' },
-        'ai-clients': { title: 'Connected AI Apps', description: 'Choose which devices each app may use, or disconnect it.' },
+        'ai-clients': { title: 'AI apps', description: 'Choose which devices each app may use, or disconnect it.' },
         audit: { title: 'Activity', description: 'What your AI apps did on your devices.' },
         usage: { title: 'Account', description: 'Your plan, usage and sign-in.' },
         admin: { title: 'Admin', description: 'Accounts, usage and access controls for the whole service. Visible to service owners only.' },
@@ -202,13 +205,13 @@ ${WORKSPACE_PAGE_STYLES}</style>
         };
         const n = value => new Intl.NumberFormat('en-US').format(Number(value || 0));
         return \`
-          <div class="sidebar-usage-widget">
-            <div class="sidebar-usage-header">
+          <button type="button" class="sidebar-usage-widget" onclick="openUsage()">
+            <span class="sidebar-usage-header">
               <span class="sidebar-usage-label">Tool calls this month</span>
               <span class="sidebar-usage-pct">\${n(u.callsThisMonth)}</span>
-            </div>
-            <div class="sidebar-usage-reset">Resets on \${escapeHtml(u.resetDate)}</div>
-          </div>
+            </span>
+            <span class="sidebar-usage-reset"><span>Resets on \${escapeHtml(u.resetDate)}</span><span class="sidebar-usage-more">See usage <span aria-hidden="true">→</span></span></span>
+          </button>
         \`;
       };
       const online = devicesList.filter(d => d.isLiveConnected).length;
@@ -235,8 +238,10 @@ ${WORKSPACE_PAGE_STYLES}</style>
             <div class="sidebar-bottom">
               \${renderSidebarUsageWidget()}
               <div class="sidebar-account">
+                <button type="button" class="sidebar-account-open" onclick="switchTab('usage')" title="Open your account">
                 <span class="account-avatar" aria-hidden="true">\${escapeHtml((currentUser.displayName || currentUser.id || 'S').slice(0, 1).toUpperCase())}</span>
                 <span class="sidebar-account-text"><strong>\${escapeHtml(currentUser.displayName || 'Signed in')}</strong><small>\${escapeHtml(currentUser.email || (currentUser.provider === 'github' ? 'GitHub account' : 'Google account'))}</small></span>
+                </button>
                 <a href="/auth/logout" class="sidebar-signout" aria-label="Sign out" title="Sign out">Sign out</a>
               </div>
               <div class="sidebar-links"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="https://github.com/oaslananka/ssh-mcp-pro/issues" rel="noopener noreferrer">Help</a></div>
@@ -257,12 +262,18 @@ ${WORKSPACE_PAGE_STYLES}</style>
               </section>
               \${!devicesLoaded ? '' : total > 0 ? renderDeviceAccountNote() : ''}
             \` : ''}
-            <div id="deviceNotice" tabindex="-1" role="status" aria-live="polite" class="device-notice" \${activeTab === 'devices' && deviceNotice ? '' : 'hidden'}>\${escapeHtml(deviceNotice)}</div>
+            <div id="deviceNotice" tabindex="-1" role="status" aria-live="polite" class="device-notice" \${activeTab === 'devices' && deviceNotice ? '' : 'hidden'}><span>\${escapeHtml(deviceNotice)}</span><button type="button" class="notice-close" aria-label="Close this message" onclick="closeDeviceNotice()">×</button></div>
             \${activeTab === 'add-device' ? '<div id="deviceLimitNote" role="status"></div>' : ''}
             <div id="tabContent">\${renderTabContent()}</div>
+            <nav class="workspace-mobile-links" aria-label="Help and legal"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="https://github.com/oaslananka/ssh-mcp-pro/issues" rel="noopener noreferrer">Help</a></nav>
           </main>
         </div>
       \`;
+      if (openPanels.length) {
+        root.querySelectorAll('details[data-keep]').forEach(panel => { panel.open = openPanels.includes(panel.dataset.keep); });
+      }
+      if (focusedId) document.getElementById(focusedId)?.focus?.({ preventScroll: true });
+      if (activeTab === 'devices') expireDeviceNotice();
       const activeNav = document.querySelector('.workspace-nav-item.active');
       const navBar = activeNav && activeNav.parentElement;
       if (navBar && navBar.scrollWidth > navBar.clientWidth) {
@@ -298,6 +309,7 @@ ${WORKSPACE_PAGE_STYLES}</style>
       stopEnrollmentPolling();
       stopBrowserWatch();
       connectedBrowserId = '';
+      deviceNotice = '';
       if (tab === 'devices' && activeTab !== tab) { devicesLoaded = false; devicesError = ''; }
       if (tab === 'audit' && activeTab !== tab) { auditLoaded = false; auditError = ''; }
       if (tab === 'ai-clients' && activeTab !== tab) { aiClientsLoaded = false; aiClientsError = ''; }
@@ -318,13 +330,13 @@ ${DASHBOARD_LANDING_HTML_SCRIPT}${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CL
       const maxHistory = Math.max(10, ...history.map(h => h.count));
 
       let html = \`
-        <div class="usage-stat-grid">
+        <div class="usage-stat-grid" id="usageStats">
           <div class="usage-card">
             <div class="usage-card-label">Tool calls this month</div>
             <div class="usage-stat-val">
               <span class="stat-number-big">\${n(callsThisMonth)}</span>
             </div>
-            <div class="usage-card-footer">Resets \${escapeHtml(resetDate)} (in \${daysRemaining} days)</div>
+            <div class="usage-card-footer">Resets \${escapeHtml(resetDate)} (in \${daysRemaining} days) · <button type="button" class="link-button" onclick="switchTab('audit')">See what ran</button></div>
           </div>
           <div class="usage-card">
             <div class="usage-card-label">Daily average</div>
@@ -380,6 +392,16 @@ ${DASHBOARD_LANDING_HTML_SCRIPT}${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CL
           target.innerHTML = usageData ? renderUsagePanel() : '<div class="card feedback-error" role="alert"><h2>Could not load usage</h2><p>Please check your connection and try again.</p><button type="button" class="btn btn-primary" onclick="loadUsage()">Retry</button></div>';
         }
       }
+    }
+
+    // Opens the numbers behind the sidebar counter and points at them, also when Account is already open.
+    async function openUsage() {
+      switchTab('usage');
+      await loadUsage();
+      const stats = document.getElementById('usageStats');
+      if (!stats) return;
+      stats.scrollIntoView({ block: 'nearest' });
+      stats.classList.add('is-pointed-at');
     }
 
     function retryDevices() {

@@ -1,6 +1,7 @@
 import { createContext, Script } from "node:vm";
 import { describe, expect, test } from "vitest";
 import { escape as escapeHtml } from "html-escaper";
+import { DASHBOARD_DEVICE_HEALTH_SCRIPT } from "../../src/remote/web-dashboard-device-health-script.js";
 import { DASHBOARD_PAGE_RENDER_SCRIPT } from "../../src/remote/web-dashboard-page-render-script.js";
 
 function render(platform: string, status = "offline", isLiveConnected = false) {
@@ -21,7 +22,7 @@ function render(platform: string, status = "offline", isLiveConnected = false) {
     ],
     escapeHtml: (value: unknown) => escapeHtml(String(value ?? "")),
   });
-  new Script(DASHBOARD_PAGE_RENDER_SCRIPT).runInContext(context);
+  new Script(DASHBOARD_PAGE_RENDER_SCRIPT + DASHBOARD_DEVICE_HEALTH_SCRIPT).runInContext(context);
   return new Script("renderTabContent()").runInContext(context) as string;
 }
 
@@ -89,7 +90,7 @@ test("places each linked or independent browser exactly once and omits machine s
     ],
     escapeHtml: (value: unknown) => escapeHtml(String(value ?? "")),
   });
-  new Script(DASHBOARD_PAGE_RENDER_SCRIPT).runInContext(context);
+  new Script(DASHBOARD_PAGE_RENDER_SCRIPT + DASHBOARD_DEVICE_HEALTH_SCRIPT).runInContext(context);
   const html = new Script("renderTabContent()").runInContext(context) as string;
   expect(html.match(/class="device-entry( is-browser)?"/g)).toHaveLength(3);
   expect(html.match(/class="device-entry is-browser"/g)).toHaveLength(2);

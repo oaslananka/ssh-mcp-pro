@@ -63,7 +63,6 @@ body {
 .btn-danger{background:#38151f;border-color:#632332;color:#ff96aa}
 .btn-danger:hover{background:#541c2a;border-color:#8a2f44;color:#fff}
 .card{background:#12151c;border-color:#1e2430;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,0.3)}
-.card:hover{border-color:#2a3344}
 .card a:where(:not(.btn)),.site-footer a{color:#0084ff}
 .card a:where(:not(.btn)):hover,.site-footer a:hover{color:#389cff}
 .code-box{background:#080a0e;border-color:#1c2230;color:#cbd5e1}
@@ -148,6 +147,11 @@ body {
 /* Sidebar Bottom: Usage Widget & Account */
 .sidebar-bottom{margin-top:auto;padding-top:10px}
 .sidebar-usage-widget{
+  display:block;
+  width:100%;
+  font:inherit;
+  text-align:left;
+  cursor:pointer;
   background:#11141b;
   border:1px solid #1c2230;
   border-radius:10px;
@@ -163,7 +167,11 @@ body {
 }
 .sidebar-usage-label{color:#8e9bb0;font-weight:500}
 .sidebar-usage-pct{color:#ffffff;font-weight:700}
-.sidebar-usage-reset{font-size:11px;color:#647083;margin-top:2px}
+.sidebar-usage-widget:hover,.sidebar-usage-widget:focus-visible{background:#161b26;border-color:#33415c}
+.sidebar-usage-reset{display:flex;justify-content:space-between;gap:8px;font-size:11px;color:#8b98ac;margin-top:2px}
+.sidebar-usage-more{color:#7ebbff;font-weight:600;white-space:nowrap}
+.sidebar-account-open{display:flex;flex:1;align-items:center;gap:10px;min-width:0;padding:4px;margin:-4px;border:0;border-radius:8px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.sidebar-account-open:hover,.sidebar-account-open:focus-visible{background:#161b26}
 .sidebar-account{display:flex;align-items:center;gap:10px;padding:12px 4px 10px}
 .account-avatar{width:32px;height:32px;border-radius:50%;background:#192438;color:#0084ff;font-weight:700;font-size:13px}
 .sidebar-account-text strong{font-size:12px;color:#fff}
@@ -214,9 +222,7 @@ body {
 .device-chip.chip-accent{border-color:#2e5fb8;background:#13213a;color:#b7d4ff}
 .device-chip.chip-warn{border-color:#6b5320;background:#2a2213;color:#f3d48b}
 .device-icon{font-size:18px}
-.device-control-panel label{display:block;margin-top:14px;font-weight:600;font-size:13px}
-.device-desktop-help{font-size:12.5px;color:#9fb0c6;margin:6px 0 4px;max-width:62ch}
-.device-notice{padding:12px 16px;border:1px solid #39536c;background:#142235;color:#dcecff;border-radius:9px;margin-bottom:16px;overflow-wrap:anywhere}
+.device-notice{position:sticky;top:12px;z-index:30;box-shadow:0 10px 30px rgba(0,0,0,.45);padding:12px 16px;border:1px solid #39536c;background:#142235;color:#dcecff;border-radius:9px;margin-bottom:16px;overflow-wrap:anywhere}
 .device-action-dialog{position:fixed;inset:0;margin:auto;max-width:min(440px,calc(100% - 32px));max-height:calc(100% - 32px);overflow:auto;padding:24px;border:1px solid #3a455c;border-radius:14px;background:#171b24;color:#f1f5f9;box-shadow:0 24px 70px #0009}
 .device-action-dialog::backdrop{background:#000a}
 .device-action-dialog h2{font-size:21px;margin-bottom:12px;overflow-wrap:anywhere}
@@ -468,7 +474,7 @@ ${DEVICE_WIZARD_STYLES}/* Product stage & terminal preview */
   .workspace-nav-item{scroll-snap-align:center}
   .workspace-sidebar{position:relative}
   .workspace-sidebar .sidebar-bottom{display:block;position:absolute;top:14px;right:16px;margin:0;padding:0}
-  .sidebar-bottom .sidebar-usage-widget,.sidebar-bottom .sidebar-links,.sidebar-bottom .account-avatar,.sidebar-bottom .sidebar-account-text{display:none}
+  .sidebar-bottom .sidebar-usage-widget,.sidebar-bottom .sidebar-links,.sidebar-bottom .sidebar-account-open{display:none}
   .sidebar-bottom .sidebar-account{padding:0}
   .sidebar-signout{color:var(--text-secondary);font-size:13px;padding:10px 6px}
 }

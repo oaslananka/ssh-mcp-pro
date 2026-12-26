@@ -77,7 +77,7 @@ export const DASHBOARD_PLAN_SCRIPT = String.raw`
       const node = document.getElementById('deviceLimitNote');
       if (!node) return;
       const full = accountPlan && accountPlan.devicesUsed >= accountPlan.deviceLimit;
-      node.innerHTML = !full ? '' : '<section class="card" style="max-width:620px;margin:0 auto 18px">' +
+      node.innerHTML = !full ? '' : '<section class="card" style="max-width:760px;margin:0 0 18px">' +
         '<h2>You have reached your device limit</h2>' +
         '<p>' + accountPlan.devicesUsed + ' of ' + accountPlan.deviceLimit + ' devices used. Remove one you no longer use before you connect another computer. Connecting a browser does not count.</p>' +
         planOwnerNote() +

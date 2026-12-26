@@ -121,7 +121,7 @@ export const DASHBOARD_ENROLLMENT_FEEDBACK_SCRIPT = `
           const sharedCount = Array.isArray(device.aiConnections) ? device.aiConnections.length : 0;
           const shareHint = sharedCount > 0
             ? ' Shared with ' + sharedCount + ' AI connection(s). Test from your AI app to verify end-to-end.'
-            : ' New devices are not automatically added to existing AI apps; open Connected AI Apps to share it.';
+            : ' New devices are not automatically added to existing AI apps; open AI apps to share it.';
           updateEnrollmentStatus('Live Online — device ' + agentId + ' heartbeat is connected.' + shareHint);
           const viewButton = document.getElementById('enrollViewDevice');
           if (viewButton) {

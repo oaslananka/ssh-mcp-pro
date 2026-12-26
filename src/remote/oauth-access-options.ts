@@ -14,7 +14,7 @@ function shellScopeNote(scope: string): string {
   return el("small", { class: "shell-note" }, [
     "Shell commands stay off until you turn on ",
     el("strong", {}, ["Shell commands for AI"]),
-    " under Connected AI Apps in your workspace.",
+    " under AI apps in your workspace.",
   ]);
 }
 

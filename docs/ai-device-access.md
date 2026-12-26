@@ -24,7 +24,7 @@ The authorization page asks two questions before you sign in:
     desktop and browser ceilings) so you can pick individual machines or join an
     existing shared AI profile. **Current and future devices** explicitly includes
     later enrollments. **Choose devices later** shares none until you select them
-    under **Connected AI Apps**. Existing all-devices grants are unchanged.
+    under **AI apps**. Existing all-devices grants are unchanged.
   - The exact permissions the app asked for are listed at the end.
 
 The page heading names the app by the address sign-in returns to, not by the name
@@ -36,7 +36,7 @@ and works with [agent tabs](browser-direct.md) or explicit local sharing through
 Desktop control stays a per-device opt-in under **Devices**.
 
 Open **AI apps** in the menu and choose **Connect an AI app** for connection
-instructions. The **Connected AI Apps** page groups
+instructions. The **AI apps** page groups
 recognized providers by their registered HTTPS callback addresses, not merely
 their display names. Grouping is for management and does not merge OAuth identities.
 
@@ -55,7 +55,7 @@ credentials, scopes and disconnection controls.
 
 ## Configure device access
 
-1. Sign in to the web workspace and open **Connected AI Apps**.
+1. Sign in to the web workspace and open **AI apps**.
 2. Under the authorized connection, select **All my devices** or the enrolled
    devices it may access. Online and offline devices can both be selected. A
    newly added device is shared automatically only with connections set to
@@ -74,7 +74,7 @@ An AI connected without a selected device receives an empty device list. A
 missing or denied device cannot be accessed by guessing its ID or alias.
 
 Older unbound credentials retain the existing compatibility behavior until
-you save device access in **Connected AI Apps**. The dashboard explains that this
+you save device access in **AI apps**. The dashboard explains that this
 ends legacy access and asks you to confirm; those clients must reconnect.
 New connection-bound grants are enforced regardless of that setting.
 
@@ -87,7 +87,7 @@ the account lists or can call them, even when it was granted the
 `shell:exec` or `sudo:exec` scope; a call returns `CAPABILITY_DENIED` with
 a short explanation. Status, logs, file and desktop tools are not affected.
 
-To turn them on, open **Connected AI Apps** and switch **Shell commands for AI** on.
+To turn them on, open **AI apps** and switch **Shell commands for AI** on.
 The change applies to the next request of every connection, and turning it off
 again takes effect just as quickly. Each change is recorded in the activity
 audit. The device permission profile and OAuth scopes still have to allow each

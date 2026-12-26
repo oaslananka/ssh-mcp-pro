@@ -352,7 +352,7 @@ describe("ssh-mcp-pro brand and first-use journey", () => {
         "What your AI apps did on your devices.",
         "navItem('usage', 'Account')",
         "navItem('admin', 'Admin')",
-        "Advanced device controls",
+        "What your AI may do here",
       ],
     },
     {
