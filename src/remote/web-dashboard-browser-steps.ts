@@ -1,6 +1,6 @@
 import { CHROME_STORE_LISTING_URL, FIREFOX_STORE_LISTING_URL } from "./browser-store-listings.js";
 import { DASHBOARD_BRAND_FINGERPRINT } from "./web-dashboard-brand.js";
-import { element, text } from "./web-markup.js";
+import { el, text } from "./web-markup.js";
 
 /**
  * "Connect a browser" in three pictures. The public setup page and the workspace
@@ -22,14 +22,14 @@ export function browserFamilyFromUserAgent(userAgent = ""): BrowserFamily {
   return /chrom(e|ium)\//iu.test(userAgent) ? "chrome" : "other";
 }
 
-const dot = element("i");
-const icon = element("img", {
+const dot = el("i");
+const icon = el("img", {
   src: "/brand/ssh-mcp-pro-icon.png?v=" + DASHBOARD_BRAND_FINGERPRINT,
   width: "32",
   height: "32",
   alt: "",
 });
-const puzzle = element(
+const puzzle = el(
   "svg",
   {
     viewBox: "0 0 24 24",
@@ -40,20 +40,20 @@ const puzzle = element(
     "stroke-width": "1.8",
     "stroke-linejoin": "round",
   },
-  element("path", {
-    d: "M9 5a2 2 0 1 1 4 0v2h4v4h1a2 2 0 1 1 0 4h-1v4h-4v-1a2 2 0 1 0-4 0v1H5v-4h1a2 2 0 1 0 0-4H5V7h4V5Z",
-  }),
+  [
+    el("path", {
+      d: "M9 5a2 2 0 1 1 4 0v2h4v4h1a2 2 0 1 1 0 4h-1v4h-4v-1a2 2 0 1 0-4 0v1H5v-4h1a2 2 0 1 0 0-4H5V7h4V5Z",
+    }),
+  ],
 );
 
 const box = (className: string, ...children: string[]) =>
-  element("span", { class: className }, ...children);
+  el("span", { class: className }, children);
 const picture = (windowClass: string, ...children: string[]) =>
-  element(
-    "div",
-    { class: "bs-art", "aria-hidden": "true" },
-    element("div", { class: windowClass }, ...children),
-  );
-const appRow = box("bs-row", icon, element("b", {}, "SSH MCP Pro"));
+  el("div", { class: "bs-art", "aria-hidden": "true" }, [
+    el("div", { class: windowClass }, children),
+  ]);
+const appRow = box("bs-row", icon, el("b", {}, ["SSH MCP Pro"]));
 const textLines = box("bs-lines", dot, dot);
 
 const PICTURES = [
@@ -71,58 +71,46 @@ const PICTURES = [
 ];
 
 function storeLink(href: string, label: string, attributes: Record<string, string> = {}): string {
-  return element("a", { ...attributes, href, target: "_blank", rel: "noopener noreferrer" }, label);
+  return el("a", { ...attributes, href, target: "_blank", rel: "noopener noreferrer" }, [label]);
 }
 
 function installButton(family: BrowserFamily, href: string, label: string): string {
   return storeLink(href, label, { class: "btn btn-primary", "data-for": family });
 }
 
-const installActions = element(
-  "div",
-  { class: "bs-actions" },
+const installActions = el("div", { class: "bs-actions" }, [
   installButton("chrome", CHROME_STORE_LISTING_URL, "Add to Chrome"),
   installButton("edge", CHROME_STORE_LISTING_URL, "Add to Edge"),
   installButton("firefox", FIREFOX_STORE_LISTING_URL, "Add to Firefox"),
-  element(
-    "p",
-    { class: "bs-hint", "data-for": "edge" },
+  el("p", { class: "bs-hint", "data-for": "edge" }, [
     "Edge may ask you to allow extensions from other stores first.",
-  ),
-  element(
-    "p",
-    { class: "bs-hint bs-other" },
+  ]),
+  el("p", { class: "bs-hint bs-other" }, [
     "Open this page in Chrome, Edge or Firefox on a computer.",
-  ),
-);
+  ]),
+]);
 
 const steps = BROWSER_STEPS.map((step, index) =>
-  element(
-    "li",
-    { class: "bs-step", ...(index === 1 ? { id: "installed" } : {}) },
+  el("li", { class: "bs-step", ...(index === 1 ? { id: "installed" } : {}) }, [
     PICTURES.at(index) ?? "",
-    element("h2", {}, box("bs-number", String(index + 1)), text(step.title)),
-    element("p", {}, text(step.text)),
+    el("h2", {}, [box("bs-number", String(index + 1)), text(step.title)]),
+    el("p", {}, [text(step.text)]),
     index === 0 ? installActions : "",
-  ),
+  ]),
 );
 
-const otherStores = element(
-  "p",
-  { class: "bs-stores" },
+const otherStores = el("p", { class: "bs-stores" }, [
   "Using another browser? ",
   storeLink(CHROME_STORE_LISTING_URL, "Chrome, Edge, Brave"),
   " · ",
   storeLink(FIREFOX_STORE_LISTING_URL, "Firefox"),
-);
+]);
 
 export function renderBrowserSteps(family: BrowserFamily): string {
-  return element(
-    "div",
-    { class: "bs", "data-browser": family },
-    element("ol", { class: "bs-steps" }, ...steps),
+  return el("div", { class: "bs", "data-browser": family }, [
+    el("ol", { class: "bs-steps" }, [...steps]),
     otherStores,
-  );
+  ]);
 }
 
 export const BROWSER_STEPS_STYLES = `

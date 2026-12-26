@@ -1,7 +1,8 @@
 import { escape as escapeText } from "html-escaper";
 import { scopeList } from "./http-util.js";
 import { browserConsentScope } from "./oauth-consent-scopes.js";
-import { el, renderConsentDeviceOptions } from "./oauth-post-login-consent.js";
+import { renderConsentDeviceOptions } from "./oauth-post-login-consent.js";
+import { el } from "./web-markup.js";
 
 function canRunCommands(scope: string): boolean {
   const scopes = scopeList(scope);

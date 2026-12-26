@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { escape as escapeText } from "html-escaper";
+import { el } from "./web-markup.js";
 import { readBody, safeError } from "./http-util.js";
 import type { OAuthDeviceConnectionSelection } from "./store-oauth-device-grants.js";
 import type { OAuthClientProfileSummary } from "./store-oauth-profiles.js";
@@ -22,29 +23,6 @@ export interface ParsedDeviceConfirmation {
   confirmToken: string;
   selection: OAuthDeviceConnectionSelection;
   replaceConnectionId?: string;
-}
-
-const VOID_TAGS = new Set(["meta", "input"]);
-
-function formatAttrs(attrs: Record<string, string | boolean>): string {
-  const parts: string[] = [];
-  for (const [key, value] of Object.entries(attrs)) {
-    if (value === false) continue;
-    if (value === true) parts.push(` ${key}`);
-    else parts.push(` ${key}="${escapeText(value)}"`);
-  }
-  return parts.join("");
-}
-
-/** Escapes attribute values. Children must be static markup or escaped text. */
-export function el(
-  tag: string,
-  attrs: Record<string, string | boolean> = {},
-  children: readonly string[] = [],
-): string {
-  const open = `<${tag}${formatAttrs(attrs)}>`;
-  if (VOID_TAGS.has(tag)) return open;
-  return `${open}${children.join("")}</${tag}>`;
 }
 
 function radioOption(

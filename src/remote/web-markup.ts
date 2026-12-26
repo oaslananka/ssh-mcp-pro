@@ -1,21 +1,27 @@
 import { escape } from "html-escaper";
 
-/** Small HTML builder: attributes and text are always escaped, children are markup. */
-const VOID_ELEMENTS = new Set(["img", "path"]);
+const VOID_TAGS = new Set(["meta", "input", "img", "path"]);
 
-export function element(
-  tag: string,
-  attributes: Readonly<Record<string, string>> = {},
-  ...children: string[]
-): string {
-  const open = Object.entries(attributes)
-    .map(([name, value]) => " " + name + '="' + escape(value) + '"')
-    .join("");
-  const start = "<" + tag + open + ">";
-  return VOID_ELEMENTS.has(tag) ? start : start + children.join("") + "</" + tag + ">";
+function formatAttrs(attrs: Record<string, string | boolean>): string {
+  const parts: string[] = [];
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === false) continue;
+    parts.push(value === true ? " " + key : " " + key + '="' + escape(value) + '"');
+  }
+  return parts.join("");
 }
 
-/** Plain text as a child of an element. */
+/** Escapes attribute values. Children must be static markup or escaped text. */
+export function el(
+  tag: string,
+  attrs: Record<string, string | boolean> = {},
+  children: readonly string[] = [],
+): string {
+  const open = "<" + tag + formatAttrs(attrs) + ">";
+  return VOID_TAGS.has(tag) ? open : open + children.join("") + "</" + tag + ">";
+}
+
+/** Escaped text, for use as a child of an element. */
 export function text(value: string): string {
   return escape(value);
 }
