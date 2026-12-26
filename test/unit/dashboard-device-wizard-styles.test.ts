@@ -5,8 +5,7 @@ import { DEVICE_WIZARD_STYLES } from "../../src/remote/web-dashboard-device-wiza
 describe("device wizard stylesheet composition", () => {
   test("keeps the complete wizard stylesheet once and in its original cascade position", () => {
     expect(DEVICE_WIZARD_STYLES).toContain(".device-wizard {");
-    expect(DEVICE_WIZARD_STYLES).toContain(".wizard-stepper {");
-    expect(DEVICE_WIZARD_STYLES).toContain(".wizard-footer-link a:hover {");
+    expect(DEVICE_WIZARD_STYLES).toContain(".platform-tab-btn.active {");
     expect(EXPERIENCE_STYLES.split(DEVICE_WIZARD_STYLES)).toHaveLength(2);
     const start = EXPERIENCE_STYLES.indexOf(DEVICE_WIZARD_STYLES);
     expect(start).toBeGreaterThan(EXPERIENCE_STYLES.indexOf(".barchart-label {"));

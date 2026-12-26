@@ -60,6 +60,7 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
         ? Array.from(new Set(targets.map(t => t.name))).join(' and ') + ' can now see ' + dev.alias + '.'
         : 'Could not share ' + dev.alias + '. Check Connected AI Apps and try again.';
       await loadDevices();
+      showAddBrowser();
     }
 
     async function saveBrowserProfile(control){
@@ -206,7 +207,7 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
       if (showRetry && typeof el.innerHTML === 'string') {
         el.innerHTML = escapeHtml(text) +
           ' <button type="button" class="btn btn-outline btn-sm" onclick="watchSetupConnection()">Check again</button>' +
-          ' <button type="button" class="btn btn-outline btn-sm" onclick="openEnrolledDevicesTab()">Open Enrolled Devices</button>';
+          ' <button type="button" class="btn btn-outline btn-sm" onclick="openEnrolledDevicesTab()">See your devices</button>';
       } else {
         el.textContent = text;
       }
@@ -216,8 +217,8 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
       const targetId = typeof expectedAgentId === 'string' && expectedAgentId ? expectedAgentId : null;
       setSetupWatchContent(
         targetId
-          ? 'Waiting for enrollment ' + targetId + ' to connect…'
-          : 'Command copied. Run it on the target device and approve the browser link to bind the new device ID. Previously enrolled devices coming back online are ignored.',
+          ? 'Waiting for your computer to connect…'
+          : 'Command copied. Waiting for your computer. This page updates by itself.',
         false,
       );
       // Record ALL known device IDs (online, offline, pending, revoked) so an existing device reconnecting is never mistaken for a new setup.
@@ -235,8 +236,8 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
           stopSetupWatch();
           setSetupWatchContent(
             targetId
-              ? 'Device ' + targetId + ' is not online yet after 3 minutes. Check the installer output, or create a fresh enrollment if the code expired.'
-              : 'No new device connected after 3 minutes. Existing devices are unchanged. Check the terminal output, or recover an existing device from Enrolled Devices.',
+              ? 'Not connected after 3 minutes. Check the terminal for an error, or create a new setup command.'
+              : 'No new computer after 3 minutes. Check the terminal for an error. If this computer was connected before, open your devices to bring it back.',
             true,
           );
           return;
@@ -264,16 +265,16 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
             const matched = devicesList.find(d => d.id === targetId);
             if (matched?.status === 'revoked') {
               stopSetupWatch();
-              setSetupWatchContent('Registration ' + targetId + ' was revoked. Start a fresh enrollment to connect.', false);
+              setSetupWatchContent('This setup was cancelled. Create a new setup command to connect.', false);
               return;
             }
             if (matched?.isLiveConnected) {
               stopSetupWatch();
               const sharedCount = Array.isArray(matched.aiConnections) ? matched.aiConnections.length : 0;
               const shareNote = sharedCount > 0
-                ? ' Shared with ' + sharedCount + ' AI connection(s). Verify from your AI app.'
-                : ' Not yet shared with an AI app — new devices are not added automatically; share it under Connected AI Apps.';
-              setSetupWatchContent(matched.alias + ' (' + matched.id + ') heartbeat is online.' + shareNote, false);
+                ? ' Your AI app can use it now.'
+                : ' Next: open Connected AI Apps and share it with your AI app.';
+              setSetupWatchContent(matched.alias + ' is connected.' + shareNote, false);
             }
             return;
           }
@@ -283,18 +284,18 @@ export const DASHBOARD_DEVICE_MANAGEMENT_SCRIPT = `    let deviceAction = null;
             const created = newlyRegistered[0];
             const sharedCount = Array.isArray(created.aiConnections) ? created.aiConnections.length : 0;
             const shareNote = sharedCount > 0
-              ? ' Shared with ' + sharedCount + ' AI connection(s).'
-              : ' Not yet shared with an AI app — open Connected AI Apps to share it explicitly.';
-            setSetupWatchContent('New device ' + created.alias + ' (' + created.id + ') connected (live heartbeat).' + shareNote, false);
+              ? ' Your AI app can use it now.'
+              : ' Next: open Connected AI Apps and share it with your AI app.';
+            setSetupWatchContent(created.alias + ' is connected.' + shareNote, false);
           } else if (newlyRegistered.length > 1) {
             stopSetupWatch();
             const labels = newlyRegistered.map(d => d.alias + ' (' + d.id + ')').join(', ');
-            setSetupWatchContent('Multiple new devices connected concurrently: ' + labels + '. Open Enrolled Devices to confirm each device and share it with an AI app.', true);
+            setSetupWatchContent('Several new devices connected: ' + labels + '. Check that you know each one, then share it with your AI app.', true);
           }
         } catch {
           consecutiveErrors += 1;
           if (consecutiveErrors >= 3) {
-            setSetupWatchContent('Connection check temporarily unavailable (retrying…). Your devices have not changed.', false);
+            setSetupWatchContent('Could not check the connection. Trying again…', false);
           }
         } finally {
           setupWatchInFlight = false;

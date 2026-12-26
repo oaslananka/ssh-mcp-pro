@@ -95,6 +95,7 @@ describe("sharing a device from its row", () => {
       deviceLoadGeneration: 0,
       activeTab: "devices",
       renderApp: vi.fn(),
+      showAddBrowser: vi.fn(),
       fetch,
     });
     new Script(DASHBOARD_DEVICE_MANAGEMENT_SCRIPT).runInContext(context);

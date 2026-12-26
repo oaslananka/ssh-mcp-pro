@@ -395,6 +395,19 @@ api.runtime.onMessage.addListener((message, sender, respond) => {
     );
   return true;
 });
+/** Right after installing, show the next step instead of leaving people to find the icon. */
+async function showNextStep(details) {
+  if (details.reason !== "install") return;
+  const pair = await profile();
+  if (pair && !pair.pending) return;
+  try {
+    await api.action.openPopup();
+  } catch {
+    // Older browsers, or no focused window: open the step that shows the icon.
+    await api.tabs.create({ url: dashboard + "/browser-setup#installed" });
+  }
+}
+api.runtime.onInstalled?.addListener((details) => void showNextStep(details).catch(() => {}));
 api.tabs.onRemoved.addListener((id) => active?.workspace.forget(id));
 api.tabs.onUpdated.addListener((id, change, tab) => active?.workspace.changed(id, change, tab));
 // A permission prompt can close the popup before its click handler continues.

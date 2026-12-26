@@ -21,7 +21,7 @@ writeFileSync(join(directory, "page-bridge.js"), "export {};\n");
 writeFileSync(join(directory, "origins.js"), "export const browserUrlAllowed = () => true;\n");
 writeFileSync(
   join(directory, "store.js"),
-  'export const profile = async () => ({ agentId: "agt_browser_x", alias: "Work", wsPath: "/ws" });\n',
+  'export const profile = async () => globalThis.unpaired ? undefined : ({ agentId: "agt_browser_x", alias: "Work", wsPath: "/ws" });\n',
 );
 writeFileSync(
   join(directory, "update.js"),
@@ -41,6 +41,9 @@ const monitorUrl =
 let local;
 let session;
 let onMessage;
+let onInstalled;
+let openPopup;
+let createTab;
 let sockets;
 
 beforeEach(() => {
@@ -48,6 +51,8 @@ beforeEach(() => {
   local = { paused: false };
   session = {};
   sockets = [];
+  openPopup = vi.fn(async () => {});
+  createTab = vi.fn(async () => ({ id: 1 }));
   vi.stubGlobal(
     "WebSocket",
     class {
@@ -68,6 +73,11 @@ beforeEach(() => {
       id: "fixture",
       getManifest: () => ({ version: "1.40.3" }),
       getURL: (file) => "chrome-extension://fixture/" + file,
+      onInstalled: {
+        addListener: (fn) => {
+          onInstalled = fn;
+        },
+      },
       onMessage: {
         addListener: (fn) => {
           onMessage = fn;
@@ -86,8 +96,8 @@ beforeEach(() => {
         remove: async () => {},
       },
     },
-    action: { setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
-    tabs: { onRemoved: { addListener() {} }, onUpdated: { addListener() {} } },
+    action: { openPopup, setBadgeText: async () => {}, setBadgeBackgroundColor: async () => {} },
+    tabs: { create: createTab, onRemoved: { addListener() {} }, onUpdated: { addListener() {} } },
     permissions: { onRemoved: { addListener() {} } },
     alarms: { create: async () => {}, onAlarm: { addListener() {} } },
   };
@@ -120,4 +130,33 @@ test("Settings can pause and then resume cloud browser access", async () => {
   // A fresh live connection is opened without any popup or toolbar click.
   expect(sockets).toHaveLength(2);
   expect(sockets[1].closed).toBeUndefined();
+});
+
+test("a new install shows Connect browser without hunting for the icon", async () => {
+  vi.stubGlobal("unpaired", true);
+  await import(pathToFileURL(join(directory, "background.js")).href);
+  onInstalled({ reason: "install" });
+  await vi.waitFor(() => expect(openPopup).toHaveBeenCalledOnce());
+  expect(createTab).not.toHaveBeenCalled();
+
+  // Browsers that cannot open the popup by themselves get the illustrated step.
+  openPopup.mockRejectedValueOnce(new Error("no active window"));
+  onInstalled({ reason: "install" });
+  await vi.waitFor(() =>
+    expect(createTab).toHaveBeenCalledWith({
+      url: "https://ssh-mcp-pro.oaslananka.dev/browser-setup#installed",
+    }),
+  );
+});
+
+test.each([
+  ["update", true],
+  ["install", undefined],
+])("nothing opens on %s when it is not a first setup", async (reason, unpaired) => {
+  vi.stubGlobal("unpaired", unpaired);
+  await import(pathToFileURL(join(directory, "background.js")).href);
+  onInstalled({ reason });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(openPopup).not.toHaveBeenCalled();
+  expect(createTab).not.toHaveBeenCalled();
 });

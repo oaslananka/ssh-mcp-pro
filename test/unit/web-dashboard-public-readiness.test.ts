@@ -136,6 +136,9 @@ describe("public discovery and representation boundaries", () => {
         expect(markdown.statusCode).toBe(200);
         expect(markdown.getHeader("content-type")).toContain("text/markdown");
         expect(markdown.getHeader("vary")).toContain("Accept");
+        expect(String(html.getHeader("vary")).includes("User-Agent")).toBe(
+          page.path === "/browser-setup",
+        );
         expect(markdown.getHeader("link")).toContain('rel="describedby"');
         expect(markdown.body).toEqual(mirror.body);
         expect(markdown.body.startsWith("---\n")).toBe(true);
@@ -146,21 +149,25 @@ describe("public discovery and representation boundaries", () => {
         expect(elements(document, "main")).toHaveLength(1);
         // The home page leads with the product headline; its <title> stays the indexable page title.
         expect(textContent(elements(document, "h1")[0]!)).toBe(
-          page.path === "/" ? "Your machines. Inside your AI chat." : page.title,
+          page.path === "/" ? "Your machines. Inside your AI chat." : (page.heading ?? page.title),
         );
         const main = textContent(elements(document, "main")[0]!);
+        // Bare links are shown without their scheme and trailing slash.
+        const readable = (text: string) => text.replaceAll("https://", "").replace(/[\s/]+/gu, "");
         expect(main.length / html.body.length).toBeGreaterThan(0.1);
         for (const section of page.sections) {
           expect(main).toContain(section.title);
           expect(markdown.body).toContain(section.title);
           for (const paragraph of section.paragraphs) {
-            expect(main).toContain(
-              paragraph
-                .replace(/^[-] /u, "")
-                .replaceAll("**", "")
-                .replaceAll("*", "")
-                .replaceAll("`", "")
-                .replace(/\[([^\]]+)\]\(https:\/\/[^)]+\)/gu, "$1"),
+            expect(readable(main)).toContain(
+              readable(
+                paragraph
+                  .replace(/^[-] /u, "")
+                  .replaceAll("**", "")
+                  .replaceAll("*", "")
+                  .replaceAll("`", "")
+                  .replace(/\[([^\]]+)\]\(https:\/\/[^)]+\)/gu, "$1"),
+              ),
             );
             expect(markdown.body).toContain(paragraph);
           }
@@ -168,7 +175,7 @@ describe("public discovery and representation boundaries", () => {
         if (page.sourceMarkdown) {
           expect(markdown.body).toContain(page.sourceMarkdown.trimEnd());
           for (const line of page.intro ?? []) {
-            expect(main).toContain(line.replaceAll("*", ""));
+            expect(readable(main)).toContain(readable(line.replaceAll("*", "")));
           }
         }
         const script = elements(document, "script");

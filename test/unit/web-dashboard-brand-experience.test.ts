@@ -118,7 +118,7 @@ describe("ssh-mcp-pro brand and first-use journey", () => {
       "ai-clients",
     );
     const page = elements.get("tabContent")?.innerHTML ?? "";
-    expect(page).toContain("Authorized AI clients");
+    expect(page).toContain("No AI app connected yet");
     expect(page).toContain("chatgpt.com");
     expect(page).toContain("Manage access");
     expect(page).toContain("Revoke");
@@ -231,17 +231,19 @@ describe("ssh-mcp-pro brand and first-use journey", () => {
 
   test("online devices show one AI setup action and not an extra next-step card", async () => {
     const body = await renderWithDeviceList([enrolledDevice(true)]);
-    expect(body).toContain("You're ready to work");
+    expect(body).toContain("One step left: connect an AI app");
     expect(body.match(/>Connect an AI app <span/g)).toHaveLength(1);
     expect(body).toContain("onclick=\"switchTab('clients')\"");
     expect(body).not.toContain('class="assistant-next-step"');
     expect(body).not.toContain(">Check connection <span");
   });
 
-  test("the empty state owns its setup button without a second summary button", async () => {
+  test("the empty state offers a browser or a computer and nothing else", async () => {
     const body = await renderWithDeviceList([]);
-    expect(body).toContain("Let's connect your first computer.");
-    expect(body.match(/>Connect a device <span/g)).toHaveLength(1);
+    expect(body.match(/class="choice-card"/g)).toHaveLength(2);
+    expect(body).toContain("My browser");
+    expect(body).toContain("My computer");
+    expect(body).not.toContain("Add a computer");
     expect(body).not.toContain('class="assistant-next-step"');
   });
 
@@ -311,7 +313,6 @@ describe("ssh-mcp-pro brand and first-use journey", () => {
     const html = markup();
     expect(html).toContain("--accent-blue:#3478f6");
     expect(html).toContain("--surface-primary:#171b2a");
-    expect(html).toContain("YOUR DEVICES");
     expect(html).toContain("Quick start");
     expect(html).toContain("npx -y ssh-mcp-pro web");
     expect(html).toContain("navItem('ai-clients', 'AI apps')");
@@ -345,10 +346,10 @@ describe("ssh-mcp-pro brand and first-use journey", () => {
       markers: [
         'aria-label="Workspace navigation"',
         'class="workspace-shell"',
-        "Connect a device",
+        "Connect a computer",
         "Connect an AI app",
         "You're ready to work",
-        "Review actions requested through your connected devices.",
+        "What your AI apps did on your devices.",
         "navItem('usage', 'Account')",
         "navItem('admin', 'Admin')",
         "Advanced device controls",
@@ -357,12 +358,10 @@ describe("ssh-mcp-pro brand and first-use journey", () => {
     {
       area: "operating-system-specific enrollment",
       markers: [
-        'aria-label="Choose device operating system"',
-        'data-install-os="windows"',
-        'data-install-os="linux"',
-        'data-install-os="macos"',
-        'data-os-section="windows"',
-        'data-os-section="linux"',
+        'aria-label="Operating system of that computer"',
+        "name: 'Windows'",
+        "name: 'macOS'",
+        "name: 'Linux'",
       ],
     },
     {
@@ -466,7 +465,9 @@ describe("launch copy and controls", () => {
     const html = markup();
     const menu = [...html.matchAll(/\$\{navItem\('([^']+)'/g)].map((match) => match[1]);
     expect(menu).toEqual(["devices", "ai-clients", "audit", "usage"]);
-    expect(html).toContain("({ 'add-device': 'devices', clients: 'ai-clients' })");
+    expect(html).toContain(
+      "({ 'add-device': 'devices', 'add-browser': 'devices', clients: 'ai-clients' })",
+    );
     expect(html).toContain("headingButton('clients'");
   });
 
@@ -480,9 +481,10 @@ describe("launch copy and controls", () => {
     expect(markup()).not.toMatch(/tamper-evident|audit chaining|chained in audit/i);
   });
 
-  test("activity rows show the date as well as the time", () => {
+  test("activity is grouped by day and shows the time", () => {
     const html = markup();
-    expect(html).toContain("dateStyle: 'medium', timeStyle: 'medium'");
+    expect(html).toContain("function activityDay(date)");
+    expect(html).toContain("toLocaleTimeString([], { hour: '2-digit'");
     expect(html).toContain("title: 'Activity'");
   });
 });

@@ -512,3 +512,10 @@ footer {
     transition: none;
   }
 }
+/* Before connecting there is one main action; the check is only for trouble. */
+#checkWelcomeBtn {
+  padding: 4px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+}

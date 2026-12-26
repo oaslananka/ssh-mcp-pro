@@ -101,7 +101,7 @@ export function renderConsentDeviceOptions(includeBrowserNote: boolean): string 
     includeBrowserNote
       ? el("p", { class: "empty-note" }, [
           el("strong", {}, ["Browser control (optional)"]),
-          " — Pair a browser profile and approve sites, or enable local access and share a tab in the browser extension. Installing an extension alone does not grant access.",
+          ": add the browser extension later and choose the sites it may use.",
         ])
       : "",
   ]);

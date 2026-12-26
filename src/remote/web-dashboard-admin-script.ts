@@ -217,7 +217,7 @@ export const DASHBOARD_ADMIN_SCRIPT = `
       }).join('') || '<tr><td colspan="6">No accounts match your search.</td></tr>';
       const first = adminTotal === 0 ? 0 : adminOffset + 1;
       const last = Math.min(adminTotal, adminOffset + adminUsers.length);
-      return '<section class="usage-head"><div><h2 class="admin-section-title">Service overview</h2><p>Live service statistics. Only metadata is shown, never command output or file contents.</p></div>' +
+      return '<section class="usage-head"><p class="device-scope-note" style="margin:0">Live numbers. Command output and file contents are never shown.</p>' +
         '<button class="btn btn-outline btn-sm" type="button" onclick="loadAdmin(true)">Refresh</button></section>' +
         '<div class="usage-grid">' + stats + '</div>' + renderAdminDetail() +
         '<section class="card" id="adminAccounts" style="margin-top:16px"><div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center"><h3 style="margin:0">Accounts</h3>' +

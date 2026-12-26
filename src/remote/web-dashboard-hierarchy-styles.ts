@@ -6,9 +6,6 @@ export const HIERARCHY_STYLES = `
 .linked-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .linked-title{display:inline-flex;align-items:center;gap:8px;color:#9fb2cc;font-size:12px;font-weight:700;letter-spacing:.07em;text-transform:uppercase}
 .linked-count{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:#1a2438;color:#b7d4ff;font-size:11px;letter-spacing:0}
-.linked-actions{display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap}
-.linked-actions a.btn{display:inline-flex;align-items:center;text-decoration:none}
-.linked-empty{margin:0;color:#8ea0b8;font-size:13px}
 .linked-list{display:grid;gap:8px}
 .linked-browsers .device-entry{border:1px solid #1e2738;border-radius:12px;background:#0e131c}
 .linked-browsers .device-entry:last-child{border-bottom:1px solid #1e2738}

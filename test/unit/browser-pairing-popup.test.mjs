@@ -265,4 +265,9 @@ test("auto-selects the only active AI connection and online computer", async () 
   expect(app.value).toBe("only");
   expect(computer.value).toBe("pc");
   expect(checkbox.checked).toBe(true);
+  // Replacing the default profile is never hidden behind "More options".
+  const label = fields.find((f) => f.append.mock.calls.some(([child]) => child === checkbox));
+  expect(label.hidden).toBe(false);
+  const more = fields.find((f) => f.tag === "details");
+  expect(more.append.mock.calls.flat()).not.toContain(label);
 });

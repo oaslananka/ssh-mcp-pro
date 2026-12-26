@@ -116,9 +116,9 @@ describe("AI connection removal in the dashboard", () => {
     ];
     const page = f.run<string>("renderAiConnectionCards()");
     expect(page.match(/class="card ai-provider-group"/g)).toHaveLength(1);
-    expect(page).toContain("1 connection · 1 renewable");
+    expect(page).toContain("Can use your devices");
     expect(page).not.toContain("Manage device access for all 2 connections");
-    expect(page).toContain("Connections needing attention (2)");
+    expect(page).toContain("Unfinished connections (2)");
     expect(page).toContain("Reconnect needed");
     expect(page).toContain("Last tool activity: Not recorded");
     expect(page).not.toContain('data-group-device="claude"');
@@ -162,9 +162,9 @@ describe("AI connection removal in the dashboard", () => {
     ];
     const page = f.run<string>("renderAiConnectionCards()");
     expect(page.match(/class="card ai-provider-group"/g)).toHaveLength(1);
-    expect(page).toContain("1 connection · 1 renewable");
-    expect(page).toContain("Connections needing attention (3)");
-    expect(page).toContain("Authorization not yet completed");
+    expect(page).toContain("Can use your devices");
+    expect(page).toContain("Unfinished connections (3)");
+    expect(page).toContain("Sign-in not finished");
     expect(page).toContain("Setup never completed");
     expect(page).toContain("Reconnect needed");
     expect(page).toContain("Pending &lt;ChatGPT&gt;");

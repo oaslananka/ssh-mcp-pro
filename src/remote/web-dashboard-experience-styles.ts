@@ -107,9 +107,6 @@ body {
 .flow-computer-icon{background:#151b27;border-color:#2a364d;color:#94a3b8}
 .flow-caption{color:#647083}
 .onboarding-section{border-top:1px solid #1a202c}
-.onboarding-steps article{background:#11141b;border:1px solid #1e2430;border-radius:14px}
-.onboarding-steps article:hover{transform:translateY(-2px);border-color:#323e54}
-.step-number{background:#152236;color:#7ebbff}
 .onboarding-steps p{color:#8e9bb0}
 .landing-local{background:#11141b;border:1px solid #1e2430}
 .landing-local-symbol{background:#161d2b;color:#7ebbff}
@@ -178,8 +175,6 @@ body {
 .sidebar-links a:hover{color:#8e9bb0}
 
 .workspace-main{max-width:1180px;padding-inline:clamp(20px,4vw,60px)}
-.workspace-topbar{border-color:#1a202c;padding:18px 0}
-.workspace-breadcrumb,.workspace-top-status{color:#647083;font-size:12px}
 .workspace-page-heading{margin:36px 0 24px}
 .workspace-page-heading h1{font-size:28px;letter-spacing:-.04em;font-weight:700;color:#fff}
 .workspace-page-heading p:last-child{color:#8e9bb0;font-size:13px}
@@ -208,7 +203,8 @@ body {
 .device-controls > summary.device-row:focus-visible{outline-offset:-3px}
 .device-controls[open] > summary.device-row{background:#181d28}
 .device-manage-label{display:inline-flex;gap:8px;align-items:center;color:#b7d4ff;font-size:13px;min-height:44px}
-.device-controls[open] .device-manage-label > span{transform:rotate(180deg)}
+.device-manage-label > span{width:7px;height:7px;margin:-4px 3px 0 0;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.device-controls[open] .device-manage-label > span{margin-top:4px;transform:rotate(-135deg)}
 .device-control-panel{position:static;width:auto;margin:0 24px 18px;padding:18px;border-radius:10px;box-shadow:none}
 .device-control-panel select,.device-control-actions .btn{min-height:44px}
 .device-control-actions{border-top:1px solid #293343;padding-top:14px}
@@ -228,7 +224,6 @@ body {
 #deviceActionFeedback{color:#ffb5c1;margin-top:12px}
 .device-dialog-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:10px;margin-top:20px}
 .device-dialog-actions .btn{min-height:44px}
-
 
 /* Usage Page (matching Desktop Commander Screenshot 1) */
 .usage-stat-grid {
@@ -361,7 +356,6 @@ ${DEVICE_WIZARD_STYLES}/* Product stage & terminal preview */
   box-shadow:0 30px 80px rgba(0,0,0,0.6);
   overflow:hidden;
 }
-.stage-overline{font-size:10px;letter-spacing:.14em;font-weight:800;color:#0084ff;margin-bottom:17px}
 .stage-clients{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;position:relative;z-index:1}
 .assistant-chip{
   display:flex;flex-direction:column;gap:7px;align-items:center;justify-content:center;
@@ -370,7 +364,6 @@ ${DEVICE_WIZARD_STYLES}/* Product stage & terminal preview */
   transition:transform .2s ease,border-color .2s ease;
 }
 .assistant-chip:hover{transform:translateY(-2px);border-color:#0084ff}
-.chip-status{font-size:9px;font-weight:600;color:#647083}
 .assistant-mark{width:28px;height:28px;display:grid;place-items:center;border-radius:8px;background:#1e2636;color:#7ebbff;font-size:20px}
 .stage-connector{height:41px;display:flex;align-items:center;justify-content:center;position:relative}
 .stage-connector span{height:1px;width:35%;max-width:140px;background:linear-gradient(90deg,transparent,#0084ff)}
@@ -426,8 +419,6 @@ ${DEVICE_WIZARD_STYLES}/* Product stage & terminal preview */
   .device-row-status{gap:12px}
   .device-dialog-actions .btn{flex:1}
   .workspace-page-heading h1{font-size:24px}
-  .wizard-stepper{gap:6px}
-  .stepper-line{width:35px}
   .barchart-bars{min-width:0}
   .barchart-col{flex:1;width:auto;min-width:0}
   .barchart-bar{width:min(32px,80%)}
@@ -493,8 +484,4 @@ ${DEVICE_WIZARD_STYLES}/* Product stage & terminal preview */
 }
 
 /* The activity table scrolls inside its card instead of cutting off columns. */
-.activity-card{overflow-x:auto}
-@media(max-width:640px) {
-  .activity-table th,.activity-table td{padding:12px!important}
-}
 ${LANDING_STYLES}`;

@@ -86,7 +86,7 @@ describe("OAuth browser authorization boundary", () => {
       expect(consent.body.indexOf('name="grant_mode" value="browser"')).toBeGreaterThan(more);
       expect(consent.body.indexOf('name="device_access"')).toBeGreaterThan(more);
       expect(consent.body).toContain("not ones you add later");
-      expect(consent.body).toContain("share a tab in the browser extension");
+      expect(consent.body).toContain("add the browser extension later");
       expect(consent.body).not.toContain("Not available yet");
       expect(consent.body).toContain("Shell commands stay off until you turn on");
       expect(consent.body).toContain("Sign-in returns to an app on this computer");
