@@ -22,7 +22,7 @@ import {
   landingOnboardingAsHtml,
 } from "./web-dashboard-landing.js";
 import { DASHBOARD_STYLES } from "./web-dashboard-styles.js";
-import { el } from "./web-markup.js";
+import { el, text } from "./web-markup.js";
 
 type PublicConfig = Pick<
   RemoteConfig,
@@ -190,13 +190,11 @@ interface PageShell {
   mainAsHtml: string;
 }
 
-/** Same header, footer and discovery metadata on every public page. */
 function navLinkAsHtml(href: string, label: string, currentPath: string): string {
-  return el("a", { href, "aria-current": href === currentPath ? "page" : false }, [
-    escapeAsHtml(label),
-  ]);
+  return el("a", { href, "aria-current": href === currentPath ? "page" : false }, [text(label)]);
 }
 
+/** Same header, footer and discovery metadata on every public page. */
 function shellAsHtml({ page, config, stylesheet, mainAsHtml }: PageShell): string {
   const canonical = publicUrl(config, page.path);
   const titleAsHtml = escapeAsHtml(page.title);
