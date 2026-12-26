@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { browserFamilyFromUserAgent } from "../../src/remote/web-dashboard-browser-steps.js";
 import { publicPages } from "../../src/remote/web-dashboard-public-content.js";
@@ -34,6 +35,16 @@ describe("browser extension install links", () => {
       expect(browserFamilyFromUserAgent(agent)).toBe(family);
       expect(renderPublicPageAsHtml(page, config, family)).toContain(`data-browser="${family}"`);
     }
+  });
+
+  test("the store workflow looks for text the setup page really has", () => {
+    const config = testConfig(".");
+    const page = publicPages(config).find((entry) => entry.path === "/browser-setup")!;
+    const html = renderPublicPageAsHtml(page, config);
+    const workflow = readFileSync(".github/workflows/browser-extension-publish.yml", "utf8");
+    const expected = [...workflow.matchAll(/grep -Fq '([^']+)' <<< "\$\{PAGE\}"/gu)];
+    expect(expected.length).toBeGreaterThan(0);
+    for (const [, text] of expected) expect(html).toContain(text);
   });
 
   test("the add-device note links to the listings, not a store search", () => {

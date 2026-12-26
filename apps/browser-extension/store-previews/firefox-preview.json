@@ -1,8 +1,8 @@
 {
-  "captured_version": "1.40.6",
-  "capture_source_sha": "de08ba528c53b3c6b2925c921a8e51e32fa3e436",
-  "capture_package_sha256": "c5743b0ca1614f9c40c97efb0c2f40bc7867d00f4857604bcdb1857741e16544",
-  "package_fingerprint": "555e16901f93ebdb7c8f9730b25e1a135f0a688bfb29a6287ba2dd817503eb26",
-  "image_sha256": "cdd690dc5b09207a5f1c2973527df24d1b1cd80035a8cf5aa31b55d7da7f6fa4",
+  "captured_version": "1.46.0",
+  "capture_source_sha": "eb59bcec326c245d160f6d48e17cf6339f4961cc",
+  "capture_package_sha256": "57d3d379241ec364adca51847287958d197c3bf4e8ae321c2410cf63b558524e",
+  "package_fingerprint": "76702912c2391bcf7ca305f8f9bb85eedb431ab28c1f7d176833295115b4462c",
+  "image_sha256": "3af82c0aebfb20f8de3e2ad1009c231cd2dae68aee93bf185e2e94a55a13d80b",
   "caption": "Desktop Firefox: connect this browser to SSH MCP Pro. AI apps only use sites you approve."
 }
