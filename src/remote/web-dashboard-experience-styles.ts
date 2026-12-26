@@ -71,7 +71,7 @@ body {
 .eyebrow{color:#0084ff;letter-spacing:.13em}
 .mini-spark{background:#0084ff;box-shadow:0 0 0 4px rgba(0,132,255,0.2)}
 .live-indicator{background:#10b981;box-shadow:0 0 0 4px rgba(16,185,129,0.2)}
-.landing-shell{background:radial-gradient(ellipse 50% 35% at 80% 12%,rgba(0,132,255,0.15),transparent 75%);padding-bottom:68px}
+.landing-shell{background:radial-gradient(ellipse 37% 35% at 72% 12%,rgba(0,132,255,0.15),transparent 75%);padding-bottom:68px}
 .landing-hero{grid-template-columns:minmax(0,1.13fr) minmax(340px,.87fr);gap:clamp(40px,6vw,92px);padding:clamp(64px,8vw,108px) 0 82px}
 .landing-copy h1{font-size:clamp(41px,5.3vw,72px);letter-spacing:-.068em;max-width:740px;font-weight:820}
 .landing-copy h1 em{
@@ -81,7 +81,6 @@ body {
   color:transparent;
 }
 .landing-copy>p{color:#8e9bb0;line-height:1.75}
-.landing-small-note{color:#647083!important}
 .auth-btn{border-radius:10px;font-weight:700;transition:transform .18s ease,box-shadow .18s ease}
 .auth-btn:hover{transform:translateY(-2px);box-shadow:0 8px 24px rgba(0,0,0,0.5)}
 .auth-btn-google{border:1px solid #222938;background:#f8fafc;color:#0f172a}
@@ -367,9 +366,7 @@ ${DEVICE_WIZARD_STYLES}/* Product stage & terminal preview */
   display:flex;flex-direction:column;gap:7px;align-items:center;justify-content:center;
   background:linear-gradient(#151922,#0f1218);border:1px solid #1f2736;border-radius:12px;
   min-height:92px;padding:12px 7px;color:#ffffff;font-size:12px;font-weight:700;white-space:nowrap;
-  transition:transform .2s ease,border-color .2s ease;
 }
-.assistant-chip:hover{transform:translateY(-2px);border-color:#0084ff}
 .assistant-mark{width:28px;height:28px;display:grid;place-items:center;border-radius:8px;background:#1e2636;color:#7ebbff;font-size:20px}
 .stage-connector{height:41px;display:flex;align-items:center;justify-content:center;position:relative}
 .stage-connector span{height:1px;width:35%;max-width:140px;background:linear-gradient(90deg,transparent,#0084ff)}
@@ -403,7 +400,7 @@ ${DEVICE_WIZARD_STYLES}/* Product stage & terminal preview */
   font-size:9px;font-weight:800;letter-spacing:.06em;color:#10b981;background:rgba(16,185,129,0.15);
   border:1px solid rgba(16,185,129,0.3);border-radius:6px;padding:2px 7px;
 }
-.terminal-sample{color:#647083;font-size:10px}
+.terminal-sample{color:#8e9bb0;font-size:10px}
 .terminal-content{padding:16px;font:500 12px/1.7 ui-monospace,SFMono-Regular,Consolas,monospace;color:#cbd5e1}
 .terminal-caller{color:#0084ff;font-weight:700;margin-right:5px}
 .terminal-dollar{font-weight:800;font-size:16px;color:#0084ff;margin-right:6px}
@@ -411,7 +408,7 @@ ${DEVICE_WIZARD_STYLES}/* Product stage & terminal preview */
 .term-arg{color:#fbbf24}
 .terminal-result{color:#10b981;font-size:11px;margin-top:5px;display:flex;align-items:center;gap:6px}
 .terminal-output{color:#94a3b8;font-size:11px;margin-top:4px;padding-left:14px;border-left:2px solid #1e293b}
-.terminal-caption{border-top:1px solid #1a202c;margin-top:12px;padding-top:8px;color:#647083;font-size:10px}
+.terminal-caption{border-top:1px solid #1a202c;margin-top:12px;padding-top:8px;color:#8e9bb0;font-size:10px}
 
 @media(max-width:860px) {
   .workspace-sidebar{background:#0c0e12;border-bottom-color:#1a202c}

@@ -91,7 +91,7 @@ export function landingHeroAsHtml({ google, github }: LandingProviders): string 
 }
 
 const EXAMPLES_HTML = `<section class="onboarding-section" aria-labelledby="examples-heading">
-  <div class="onboarding-section-head"><h2 id="examples-heading">Ask in plain words.</h2><p>Each device needs the permission shown. You turn permissions on yourself.</p></div>
+  <div class="onboarding-section-head"><h2 id="examples-heading">Ask in plain words</h2><p>Each device needs the permission shown. You turn permissions on yourself.</p></div>
   <ul class="ask-grid">
     <li><q>Which of my computers are online?</q><small>View only</small></li>
     <li><q>Show the latest errors from the nginx service on web-01.</q><small>View only</small></li>
@@ -103,7 +103,7 @@ const EXAMPLES_HTML = `<section class="onboarding-section" aria-labelledby="exam
 </section>`;
 
 const ONBOARDING_HTML = `<section class="onboarding-section" aria-labelledby="start-heading">
-  <div class="onboarding-section-head"><h2 id="start-heading">Quick start: three steps to connected.</h2></div>
+  <div class="onboarding-section-head"><h2 id="start-heading">Quick start: three steps to connected</h2></div>
   <ol class="onboarding-steps">${LANDING_STEPS.map((step, index) =>
     el("li", {}, [
       el("span", { class: "bs-number", "aria-hidden": "true" }, [String(index + 1)]),

@@ -66,7 +66,7 @@ function publicInlineAsHtml(text: string): string {
   return resultAsHtml + escapeAsHtml(plain.slice(cursor));
 }
 
-function paragraphsAsHtml(paragraphs: readonly string[]): string {
+function paragraphsAsHtml(paragraphs: readonly string[], boldTerms = false): string {
   let resultAsHtml = "";
   let listOpen = false;
   for (const paragraph of paragraphs) {
@@ -77,20 +77,28 @@ function paragraphsAsHtml(paragraphs: readonly string[]): string {
     } else {
       if (listOpen) resultAsHtml += "</ul>";
       listOpen = false;
-      resultAsHtml += "<p>" + publicInlineAsHtml(paragraph) + "</p>";
+      const splitAt = boldTerms ? paragraph.indexOf(": ") : -1;
+      const contentAsHtml =
+        splitAt > 0
+          ? "<strong>" +
+            escapeAsHtml(paragraph.slice(0, splitAt)) +
+            "</strong>: " +
+            publicInlineAsHtml(paragraph.slice(splitAt + 2))
+          : publicInlineAsHtml(paragraph);
+      resultAsHtml += "<p>" + contentAsHtml + "</p>";
     }
   }
   return resultAsHtml + (listOpen ? "</ul>" : "");
 }
 
-function sectionBodyAsHtml(section: PublicSection): string {
+function sectionBodyAsHtml(section: PublicSection, boldTerms = false): string {
   let linksAsHtml = "";
   for (const link of section.links ?? []) {
     if (linksAsHtml) linksAsHtml += " · ";
     linksAsHtml += '<a href="' + escapeAsHtml(link.href) + '">' + escapeAsHtml(link.label) + "</a>";
   }
   return (
-    paragraphsAsHtml(section.paragraphs) +
+    paragraphsAsHtml(section.paragraphs, boldTerms) +
     (linksAsHtml ? '<p class="links">' + linksAsHtml + "</p>" : "")
   );
 }
@@ -117,6 +125,7 @@ function anchorId(title: string): string {
 
 /** One readable column with its contents beside it. */
 function articleAsHtml(page: PublicPage): string {
+  const boldTerms = page.path === "/glossary";
   let contentsAsHtml = "";
   let sectionsAsHtml = "";
   for (const section of page.sections) {
@@ -129,7 +138,7 @@ function articleAsHtml(page: PublicPage): string {
       '"><h2>' +
       titleAsHtml +
       "</h2>" +
-      sectionBodyAsHtml(section) +
+      sectionBodyAsHtml(section, boldTerms) +
       "</section>";
   }
   return (
@@ -183,6 +192,8 @@ function shellAsHtml({ page, config, stylesheet, mainAsHtml }: PageShell): strin
   const canonicalAsHtml = escapeAsHtml(canonical);
   const markdownAsHtml = escapeAsHtml(markdownPath(page.path));
   const fingerprintAsHtml = escapeAsHtml(DASHBOARD_BRAND_FINGERPRINT);
+  const browserCurrent = page.path === "/browser-setup" ? ' aria-current="page"' : "";
+  const supportCurrent = page.path === "/support" ? ' aria-current="page"' : "";
   return (
     '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">\n<title>' +
     titleAsHtml +
@@ -206,7 +217,11 @@ function shellAsHtml({ page, config, stylesheet, mainAsHtml }: PageShell): strin
     serializeJsonLdAsHtml(page, canonical) +
     '</script></head>\n<body><a class="skip" href="#main">Skip to content</a>\n<header class="public-header"><a class="logo-area" href="/" aria-label="SSH MCP Pro home"><img class="brand-mark" src="/brand/ssh-mcp-pro-icon.png?v=' +
     fingerprintAsHtml +
-    '" width="46" height="46" alt=""><span><span class="brand-title">SSH MCP Pro</span><span class="brand-sub">Your computers, connected to AI</span></span></a><nav class="public-nav" aria-label="Public navigation"><a href="/browser-setup">Browser</a><a href="/support">Support</a><a class="btn btn-outline btn-sm" href="/dashboard">Open workspace</a></nav></header>\n<main id="main" class="container">' +
+    '" width="46" height="46" alt=""><span><span class="brand-title">SSH MCP Pro</span><span class="brand-sub">Your computers, connected to AI</span></span></a><nav class="public-nav" aria-label="Public navigation"><a href="/browser-setup"' +
+    browserCurrent +
+    '>Browser</a><a href="/support"' +
+    supportCurrent +
+    '>Support</a><a class="btn btn-outline btn-sm" href="/dashboard">Open workspace</a></nav></header>\n<main id="main" class="container">' +
     mainAsHtml +
     '</main>\n<footer class="site-footer"><span>SSH MCP Pro · Open source</span><nav aria-label="Documentation and legal"><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="/support">Support</a><a href="/glossary">Glossary</a><a href="/openapi.json">API reference</a><a href="/sitemap.md">Sitemap</a><a href="' +
     markdownAsHtml +
@@ -251,7 +266,7 @@ function renderHomeAsHtml(page: PublicPage, config: PublicConfig): string {
       '<div class="landing-shell">' +
       landingHeroAsHtml({ google: google || !github, github: github || !google }) +
       landingOnboardingAsHtml() +
-      '<section class="onboarding-section" aria-labelledby="learn-heading"><div class="onboarding-section-head"><h2 id="learn-heading">Good to know</h2></div>' +
+      '<section class="onboarding-section" aria-labelledby="learn-heading"><div class="onboarding-section-head"><h2 id="learn-heading">Questions</h2></div>' +
       questionsAsHtml(page.sections.slice(page.illustratedSections)) +
       "</section>" +
       landingLocalAsHtml() +
@@ -292,6 +307,7 @@ export const PUBLIC_SITE_CSS =
 .article p{margin:0 0 14px}
 .article ul{margin:0 0 14px;padding-left:20px}
 .article li{margin-bottom:8px}
-.article a:not(.contents a),.bs-stores a{color:#7ebbff;text-underline-offset:3px}
+.article strong{color:#f1f5f9;font-weight:600}
+.article a:not(.contents a),.bs-stores a{color:#7ebbff;text-underline-offset:3px;padding:3px 0}
 @media(max-width:860px){.article{grid-template-columns:minmax(0,1fr)}.contents{position:static;display:flex;flex-wrap:wrap;gap:8px}.contents a{padding:7px 12px;border:1px solid #232c3d;border-radius:999px;font-size:13px}}
 `;
