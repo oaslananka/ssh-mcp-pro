@@ -187,6 +187,12 @@ export interface OAuthAuthorizationCode {
   createdAt: string;
 }
 
+/** What a new sign-in is for: the app, where it returns to and the endpoint it will use. */
+export type OAuthSignInTarget = Pick<
+  OAuthAuthorizationCode,
+  "clientId" | "redirectUri" | "resource"
+>;
+
 export interface RemoteAgentRecord {
   id: string;
   userId: string;

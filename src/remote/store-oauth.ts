@@ -1,5 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { OAuthAuthorizationCode, OAuthRefreshTokenRecord, OAuthClient } from "./types.js";
+import type {
+  OAuthAuthorizationCode,
+  OAuthRefreshTokenRecord,
+  OAuthClient,
+  OAuthSignInTarget,
+} from "./types.js";
 import { oauthProviderGroup, type OAuthProviderGroup } from "./oauth-provider-group.js";
 import { OAuthCredentialStore } from "./store-oauth-credentials.js";
 import { parseJson, rowString, tokenUseConflict } from "./store-row-values.js";
@@ -10,9 +15,11 @@ import {
   displayOAuthClientName,
   insertOAuthDeviceConnection,
   isOAuthConnectionAllDevices,
+  isOAuthConnectionForResource,
   isOAuthDeviceGranted,
   listOAuthGrantedDevices,
   readOAuthDeviceGrantRevision,
+  redirectHostnames,
   validateAgentIdList,
   type OAuthDeviceConnectionSelection,
 } from "./store-oauth-device-grants.js";
@@ -320,29 +327,19 @@ export class RemoteOAuthStore extends OAuthCredentialStore {
             a.localeCompare(b),
           )
         : [],
-      redirectHosts: [
-        ...new Set(
-          parseJson<string[]>(record.redirectUris).flatMap((uri) => {
-            try {
-              return [new URL(uri).hostname];
-            } catch {
-              return [];
-            }
-          }),
-        ),
-      ],
+      redirectHosts: redirectHostnames(record.redirectUris),
     }));
   }
 
   private canReplaceConnection(
     userId: string,
     connectionId: string,
-    clientId: string,
-    redirectUri: string,
+    { clientId, redirectUri, resource }: OAuthSignInTarget,
   ): boolean {
     const existing = this.getOAuthConnection(userId, connectionId);
     const next = this.getClient(clientId);
     if (existing?.status !== "active" || !next?.redirectUris.includes(redirectUri)) return false;
+    if (!isOAuthConnectionForResource(this.db, userId, connectionId, resource)) return false;
     if (existing.clientId === clientId) return true;
     const previous = this.getClient(existing.clientId);
     const provider = oauthProviderGroup(next.redirectUris);
@@ -363,13 +360,9 @@ export class RemoteOAuthStore extends OAuthCredentialStore {
       .get(userId, connectionId, existing.clientId, redirectUri);
   }
 
-  listReconnectCandidates(
-    userId: string,
-    clientId: string,
-    redirectUri: string,
-  ): OAuthConnectionSummary[] {
+  listReconnectCandidates(userId: string, target: OAuthSignInTarget): OAuthConnectionSummary[] {
     return this.listUserOAuthConnections(userId).filter((connection) =>
-      this.canReplaceConnection(userId, connection.id, clientId, redirectUri),
+      this.canReplaceConnection(userId, connection.id, target),
     );
   }
 
@@ -398,7 +391,7 @@ export class RemoteOAuthStore extends OAuthCredentialStore {
       let replaced: string | undefined;
       if ("replaceConnectionId" in intent) {
         replaced = intent.replaceConnectionId;
-        if (!this.canReplaceConnection(code.userId, replaced, code.clientId, code.redirectUri)) {
+        if (!this.canReplaceConnection(code.userId, replaced, code)) {
           throw new Error("Selected connection is no longer available");
         }
         const existing = this.db
@@ -424,6 +417,7 @@ export class RemoteOAuthStore extends OAuthCredentialStore {
         code.clientId,
         now,
         selection,
+        code.resource,
       );
       const stillActive =
         replaced && this.getOAuthConnection(code.userId, replaced)?.status === "active";

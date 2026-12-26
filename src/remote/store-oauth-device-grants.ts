@@ -148,36 +148,62 @@ export function displayOAuthClientName(name: string | null | undefined, fallback
   return trimmed.toLowerCase() === "restored chatgpt connector" ? "ChatGPT" : trimmed;
 }
 
+/** The distinct hosts in a stored redirect URI list; malformed historical entries are ignored. */
+export function redirectHostnames(redirectUris: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(redirectUris);
+    if (!Array.isArray(parsed)) return [];
+    return [
+      ...new Set(
+        parsed
+          .map(String)
+          .filter((uri) => URL.canParse(uri))
+          .map((uri) => new URL(uri).hostname),
+      ),
+    ];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Hosts that identify a hosted AI app (chatgpt.com, claude.ai, ...). Loopback
  * clients are local tools that can run on several machines at once, so they are
  * never merged by name.
  */
 function redirectHostSignature(redirectUris: string): string {
-  try {
-    const parsed: unknown = JSON.parse(redirectUris);
-    if (!Array.isArray(parsed)) return "";
-    const hosts = new Set<string>();
-    for (const uri of parsed) {
-      try {
-        const host = new URL(String(uri)).hostname.toLowerCase();
-        if (["localhost", "127.0.0.1", "[::1]"].includes(host)) return "";
-        hosts.add(host);
-      } catch {
-        // Ignore malformed historical redirect URIs.
-      }
-    }
-    return [...hosts].sort((a, b) => a.localeCompare(b)).join(",");
-  } catch {
-    return "";
-  }
+  const hosts = redirectHostnames(redirectUris);
+  if (hosts.some((host) => ["localhost", "127.0.0.1", "[::1]"].includes(host))) return "";
+  return hosts.sort((a, b) => a.localeCompare(b)).join(",");
 }
 
 /**
- * A fresh login replaces earlier active connections of the same AI client for
- * the same account, instead of stacking a duplicate entry per login. Two
- * registrations are the same client when they share a client id, or share a
- * display name and redirect hosts (AI clients re-register dynamically).
+ * Whether a connection was authorized for this endpoint, read from its
+ * credentials. Credentials are bound to one endpoint, so a connection to another
+ * one is never a duplicate. An unknown endpoint on either side counts as the same.
+ */
+export function isOAuthConnectionForResource(
+  db: DatabaseSync,
+  userId: string,
+  connectionId: string,
+  resource: string | undefined,
+): boolean {
+  const row = db
+    .prepare(
+      "SELECT resource FROM oauth_refresh_tokens WHERE user_id = ? AND connection_id = ? " +
+        "UNION ALL SELECT resource FROM oauth_authorization_codes WHERE user_id = ? AND connection_id = ? LIMIT 1",
+    )
+    .get(userId, connectionId, userId, connectionId) as { resource: string } | undefined;
+  return row === undefined || resource === undefined || row.resource === resource;
+}
+
+/**
+ * A fresh login replaces earlier active connections of the same AI client to
+ * the same endpoint for the same account, instead of stacking a duplicate entry
+ * per login. Two registrations are the same client when they share a client id,
+ * or share a display name and redirect hosts (AI clients re-register dynamically).
+ * An app can use several endpoints at once, often with one client id shared by
+ * all its users, so connections to different endpoints live side by side.
  * The shared reviewer sandbox never replaces by client: a review scan signs in
  * several times in parallel with one registration, and each sign-in must keep
  * the others' credentials working. It only trims the oldest connections past a
@@ -191,6 +217,7 @@ function supersedeEquivalentConnections(
   userId: string,
   clientId: string,
   now: string,
+  resource: string | undefined,
 ): void {
   const current = db
     .prepare(
@@ -212,11 +239,12 @@ function supersedeEquivalentConnections(
       ? rows.slice(REVIEWER_CONNECTION_LIMIT - 1)
       : rows.filter(
           (row) =>
-            row.clientId === clientId ||
-            (currentName !== "" &&
-              currentHosts !== "" &&
-              displayOAuthClientName(row.name, "").toLowerCase() === currentName &&
-              redirectHostSignature(row.uris) === currentHosts),
+            (row.clientId === clientId ||
+              (currentName !== "" &&
+                currentHosts !== "" &&
+                displayOAuthClientName(row.name, "").toLowerCase() === currentName &&
+                redirectHostSignature(row.uris) === currentHosts)) &&
+            isOAuthConnectionForResource(db, userId, row.id, resource),
         );
   for (const row of superseded) {
     db.prepare(
@@ -277,6 +305,7 @@ export function insertOAuthDeviceConnection(
   clientId: string,
   now: string,
   selection: OAuthDeviceConnectionSelection,
+  resource?: string,
 ): void {
   if (typeof selection === "object" && "deviceIds" in selection) {
     validateAgentIdList(selection.deviceIds);
@@ -294,7 +323,7 @@ export function insertOAuthDeviceConnection(
     }
     profileId = selection.profileId;
   }
-  supersedeEquivalentConnections(db, userId, clientId, now);
+  supersedeEquivalentConnections(db, userId, clientId, now, resource);
   db.prepare(
     "INSERT INTO oauth_connections (id, user_id, client_id, status, created_at, all_devices, profile_id) " +
       "VALUES (?, ?, ?, 'active', ?, ?, ?)",
