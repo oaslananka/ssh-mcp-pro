@@ -32,11 +32,9 @@ function consentAppName(redirectHost: string): string {
 }
 
 export function renderConsentHeadingAsHtml(redirectHost: string): string {
-  return [
-    "<h1>Connect ",
-    escapeAsHtml(consentAppName(redirectHost)),
-    " to your devices</h1>",
-  ].join("");
+  return ["<h1>Connect ", escapeAsHtml(consentAppName(redirectHost)), " to your devices</h1>"].join(
+    "",
+  );
 }
 
 /** Presentation-only OAuth consent HTML; never authorizes access itself. */
