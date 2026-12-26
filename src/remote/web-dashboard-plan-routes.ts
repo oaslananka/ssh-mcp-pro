@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { countPlanDevices, type AccountPlans } from "./account-plans.js";
 import { addNoStore } from "./http-util.js";
+import { isServiceOwner } from "./service-owners.js";
 import type { RemoteStore } from "./store.js";
 import type { RemoteConfig, RemotePrincipal } from "./types.js";
 import { jsonResponse } from "./util.js";
@@ -46,13 +47,20 @@ export async function handlePlanRoute(
     jsonResponse(res, 401, { error: "Authentication required" }, addNoStore());
     return true;
   }
-  const plan = await deps.plans.current(principal.userId);
+  const serviceOwner = isServiceOwner(principal);
+  const plan = await deps.plans.visibleTo(principal.userId, serviceOwner);
   if (isSummary) {
     const devicesUsed = countPlanDevices(
       deps.store.listAgents(principal.userId),
       deps.config.enrollmentTokenTtlSeconds,
     );
-    jsonResponse(res, 200, { plan: plan ? { ...plan, devicesUsed } : null }, addNoStore());
+    const owner = serviceOwner ? { unlimited: true, ownersOnly: deps.plans.ownersOnly } : {};
+    jsonResponse(
+      res,
+      200,
+      { plan: plan ? { ...plan, devicesUsed, ...owner } : null },
+      addNoStore(),
+    );
     return true;
   }
   if (!plan || (isCheckout && plan.upgradeLimit === null)) {

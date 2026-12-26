@@ -174,6 +174,33 @@ describe("account plans", () => {
     }
   });
 
+  test("the trial setting accepts only true or false", () => {
+    expect(loadRemoteConfig().billingOwnersOnly).toBe(false);
+    for (const [value, expected] of [
+      [" TRUE ", true],
+      ["false", false],
+      ["", false],
+    ] as const) {
+      vi.stubEnv("BILLING_OWNERS_ONLY", value);
+      expect(loadRemoteConfig().billingOwnersOnly).toBe(expected);
+    }
+    vi.stubEnv("BILLING_OWNERS_ONLY", "yes");
+    expect(() => loadRemoteConfig()).toThrow("BILLING_OWNERS_ONLY");
+  });
+
+  test("during the trial phase nothing is asked or applied for other accounts", async () => {
+    const request = vi.fn(async () => Response.json(FREE));
+    const trial = new AccountPlans(
+      { ...CONFIG, billingOwnersOnly: true },
+      request as unknown as typeof fetch,
+    );
+    expect(await trial.visibleTo("github:2", false)).toBeUndefined();
+    expect(request).not.toHaveBeenCalled();
+    expect(await trial.visibleTo("github:1", true)).toMatchObject({ tier: "free" });
+    const open = service(() => Response.json(FREE)).plans;
+    expect(await open.visibleTo("github:2", false)).toMatchObject({ tier: "free" });
+  });
+
   test("parallel requests cannot add more devices than the plan allows", async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "ssh-mcp-plans-"));
     vi.stubGlobal("fetch", async () => Response.json(FREE));
@@ -294,6 +321,23 @@ describe("plan card", () => {
   }
   const free = { tier: "free", deviceLimit: 3, devicesUsed: 3, upgradeLimit: 20 };
   const paid = { tier: "pro", deviceLimit: 20, devicesUsed: 3, upgradeLimit: null };
+
+  test("tells a service owner that the limit does not apply, on the same screens", async () => {
+    const owner = { ...free, devicesUsed: 25, unlimited: true, ownersOnly: true };
+    const trial = card(owner).card;
+    expect(trial).toContain("25 of 3 devices used.");
+    expect(trial).toContain("Upgrade to Pro");
+    expect(trial).toContain("the device limit does not apply to you");
+    expect(trial).toContain("Other accounts do not see plans or payments yet.");
+    expect(card({ ...owner, ownersOnly: false }).card).toContain(
+      "Other accounts see the same screen without this note.",
+    );
+    expect(card(free).card).not.toContain("You run this service");
+    const view = page([owner]);
+    await view.run("showDeviceLimit()");
+    expect(view.nodes.deviceLimitNote.innerHTML).toContain("You have reached your device limit");
+    expect(view.nodes.deviceLimitNote.innerHTML).toContain("does not apply to you");
+  });
 
   test("waits for the billing service before it calls a payment confirmed", async () => {
     const view = page([free, free, paid]);

@@ -46,6 +46,14 @@ function parseBillingServiceUrl(value: string | undefined): string | undefined {
   return url.href.replace(/\/$/u, "");
 }
 
+/** A typing mistake must not open paid plans to everyone, so only two values are accepted. */
+function parseBillingOwnersOnly(value: string | undefined): boolean {
+  const trimmed = value?.trim().toLowerCase();
+  if (trimmed === "true") return true;
+  if (!trimmed || trimmed === "false") return false;
+  throw new Error("BILLING_OWNERS_ONLY must be true or false");
+}
+
 export function loadRemoteConfig(): RemoteConfig {
   const publicBaseUrl = stripTrailingSlash(
     process.env.PUBLIC_BASE_URL ??
@@ -141,5 +149,6 @@ export function loadRemoteConfig(): RemoteConfig {
     activityRetentionDays: parseBoundedInteger(process.env.ACTIVITY_RETENTION_DAYS, 365, 1, 3_650),
     billingServiceUrl: parseBillingServiceUrl(process.env.BILLING_SERVICE_URL),
     billingServiceToken: process.env.BILLING_SERVICE_TOKEN?.trim(),
+    billingOwnersOnly: parseBillingOwnersOnly(process.env.BILLING_OWNERS_ONLY),
   };
 }

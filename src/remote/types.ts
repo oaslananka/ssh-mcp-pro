@@ -579,4 +579,6 @@ export interface RemoteConfig {
   /** Central billing service; without both values there are no plans or device limits. */
   billingServiceUrl?: string | undefined;
   billingServiceToken?: string | undefined;
+  /** Trial phase: plans exist only for service owners, every other account has none. */
+  billingOwnersOnly?: boolean | undefined;
 }
