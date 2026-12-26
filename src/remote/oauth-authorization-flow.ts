@@ -378,11 +378,7 @@ export class OAuthAuthorizationFlow {
     pending: PendingAuthorize,
     userId: string,
   ): void {
-    const reconnectCandidates = this.store.listReconnectCandidates(
-      userId,
-      pending.clientId,
-      pending.redirectUri,
-    );
+    const reconnectCandidates = this.store.listReconnectCandidates(userId, pending);
     if (reconnectCandidates.length === 0 && this.deviceSetup.isNeeded(userId)) {
       this.deviceSetup.start(res, state, pending, userId);
       return;
@@ -425,11 +421,7 @@ export class OAuthAuthorizationFlow {
     this.authorizeTransactions.delete(parsed.transactionId);
     pending.confirmedSelection = parsed.selection;
     if (parsed.replaceConnectionId !== undefined) {
-      const candidates = this.store.listReconnectCandidates(
-        pending.authenticatedUserId,
-        pending.clientId,
-        pending.redirectUri,
-      );
+      const candidates = this.store.listReconnectCandidates(pending.authenticatedUserId, pending);
       if (!candidates.some((candidate) => candidate.id === parsed.replaceConnectionId)) {
         throw safeError("FORBIDDEN", "Selected connection is unavailable", 400);
       }

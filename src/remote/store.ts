@@ -25,6 +25,7 @@ import {
   type GoogleUser,
   type OAuthAuthorizationCode,
   type OAuthRefreshTokenRecord,
+  type OAuthSignInTarget,
   type OAuthClient,
   type RemoteAgentRecord,
 } from "./types.js";
@@ -378,12 +379,8 @@ export class RemoteStore {
     return this.oauth.getAuthorizationCodeByHash(codeHash);
   }
 
-  listReconnectCandidates(
-    userId: string,
-    clientId: string,
-    redirectUri: string,
-  ): OAuthConnectionSummary[] {
-    return this.oauth.listReconnectCandidates(userId, clientId, redirectUri);
+  listReconnectCandidates(userId: string, target: OAuthSignInTarget): OAuthConnectionSummary[] {
+    return this.oauth.listReconnectCandidates(userId, target);
   }
 
   redeemAuthorizationCode(codeHash: string, now: string, refresh?: OAuthRefreshTokenRecord): void {

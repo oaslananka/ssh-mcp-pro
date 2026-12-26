@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { RemoteStore } from "../../src/remote/store.js";
-import { REVIEWER_DEMO_USER_ID } from "../../src/remote/types.js";
+import { REVIEWER_DEMO_USER_ID, type OAuthConnectionIntent } from "../../src/remote/types.js";
 
 function seed(store: RemoteStore, clientId: string, name: string, redirect: string) {
   const now = new Date().toISOString();
@@ -15,6 +15,123 @@ function seed(store: RemoteStore, clientId: string, name: string, redirect: stri
     createdAt: now,
   });
 }
+
+const FULL = "https://example.com/mcp";
+const DEVICES = "https://example.com/mcp/devices";
+const CLAUDE_CALLBACK = "https://claude.ai/api/mcp/auth_callback";
+
+/** One completed sign-in: a redeemed authorization code and its refresh token. */
+function signIn(
+  store: RemoteStore,
+  clientId: string,
+  resource: string,
+  label: string,
+  intent: OAuthConnectionIntent = { selection: true },
+): string {
+  const now = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + 60_000).toISOString();
+  const connectionId = "con_" + label;
+  const shared = {
+    clientId,
+    userId: "github:1",
+    connectionId,
+    resource,
+    scope: "agents:read",
+    expiresAt,
+    createdAt: now,
+  };
+  store.insertAuthorizationCode({
+    ...shared,
+    id: "code_" + label,
+    codeHash: "code_hash_" + label,
+    connectionIntent: intent,
+    redirectUri: CLAUDE_CALLBACK,
+    codeChallenge: "challenge",
+    codeChallengeMethod: "S256",
+  });
+  store.redeemAuthorizationCode("code_hash_" + label, now, {
+    ...shared,
+    familyId: "family_" + label,
+    tokenHash: "refresh_hash_" + label,
+  });
+  return connectionId;
+}
+
+function withClaudeAccount(run: (store: RemoteStore) => void) {
+  const store = new RemoteStore(":memory:");
+  try {
+    store.upsertUser({
+      internalId: "github:1",
+      id: "1",
+      login: "alice",
+      now: new Date().toISOString(),
+    });
+    seed(store, "cli_claude", "Claude", CLAUDE_CALLBACK);
+    run(store);
+  } finally {
+    store.close();
+  }
+}
+
+const activeIds = (store: RemoteStore) =>
+  store
+    .listUserOAuthConnections("github:1")
+    .filter((connection) => connection.status === "active")
+    .map((connection) => connection.id)
+    .sort();
+
+describe("one app connected to several endpoints", () => {
+  test("signing in to another endpoint keeps the first connection working", () => {
+    withClaudeAccount((store) => {
+      const full = signIn(store, "cli_claude", FULL, "full");
+      const devices = signIn(store, "cli_claude", DEVICES, "devices");
+      expect(activeIds(store)).toEqual([devices, full]);
+      expect(store.getRefreshTokenByHash("refresh_hash_full")?.revokedAt).toBeUndefined();
+      expect(store.getRefreshTokenByHash("refresh_hash_devices")?.revokedAt).toBeUndefined();
+    });
+  });
+
+  test("a new registration of the same app does not end a connection to another endpoint", () => {
+    withClaudeAccount((store) => {
+      const full = signIn(store, "cli_claude", FULL, "full");
+      seed(store, "cli_claude_again", "Claude", CLAUDE_CALLBACK);
+      const devices = signIn(store, "cli_claude_again", DEVICES, "devices");
+      expect(activeIds(store)).toEqual([devices, full]);
+      expect(store.getRefreshTokenByHash("refresh_hash_full")?.revokedAt).toBeUndefined();
+    });
+  });
+
+  test("signing in to the same endpoint again still replaces only that connection", () => {
+    withClaudeAccount((store) => {
+      const full = signIn(store, "cli_claude", FULL, "full");
+      signIn(store, "cli_claude", DEVICES, "devices_old");
+      const devices = signIn(store, "cli_claude", DEVICES, "devices_new");
+      expect(activeIds(store)).toEqual([devices, full]);
+      expect(store.getRefreshTokenByHash("refresh_hash_devices_old")?.revokedAt).toBeTruthy();
+    });
+  });
+
+  test("offers to reconnect only a connection to the same endpoint", () => {
+    withClaudeAccount((store) => {
+      const full = signIn(store, "cli_claude", FULL, "full");
+      const candidates = (resource: string) =>
+        store
+          .listReconnectCandidates("github:1", {
+            clientId: "cli_claude",
+            redirectUri: CLAUDE_CALLBACK,
+            resource,
+          })
+          .map((connection) => connection.id);
+      expect(candidates(DEVICES)).toEqual([]);
+      expect(candidates(FULL)).toEqual([full]);
+      // A crafted request cannot replace it across endpoints either.
+      expect(() =>
+        signIn(store, "cli_claude", DEVICES, "devices", { replaceConnectionId: full }),
+      ).toThrow(/no longer available/);
+      expect(activeIds(store)).toEqual([full]);
+    });
+  });
+});
 
 describe("AI connection de-duplication", () => {
   test("a repeated login replaces the earlier connection of the same client", () => {
