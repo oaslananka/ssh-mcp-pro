@@ -1,7 +1,7 @@
 {
   "name": "ssh-mcp-pro",
   "displayName": "SSH MCP Pro",
-  "version": "1.46.1",
+  "version": "1.47.0",
   "description": "See your computers and servers from Claude: check their health, read logs and files, and make the file or service changes you approve.",
   "author": {
     "name": "Osman Aslan",
