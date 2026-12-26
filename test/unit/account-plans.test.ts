@@ -89,6 +89,9 @@ describe("account plans", () => {
     const { plans, request } = service(() => Response.json({ ...FREE, url }));
     await plans.current("a");
     expect(await plans.paymentPage("checkout", "a")).toBe(url);
+    expect(request.mock.calls.at(-1)?.[1].body).toBe(
+      JSON.stringify({ user_id: "a", all_plans: true }),
+    );
     await plans.current("a");
     expect(request).toHaveBeenCalledTimes(3);
     for (url of [

@@ -18,7 +18,7 @@ export const DASHBOARD_PLAN_SCRIPT = `
         '<p>' + accountPlan.devicesUsed + ' of ' + devices(accountPlan.deviceLimit) + ' used.' +
         (until && !Number.isNaN(until.getTime()) ? ' Current period ends ' + escapeHtml(until.toLocaleDateString()) + '.' : '') + '</p>' +
         (accountPlan.devicesUsed > accountPlan.deviceLimit ? '<p class="device-scope-note">Your devices stay connected. Remove some before you add a new one.</p>' : '') +
-        (accountPlan.upgradeLimit ? '<p class="device-scope-note">Pro allows up to ' + devices(accountPlan.upgradeLimit) + '. The price is shown before you pay.</p>' : '') +
+        (accountPlan.upgradeLimit ? '<p class="device-scope-note">Pro allows up to ' + devices(accountPlan.upgradeLimit) + '. You choose monthly or yearly billing and see the price before you pay.</p>' : '') +
         (planNotice ? '<p class="device-scope-note" role="alert">' + escapeHtml(planNotice) + '</p>' : '') +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">' +
         (accountPlan.upgradeLimit ? button('checkout', 'Upgrade to Pro', 'btn-primary') : '') +

@@ -129,7 +129,11 @@ export class AccountPlans {
           Authorization: `Bearer ${this.config.billingServiceToken}`,
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ user_id: userId }),
+        // The buyer picks the billing period on the payment page, which shows the prices.
+        body: JSON.stringify({
+          user_id: userId,
+          ...(operation === "checkout" ? { all_plans: true } : {}),
+        }),
         redirect: "error",
         signal: AbortSignal.timeout(operation === "entitlement" ? TIMEOUT_MS : TIMEOUT_MS * 3),
       },
