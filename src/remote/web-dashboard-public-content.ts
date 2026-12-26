@@ -85,7 +85,7 @@ export function publicPages(
             "Use the MCP protocol, not separate REST calls. Read the OAuth metadata, authenticate, then request tools/list. The available tools depend on the granted permissions.",
           ],
           links: [
-            { label: "OpenAPI transport reference", href: "/openapi.json" },
+            { label: "API reference", href: "/openapi.json" },
             { label: "OAuth resource metadata", href: "/.well-known/oauth-protected-resource" },
             { label: "Glossary", href: "/glossary" },
             { label: "Source code", href: "https://github.com/oaslananka/ssh-mcp-pro" },
@@ -95,7 +95,7 @@ export function publicPages(
     },
     {
       path: "/browser-setup",
-      title: "Connect a browser — SSH MCP Pro",
+      title: "Connect your browser — SSH MCP Pro",
       heading: "Connect your browser",
       description:
         "Three quick steps. Then your AI can open pages and work on the sites you allow.",
@@ -160,34 +160,34 @@ export function publicPages(
     {
       path: "/glossary",
       title: "SSH MCP Pro glossary",
-      description:
-        "Understand the terms used when connecting devices, AI clients and browser tabs.",
+      heading: "Glossary",
+      description: "Key terms for devices, AI apps and browser access.",
       sections: [
         {
           title: "Connections and identities",
           paragraphs: [
-            "Model Context Protocol (MCP): a protocol that lets compatible AI applications discover and invoke authorized tools and resources.",
-            "Device agent: the software installed on your computer that connects to the gateway and applies local policy.",
-            "AI connection: an authorized client grant scoped to an account and its allowed devices. A provider name alone does not prove that two connections belong to the same external account.",
+            "Model Context Protocol (MCP): open protocol that lets AI apps discover and call authorized tools.",
+            "Device agent: program on your computer that connects to this service and enforces local permissions.",
+            "AI connection: authorized AI app grant scoped to your account and chosen devices. A matching provider name does not mean two connections share the same external account.",
           ],
         },
         {
           title: "Authorization and policy",
           paragraphs: [
-            "OAuth: the authorization flow used to grant a compatible client access without sharing your account password.",
-            "Access scope: a set of capabilities allowed by a grant. Effective device policy can further restrict an operation.",
+            "OAuth: sign-in flow that grants an AI app access without sharing your password.",
+            "Access scope: capabilities allowed for a grant; each device's local permissions can restrict them further.",
             "Host-key verification: checking the remote SSH server identity before trusting the connection.",
           ],
         },
         {
-          title: "Browser sharing and audit",
+          title: "Browser access and activity",
           paragraphs: [
-            "Shared tab: a browser tab explicitly enabled for AI access on the local computer, bound to the tab and origin.",
-            "Read only: a sharing option that limits operations to inspection.",
-            "Audit log: records of requested operations and their results or security decisions. Review them in your own authenticated workspace.",
+            "Shared tab: a single browser tab shared through your computer agent, locked to that tab and site.",
+            "Read only: mode that lets the AI view without making changes.",
+            "Activity log (audit log): record of AI requests, results and permission checks, viewable in your workspace.",
           ],
           links: [
-            { label: "Browser sharing guide", href: "/browser-setup" },
+            { label: "Connect your browser", href: "/browser-setup" },
             { label: "Home", href: "/" },
           ],
         },

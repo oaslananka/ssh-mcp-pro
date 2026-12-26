@@ -254,6 +254,22 @@ describe("public discovery and representation boundaries", () => {
     });
   });
 
+  test("the header marks only the page that is open, and glossary terms stand out", async () => {
+    await withPlane(async (cp) => {
+      const marked = async (path: string) =>
+        elements(parse((await get(cp, path)).body), "a")
+          .filter((link) => link.attrs.some((attr) => attr.name === "aria-current"))
+          .map((link) => textContent(link));
+      expect(await marked("/browser-setup")).toEqual(["Browser"]);
+      expect(await marked("/support")).toEqual(["Support"]);
+      expect(await marked("/")).toEqual([]);
+      const glossary = await get(cp, "/glossary");
+      expect(glossary.body).toContain("<strong>Device agent</strong>: ");
+      const privacy = await get(cp, "/privacy");
+      expect(elements(parse(privacy.body), "strong")).toHaveLength(0);
+    });
+  });
+
   test("never renders an authenticated user's identity into public documents", async () => {
     await withPlane(async (cp) => {
       const user = cp.oauth.upsertGitHubUser({ id: "101", login: "private-fixture-account" });
