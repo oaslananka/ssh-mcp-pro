@@ -123,12 +123,12 @@ if (
 }
 const remote = JSON.parse(readFileSync("apps/claude/plugin/.mcp.json", "utf8"));
 const readiness = JSON.parse(readFileSync("apps/claude/connector-readiness.json", "utf8"));
-const endpoint = "https://ssh-mcp-pro.oaslananka.dev/mcp";
+const endpoint = "https://ssh-mcp-pro.oaslananka.dev/mcp/devices";
 if (hosted.name !== pkg.name || hosted.version !== pkg.version || hosted.license !== pkg.license) {
   throw new Error("Hosted Claude plugin identity, version and license must match package.json.");
 }
 if (
-  readiness.submission?.publicHttpsMcpEndpoint !== endpoint ||
+  readiness.submission?.directoryMcpEndpoint !== endpoint ||
   !isDeepStrictEqual(remote, { mcpServers: { "ssh-mcp-pro": { type: "http", url: endpoint } } })
 ) {
   throw new Error("Claude requires one hosted MCP endpoint without embedded credentials.");

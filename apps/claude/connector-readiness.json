@@ -43,6 +43,7 @@
   },
   "submission": {
     "publicHttpsMcpEndpoint": "https://ssh-mcp-pro.oaslananka.dev/mcp",
+    "directoryMcpEndpoint": "https://ssh-mcp-pro.oaslananka.dev/mcp/devices",
     "inspectionMcpEndpoint": "https://ssh-mcp-pro.oaslananka.dev/mcp/inspect",
     "oauthConfigured": true,
     "allowedOriginsConfigured": true,

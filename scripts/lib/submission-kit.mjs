@@ -71,6 +71,7 @@ export function collectKit(root) {
     origin,
     endpoints: {
       full,
+      directory: readiness.claude.submission.directoryMcpEndpoint ?? `${full}/devices`,
       inspect: readiness.claude.submission.inspectionMcpEndpoint ?? `${full}/inspect`,
     },
     urls: {
@@ -259,6 +260,13 @@ export async function checkLive(kit, fetchImpl = fetch) {
     ...(await checkResource(
       fetchImpl,
       kit,
+      "/mcp/devices",
+      kit.endpoints.directory,
+      `${wellKnown}/mcp/devices`,
+    )),
+    ...(await checkResource(
+      fetchImpl,
+      kit,
       "/mcp/inspect",
       kit.endpoints.inspect,
       `${wellKnown}/mcp/inspect`,
@@ -293,14 +301,15 @@ export function renderChecklist(kit, { bundles = [], problems = [], live } = {})
     "",
     "## Endpoints",
     "",
-    `- Full server (plugins, custom connectors): ${kit.endpoints.full}`,
-    `- Read-only inspection (directory submissions): ${kit.endpoints.inspect}`,
+    `- Device tools (every directory submission): ${kit.endpoints.directory}`,
+    `- Full server (custom connections only, do not submit): ${kit.endpoints.full}`,
+    `- Read-only inspection (custom connections only): ${kit.endpoints.inspect}`,
     `- Privacy ${kit.urls.privacy} · Terms ${kit.urls.terms} · Support ${kit.urls.support}`,
     "",
     "## Reviewer access (same for every platform)",
     "",
     `- Sign-in: ${kit.urls.reviewerLogin} (synthetic data only, no MFA, no sign-up)`,
-    "- Scopes: hosts:read, agents:read, status:read",
+    "- The consent page shows three read scopes. The review account still lists every device tool, and each result is marked as sample data.",
     "- Devices: reviewer-linux-online, reviewer-linux-offline",
     "- Enter the username and password only in each portal's reviewer-credentials field. They live in SSH_MCP_REVIEWER_USERNAME and SSH_MCP_REVIEWER_PASSWORD_HASH; this file never contains them.",
     "",
@@ -328,7 +337,7 @@ export function renderChecklist(kit, { bundles = [], problems = [], live } = {})
       [
         "Claude connector",
         "claude.ai/directory/manage > MCP connector",
-        `URL ${kit.endpoints.inspect}`,
+        `URL ${kit.endpoints.directory}`,
         `Name ${claude.displayName}, one-liner ${claude.description.length}/${LIMITS.claudeOneLiner}, categories, slug`,
       ],
       [
@@ -351,6 +360,7 @@ export function renderChecklist(kit, { bundles = [], problems = [], live } = {})
     "",
     "## Only you can do",
     "",
+    "- [ ] ChatGPT: the published listing uses another path, so choose Stage Update. Current users sign in once more after it is published",
     "- [ ] OpenAI: verified publisher identity in the Platform dashboard",
     "- [ ] OpenAI and Claude: type the reviewer credentials into each portal's secure field",
     "- [ ] Claude: choose categories and the permanent URL slug for the connector",

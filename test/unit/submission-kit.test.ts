@@ -43,6 +43,11 @@ function healthyServer(kit: Kit) {
       },
     },
     [wellKnown]: { status: 200, body: { resource: kit.endpoints.full } },
+    [`${wellKnown}/mcp/devices`]: { status: 200, body: { resource: kit.endpoints.directory } },
+    [kit.endpoints.directory]: {
+      status: 401,
+      header: `Bearer resource_metadata="${wellKnown}/mcp/devices"`,
+    },
     [`${wellKnown}/mcp/inspect`]: { status: 200, body: { resource: kit.endpoints.inspect } },
     [kit.endpoints.full]: { status: 401, header: `Bearer resource_metadata="${wellKnown}"` },
     [kit.endpoints.inspect]: {
@@ -56,6 +61,11 @@ describe("submission kit", () => {
   test("reads the real manifests and finds no field-limit problem", () => {
     const kit = collectKit(root);
     expect(kit.endpoints.inspect).toBe(`${kit.endpoints.full}/inspect`);
+    expect(kit.endpoints.directory).toBe(`${kit.endpoints.full}/devices`);
+    const upload = [kit.openai.plugin, kit.claude.plugin, kit.claude.readme].map((part) =>
+      JSON.stringify(part),
+    );
+    expect(upload.join()).not.toMatch(/\$\s?\d|upgrade|free trial/iu);
     expect(kit.cases.positive).toHaveLength(5);
     expect(kit.cases.negative).toHaveLength(3);
     expect(checkLimits(kit)).toEqual([]);
@@ -111,6 +121,8 @@ describe("submission kit", () => {
     expect(failing.map((check: { name: string }) => check.name)).toEqual(
       expect.arrayContaining([
         "authorization server metadata",
+        "/mcp/devices protected-resource metadata",
+        "/mcp/devices 401 challenge",
         "/mcp/inspect protected-resource metadata",
         "/mcp/inspect 401 challenge",
         "OpenAI domain challenge",
@@ -132,7 +144,7 @@ describe("submission kit", () => {
         expect.stringMatching(/antigravity-plugin-\d+\.\d+\.\d+\.zip$/u),
       ]);
       const checklist = readFileSync(join(out, "SUBMISSION.md"), "utf8");
-      expect(checklist).toContain("/mcp/inspect");
+      expect(checklist).toContain("| URL https://ssh-mcp-pro.oaslananka.dev/mcp/devices |");
       expect(checklist).toContain("Positive (5):");
       expect(checklist).toContain("Negative (3):");
       expect(checklist).not.toMatch(/password\s*[:=]\s*\S+/iu);

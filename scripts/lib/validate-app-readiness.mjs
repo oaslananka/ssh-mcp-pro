@@ -83,6 +83,10 @@ export function validateAppReadiness({ file, displayName, profile, kind }) {
         submission.inspectionMcpEndpoint === submission.publicHttpsMcpEndpoint + "/inspect",
       displayName + " submission.inspectionMcpEndpoint must be the MCP URL plus /inspect.",
     );
+    assertValid(
+      submission.directoryMcpEndpoint === submission.publicHttpsMcpEndpoint + "/devices",
+      displayName + " submission.directoryMcpEndpoint must be the MCP URL plus /devices.",
+    );
   }
 
   if (kind === "app") {
