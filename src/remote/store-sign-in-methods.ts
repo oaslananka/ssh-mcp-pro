@@ -3,8 +3,6 @@ import { eraseUserRows } from "./store-admin.js";
 import { optionalRowString, rowString } from "./store-row-values.js";
 import type { SignInIdentity, SignInProvider } from "./types.js";
 
-const ID_COLUMN = { github: "github_id", google: "google_id" } as const;
-
 /**
  * A second provider sign-in for an existing account. The provider an account was
  * created with stays its main sign-in: the account ID derives from it, so it can
@@ -27,7 +25,11 @@ export class RemoteSignInMethodStore {
     subject: string,
   ): { userId: string; suspended: boolean } | undefined {
     const row = this.db
-      .prepare(`SELECT id, suspended_at FROM users WHERE ${ID_COLUMN[provider]} = ?`)
+      .prepare(
+        provider === "github"
+          ? "SELECT id, suspended_at FROM users WHERE github_id = ?"
+          : "SELECT id, suspended_at FROM users WHERE google_id = ?",
+      )
       .get(subject) as Record<string, unknown> | undefined;
     if (!row) return undefined;
     return {
@@ -98,16 +100,15 @@ export class RemoteSignInMethodStore {
   detach(userId: string, provider: SignInProvider, currentTokenHash: string, now: string): boolean {
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      const cleared =
-        provider === "github"
-          ? "github_id = NULL, github_login = NULL"
-          : "google_id = NULL, email = NULL";
       const result = this.db
         .prepare(
-          `UPDATE users SET ${cleared}, updated_at = ?
-           WHERE id = ? AND provider = ? AND ${ID_COLUMN[provider]} IS NOT NULL`,
+          provider === "github"
+            ? `UPDATE users SET github_id = NULL, github_login = NULL, updated_at = ?
+               WHERE id = ? AND provider = 'google' AND github_id IS NOT NULL`
+            : `UPDATE users SET google_id = NULL, email = NULL, updated_at = ?
+               WHERE id = ? AND provider = 'github' AND google_id IS NOT NULL`,
         )
-        .run(now, userId, provider === "github" ? "google" : "github");
+        .run(now, userId);
       const detached = Number(result.changes) === 1;
       if (detached) {
         this.db

@@ -50,6 +50,20 @@ export function listSignInMethods(
   return methods;
 }
 
+/** Why the account that already uses the new sign-in must be kept, if it must. */
+async function reasonToKeep(
+  deps: SignInMethodDependencies,
+  owner: { userId: string; suspended: boolean },
+): Promise<SignInLinkOutcome | undefined> {
+  if (owner.suspended) return "unavailable";
+  if (!deps.store.signInMethods.isEmptyAccount(owner.userId)) return "in-use";
+  if (!deps.plans.enabled) return undefined;
+  // Never erase an account whose subscription may still be running.
+  const plan = await deps.plans.current(owner.userId);
+  if (!plan) return "retry";
+  return plan.tier === "free" ? undefined : "in-use";
+}
+
 /**
  * Connect a provider identity to the signed-in account. Accounts are never matched
  * by email: both sign-ins must be completed in the same browser session.
@@ -66,16 +80,8 @@ export async function connectSignInMethod(
   if (!allowed) return "unavailable";
   const owner = deps.store.signInMethods.findOwner(identity.provider, identity.id);
   if (owner?.userId === userId) return "connected";
-  if (owner) {
-    if (owner.suspended) return "unavailable";
-    if (!deps.store.signInMethods.isEmptyAccount(owner.userId)) return "in-use";
-    if (deps.plans.enabled) {
-      // Never erase an account whose subscription may still be running.
-      const plan = await deps.plans.current(owner.userId);
-      if (!plan) return "retry";
-      if (plan.tier !== "free") return "in-use";
-    }
-  }
+  const keep = owner ? await reasonToKeep(deps, owner) : undefined;
+  if (keep) return keep;
   const now = new Date().toISOString();
   if (!deps.store.signInMethods.attach(userId, identity, now, owner?.userId)) return "failed";
   deps.audit({
