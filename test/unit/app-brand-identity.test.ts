@@ -1,8 +1,25 @@
 import { describe, expect, test } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { listRemoteToolDescriptors } from "../../src/remote/mcp-tools.js";
+import { DIRECTORY_SCOPES } from "../../src/remote/mcp-resource.js";
+import {
+  DIRECTORY_TOOL_NAMES,
+  listDirectoryToolDescriptors,
+} from "../../src/remote/mcp-tools-directory.js";
 import { capabilitiesFromScopes } from "../../src/remote/scopes.js";
+import type { RemotePrincipal, RemoteScope } from "../../src/remote/types.js";
+
+const DEVICES_URL = "https://ssh-mcp-pro.oaslananka.dev/mcp/devices";
+
+function directoryTools(scopes: readonly RemoteScope[]) {
+  return listDirectoryToolDescriptors({
+    userId: "usr_1",
+    githubId: "1",
+    githubLogin: "owner",
+    scopes: [...scopes],
+    capabilities: capabilitiesFromScopes([...scopes]),
+  } as RemotePrincipal);
+}
 
 describe("Cross-platform MCP app identity", () => {
   test("prepares exactly five safe positive and three negative MCP review cases", () => {
@@ -12,15 +29,11 @@ describe("Cross-platform MCP app identity", () => {
     const cases = JSON.parse(readFileSync(path, "utf8"));
     expect(cases.positive).toHaveLength(5);
     expect(cases.negative).toHaveLength(3);
-    const hostedReadTools = listRemoteToolDescriptors(
-      capabilitiesFromScopes(["hosts:read", "agents:read", "status:read"]),
-    ).map((tool) => tool.name);
-    expect(hostedReadTools).toEqual(["list_hosts", "list_agents", "get_system_status"]);
     for (const c of cases.positive) {
       expect(c.prompt).toBeTruthy();
       expect(c.expected_behavior).toBeTruthy();
       expect(c.tools_triggered.length).toBeGreaterThan(0);
-      for (const tool of c.tools_triggered) expect(hostedReadTools).toContain(tool);
+      for (const tool of c.tools_triggered) expect(DIRECTORY_TOOL_NAMES).toContain(tool);
     }
     for (const c of cases.negative) {
       expect(c.prompt).toBeTruthy();
@@ -36,11 +49,14 @@ describe("Cross-platform MCP app identity", () => {
     const interfaceMetadata = plugin.extensions["com.openai"].interface;
     expect(interfaceMetadata.displayName).toBe("SSH MCP Pro");
     expect(interfaceMetadata.longDescription).toContain("SSH MCP Pro");
-    expect(interfaceMetadata.longDescription).toContain("browser extension");
+    // The listing must not promise what its tools cannot do.
+    expect(interfaceMetadata.longDescription).toContain(
+      "does not run shell commands and does not control your screen or browser",
+    );
     expect(interfaceMetadata.displayName.toLowerCase().replaceAll(" ", "-")).toBe(plugin.name);
     expect(interfaceMetadata.displayName.length).toBeLessThanOrEqual(30);
     expect(interfaceMetadata.shortDescription.length).toBeLessThanOrEqual(30);
-    expect(interfaceMetadata.shortDescription).toBe("Inspect SSH devices safely");
+    expect(interfaceMetadata.shortDescription).toBe("Look after your computers");
     expect(interfaceMetadata.supportURL).toBe("https://ssh-mcp-pro.oaslananka.dev/support");
     expect(interfaceMetadata.category).toBe("Developer Tools");
     const cases = plugin.extensions["com.openai"].review.test_cases;
@@ -73,7 +89,7 @@ describe("Cross-platform MCP app identity", () => {
     );
     expect(mcp.mcpServers["ssh-mcp-pro"]).toMatchObject({
       type: "streamable-http",
-      url: "https://ssh-mcp-pro.oaslananka.dev/mcp",
+      url: DEVICES_URL,
       extensions: {
         "com.openai": {
           auth: {
@@ -83,17 +99,17 @@ describe("Cross-platform MCP app identity", () => {
             registrationUrl: "https://ssh-mcp-pro.oaslananka.dev/oauth/register",
             client: { mode: "dcr" },
             authorizationServerBase: "https://ssh-mcp-pro.oaslananka.dev",
-            resource: "https://ssh-mcp-pro.oaslananka.dev/mcp",
+            resource: DEVICES_URL,
             baseScopes: [],
             oidcEnabled: false,
-            defaultScopes: ["hosts:read", "agents:read", "status:read"],
+            defaultScopes: [...DIRECTORY_SCOPES],
           },
         },
       },
     });
   });
 
-  test("Claude and ChatGPT connect to the same hosted inspection service", () => {
+  test("Claude and ChatGPT connect to the same hosted device service", () => {
     const claude = JSON.parse(readFileSync("apps/claude/plugin/.mcp.json", "utf8"));
     const openai = JSON.parse(readFileSync("apps/chatgpt/plugin/mcp.json", "utf8"));
     const hosted = openai.mcpServers["ssh-mcp-pro"];
@@ -102,11 +118,13 @@ describe("Cross-platform MCP app identity", () => {
     });
     const skill = readFileSync("apps/claude/plugin/skills/device-status/SKILL.md", "utf8");
     const scopes = hosted.extensions["com.openai"].auth.defaultScopes;
-    const tools = listRemoteToolDescriptors(capabilitiesFromScopes(scopes));
-    expect(tools).toHaveLength(3);
-    for (const tool of tools) {
-      expect(skill).toContain(tool.name);
-      expect(tool.annotations?.readOnlyHint).toBe(true);
+    const tools = directoryTools(scopes);
+    expect(tools.map((tool) => tool.name)).toEqual(DIRECTORY_TOOL_NAMES);
+    // The status skill only names tools that exist and only read.
+    const named = [...skill.matchAll(/`([a-z]+(?:_[a-z]+)+)`/gu)].map(([, name]) => name);
+    expect(named).toEqual(expect.arrayContaining(["list_devices", "get_device_status"]));
+    for (const name of named) {
+      expect(tools.find((tool) => tool.name === name)?.annotations.readOnlyHint, name).toBe(true);
     }
   });
 

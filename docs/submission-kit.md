@@ -13,14 +13,14 @@ Output goes to `artifacts/submission-kit/`: the ChatGPT, Claude and Antigravity 
 ## What it checks
 
 - **Field limits** from the portals' documentation: OpenAI display name and subtitle (30), long description (4,000), up to three default prompts of 128 characters, exactly five positive and three negative review cases; Claude name (100), one-liner (200) and listing description (2,000).
-- **The deployed server** (`--live`): privacy, terms and support pages; authorization-server metadata with PKCE `S256`, client ID metadata documents and registration; protected-resource metadata and the `401` challenge for both `/mcp` and `/mcp/inspect`; the OpenAI domain challenge route.
+- **The deployed server** (`--live`): privacy, terms and support pages; authorization-server metadata with PKCE `S256`, client ID metadata documents and registration; protected-resource metadata and the `401` challenge for `/mcp`, `/mcp/devices` and `/mcp/inspect`; the OpenAI domain challenge route.
 - **The readiness files**: every flag still `false` becomes a plain step.
 
 A failing `ERROR` line means a portal would reject or fail to connect. `WARN` marks a step that waits on you, such as the OpenAI domain challenge.
 
 ## Use one reviewer path everywhere
 
-Give every platform the same reviewer sign-in (`/oauth/reviewer/login`, synthetic data, read-only scopes, no MFA) and the same review test cases. Submit directory listings with the read-only resource, `/mcp/inspect`, so the reviewed tool list is three read-only tools whatever a token carries. See [openai-reviewer-sandbox.md](openai-reviewer-sandbox.md) for the account.
+Give every platform the same reviewer sign-in (`/oauth/reviewer/login`, synthetic data, read-only scopes, no MFA) and the same review test cases. Submit every directory listing with `/mcp/devices`. Its list is the same 17 single-operation device tools for everyone, whatever a token carries, and it never offers shell, desktop or browser control. See [openai-reviewer-sandbox.md](openai-reviewer-sandbox.md) for the account.
 
 ## Hosted MCP catalog matrix
 
@@ -28,6 +28,8 @@ Tool counts below are verified directly against `listRemoteToolDescriptors` in `
 
 | Endpoint | Principal / Grant | Tool count | Notes |
 | --- | --- | --- | --- |
+| `/mcp/devices` | Reviewer sandbox, or a grant with file, log and service scopes | 17 | The directory listing: one operation per tool, defined in `src/remote/mcp-tools-directory-catalog.ts` |
+| `/mcp/devices` | View-only grant | 9 | The same list without the tools that prepare or make a change |
 | `/mcp/inspect` | Any token (strictly narrowed) | 3 | `list_hosts`, `list_agents`, `get_system_status` only |
 | `/mcp` | Normal account, default read-only scopes (`hosts:read agents:read status:read`) | 3 | Read-only device, host, and status inspection |
 | `/mcp` | Reviewer sandbox (`demo:openai-reviewer`, all 3 read scopes) | 32 | 23 installed tools + 9 static synthetic browser sample tools (no live browser/desktop/Docker execution) |

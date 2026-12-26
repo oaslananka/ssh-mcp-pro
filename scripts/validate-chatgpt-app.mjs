@@ -27,7 +27,7 @@ const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 const bundle = JSON.parse(readFileSync("apps/chatgpt/plugin/plugin.json", "utf8"));
 const remote = JSON.parse(readFileSync("apps/chatgpt/plugin/mcp.json", "utf8"));
 const origin = "https://ssh-mcp-pro.oaslananka.dev";
-const endpoint = origin + "/mcp";
+const endpoint = origin + "/mcp/devices";
 const server = remote.mcpServers?.["ssh-mcp-pro"];
 // Layer 1: Base Agent Plugins 1.0.0 mcp.schema.json fields (type, url, optional headers).
 // Note: raw Agent Plugins 1.0.0 base mcp.schema.json does not define `extensions`;
@@ -78,7 +78,12 @@ if (
 }
 const reviewDraft = JSON.parse(readFileSync("apps/chatgpt/review-test-cases.json", "utf8"));
 const reviewCases = bundle.extensions?.["com.openai"]?.review?.test_cases;
-const hostedReadTools = new Set(["list_hosts", "list_agents", "get_system_status"]);
+// The names come from the server source, so a renamed tool fails here.
+const directoryTools = new Set(["list_devices"]);
+for (const line of readFileSync("src/remote/mcp-tools-directory-catalog.ts", "utf8").split("\n")) {
+  const name = /^ {4}([a-z_]+): \{$/u.exec(line.trimEnd())?.[1];
+  if (name) directoryTools.add(name);
+}
 const expectedPositive = reviewDraft.positive.map(
   ({ description, prompt, tools_triggered, expected_behavior }) => ({
     description,
@@ -95,13 +100,13 @@ if (
   !reviewDraft.positive.every(
     (entry) =>
       entry.tools_triggered.length > 0 &&
-      entry.tools_triggered.every((name) => hostedReadTools.has(name)),
+      entry.tools_triggered.every((name) => directoryTools.has(name)),
   ) ||
   JSON.stringify(reviewCases?.positive) !== JSON.stringify(expectedPositive) ||
   JSON.stringify(reviewCases?.negative) !== JSON.stringify(expectedNegative)
 ) {
   throw new Error(
-    "OpenAI review scenarios must match hosted read-only MCP tools and ZIP manifest.",
+    "OpenAI review scenarios must match the hosted device tools and the ZIP manifest.",
   );
 }
 
@@ -130,7 +135,15 @@ if (
   server?.url !== endpoint ||
   server?.type !== "streamable-http" ||
   JSON.stringify(auth.defaultScopes) !==
-    JSON.stringify(["hosts:read", "agents:read", "status:read"]) ||
+    JSON.stringify([
+      "hosts:read",
+      "agents:read",
+      "status:read",
+      "logs:read",
+      "files:read",
+      "files:write",
+      "service:manage",
+    ]) ||
   !existsSync(iconPath)
 ) {
   throw new Error("Portable ChatGPT plugin identity, OAuth, or assets are not aligned.");

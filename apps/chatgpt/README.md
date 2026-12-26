@@ -23,15 +23,17 @@ Create the upload ZIP from the contents of `apps/chatgpt/plugin/` so `plugin.jso
 
 The repository-root mcp.json serves **legacy MCP registry consumers** and is deliberately not replaced. The portable bundle has no embedded secrets, hooks, or invented registered plugin IDs.
 
-For a direct connection in ChatGPT Plugins, select **Add custom MCP server** and enter https://ssh-mcp-pro.oaslananka.dev/mcp. Authenticate through remote OAuth. The portable public listing defaults to `hosts:read`, `agents:read`, `status:read` only; it does not automatically request SSH write, shell or sudo permissions. Independently configured CLI/client profiles can request additional scopes under their existing policies. The candidate display name is **SSH MCP Pro**, the existing product brand. The current public listing retains its previous name until OpenAI approves and publishes the update. Preserve the existing listing ID, technical name and endpoint when preparing an update. Compare the saved package and tool inventory before changing a connection.
+For a direct connection in ChatGPT Plugins, select **Add custom MCP server** and enter https://ssh-mcp-pro.oaslananka.dev/mcp. Authenticate through remote OAuth. The packaged listing uses the narrower `/mcp/devices` resource and asks for its seven scopes: devices, status, logs, files and service restarts. The consent page preselects view-only access. Independently configured CLI/client profiles can request additional scopes under their existing policies. The candidate display name is **SSH MCP Pro**, the existing product brand. The current public listing retains its previous name until OpenAI approves and publishes the update. Preserve the existing listing ID, technical name and endpoint when preparing an update. Compare the saved package and tool inventory before changing a connection.
 
 The OpenAI host may request broader scopes discovered from the remote OAuth server even when the plugin manifest defaults to read-only. During authorization, the SSH MCP Pro gateway offers an explicit **Read-only inspection (recommended)** option that restricts the token to the intersection of requested scopes and `hosts:read`, `agents:read`, `status:read`. Only selecting **All requested permissions** grants wider access. Existing grants are not automatically downgraded. To change an already-authorized client's scopes, revoke that account's grant from Cloud **AI clients** and reconnect. Existing full-capability clients continue to work when their requested scope is explicitly granted.
 
 The hosted MCP server offers optional MCP Apps UI resources (`ui://ssh-mcp-pro/device-overview.html` and a desktop viewer). A host may not enable them, and a portable package does not prove that an **already published OpenAI listing** has been rescanned or upgraded. Verify authenticated connection, real host rendering, and the live tool inventory separately.
 
-## Read-only inspection resource
+## Directory resource
 
-`https://ssh-mcp-pro.oaslananka.dev/mcp/inspect` serves only `list_hosts`, `list_agents` and `get_system_status`, whatever scopes a token carries, with its own protected-resource metadata at `/.well-known/oauth-protected-resource/mcp/inspect`. Use it for a **new** listing whose reviewed tool inventory must stay read-only. OpenAI does not allow the MCP origin of a published listing to change between versions, and a different path changes the widget origin. Leave the existing listing on `/mcp` and keep its 23-tool inventory unchanged.
+The package connects to `https://ssh-mcp-pro.oaslananka.dev/mcp/devices`. It offers 17 device tools that each do one operation: device list and setup link, health, logs, files and service restarts. It never offers shell, desktop or browser control, whatever scopes a token carries, and it has its own protected-resource metadata at `/.well-known/oauth-protected-resource/mcp/devices`. A token issued for it is rejected by `/mcp`.
+
+The published listing still connects to `/mcp`. Moving it to the new path keeps the origin but changes the URL and the OAuth resource, so use **Stage Update** in the portal, test the staged version, then publish. Current users sign in once more. `/mcp` and `/mcp/inspect` stay available for custom connections.
 
 ## Security Defaults
 
@@ -58,7 +60,7 @@ pnpm run build
 pnpm run start:chatgpt
 ```
 
-The [OpenAI review cases](review-test-cases.json) contain five positive and three negative cases for the **hosted Cloud MCP** read-only tool set (`list_hosts`, `list_agents`, `get_system_status`). This differs from the local/stdio ChatGPT connector profile (`connector_status`, `ssh_hosts_list`, `ssh_policy_explain` and related tools). These are **prepared scenarios, not verified platform review runs**; live review evidence and demonstration recordings must be produced before submission.
+The [OpenAI review cases](review-test-cases.json) contain five positive and three negative cases for the device tools at `/mcp/devices`. Their prompts name the sample device, service and file of the review sandbox. These are **prepared scenarios, not verified platform review runs**; run them in the portal and record the demo before submission.
 
 ## Compare the existing listing
 
