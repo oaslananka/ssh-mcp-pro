@@ -1,6 +1,7 @@
 import { escape as escapeAsHtml } from "html-escaper";
 import { DASHBOARD_BRAND_FINGERPRINT } from "./web-dashboard-brand.js";
 import { GITHUB_MARK_HTML, GOOGLE_MARK_HTML } from "./provider-marks.js";
+import { element, text } from "./web-markup.js";
 
 /**
  * Landing markup shared by the signed-out dashboard (rendered by its client
@@ -103,9 +104,14 @@ const EXAMPLES_HTML = `<section class="onboarding-section" aria-labelledby="exam
 
 const ONBOARDING_HTML = `<section class="onboarding-section" aria-labelledby="start-heading">
   <div class="onboarding-section-head"><h2 id="start-heading">Quick start: three steps to connected.</h2></div>
-  <ol class="onboarding-steps">${LANDING_STEPS.map(
-    (step, index) =>
-      `<li><span class="bs-number" aria-hidden="true">${index + 1}</span><h3>${step.title}</h3><p>${step.text}</p></li>`,
+  <ol class="onboarding-steps">${LANDING_STEPS.map((step, index) =>
+    element(
+      "li",
+      {},
+      element("span", { class: "bs-number", "aria-hidden": "true" }, String(index + 1)),
+      element("h3", {}, text(step.title)),
+      element("p", {}, text(step.text)),
+    ),
   ).join("")}</ol>
 </section>`;
 

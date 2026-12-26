@@ -29,10 +29,19 @@ export const DIRECTORY_SCOPES = [
 ] as const satisfies readonly RemoteScope[];
 
 /** Scopes a limited resource may ever act on. */
-const PROFILE_SCOPES: Record<Exclude<McpProfile, "full">, readonly RemoteScope[]> = {
-  directory: DIRECTORY_SCOPES,
-  inspect: DEFAULT_INSPECTION_SCOPES,
-};
+function limitedScopes(profile: Exclude<McpProfile, "full">): readonly RemoteScope[] {
+  return profile === "directory" ? DIRECTORY_SCOPES : DEFAULT_INSPECTION_SCOPES;
+}
+
+function resourceName(profile: McpProfile): string {
+  if (profile === "directory") return "SSH MCP Pro devices";
+  return profile === "inspect" ? "ssh-mcp-pro read-only inspection" : "ssh-mcp-pro";
+}
+
+function resourcePath(profile: McpProfile): string {
+  if (profile === "directory") return MCP_DIRECTORY_PATH;
+  return profile === "inspect" ? MCP_INSPECT_PATH : "";
+}
 
 type ResourceConfig = Pick<RemoteConfig, "mcpResourceUrl">;
 
@@ -57,15 +66,10 @@ export function resourceUrlForProfile(config: ResourceConfig, profile: McpProfil
 
 /** The profile-specific part of the protected-resource metadata (RFC 9728). */
 export function describeResource(config: ResourceConfig, profile: McpProfile) {
-  const names = {
-    full: "ssh-mcp-pro",
-    directory: "SSH MCP Pro devices",
-    inspect: "ssh-mcp-pro read-only inspection",
-  };
   return {
     resource: resourceUrlForProfile(config, profile),
-    resource_name: names[profile],
-    scopes_supported: profile === "full" ? PUBLIC_REMOTE_SCOPES : PROFILE_SCOPES[profile],
+    resource_name: resourceName(profile),
+    scopes_supported: profile === "full" ? PUBLIC_REMOTE_SCOPES : limitedScopes(profile),
   };
 }
 
@@ -106,7 +110,8 @@ export function narrowScopesForProfile(
   profile: McpProfile,
 ): RemoteScope[] {
   if (profile === "full") return [...scopes];
-  return scopes.filter((scope) => PROFILE_SCOPES[profile].includes(scope));
+  const allowed = limitedScopes(profile);
+  return scopes.filter((scope) => allowed.includes(scope));
 }
 
 /**
@@ -136,8 +141,7 @@ export function protectedResourceMetadataUrl(
   config: Pick<RemoteConfig, "publicBaseUrl">,
   profile: McpProfile,
 ): string {
-  const suffixes = { full: "", directory: MCP_DIRECTORY_PATH, inspect: MCP_INSPECT_PATH };
-  return `${config.publicBaseUrl}/.well-known/oauth-protected-resource${suffixes[profile]}`;
+  return `${config.publicBaseUrl}/.well-known/oauth-protected-resource${resourcePath(profile)}`;
 }
 
 /**

@@ -1,5 +1,6 @@
 import { CHROME_STORE_LISTING_URL, FIREFOX_STORE_LISTING_URL } from "./browser-store-listings.js";
 import { DASHBOARD_BRAND_FINGERPRINT } from "./web-dashboard-brand.js";
+import { element, text } from "./web-markup.js";
 
 /**
  * "Connect a browser" in three pictures. The public setup page and the workspace
@@ -21,36 +22,107 @@ export function browserFamilyFromUserAgent(userAgent = ""): BrowserFamily {
   return /chrom(e|ium)\//iu.test(userAgent) ? "chrome" : "other";
 }
 
-const ICON = `<img src="/brand/ssh-mcp-pro-icon.png?v=${DASHBOARD_BRAND_FINGERPRINT}" width="32" height="32" alt="">`;
-const PUZZLE = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M9 5a2 2 0 1 1 4 0v2h4v4h1a2 2 0 1 1 0 4h-1v4h-4v-1a2 2 0 1 0-4 0v1H5v-4h1a2 2 0 1 0 0-4H5V7h4V5Z"/></svg>`;
+const dot = element("i");
+const icon = element("img", {
+  src: "/brand/ssh-mcp-pro-icon.png?v=" + DASHBOARD_BRAND_FINGERPRINT,
+  width: "32",
+  height: "32",
+  alt: "",
+});
+const puzzle = element(
+  "svg",
+  {
+    viewBox: "0 0 24 24",
+    width: "18",
+    height: "18",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": "1.8",
+    "stroke-linejoin": "round",
+  },
+  element("path", {
+    d: "M9 5a2 2 0 1 1 4 0v2h4v4h1a2 2 0 1 1 0 4h-1v4h-4v-1a2 2 0 1 0-4 0v1H5v-4h1a2 2 0 1 0 0-4H5V7h4V5Z",
+  }),
+);
 
-const ART = [
-  `<div class="bs-art" aria-hidden="true"><div class="bs-window"><span class="bs-bar"><i></i><i></i><i></i></span><span class="bs-row">${ICON}<span class="bs-lines"><i></i><i></i></span><span class="bs-chip">Add</span></span></div></div>`,
-  `<div class="bs-art" aria-hidden="true"><div class="bs-window"><span class="bs-bar"><i></i><i></i><i></i><span class="bs-address"></span><span class="bs-puzzle">${PUZZLE}</span></span><span class="bs-menu"><span class="bs-row">${ICON}<b>SSH MCP Pro</b></span></span></div></div>`,
-  `<div class="bs-art" aria-hidden="true"><div class="bs-window bs-popup"><span class="bs-row">${ICON}<b>SSH MCP Pro</b></span><span class="bs-lines"><i></i><i></i></span><span class="bs-chip bs-wide">Connect browser</span></div></div>`,
-] as const;
+const box = (className: string, ...children: string[]) =>
+  element("span", { class: className }, ...children);
+const picture = (windowClass: string, ...children: string[]) =>
+  element(
+    "div",
+    { class: "bs-art", "aria-hidden": "true" },
+    element("div", { class: windowClass }, ...children),
+  );
+const appRow = box("bs-row", icon, element("b", {}, "SSH MCP Pro"));
+const textLines = box("bs-lines", dot, dot);
 
-function storeLink(family: string, href: string, label: string): string {
-  return `<a class="btn btn-primary" data-for="${family}" href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+const PICTURES = [
+  picture(
+    "bs-window",
+    box("bs-bar", dot, dot, dot),
+    box("bs-row", icon, textLines, box("bs-chip", "Add")),
+  ),
+  picture(
+    "bs-window",
+    box("bs-bar", dot, dot, dot, box("bs-address"), box("bs-puzzle", puzzle)),
+    box("bs-menu", appRow),
+  ),
+  picture("bs-window bs-popup", appRow, textLines, box("bs-chip bs-wide", "Connect browser")),
+];
+
+function storeLink(href: string, label: string, attributes: Record<string, string> = {}): string {
+  return element("a", { ...attributes, href, target: "_blank", rel: "noopener noreferrer" }, label);
 }
 
-const INSTALL = `<div class="bs-actions">${[
-  storeLink("chrome", CHROME_STORE_LISTING_URL, "Add to Chrome"),
-  storeLink("edge", CHROME_STORE_LISTING_URL, "Add to Edge"),
-  storeLink("firefox", FIREFOX_STORE_LISTING_URL, "Add to Firefox"),
-].join(
-  "",
-)}<p class="bs-hint" data-for="edge">Edge may ask you to allow extensions from other stores first.</p><p class="bs-hint bs-other">Open this page in Chrome, Edge or Firefox on a computer.</p></div>`;
+function installButton(family: BrowserFamily, href: string, label: string): string {
+  return storeLink(href, label, { class: "btn btn-primary", "data-for": family });
+}
 
-const STEPS = BROWSER_STEPS.map(
-  (step, index) =>
-    `<li class="bs-step"${index === 1 ? ' id="installed"' : ""}>${ART[index]}<h2><span class="bs-number">${index + 1}</span>${step.title}</h2><p>${step.text}</p>${index === 0 ? INSTALL : ""}</li>`,
-).join("");
+const installActions = element(
+  "div",
+  { class: "bs-actions" },
+  installButton("chrome", CHROME_STORE_LISTING_URL, "Add to Chrome"),
+  installButton("edge", CHROME_STORE_LISTING_URL, "Add to Edge"),
+  installButton("firefox", FIREFOX_STORE_LISTING_URL, "Add to Firefox"),
+  element(
+    "p",
+    { class: "bs-hint", "data-for": "edge" },
+    "Edge may ask you to allow extensions from other stores first.",
+  ),
+  element(
+    "p",
+    { class: "bs-hint bs-other" },
+    "Open this page in Chrome, Edge or Firefox on a computer.",
+  ),
+);
 
-const STORES = `<p class="bs-stores">Using another browser? <a href="${CHROME_STORE_LISTING_URL}" target="_blank" rel="noopener noreferrer">Chrome, Edge, Brave</a> · <a href="${FIREFOX_STORE_LISTING_URL}" target="_blank" rel="noopener noreferrer">Firefox</a></p>`;
+const steps = BROWSER_STEPS.map((step, index) =>
+  element(
+    "li",
+    { class: "bs-step", ...(index === 1 ? { id: "installed" } : {}) },
+    PICTURES.at(index) ?? "",
+    element("h2", {}, box("bs-number", String(index + 1)), text(step.title)),
+    element("p", {}, text(step.text)),
+    index === 0 ? installActions : "",
+  ),
+);
 
-export function browserStepsAsHtml(family: BrowserFamily): string {
-  return `<div class="bs" data-browser="${family}"><ol class="bs-steps">${STEPS}</ol>${STORES}</div>`;
+const otherStores = element(
+  "p",
+  { class: "bs-stores" },
+  "Using another browser? ",
+  storeLink(CHROME_STORE_LISTING_URL, "Chrome, Edge, Brave"),
+  " · ",
+  storeLink(FIREFOX_STORE_LISTING_URL, "Firefox"),
+);
+
+export function renderBrowserSteps(family: BrowserFamily): string {
+  return element(
+    "div",
+    { class: "bs", "data-browser": family },
+    element("ol", { class: "bs-steps" }, ...steps),
+    otherStores,
+  );
 }
 
 export const BROWSER_STEPS_STYLES = `

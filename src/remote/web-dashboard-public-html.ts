@@ -2,7 +2,7 @@ import { escape as escapeAsHtml } from "html-escaper";
 import encodeScriptJsonAsHtml from "jsesc";
 import {
   BROWSER_STEPS_STYLES,
-  browserStepsAsHtml,
+  renderBrowserSteps as browserStepsAsHtml,
   type BrowserFamily,
 } from "./web-dashboard-browser-steps.js";
 import { DASHBOARD_BRAND_FINGERPRINT } from "./web-dashboard-brand.js";

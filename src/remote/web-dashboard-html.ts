@@ -1,6 +1,9 @@
 import { DASHBOARD_DEVICE_MANAGEMENT_SCRIPT } from "./web-dashboard-device-management-script.js";
 import { DASHBOARD_DEVICE_HEALTH_SCRIPT } from "./web-dashboard-device-health-script.js";
-import { DASHBOARD_PAGE_RENDER_SCRIPT } from "./web-dashboard-page-render-script.js";
+import {
+  DASHBOARD_LANDING_HTML_SCRIPT,
+  DASHBOARD_PAGE_RENDER_SCRIPT,
+} from "./web-dashboard-page-render-script.js";
 import { DASHBOARD_ADMIN_SCRIPT } from "./web-dashboard-admin-script.js";
 import { DASHBOARD_ACCOUNT_SCRIPT } from "./web-dashboard-account-script.js";
 import { DASHBOARD_SIGN_IN_SCRIPT } from "./web-dashboard-sign-in-script.js";
@@ -303,7 +306,7 @@ ${WORKSPACE_PAGE_STYLES}</style>
       document.querySelector('[data-dashboard-tab="' + tab + '"]')?.focus({ preventScroll: true });
     }
 
-${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOVAL_SCRIPT}    function renderUsagePanel() {
+${DASHBOARD_LANDING_HTML_SCRIPT}${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOVAL_SCRIPT}    function renderUsagePanel() {
       if (!usageData) return '<div class="card" role="status">Loading usage…</div>';
       const n = value => new Intl.NumberFormat('en-US').format(Number(value || 0));
       const u = usageData.userUsage || usageData;

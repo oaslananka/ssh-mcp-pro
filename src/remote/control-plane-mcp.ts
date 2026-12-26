@@ -20,8 +20,8 @@ import {
 } from "./mcp-resource.js";
 import { toolAuthChallenge } from "./mcp-tool-auth.js";
 import { listRemoteToolDescriptors } from "./mcp-tools.js";
+import { DIRECTORY_DEVICE_LIST_TOOL } from "./mcp-tools-directory-catalog.js";
 import {
-  DIRECTORY_DEVICE_LIST_TOOL,
   DIRECTORY_TOOL_NAMES,
   callDirectoryTool,
   listDirectoryToolDescriptors,

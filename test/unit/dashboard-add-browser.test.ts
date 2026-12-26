@@ -1,3 +1,4 @@
+import { escape } from "html-escaper";
 import { Script, createContext } from "node:vm";
 import { describe, expect, test, vi } from "vitest";
 import { DASHBOARD_ADD_BROWSER_SCRIPT } from "../../src/remote/web-dashboard-add-browser-script.js";
@@ -19,7 +20,7 @@ function harness(userAgent = "Mozilla/5.0 Firefox/146.0") {
       getElementById: (id: string) =>
         ({ tabContent: content, browserWait: wait })[id as "tabContent"] ?? null,
     },
-    escapeHtml: (value: unknown) => String(value).replaceAll("<", "&lt;").replaceAll(">", "&gt;"),
+    escapeHtml: (value: unknown) => escape(String(value)),
     isPairedBrowser: (device: { id: string }) => device.id.startsWith("agt_browser_"),
     renderDeviceShareNotice: () => "SHARE",
     setInterval: (fn: () => Promise<void>) => {

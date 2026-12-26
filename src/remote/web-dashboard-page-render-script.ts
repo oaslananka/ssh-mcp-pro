@@ -8,7 +8,8 @@ import { DASHBOARD_ADD_BROWSER_SCRIPT } from "./web-dashboard-add-browser-script
 import { DASHBOARD_ADD_DEVICE_SCRIPT } from "./web-dashboard-add-device-script.js";
 import { DASHBOARD_CONNECT_AI_SCRIPT } from "./web-dashboard-connect-ai-script.js";
 
-export const DASHBOARD_PAGE_RENDER_SCRIPT = `${DASHBOARD_ACTIVITY_SCRIPT}    function renderLanding() {
+/** The signed-out page. Its markup is static and shared with the public home page. */
+export const DASHBOARD_LANDING_HTML_SCRIPT = `    function renderLanding() {
       return \`
         <div class="landing-shell">
           ${landingHeroAsHtml({ google: true, github: true })}
@@ -17,7 +18,9 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `${DASHBOARD_ACTIVITY_SCRIPT}    fun
         </div>
       \`;
     }
+`;
 
+export const DASHBOARD_PAGE_RENDER_SCRIPT = `${DASHBOARD_ACTIVITY_SCRIPT}
     function isPairedBrowser(dev) {
       return typeof dev.id === 'string' && dev.id.startsWith('agt_browser_');
     }

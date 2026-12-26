@@ -1,5 +1,5 @@
-import { Script } from "node:vm";
 import { spawnSync } from "node:child_process";
+import { Script } from "node:vm";
 import { describe, expect, test } from "vitest";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import type { ServerResponse } from "node:http";

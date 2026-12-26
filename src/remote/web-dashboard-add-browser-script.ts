@@ -1,4 +1,4 @@
-import { browserStepsAsHtml } from "./web-dashboard-browser-steps.js";
+import { renderBrowserSteps } from "./web-dashboard-browser-steps.js";
 
 /**
  * Workspace page that connects a browser and notices the connection by itself.
@@ -106,4 +106,4 @@ export const DASHBOARD_ADD_BROWSER_SCRIPT =
       browserWatch = setInterval(check, 3000);
       await check();
     }
-` + `    const BROWSER_STEPS_HTML = ${JSON.stringify(browserStepsAsHtml("chrome"))};\n`;
+` + `    const BROWSER_STEPS_HTML = ${JSON.stringify(renderBrowserSteps("chrome"))};\n`;
