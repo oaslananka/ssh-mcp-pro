@@ -194,11 +194,11 @@ describe("account plans", () => {
       { ...CONFIG, billingOwnersOnly: true },
       request as unknown as typeof fetch,
     );
-    expect(await trial.visibleTo("github:2", false)).toBeUndefined();
+    expect(await trial.forCustomer("github:2")).toBeUndefined();
     expect(request).not.toHaveBeenCalled();
-    expect(await trial.visibleTo("github:1", true)).toMatchObject({ tier: "free" });
+    expect(await trial.current("github:1")).toMatchObject({ tier: "free" });
     const open = service(() => Response.json(FREE)).plans;
-    expect(await open.visibleTo("github:2", false)).toMatchObject({ tier: "free" });
+    expect(await open.forCustomer("github:2")).toMatchObject({ tier: "free" });
   });
 
   test("parallel requests cannot add more devices than the plan allows", async () => {

@@ -91,9 +91,9 @@ export class AccountPlans {
     return this.config.billingOwnersOnly === true;
   }
 
-  /** The plan that applies to a signed-in account, which may be none during the trial phase. */
-  async visibleTo(userId: string, serviceOwner: boolean): Promise<AccountPlan | undefined> {
-    return this.ownersOnly && !serviceOwner ? undefined : this.current(userId);
+  /** The plan of an account that does not own the service: none during the trial phase. */
+  async forCustomer(userId: string): Promise<AccountPlan | undefined> {
+    return this.ownersOnly ? undefined : this.current(userId);
   }
 
   async current(userId: string): Promise<AccountPlan | undefined> {

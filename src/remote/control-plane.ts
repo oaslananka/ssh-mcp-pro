@@ -134,7 +134,7 @@ export class RemoteControlPlane {
   private async addDevice(principal: RemotePrincipal, args: Record<string, unknown>) {
     // Service owners see the same plan as everyone else, but its limit never stops them.
     const serviceOwner = isServiceOwner(this.store.getUserById(principal.userId));
-    const plan = serviceOwner ? undefined : await this.plans.visibleTo(principal.userId, false);
+    const plan = serviceOwner ? undefined : await this.plans.forCustomer(principal.userId);
     // Count and create without waiting in between, so parallel requests cannot pass the limit.
     assertRoomForDevice(plan, this.store, principal.userId, this.config.enrollmentTokenTtlSeconds);
     return this.enrollment.createEnrollmentToken(principal, args);

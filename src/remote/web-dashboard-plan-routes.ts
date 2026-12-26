@@ -48,7 +48,9 @@ export async function handlePlanRoute(
     return true;
   }
   const serviceOwner = isServiceOwner(principal);
-  const plan = await deps.plans.visibleTo(principal.userId, serviceOwner);
+  const plan = await (serviceOwner
+    ? deps.plans.current(principal.userId)
+    : deps.plans.forCustomer(principal.userId));
   if (isSummary) {
     const devicesUsed = countPlanDevices(
       deps.store.listAgents(principal.userId),
