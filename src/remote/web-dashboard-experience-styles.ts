@@ -47,6 +47,7 @@ body {
 .brand-sub{color:#8e9bb0}
 .logo-area:hover .brand-title,.sidebar-brand:hover strong{color:#40a2ff}
 .btn{min-height:38px;border-radius:8px;font-weight:650;letter-spacing:-.01em}
+.btn:disabled{opacity:.5;cursor:not-allowed}
 .btn-primary {
   background:#0084ff;
   border:1px solid #1f8eff;

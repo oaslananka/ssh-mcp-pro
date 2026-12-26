@@ -12,6 +12,22 @@ export interface PlanRouteDependencies {
 }
 
 /**
+ * The payment page adds a billing session to its return address. Nothing here needs it,
+ * so it must not stay in the address bar or the browser history.
+ */
+export function redirectPaymentReturn(req: IncomingMessage, res: ServerResponse): boolean {
+  const query = new URL(req.url ?? "/", "http://localhost").searchParams;
+  if (!query.has("customer_session_token")) return false;
+  res.writeHead(302, {
+    Location: "/dashboard?setup=paid",
+    "Referrer-Policy": "no-referrer",
+    ...addNoStore(),
+  });
+  res.end();
+  return true;
+}
+
+/**
  * Plan summary and links to the payment provider for the signed-in account. The
  * dashboard router has already validated browser mutation headers.
  */

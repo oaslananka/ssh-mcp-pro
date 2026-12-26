@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { Script, createContext } from "node:vm";
@@ -11,6 +12,7 @@ import {
 import { loadRemoteConfig } from "../../src/remote/config.js";
 import { RemoteControlPlane } from "../../src/remote/control-plane.js";
 import type { RemoteAgentRecord, RemotePrincipal } from "../../src/remote/types.js";
+import { redirectPaymentReturn } from "../../src/remote/web-dashboard-plan-routes.js";
 import { DASHBOARD_PLAN_SCRIPT } from "../../src/remote/web-dashboard-plan-script.js";
 
 const CONFIG = {
@@ -47,6 +49,7 @@ describe("account plans", () => {
       tier: "free",
       deviceLimit: 2,
       expiresAt: null,
+      cancelled: false,
       upgradeLimit: 10,
     });
     const [url, init] = request.mock.calls[0]!;
@@ -105,6 +108,25 @@ describe("account plans", () => {
     }
   });
 
+  test("notices a purchase within seconds after the payment page was opened", async () => {
+    let answer: object = FREE;
+    const { plans, clock } = service(() =>
+      Response.json({ ...answer, url: "https://polar.sh/checkout/abc" }),
+    );
+    await plans.current("a");
+    await plans.paymentPage("checkout", "a");
+    // The buyer is back before the billing service heard about the payment.
+    expect(await plans.current("a")).toMatchObject({ tier: "free" });
+    answer = { ...PRO, cancelled: true };
+    clock.now += 5_000;
+    expect(await plans.current("a")).toMatchObject({ tier: "pro", cancelled: true });
+    clock.now += 3_600_000;
+    await plans.current("a");
+    answer = FREE;
+    clock.now += 5_000;
+    expect(await plans.current("a")).toMatchObject({ tier: "pro" });
+  });
+
   test("counts connected computers, not revoked, browser or abandoned entries", () => {
     const now = Date.now();
     const agent = (id: string, status: string, ageSeconds = 0) =>
@@ -123,7 +145,13 @@ describe("account plans", () => {
     ];
     expect(countPlanDevices(agents, 600, now)).toBe(3);
     const store = { listAgents: () => agents };
-    const plan = { tier: "free" as const, deviceLimit: 3, expiresAt: null, upgradeLimit: 10 };
+    const plan = {
+      tier: "free" as const,
+      deviceLimit: 3,
+      expiresAt: null,
+      cancelled: false,
+      upgradeLimit: 10,
+    };
     expect(() => assertRoomForDevice(undefined, store, "a", 600)).not.toThrow();
     expect(() => assertRoomForDevice({ ...plan, deviceLimit: 4 }, store, "a", 600)).not.toThrow();
     let refusal: { message?: string; status?: number } = {};
@@ -179,6 +207,21 @@ describe("account plans", () => {
   });
 });
 
+describe("return from the payment page", () => {
+  test("drops the billing session from the address", () => {
+    const res = { writeHead: vi.fn(), end: vi.fn() };
+    const open = (url: string) =>
+      redirectPaymentReturn({ url } as IncomingMessage, res as unknown as ServerResponse);
+    expect(open("/dashboard?setup=account")).toBe(false);
+    expect(res.writeHead).not.toHaveBeenCalled();
+    expect(open("/dashboard?customer_session_token=fixture")).toBe(true);
+    expect(res.writeHead).toHaveBeenCalledWith(
+      302,
+      expect.objectContaining({ Location: "/dashboard?setup=paid", "Cache-Control": "no-store" }),
+    );
+  });
+});
+
 describe("plan card", () => {
   function card(plan: unknown): { card: string; deletion: string } {
     const context = createContext({ plan, escapeHtml: (value: unknown) => String(value) });
@@ -210,5 +253,73 @@ describe("plan card", () => {
     expect(pro.card).toContain("Manage or cancel");
     expect(pro.card).not.toContain("Upgrade to Pro");
     expect(pro.deletion).toContain("Cancel your subscription first.");
+  });
+
+  test("says until when a cancelled plan stays active", () => {
+    const { card: html, deletion } = card({
+      tier: "pro",
+      deviceLimit: 10,
+      devicesUsed: 3,
+      upgradeLimit: null,
+      expiresAt: "2027-01-31T12:00:00Z",
+      cancelled: true,
+    });
+    expect(html).toContain("Cancelled: Pro stays active until ");
+    expect(html).toContain("Manage plan");
+    expect(html).not.toContain("Current period ends");
+    expect(deletion).toBe("");
+  });
+
+  function page(plans: unknown[]) {
+    const nodes = {
+      tabContent: { innerHTML: "" },
+      deviceLimitNote: { innerHTML: "" },
+    };
+    const replaceState = vi.fn();
+    let reads = 0;
+    const context = createContext({
+      activeTab: "usage",
+      document: { getElementById: (id: keyof typeof nodes) => nodes[id] },
+      window: { history: { replaceState } },
+      escapeHtml: String,
+      setTimeout: (done: () => void) => done(),
+      fetch: async () => ({
+        ok: true,
+        json: async () => ({ plan: plans[Math.min(reads++, plans.length - 1)] }),
+      }),
+    });
+    const run = (code: string): unknown => new Script(code).runInContext(context);
+    run(DASHBOARD_PLAN_SCRIPT + "; function renderUsagePanel() { return renderPlanCard(); }");
+    return { nodes, replaceState, run, reads: () => reads };
+  }
+  const free = { tier: "free", deviceLimit: 3, devicesUsed: 3, upgradeLimit: 20 };
+  const paid = { tier: "pro", deviceLimit: 20, devicesUsed: 3, upgradeLimit: null };
+
+  test("waits for the billing service before it calls a payment confirmed", async () => {
+    const view = page([free, free, paid]);
+    const done = view.run("confirmPayment()");
+    // A second purchase must not be possible while the first one is on its way.
+    expect(view.run("accountPlan = { tier: 'free', upgradeLimit: 20 }; renderPlanCard()")).toMatch(
+      /disabled>Upgrade to Pro/u,
+    );
+    await done;
+    expect(view.reads()).toBe(3);
+    expect(view.replaceState).toHaveBeenCalledWith(null, "", "/dashboard?setup=account");
+    expect(view.nodes.tabContent.innerHTML).toContain("Pro is active.");
+
+    const late = page([free]);
+    await late.run("confirmPayment()");
+    expect(late.nodes.tabContent.innerHTML).toContain("not confirmed yet");
+  });
+
+  test("warns about a full plan before a new device is set up", async () => {
+    const full = page([free]);
+    await full.run("showDeviceLimit()");
+    expect(full.nodes.deviceLimitNote.innerHTML).toContain("3 of 3 devices used.");
+    for (const plan of [paid, null]) {
+      const view = page([plan]);
+      await view.run("showDeviceLimit()");
+      expect(view.nodes.deviceLimitNote.innerHTML).toBe("");
+    }
   });
 });
