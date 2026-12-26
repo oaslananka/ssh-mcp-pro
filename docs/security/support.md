@@ -16,6 +16,10 @@ Share the operating system, application version, the client and action you were 
 
 Your device must be enrolled in the same account and connected to the service. Tools honor each device's local access policy. You can disconnect AI clients or remove enrolled devices in your Cloud workspace at https://ssh-mcp-pro.oaslananka.dev/dashboard .
 
+## Billing
+
+Open Account in your workspace to see your plan, cancel a subscription or find invoices. For a refund or a payment question, use the support contact on your receipt. Do not post payment details in public issues.
+
 ## Data or account requests
 
 For privacy and account-data questions, see https://ssh-mcp-pro.oaslananka.dev/privacy . Public GitHub Issues are not suitable for sending sensitive personal information; use private security disclosure for sensitive security issues.

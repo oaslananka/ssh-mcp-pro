@@ -18,6 +18,7 @@ It does not claim legal compliance. The published retention periods are in the
 | Enrollment | Hashed one-time tokens with expiration and use status | `agent_enrollment_tokens` in [remote store](../../src/remote/store.ts) |
 | Remote actions | Tool and capability, **arguments**, status, deadline, **result**, and error details | `actions` in [remote store](../../src/remote/store.ts) |
 | Security events | Event type/severity/time, optional user/device/action IDs and metadata | `audit_events` in [remote store](../../src/remote/store.ts) |
+| Hosted plans | Only the account ID is sent to the billing service; the answered plan is kept in memory and never written to the database | [account plans](../../src/remote/account-plans.ts) |
 | Local agent credentials | Agent private key, server URL, device ID and execution policy | Local file described in [agent CLI](../../src/remote/agent-cli.ts) |
 
 Remote actions can return stdout, stderr, file output and host logs.

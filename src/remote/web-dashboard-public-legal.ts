@@ -10,20 +10,20 @@ const documents = [
     path: "/privacy",
     sourceMarkdown: PRIVACY_MARKDOWN,
     description: "Privacy and data handling for the hosted SSH MCP Pro service.",
-    modified: "2026-12-16",
+    modified: "2026-12-26",
   },
   {
     path: "/terms",
     sourceMarkdown: TERMS_MARKDOWN,
     description: "Terms for authorized use of SSH MCP Pro and its hosted control plane.",
-    modified: "2026-11-17",
+    modified: "2026-12-26",
   },
   {
     path: "/support",
     sourceMarkdown: SUPPORT_MARKDOWN,
     description:
       "Help connecting devices and AI clients, troubleshooting and private security reporting.",
-    modified: "2026-11-17",
+    modified: "2026-12-26",
   },
 ] as const;
 
