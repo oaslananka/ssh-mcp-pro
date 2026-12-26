@@ -27,39 +27,29 @@ function option(
       el("strong", {}, [escapeText(title)]),
       el("small", {}, [escapeText(description)]),
       value === "requested" ? shellScopeNote(scope) : "",
-      el("small", { class: "scope-preview" }, [escapeText(scope)]),
     ]),
   ]);
 }
 
-function choices(scope: string, readOnlyScope?: string) {
-  const browser = browserConsentScope(scope);
-  const narrower = browser && scopeList(browser).length < scopeList(scope).length;
+/** The one question everybody answers: look only, or act as well. */
+function accessChoice(scope: string, readOnlyScope: string | undefined, hasBrowser: boolean) {
   return el("fieldset", { class: "permission-options" }, [
-    el("legend", {}, ["Choose access level"]),
+    el("legend", {}, ["What may this app do?"]),
     readOnlyScope
       ? option(
           "read_only",
-          "Read-only inspection (recommended)",
-          "Inspect devices and system status, and read logs or files when requested. No file changes, commands, desktop control, or administrator access.",
+          "View only (recommended)",
+          "See device status and read logs or files. It cannot change files, run commands or control the desktop.",
           readOnlyScope,
         )
       : el("p", {}, [
           "This app did not request any standard read-only permissions. To continue, explicitly approve the requested permissions, or leave without connecting.",
         ]),
-    narrower
-      ? option(
-          "browser",
-          "Browser access",
-          "Use approved tabs and sites, including signed-in accounts. No file access, shell commands, desktop control or device administration.",
-          browser,
-        )
-      : "",
     readOnlyScope
       ? option(
           "requested",
-          "Full access (all requested permissions)",
-          "Includes sensitive actions such as file changes and command execution when requested by the client and allowed by the device profile. Grant only if you trust it.",
+          "Full access",
+          "Also change files, manage services and run commands, within what each device allows. Choose this only for an app you trust.",
           scope,
         )
       : option(
@@ -68,10 +58,41 @@ function choices(scope: string, readOnlyScope?: string) {
           "These permissions are not read-only. Device and account policies still apply.",
           scope,
           true,
-          narrower ? "radio" : "checkbox",
+          hasBrowser ? "radio" : "checkbox",
         ),
   ]);
 }
+
+function exactPermissions(scope: string): string {
+  return el("p", { class: "exact-permissions" }, [
+    "Permissions this app asked for: ",
+    el("span", { class: "scope-preview" }, [escapeText(scope)]),
+  ]);
+}
+
+/** Choices most people never need; the defaults apply while this stays closed. */
+function moreOptions(scope: string, browserScope: string | undefined): string {
+  return el("details", { class: "more-options" }, [
+    el("summary", {}, ["More options"]),
+    browserScope
+      ? el("fieldset", { class: "permission-options" }, [
+          el("legend", {}, ["Browser only"]),
+          option(
+            "browser",
+            "Browser access",
+            "Use approved tabs and sites, including signed-in accounts. No file access, shell commands, desktop control or device administration.",
+            browserScope,
+          ),
+        ])
+      : "",
+    renderConsentDeviceOptions(scopeList(scope).some((entry) => entry.startsWith("browser:"))),
+    exactPermissions(scope),
+  ]);
+}
+
+const DEVICE_DEFAULT_NOTE = el("p", { class: "device-default" }, [
+  "It can use the devices in your account now, not ones you add later. To choose differently, open More options.",
+]);
 
 export function consentPermissions(
   reviewerSession: boolean,
@@ -90,16 +111,20 @@ export function consentPermissions(
       readOnly,
     ].join("");
   }
-  const devices = renderConsentDeviceOptions(
-    scopeList(scope).some((entry) => entry.startsWith("browser:")),
-  );
   if (readOnlyScope && scopeList(readOnlyScope).length === scopeList(scope).length) {
     return [
-      devices,
-      el("p", {}, ["Read-only access"]),
-      el("p", {}, [el("span", { class: "badge" }, [escapeText(readOnlyScope)])]),
+      el("p", {}, ["View only: it can see your devices but not change anything."]),
+      DEVICE_DEFAULT_NOTE,
+      moreOptions(scope, undefined),
       readOnly,
     ].join("");
   }
-  return devices + choices(scope, readOnlyScope);
+  const browser = browserConsentScope(scope);
+  const narrower =
+    browser && scopeList(browser).length < scopeList(scope).length ? browser : undefined;
+  return [
+    accessChoice(scope, readOnlyScope, narrower !== undefined),
+    DEVICE_DEFAULT_NOTE,
+    moreOptions(scope, narrower),
+  ].join("");
 }

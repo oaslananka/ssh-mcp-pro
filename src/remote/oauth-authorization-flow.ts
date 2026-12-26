@@ -21,6 +21,7 @@ import { parseScopes } from "./scopes.js";
 import { DEFAULT_INSPECTION_SCOPES, REVIEWER_DEMO_USER_ID } from "./types.js";
 import { continueBrowserNavigation } from "./oauth-browser-navigation.js";
 import {
+  consentAppName,
   oauthAuthorizeStylesAsHtml,
   renderClientIdentityAsHtml,
   renderConsentProviderButtonsAsHtml,
@@ -243,17 +244,19 @@ export class OAuthAuthorizationFlow {
 
     res.end(
       [
-        '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Authorize SSH MCP Pro</title>',
+        '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Connect to SSH MCP Pro</title>',
         '<meta name="viewport" content="width=device-width, initial-scale=1">',
         "<style>",
         oauthAuthorizeStylesAsHtml,
         "</style></head><body>",
         '<div class="card">',
-        '<div class="brand-pill">SSH MCP Pro · OAuth Access</div>',
-        "<h1>Authorize SSH MCP Pro</h1>",
-        '<p>Allow client at <strong style="color:#ffffff;">',
+        '<div class="brand-pill">SSH MCP Pro</div>',
+        "<h1>Connect ",
+        escapeHtml(consentAppName(redirectHost)),
+        " to your devices</h1>",
+        '<p>After you sign in, you return to <strong style="color:#ffffff;">',
         hostname,
-        "</strong> to access your account:</p>",
+        "</strong>.</p>",
         identityAsHtml,
         '<form method="post" action="/oauth/approve"><input type="hidden" name="transaction" value="',
         escapeHtml(transactionId),
@@ -261,7 +264,7 @@ export class OAuthAuthorizationFlow {
         permissions,
         buttonsAsHtml,
         "</form>",
-        '<div class="footer-note">Zero-Trust SSH Model Context Protocol Gateway</div>',
+        '<p class="footer-note">You can change or remove this access at any time in your workspace.</p>',
         "</div></body></html>",
       ].join(""),
     );

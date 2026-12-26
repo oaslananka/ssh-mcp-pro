@@ -75,11 +75,17 @@ describe("OAuth browser authorization boundary", () => {
       expect(consent.statusCode).toBe(200);
       expect(consent.body).toContain('name="grant_mode" value="browser"');
       expect(consent.body).not.toContain('name="grant_mode" value="browser" checked');
-      expect(consent.body).toContain("Read-only inspection (recommended)");
+      expect(consent.body).toContain("View only (recommended)");
       expect(consent.body).toContain(
         '<input type="radio" name="device_access" value="current" checked>',
       );
       expect(consent.body).toContain("Browser control (optional)");
+      const more = consent.body.indexOf('<details class="more-options">');
+      expect(more).toBeGreaterThan(0);
+      expect(consent.body.slice(0, more).match(/type="radio"/g)).toHaveLength(2);
+      expect(consent.body.indexOf('name="grant_mode" value="browser"')).toBeGreaterThan(more);
+      expect(consent.body.indexOf('name="device_access"')).toBeGreaterThan(more);
+      expect(consent.body).toContain("not ones you add later");
       expect(consent.body).toContain("share a tab in the browser extension");
       expect(consent.body).not.toContain("Not available yet");
       expect(consent.body).toContain("Shell commands stay off until you turn on");
@@ -325,6 +331,8 @@ describe("OAuth browser authorization boundary", () => {
       expect(consent.statusCode).toBe(200);
       expect(consent.body).toContain("Example &lt;MCP&gt; Client");
       expect(consent.body).toContain("identity published by app.example.com");
+      // The self-declared name must not reach the heading; the return address does.
+      expect(consent.body).toContain("<h1>Connect app.example.com to your devices</h1>");
       expect(consent.body).not.toContain("Shell commands stay off");
       expect(store.getClient(clientId)?.redirectUris).toEqual(["https://app.example.com/callback"]);
       await expect(

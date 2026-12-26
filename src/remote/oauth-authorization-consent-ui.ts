@@ -15,8 +15,21 @@ export const oauthAuthorizeStylesAsHtml = [
   ".permission-option input{accent-color:#0084ff;margin-top:3px;flex:none;}.permission-copy{display:flex;flex-direction:column;gap:4px;min-width:0;color:#f1f5f9;font-size:14px;}.permission-copy small{color:#94a3b8;font-size:12px;line-height:1.5;overflow-wrap:anywhere;}.permission-copy .scope-preview{color:#60a5fa;font-family:ui-monospace,Consolas,monospace;}",
   ".shell-note{display:block;color:#fde68a !important;}.shell-note strong{color:#fde68a;}.shell-note-block{margin:-10px 0 18px;}.client-identity{margin:-10px 0 16px;color:#cbd5e1;}.permission-option.is-disabled{cursor:not-allowed;opacity:.55;}",
   ".local-warning{margin:-8px 0 18px;padding:10px 12px;border:1px solid rgba(245,158,11,.35);border-radius:10px;background:rgba(245,158,11,.1);color:#fde68a;font-size:13px;text-align:left;}",
-  ".footer-note{font-size:12px;color:#64748b;margin-top:20px;}",
+  ".device-default{font-size:13px;text-align:left;margin:0 0 14px;}.more-options{text-align:left;margin:0 0 20px;}.more-options summary{cursor:pointer;color:#60a5fa;font-size:13px;font-weight:650;margin-bottom:12px;}",
+  ".more-options .empty-note,.exact-permissions{font-size:12px;margin:0 0 14px;}.exact-permissions .scope-preview{font-family:ui-monospace,Consolas,monospace;overflow-wrap:anywhere;}",
+  ".footer-note{font-size:12px;color:#94a3b8;margin:14px 0 0;}",
 ].join("");
+
+/**
+ * Friendly name for the app, taken from where sign-in returns. The name a client
+ * registers is its own claim, so it never appears in the page heading.
+ */
+export function consentAppName(redirectHost: string): string {
+  if (["chatgpt.com", "chat.openai.com"].includes(redirectHost)) return "ChatGPT";
+  if (["claude.ai", "claude.com"].includes(redirectHost)) return "Claude";
+  if (["localhost", "127.0.0.1", "[::1]"].includes(redirectHost)) return "an app on this computer";
+  return redirectHost;
+}
 
 /** Presentation-only OAuth consent HTML; never authorizes access itself. */
 /** Who published the client identity, and a warning when sign-in returns to this computer. */

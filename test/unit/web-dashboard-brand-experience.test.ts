@@ -314,7 +314,7 @@ describe("ssh-mcp-pro brand and first-use journey", () => {
     expect(html).toContain("YOUR DEVICES");
     expect(html).toContain("Quick start");
     expect(html).toContain("npx -y ssh-mcp-pro web");
-    expect(html).toContain("navItem('clients'");
+    expect(html).toContain("navItem('ai-clients', 'AI apps')");
   });
 
   test("the browser script is syntactically valid in both signed-out and signed-in states", () => {
@@ -349,7 +349,7 @@ describe("ssh-mcp-pro brand and first-use journey", () => {
         "Connect an AI app",
         "You're ready to work",
         "Review actions requested through your connected devices.",
-        "navItem('usage', 'Usage')",
+        "navItem('usage', 'Account')",
         "navItem('admin', 'Admin')",
         "Advanced device controls",
       ],
@@ -462,6 +462,14 @@ describe("ssh-mcp-pro brand and first-use journey", () => {
 });
 
 describe("launch copy and controls", () => {
+  test("setup steps open from their section, not from extra menu entries", () => {
+    const html = markup();
+    const menu = [...html.matchAll(/\$\{navItem\('([^']+)'/g)].map((match) => match[1]);
+    expect(menu).toEqual(["devices", "ai-clients", "audit", "usage"]);
+    expect(html).toContain("({ 'add-device': 'devices', clients: 'ai-clients' })");
+    expect(html).toContain("headingButton('clients'");
+  });
+
   test("card link colours never repaint buttons", () => {
     const linkRules = markup().match(/\.card a[^{]*\{[^}]*color:/g) ?? [];
     expect(linkRules.length).toBeGreaterThan(0);

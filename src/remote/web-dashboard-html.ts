@@ -154,25 +154,32 @@ ${AI_CLIENT_STYLES}</style>
       const pageMeta = {
         devices: { title: 'Your devices', description: 'The computers and servers you have connected to SSH MCP Pro.' },
         'add-device': { title: 'Connect a device', description: 'Add a computer you own and choose what AI can do on it.' },
-        clients: { title: 'AI Setup', description: 'Connect ChatGPT, Claude or another compatible AI app to your MCP endpoint.' },
-        'ai-clients': { title: 'Connected AI Apps', description: 'Manage existing AI connections and their device access.' },
+        clients: { title: 'Connect an AI app', description: 'Add SSH MCP Pro to ChatGPT, Claude or another compatible AI app.' },
+        'ai-clients': { title: 'Connected AI Apps', description: 'Choose which devices each AI app may use, or disconnect it.' },
         audit: { title: 'Activity', description: 'Review actions requested through your connected devices.' },
-        usage: { title: 'Usage', description: 'Tool calls made through your account.' },
+        usage: { title: 'Account', description: 'Your usage and account settings.' },
         admin: { title: 'Admin', description: 'Accounts, usage and access controls for the whole service. Visible to service owners only.' },
       }[activeTab] || { title: 'Your devices', description: '' };
       const navSvg = paths => '<svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths + '</svg>';
       const navIcons = {
         devices: navSvg('<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>'),
-        'add-device': navSvg('<rect x="3" y="5" width="18" height="15" rx="3"/><path d="M12 9v7m-3.5-3.5h7"/>'),
-        clients: navSvg('<path d="M12 3l1.8 6.2L20 11l-6.2 1.8L12 19l-1.8-6.2L4 11l6.2-1.8L12 3ZM19 18l.7 1.3L21 20l-1.3.7L19 22l-.7-1.3L17 20l1.3-.7L19 18Z"/>'),
-        'ai-clients': navSvg('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/>'),
+        'ai-clients': navSvg('<path d="M12 3l1.8 6.2L20 11l-6.2 1.8L12 19l-1.8-6.2L4 11l6.2-1.8L12 3ZM19 18l.7 1.3L21 20l-1.3.7L19 22l-.7-1.3L17 20l1.3-.7L19 18Z"/>'),
         audit: navSvg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
-        usage: navSvg('<path d="M4 20V9m5 11V5m5 15v-8m5 8V3"/>'),
+        usage: navSvg('<circle cx="12" cy="8" r="4"/><path d="M4 21c.8-4 4-6 8-6s7.2 2 8 6"/>'),
         admin: navSvg('<path d="M12 3l8 3v6c0 4.5-3.2 7.8-8 9-4.8-1.2-8-4.5-8-9V6l8-3Z"/><path d="m9 12 2 2 4-4"/>'),
       };
+      // Setup steps open from their section instead of having menu entries of their own.
+      const navSection = tab => ({ 'add-device': 'devices', clients: 'ai-clients' })[tab] || tab;
+      const headingButton = (tab, label, style) => '<button class="btn ' + style + '" type="button" onclick="switchTab(\\'' + tab + '\\')">' + label + '</button>';
+      const headingAction = tab => ({
+        devices: headingButton('add-device', '<span aria-hidden="true">+</span> Add a device', 'btn-primary'),
+        'add-device': headingButton('devices', 'Back to devices', 'btn-outline'),
+        'ai-clients': headingButton('clients', '<span aria-hidden="true">+</span> Connect an AI app', 'btn-primary'),
+        clients: headingButton('ai-clients', 'Back to AI apps', 'btn-outline'),
+      })[tab] || '';
       const navItem = (tab, title) => \`
-        <button type="button" data-dashboard-tab="\${tab}" aria-current="\${activeTab === tab ? 'page' : 'false'}"
-          class="workspace-nav-item \${activeTab === tab ? 'active' : ''}" onclick="switchTab('\${tab}')">
+        <button type="button" data-dashboard-tab="\${tab}" aria-current="\${navSection(activeTab) === tab ? 'page' : 'false'}"
+          class="workspace-nav-item \${navSection(activeTab) === tab ? 'active' : ''}" onclick="switchTab('\${tab}')">
           <span class="workspace-nav-icon" aria-hidden="true">\${navIcons[tab]}</span><span>\${title}</span>
         </button>\`;
       const renderSidebarUsageWidget = () => {
@@ -208,11 +215,9 @@ ${AI_CLIENT_STYLES}</style>
             <p class="sidebar-label">WORKSPACE</p>
             <nav class="workspace-nav" aria-label="Workspace navigation">
               \${navItem('devices', 'Devices')}
-              \${navItem('usage', 'Usage')}
-              \${navItem('add-device', 'Add a device')}
-              \${navItem('clients', 'AI Setup')}
-              \${navItem('ai-clients', 'Connected AI Apps')}
+              \${navItem('ai-clients', 'AI apps')}
               \${navItem('audit', 'Activity')}
+              \${navItem('usage', 'Account')}
               \${currentUser.serviceOwner ? '<p class="sidebar-label" style="margin-top:18px">SERVICE OWNER</p>' + navItem('admin', 'Admin') : ''}
             </nav>
             <div class="sidebar-bottom">
@@ -231,8 +236,8 @@ ${AI_CLIENT_STYLES}</style>
               <div class="workspace-top-status"><span class="live-indicator" aria-hidden="true"></span> Signed in with \${escapeHtml(currentUser.provider === 'github' ? 'GitHub' : 'Google')}</div>
             </div>
             <div class="workspace-page-heading">
-              <div><p class="eyebrow">\${activeTab === 'ai-clients' ? 'AI ACCESS · YOUR CONTROL' : activeTab === 'admin' ? 'SERVICE OWNER' : 'YOUR DEVICES · YOUR CONTROL'}</p><h1>\${escapeHtml(pageMeta.title)}</h1><p>\${escapeHtml(pageMeta.description)}</p></div>
-              \${activeTab === 'ai-clients' || activeTab === 'admin' ? '' : activeTab !== 'add-device' ? '<button class="btn btn-primary" type="button" onclick="switchTab(\\'add-device\\')"><span aria-hidden="true">+</span> Add a device</button>' : '<button class="btn btn-outline" type="button" onclick="switchTab(\\'devices\\')">Back to devices</button>'}
+              <div><p class="eyebrow">\${navSection(activeTab) === 'ai-clients' ? 'AI ACCESS · YOUR CONTROL' : activeTab === 'admin' ? 'SERVICE OWNER' : activeTab === 'usage' ? 'YOUR ACCOUNT' : 'YOUR DEVICES · YOUR CONTROL'}</p><h1>\${escapeHtml(pageMeta.title)}</h1><p>\${escapeHtml(pageMeta.description)}</p></div>
+              \${headingAction(activeTab)}
             </div>
             \${activeTab === 'devices' && !(devicesLoaded && !devicesError && total === 0) ? \`
               <section class="connection-summary" aria-label="Connection overview">

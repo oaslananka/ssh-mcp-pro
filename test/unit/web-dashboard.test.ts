@@ -93,7 +93,7 @@ describe("Web Dashboard and Multi-provider OAuth", () => {
       expect(res.body).toContain(
         "Already connected a device? Sign in with the same account to find it.",
       );
-      for (const tab of ["devices", "add-device", "clients", "audit"]) {
+      for (const tab of ["devices", "ai-clients", "audit", "usage"]) {
         expect(res.body).toContain("navItem('" + tab + "'");
       }
       expect(res.body).not.toContain('<div class="tab-item');

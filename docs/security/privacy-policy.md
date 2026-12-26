@@ -37,7 +37,7 @@ SSH private keys, passwords, passphrases and API tokens should not be entered in
 - The remaining action record (tool name, device, time and status) and security audit events are deleted after 365 days.
 - AI app registrations that nobody has signed in with are deleted after about 24 hours.
 - Up to five recent deployment backups may hold older copies of these records until newer deployments replace them.
-- Account records and enrolled devices are kept until you remove them. A signed-in user can permanently delete their own hosted account from the Usage tab by typing the account name. That deletion removes the account, devices, AI connections, sessions and stored activity. A hashed account reference remains in the service audit trail for up to 365 days. Contact the maintainer through the project's GitHub Issues or private Security Advisories for other retention requests. Keep personal details, credentials and device logs out of public issues.
+- Account records and enrolled devices are kept until you remove them. A signed-in user can permanently delete their own hosted account from the Account page by typing the account name. That deletion removes the account, devices, AI connections, sessions and stored activity. A hashed account reference remains in the service audit trail for up to 365 days. Contact the maintainer through the project's GitHub Issues or private Security Advisories for other retention requests. Keep personal details, credentials and device logs out of public issues.
 
 ## Your choices and contact
 
