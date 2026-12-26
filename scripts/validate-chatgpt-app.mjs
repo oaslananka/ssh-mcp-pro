@@ -79,7 +79,7 @@ if (
 const reviewDraft = JSON.parse(readFileSync("apps/chatgpt/review-test-cases.json", "utf8"));
 const reviewCases = bundle.extensions?.["com.openai"]?.review?.test_cases;
 // The names come from the server source, so a renamed tool fails here.
-const directorySource = readFileSync("src/remote/mcp-tools-directory.ts", "utf8");
+const directorySource = readFileSync("src/remote/mcp-tools-directory-catalog.ts", "utf8");
 const isDirectoryTool = (name) =>
   name === "list_devices" || new RegExp(`^    ${name}: \\{$`, "mu").test(directorySource);
 const expectedPositive = reviewDraft.positive.map(

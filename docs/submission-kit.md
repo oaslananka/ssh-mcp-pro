@@ -28,7 +28,7 @@ Tool counts below are verified directly against `listRemoteToolDescriptors` in `
 
 | Endpoint | Principal / Grant | Tool count | Notes |
 | --- | --- | --- | --- |
-| `/mcp/devices` | Reviewer sandbox, or a grant with file, log and service scopes | 17 | The directory listing: one operation per tool, defined in `src/remote/mcp-tools-directory.ts` |
+| `/mcp/devices` | Reviewer sandbox, or a grant with file, log and service scopes | 17 | The directory listing: one operation per tool, defined in `src/remote/mcp-tools-directory-catalog.ts` |
 | `/mcp/devices` | View-only grant | 9 | The same list without the tools that prepare or make a change |
 | `/mcp/inspect` | Any token (strictly narrowed) | 3 | `list_hosts`, `list_agents`, `get_system_status` only |
 | `/mcp` | Normal account, default read-only scopes (`hosts:read agents:read status:read`) | 3 | Read-only device, host, and status inspection |
