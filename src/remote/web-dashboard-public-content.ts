@@ -116,7 +116,7 @@ export function publicPages(
         {
           title: "What can my AI do in my browser?",
           paragraphs: [
-            "With full access, which is selected when you connect, it can use every open tab and HTTPS site with your signed-in accounts, including cookies and history. Clear that box and it opens its own tabs only, on sites you approve one by one.",
+            "It opens its own tabs, on sites you approve one by one, with the accounts you are signed in to there. If you tick Full access in the extension, it can use every open tab and HTTPS site, including cookies and history.",
             "Page text, addresses and actions pass through this service to the AI apps you authorized. To keep accounts apart, connect a separate browser profile.",
           ],
           links: [

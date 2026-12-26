@@ -37,7 +37,8 @@ export const DASHBOARD_ADD_BROWSER_SCRIPT =
       const unshared = (dev.unsharedConnections || []).length > 0;
       const next = names.length
         ? '<p>Ask ' + escapeHtml(names.join(' or ')) + ' to try it:</p>' +
-          '<div class="code-box setup-prompt"><button type="button" class="copy-btn" aria-live="polite" aria-label="Copy example request" onclick="copySnippet(\'browserPrompt\')">Copy</button><span id="browserPrompt">Open example.com in my browser and tell me what it says.</span></div>'
+          '<div class="code-box setup-prompt"><button type="button" class="copy-btn" aria-live="polite" aria-label="Copy example request" onclick="copySnippet(\'browserPrompt\')">Copy</button><span id="browserPrompt">Open example.com in my browser and tell me what it says.</span></div>' +
+          '<p>Your browser may ask you to allow the site first.</p>'
         : unshared ? '<p>One click left: let your AI app use it.</p>' + renderDeviceShareNotice(dev)
         : '<p>One step left: connect the AI app that will use it.</p>' +
           '<button type="button" class="btn btn-primary" onclick="switchTab(\'clients\')">Connect an AI app</button>';

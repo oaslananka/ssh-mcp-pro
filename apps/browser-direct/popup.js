@@ -433,10 +433,11 @@ function bindClick(id, fn) {
 }
 
 bindClick("connect", async () => {
-  const wantFull = el("connectFullAccess")?.checked !== false;
+  const wantFull = el("connectFullAccess")?.checked === true;
   // The browser may close this popup while its permission prompt is open. Leave a
   // marker so the background starts pairing as soon as access is granted.
-  if (wantFull) void api.storage.local.set({ pairAfterGrant: true });
+  // Dropping an earlier choice lets the next popup finish turning Full access on.
+  if (wantFull) void api.storage.local.set({ pairAfterGrant: true, accessDefault: "" });
   // Must stay the first await inside the click gesture so browsers allow the prompt.
   const granted = wantFull ? await requestFullBrowserPermissions() : false;
   if (wantFull) await api.storage.local.remove("pairAfterGrant");
@@ -444,6 +445,11 @@ bindClick("connect", async () => {
     fullAccess = true;
     await api.storage.local.set({ fullAccess: true });
     await savePermState(setAccessDefault(permState, "auto"));
+  } else if (!wantFull) {
+    // Record the choice, so a permission left from an earlier pairing never widens it.
+    fullAccess = false;
+    await api.storage.local.set({ fullAccess: false });
+    await savePermState(setAccessDefault(permState, "selected"));
   }
   await send("pair");
 });
