@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.47.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.46.1...ssh-mcp-pro-v1.47.0) (2026-12-26)
+
+
+### Features
+
+* **listings:** point both store packages at the device tools ([#729](https://github.com/oaslananka/ssh-mcp-pro/issues/729)) ([64e1e21](https://github.com/oaslananka/ssh-mcp-pro/commit/64e1e2116adaf37bef358c5feece620bf882f968))
+
 ## [1.46.1](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.46.0...ssh-mcp-pro-v1.46.1) (2026-12-26)
 
 
