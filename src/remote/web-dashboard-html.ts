@@ -3,6 +3,7 @@ import { DASHBOARD_DEVICE_HEALTH_SCRIPT } from "./web-dashboard-device-health-sc
 import { DASHBOARD_PAGE_RENDER_SCRIPT } from "./web-dashboard-page-render-script.js";
 import { DASHBOARD_ADMIN_SCRIPT } from "./web-dashboard-admin-script.js";
 import { DASHBOARD_ACCOUNT_SCRIPT } from "./web-dashboard-account-script.js";
+import { DASHBOARD_SIGN_IN_SCRIPT } from "./web-dashboard-sign-in-script.js";
 import { DASHBOARD_PLAN_SCRIPT } from "./web-dashboard-plan-script.js";
 import { DASHBOARD_AI_REMOVAL_SCRIPT } from "./web-dashboard-ai-removal-script.js";
 import { DASHBOARD_AI_CLIENT_SCRIPT } from "./web-dashboard-ai-client-script.js";
@@ -234,7 +235,7 @@ ${AI_CLIENT_STYLES}</style>
           <main class="workspace-main" id="mainContent">
             <div class="workspace-topbar">
               <span class="workspace-breadcrumb">Workspace <span aria-hidden="true">/</span> \${escapeHtml(pageMeta.title)}</span>
-              <div class="workspace-top-status"><span class="live-indicator" aria-hidden="true"></span> Signed in with \${escapeHtml(currentUser.provider === 'github' ? 'GitHub' : 'Google')}</div>
+              <div class="workspace-top-status"><span class="live-indicator" aria-hidden="true"></span> \${(currentUser.signInMethods || []).length > 1 ? 'Signed in' : 'Signed in with ' + escapeHtml(currentUser.provider === 'github' ? 'GitHub' : 'Google')}</div>
             </div>
             <div class="workspace-page-heading">
               <div><p class="eyebrow">\${navSection(activeTab) === 'ai-clients' ? 'AI ACCESS · YOUR CONTROL' : activeTab === 'admin' ? 'SERVICE OWNER' : activeTab === 'usage' ? 'YOUR ACCOUNT' : 'YOUR DEVICES · YOUR CONTROL'}</p><h1>\${escapeHtml(pageMeta.title)}</h1><p>\${escapeHtml(pageMeta.description)}</p></div>
@@ -248,7 +249,7 @@ ${AI_CLIENT_STYLES}</style>
                 </div></div>
                 \${devicesLoaded && !devicesError && total > revoked ? \`<button class="btn btn-soft" type="button" onclick="\${online > 0 ? (sharedAiApps.length ? "switchTab('ai-clients')" : "switchTab('clients')") : 'retryDevices()'}">\${online > 0 ? (sharedAiApps.length ? 'Manage AI apps' : 'Connect an AI app') : 'Check connection'} <span aria-hidden="true">→</span></button>\` : ''}
               </section>
-              \${!devicesLoaded ? '' : total > 0 ? '<p class="device-scope-note" role="note">Showing devices for your ' + escapeHtml(currentUser.provider === 'github' ? 'GitHub' : 'Google') + ' account. Other sign-in providers have separate device lists.</p>' : ''}
+              \${!devicesLoaded ? '' : total > 0 ? renderDeviceAccountNote() : ''}
             \` : ''}
             <div id="deviceNotice" tabindex="-1" role="status" aria-live="polite" class="device-notice" \${activeTab === 'devices' && deviceNotice ? '' : 'hidden'}>\${escapeHtml(deviceNotice)}</div>
             <div id="tabContent">\${renderTabContent()}</div>
@@ -350,7 +351,7 @@ ${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOV
         </div>
       \`;
 
-      return renderPlanCard() + html + renderAccountDeleteCard();
+      return renderPlanCard() + renderSignInMethodsCard() + html + renderAccountDeleteCard();
     }
 
     async function loadUsage() {
@@ -381,7 +382,7 @@ ${DASHBOARD_PAGE_RENDER_SCRIPT}${DASHBOARD_AI_CLIENT_SCRIPT}${DASHBOARD_AI_REMOV
 ${DASHBOARD_DEVICE_HEALTH_SCRIPT}
 ${DASHBOARD_AI_PROFILE_SCRIPT}
 ${DASHBOARD_ADMIN_SCRIPT}
-${DASHBOARD_PLAN_SCRIPT}${DASHBOARD_ACCOUNT_SCRIPT}
+${DASHBOARD_PLAN_SCRIPT}${DASHBOARD_SIGN_IN_SCRIPT}${DASHBOARD_ACCOUNT_SCRIPT}
 
     async function loadAudit() {
       auditLoaded = false;
@@ -437,6 +438,10 @@ ${DASHBOARD_PLAN_SCRIPT}${DASHBOARD_ACCOUNT_SCRIPT}
     if (currentUser && !localBrowserLink) {
       if (setupTask === 'device') activeTab = 'add-device';
       else if (setupTask === 'check') activeTab = 'ai-clients';
+      else if (setupTask === 'account') {
+        activeTab = 'usage';
+        readSignInResult(window.location.search);
+      }
     }
     // An MCP link may suggest a device name, never permissions or automatic enrollment.
     const suggestedAlias = typeof window !== 'undefined' && window.location?.hash?.startsWith('#enroll=') ? new URLSearchParams(window.location.hash.slice(1)).get('enroll') : null;

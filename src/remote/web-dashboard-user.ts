@@ -2,10 +2,12 @@ import {
   hostedAccountConfirmLabel,
   type HostedAccountIdentity,
 } from "./hosted-account-identity.js";
+import { listSignInMethods } from "./sign-in-methods.js";
 import type { RemotePrincipal } from "./types.js";
 
 type DashboardUserRecord = HostedAccountIdentity & {
-  email?: string | undefined;
+  githubId?: string | undefined;
+  googleId?: string | undefined;
 };
 
 /** Signed-in dashboard identity shared by the HTML bootstrap and `/api/dashboard/me`. */
@@ -26,6 +28,7 @@ export function dashboardSessionUser(
     accountLabel: user
       ? hostedAccountConfirmLabel(user)
       : (principal.email ?? principal.displayName ?? principal.githubLogin),
+    signInMethods: listSignInMethods(user),
     ...(extras.scopes ? { scopes: extras.scopes } : {}),
     serviceOwner: extras.serviceOwner,
     userUsage: extras.userUsage,

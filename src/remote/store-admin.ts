@@ -67,6 +67,22 @@ function likePattern(query: string): string {
   return `%${query.replace(/[\\%_]/gu, (char) => `\\${char}`)}%`;
 }
 
+/** Delete an account and everything it owns. The caller holds the transaction. */
+export function eraseUserRows(db: DatabaseSync, userId: string): void {
+  // Tables without a foreign key to users must be cleared explicitly.
+  for (const table of [
+    "oauth_authorization_codes",
+    "agent_enrollment_tokens",
+    "actions",
+    "audit_events",
+    "agents",
+  ]) {
+    db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(userId);
+  }
+  // Sessions, refresh tokens, connections, profiles and settings cascade from users.
+  db.prepare("DELETE FROM users WHERE id = ?").run(userId);
+}
+
 /** Service-owner account administration. Reads metadata only, never action content. */
 export class RemoteAdminStore {
   constructor(private readonly db: DatabaseSync) {}
@@ -172,18 +188,7 @@ export class RemoteAdminStore {
         this.db.exec("ROLLBACK");
         return false;
       }
-      // Tables without a foreign key to users must be cleared explicitly.
-      for (const table of [
-        "oauth_authorization_codes",
-        "agent_enrollment_tokens",
-        "actions",
-        "audit_events",
-        "agents",
-      ]) {
-        this.db.prepare(`DELETE FROM ${table} WHERE user_id = ?`).run(userId);
-      }
-      // Sessions, refresh tokens, connections, profiles and settings cascade from users.
-      this.db.prepare("DELETE FROM users WHERE id = ?").run(userId);
+      eraseUserRows(this.db, userId);
       this.db.exec("COMMIT");
       return true;
     } catch (error) {

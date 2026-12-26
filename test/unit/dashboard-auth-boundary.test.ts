@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import type { ServerResponse } from "node:http";
 import { describe, expect, test } from "vitest";
+import { AccountPlans } from "../../src/remote/account-plans.js";
 import { DashboardAuthHandler } from "../../src/remote/web-dashboard-auth.js";
 import { RemoteControlPlane } from "../../src/remote/control-plane.js";
 import { hashSecret, randomToken } from "../../src/remote/crypto.js";
@@ -18,6 +19,8 @@ describe("dashboard authentication boundary", () => {
         config: cp.config,
         store: cp.store,
         oauth: cp.oauth,
+        plans: new AccountPlans(cp.config),
+        audit: () => undefined,
       });
       const user = cp.oauth.upsertGitHubUser({ id: "101", login: "fixture-account" });
       const token = randomToken(32);

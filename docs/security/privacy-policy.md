@@ -6,7 +6,7 @@ This notice describes the hosted SSH MCP Pro service at https://ssh-mcp-pro.oasl
 
 ## Data collected by the hosted service
 
-- Accounts: GitHub and Google account identifiers, display names, login names and email addresses where provided through authentication.
+- Accounts: GitHub and Google account identifiers, display names, login names and email addresses where provided through authentication. If you connect a second sign-in, both are stored with one account until you disconnect it or delete the account.
 - Devices: Enrolled agent identifiers, aliases, public keys, device profiles, operating-system metadata, connection state and timestamps. SSH private keys remain on the user's device.
 - Operations: Authorized agent requests, tool names, timestamps, status, request arguments, operation results, and security/audit event metadata. These records may contain command output or file metadata despite redaction of selected sensitive fields; avoid transmitting secrets in requests or outputs. These records are kept in the hosted database for troubleshooting, access control and security auditing.
 - Authentication: Hashed dashboard sessions, OAuth client registrations, token hashes and related metadata needed to maintain sessions and revoke access.

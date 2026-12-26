@@ -41,7 +41,7 @@ export function publicPages(
         {
           title: "Quick start: three steps to connected",
           paragraphs: [
-            "1. Authenticate your workspace. Use a configured Google or GitHub sign-in provider. Use the same account to find devices you previously enrolled.",
+            "1. Authenticate your workspace. Use a configured Google or GitHub sign-in provider. Use the same account to find devices you previously enrolled. To use both providers with one account, connect the second one under Account.",
             "2. Enroll your computer. Open the workspace, add a device, follow the platform-specific agent installation guide and choose the permissions it should have. Windows, Linux and macOS are supported.",
             "3. Connect your AI assistant. In the workspace, open AI apps, choose Connect an AI app and follow the instructions for your compatible client. The MCP URL alone does not authenticate a client; complete its authorization flow and confirm the devices and access you intend to grant.",
           ],

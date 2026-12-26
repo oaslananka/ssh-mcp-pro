@@ -4,22 +4,38 @@ import { hashSecret, id, randomToken } from "./crypto.js";
 import { dashboardSessionUser } from "./web-dashboard-user.js";
 import { capabilitiesFromScopes } from "./scopes.js";
 import { addNoStore, redirect, safeError } from "./http-util.js";
-import type { OAuthHandler } from "./oauth-handler.js";
-import type { RemoteStore } from "./store.js";
-import type { RemoteConfig, RemotePrincipal } from "./types.js";
+import {
+  RECENT_SIGN_IN_MS,
+  connectSignInMethod,
+  type SignInLinkOutcome,
+  type SignInMethodDependencies,
+} from "./sign-in-methods.js";
+import type { RemoteConfig, RemotePrincipal, SignInIdentity, SignInProvider } from "./types.js";
 import { PUBLIC_REMOTE_SCOPES } from "./types.js";
 import { jsonResponse } from "./util.js";
 import { fetchGitHubUserDirect, fetchGoogleUserDirect } from "./web-dashboard-oauth-users.js";
 
-export class DashboardAuthHandler {
-  private readonly webAuthTransactions = new Map<
-    string,
-    { state: string; provider: "github" | "google"; expiresAt: number; nonce?: string }
-  >();
+/** The signed-in session that asked to add a provider; it must also receive the result. */
+interface SignInLinkRequest {
+  userId: string;
+  tokenHash: string;
+}
 
-  constructor(
-    private readonly deps: { config: RemoteConfig; store: RemoteStore; oauth: OAuthHandler },
-  ) {}
+interface WebAuthTransaction {
+  provider: SignInProvider;
+  expiresAt: number;
+  nonce?: string;
+  link?: SignInLinkRequest | undefined;
+  /** Open the Account page after an ordinary sign-in. */
+  toAccount?: boolean;
+}
+
+const ACCOUNT_PAGE = "/dashboard?setup=account";
+
+export class DashboardAuthHandler {
+  private readonly webAuthTransactions = new Map<string, WebAuthTransaction>();
+
+  constructor(private readonly deps: SignInMethodDependencies & { config: RemoteConfig }) {}
 
   /** Service-wide metrics are opt-in; an ordinary tenant must never see others' accounts. */
   isUsageOwner(principal: RemotePrincipal): boolean {
@@ -89,6 +105,12 @@ export class DashboardAuthHandler {
     return (req.headers.cookie ?? "")
       .split(";")
       .some((part) => part.trim() === `ssh_mcp_web_tx=${state}`);
+  }
+
+  /** Hash of the caller's session token, whether or not the session is still valid. */
+  sessionTokenHash(req: IncomingMessage): string | undefined {
+    const token = this.extractSessionToken(req);
+    return token ? hashSecret(token) : undefined;
   }
 
   private createWebSession(userId: string): string {
@@ -172,7 +194,33 @@ export class DashboardAuthHandler {
     return false;
   }
 
-  private handleDirectLoginGitHub(_req: IncomingMessage, res: ServerResponse): void {
+  /**
+   * Begin adding a provider to the signed-in account. Returns the provider's address,
+   * or undefined when the person has to sign in again first.
+   */
+  startSignInLink(
+    req: IncomingMessage,
+    res: ServerResponse,
+    principal: RemotePrincipal,
+    provider: SignInProvider,
+  ): string | undefined {
+    const tokenHash = this.sessionTokenHash(req);
+    const startedAt = tokenHash && this.deps.store.signInMethods.sessionStartedAt(tokenHash);
+    if (!tokenHash || !startedAt || Date.now() - Date.parse(startedAt) > RECENT_SIGN_IN_MS) {
+      return undefined;
+    }
+    const link = { userId: principal.userId, tokenHash };
+    return provider === "github"
+      ? this.beginGitHub(res, { link })
+      : this.beginGoogle(res, { link });
+  }
+
+  private wantsAccountPage(req: IncomingMessage): boolean {
+    const url = new URL(req.url ?? "/", this.deps.config.publicBaseUrl);
+    return url.searchParams.get("next") === "account";
+  }
+
+  private handleDirectLoginGitHub(req: IncomingMessage, res: ServerResponse): void {
     const testUser = this.deps.oauth.testGitHubUser();
     if (testUser) {
       const user = this.deps.oauth.upsertGitHubUser(testUser);
@@ -186,13 +234,20 @@ export class DashboardAuthHandler {
       return;
     }
 
+    redirect(res, this.beginGitHub(res, { toAccount: this.wantsAccountPage(req) }));
+  }
+
+  private beginGitHub(
+    res: ServerResponse,
+    purpose: Pick<WebAuthTransaction, "link" | "toAccount">,
+  ): string {
     if (!this.deps.config.githubClientId || !this.deps.config.githubClientSecret) {
       throw safeError("FORBIDDEN", "GitHub OAuth is not configured", 503);
     }
 
     const state = id("webauth");
     this.webAuthTransactions.set(state, {
-      state,
+      ...purpose,
       provider: "github",
       expiresAt: Date.now() + 600_000,
     });
@@ -203,12 +258,14 @@ export class DashboardAuthHandler {
     githubUrl.searchParams.set("redirect_uri", callbackUrl);
     githubUrl.searchParams.set("scope", "read:user");
     githubUrl.searchParams.set("state", state);
+    // Someone adding a sign-in must see and choose which provider account it is.
+    if (purpose.link) githubUrl.searchParams.set("prompt", "select_account");
 
     res.setHeader("Set-Cookie", this.authTransactionCookie(state));
-    redirect(res, githubUrl.toString());
+    return githubUrl.toString();
   }
 
-  private handleDirectLoginGoogle(_req: IncomingMessage, res: ServerResponse): void {
+  private handleDirectLoginGoogle(req: IncomingMessage, res: ServerResponse): void {
     const testGoogle = this.deps.oauth.testGoogleUser();
     if (testGoogle) {
       const user = this.deps.oauth.upsertGoogleUser(testGoogle);
@@ -222,6 +279,13 @@ export class DashboardAuthHandler {
       return;
     }
 
+    redirect(res, this.beginGoogle(res, { toAccount: this.wantsAccountPage(req) }));
+  }
+
+  private beginGoogle(
+    res: ServerResponse,
+    purpose: Pick<WebAuthTransaction, "link" | "toAccount">,
+  ): string {
     if (!this.deps.config.googleClientId || !this.deps.config.googleClientSecret) {
       throw safeError("FORBIDDEN", "Google OAuth is not configured", 503);
     }
@@ -229,7 +293,7 @@ export class DashboardAuthHandler {
     const state = id("webauth");
     const nonce = randomToken(24);
     this.webAuthTransactions.set(state, {
-      state,
+      ...purpose,
       provider: "google",
       expiresAt: Date.now() + 600_000,
       nonce,
@@ -243,24 +307,26 @@ export class DashboardAuthHandler {
     googleUrl.searchParams.set("scope", "openid email profile");
     googleUrl.searchParams.set("state", state);
     googleUrl.searchParams.set("nonce", nonce);
+    if (purpose.link) googleUrl.searchParams.set("prompt", "select_account");
 
     res.setHeader("Set-Cookie", this.authTransactionCookie(state, 600, "/oauth"));
-    redirect(res, googleUrl.toString());
+    return googleUrl.toString();
   }
 
   /** Authorization state is one-use even after a rejected callback. */
   private consumeWebAuthTransaction(
     req: IncomingMessage,
-    provider: "github" | "google",
-  ): { code: string; nonce: string | undefined } {
+    provider: SignInProvider,
+  ): WebAuthTransaction & { code: string } {
     const url = new URL(req.url ?? `/auth/callback/${provider}`, this.deps.config.publicBaseUrl);
     const code = url.searchParams.get("code") ?? "";
     const state = url.searchParams.get("state") ?? "";
     const transaction = this.webAuthTransactions.get(state);
     this.webAuthTransactions.delete(state);
     if (
-      !code ||
       !transaction ||
+      // A cancelled link returns to the Account page instead of an error.
+      (!code && !transaction.link) ||
       transaction.expiresAt < Date.now() ||
       transaction.provider !== provider ||
       (provider === "google" && !transaction.nonce) ||
@@ -268,16 +334,50 @@ export class DashboardAuthHandler {
     ) {
       throw safeError("INVALID_TOKEN", "Web login transaction missing or expired", 403);
     }
-    return { code, nonce: transaction.nonce };
+    return { ...transaction, code };
+  }
+
+  private async finishSignInLink(
+    req: IncomingMessage,
+    res: ServerResponse,
+    link: SignInLinkRequest,
+    transactionPath: "/auth" | "/oauth",
+    fetchIdentity: (() => Promise<SignInIdentity>) | undefined,
+  ): Promise<void> {
+    const sessionActive = () =>
+      this.sessionTokenHash(req) === link.tokenHash &&
+      this.getPrincipalFromSession(req)?.userId === link.userId;
+    let outcome: SignInLinkOutcome = "cancelled";
+    if (!sessionActive()) {
+      outcome = "expired";
+    } else if (fetchIdentity) {
+      try {
+        const identity = await fetchIdentity();
+        // The account may have been signed out or suspended while the provider answered.
+        outcome = sessionActive()
+          ? await connectSignInMethod(this.deps, link.userId, identity)
+          : "expired";
+      } catch {
+        console.error("Could not add a sign-in method");
+        outcome = "failed";
+      }
+    }
+    res.writeHead(302, {
+      Location: `${ACCOUNT_PAGE}&sign_in=${outcome}`,
+      "Set-Cookie": this.authTransactionCookie("", 0, transactionPath),
+      "Cache-Control": "no-store",
+    });
+    res.end();
   }
 
   private completeWebAuth(
     res: ServerResponse,
     userId: string,
-    transactionPath: "/auth" | "/oauth" = "/auth",
+    transactionPath: "/auth" | "/oauth",
+    toAccount: boolean | undefined,
   ): void {
     res.writeHead(302, {
-      Location: "/dashboard",
+      Location: toAccount ? ACCOUNT_PAGE : "/dashboard",
       "Set-Cookie": [
         this.createWebSession(userId),
         this.authTransactionCookie("", 0, transactionPath),
@@ -291,10 +391,18 @@ export class DashboardAuthHandler {
     req: IncomingMessage,
     res: ServerResponse,
   ): Promise<void> {
-    const { code } = this.consumeWebAuthTransaction(req, "github");
+    const { code, link, toAccount } = this.consumeWebAuthTransaction(req, "github");
+    if (link) {
+      const fetchIdentity = async (): Promise<SignInIdentity> => {
+        const { id: subject, login } = await fetchGitHubUserDirect(this.deps.config, code);
+        return { provider: "github", id: subject, label: login };
+      };
+      await this.finishSignInLink(req, res, link, "/auth", code ? fetchIdentity : undefined);
+      return;
+    }
     const githubUser = await fetchGitHubUserDirect(this.deps.config, code);
     const user = this.deps.oauth.upsertGitHubUser(githubUser);
-    this.completeWebAuth(res, user.id);
+    this.completeWebAuth(res, user.id, "/auth", toAccount);
   }
 
   /** A dashboard Google login shares the registered MCP Google callback URL. */
@@ -310,14 +418,22 @@ export class DashboardAuthHandler {
     req: IncomingMessage,
     res: ServerResponse,
   ): Promise<void> {
-    const { code, nonce } = this.consumeWebAuthTransaction(req, "google");
+    const { code, nonce, link, toAccount } = this.consumeWebAuthTransaction(req, "google");
     // Keep the provider-specific nonce requirement explicit at the exchange boundary.
     if (!nonce) {
       throw safeError("INVALID_TOKEN", "Web login transaction missing or expired", 403);
     }
+    if (link) {
+      const fetchIdentity = async (): Promise<SignInIdentity> => {
+        const { id: subject, email } = await fetchGoogleUserDirect(this.deps.config, code, nonce);
+        return { provider: "google", id: subject, label: email };
+      };
+      await this.finishSignInLink(req, res, link, "/oauth", code ? fetchIdentity : undefined);
+      return;
+    }
     const googleUser = await fetchGoogleUserDirect(this.deps.config, code, nonce);
     const user = this.deps.oauth.upsertGoogleUser(googleUser);
-    this.completeWebAuth(res, user.id, "/oauth");
+    this.completeWebAuth(res, user.id, "/oauth", toAccount);
   }
 
   handleApiMe(req: IncomingMessage, res: ServerResponse): void {

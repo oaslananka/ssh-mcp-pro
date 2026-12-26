@@ -515,6 +515,15 @@ export interface PolicyUpdateEnvelope {
   signature: string;
 }
 
+export type SignInProvider = "github" | "google";
+
+/** A provider identity whose sign-in was just completed; the label is a login or an email. */
+export interface SignInIdentity {
+  provider: SignInProvider;
+  id: string;
+  label: string;
+}
+
 export interface RemotePrincipal {
   connectionId?: string | undefined;
   clientId?: string | undefined;
