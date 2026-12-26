@@ -1,6 +1,6 @@
 # Privacy Policy for SSH MCP Pro
 
-Last updated: December 23, 2026
+Last updated: December 26, 2026
 
 This notice describes the hosted SSH MCP Pro service at https://ssh-mcp-pro.oaslananka.dev and its locally installed open-source server. This notice does not replace the policies of AI host platforms.
 
@@ -33,7 +33,11 @@ SSH private keys, passwords, passphrases and API tokens should not be entered in
 
 - Signing out deletes the dashboard session. The service removes expired sessions, authorization codes, refresh tokens and one-time device enrollment tokens during cleanup.
 - Revoking device access stops new requests. Removing the revoked device also deletes its device record, enrollment tokens and action records from the service database. Separate security audit events survive device removal.
-- Account records, actions on retained devices and security audit events have no fixed automatic deletion period. A signed-in user can permanently delete their own hosted account from the Usage tab by typing the account name. That deletion removes the account, devices, AI connections, sessions and stored activity. A hashed account reference remains in the service audit trail. Contact the maintainer through the project's GitHub Issues or private Security Advisories for other retention requests. Keep personal details, credentials and device logs out of public issues.
+- Request arguments and operation results, including command output, are cleared 30 days after the request.
+- The remaining action record (tool name, device, time and status) and security audit events are deleted after 365 days.
+- AI app registrations that nobody has signed in with are deleted after about 24 hours.
+- Up to five recent deployment backups may hold older copies of these records until newer deployments replace them.
+- Account records and enrolled devices are kept until you remove them. A signed-in user can permanently delete their own hosted account from the Usage tab by typing the account name. That deletion removes the account, devices, AI connections, sessions and stored activity. A hashed account reference remains in the service audit trail for up to 365 days. Contact the maintainer through the project's GitHub Issues or private Security Advisories for other retention requests. Keep personal details, credentials and device logs out of public issues.
 
 ## Your choices and contact
 

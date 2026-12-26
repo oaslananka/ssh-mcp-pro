@@ -156,7 +156,7 @@ ${AI_CLIENT_STYLES}</style>
         'add-device': { title: 'Connect a device', description: 'Add a computer you own and choose what AI can do on it.' },
         clients: { title: 'AI Setup', description: 'Connect ChatGPT, Claude or another compatible AI app to your MCP endpoint.' },
         'ai-clients': { title: 'Connected AI Apps', description: 'Manage existing AI connections and their device access.' },
-        audit: { title: 'Open activity', description: 'Review actions requested through your connected devices.' },
+        audit: { title: 'Activity', description: 'Review actions requested through your connected devices.' },
         usage: { title: 'Usage', description: 'Tool calls made through your account.' },
         admin: { title: 'Admin', description: 'Accounts, usage and access controls for the whole service. Visible to service owners only.' },
       }[activeTab] || { title: 'Your devices', description: '' };

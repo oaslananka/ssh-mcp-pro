@@ -1,3 +1,4 @@
+import { pruneHistory, pruneUnusedOAuthClients, type HistoryCutoffs } from "./store-retention.js";
 import { insertAudit, listAudit } from "./store-audit.js";
 import { BrowserProfiles } from "./store-browser-profiles.js";
 import { createRequire } from "node:module";
@@ -83,6 +84,8 @@ export class RemoteStore {
     if (filePath !== ":memory:") prepareRemoteStoreFile(filePath);
     this.db = new DatabaseSync(filePath);
     this.db.exec("PRAGMA foreign_keys = ON");
+    // Overwrite deleted rows so expired commands and results leave the database file.
+    this.db.exec("PRAGMA secure_delete = ON");
     migrateRemoteStoreSchema(this.db);
     this.browserProfiles = new BrowserProfiles(this.db);
     this.accounts = new RemoteAccountStore(this.db);
@@ -134,9 +137,17 @@ export class RemoteStore {
     return this.accounts.getUserUsage(userId);
   }
 
+  pruneHistory(cutoffs: HistoryCutoffs): void {
+    pruneHistory(this.db, cutoffs);
+  }
+
+  pruneUnusedOAuthClients(createdBefore: string, signingIn: ReadonlySet<string>): void {
+    pruneUnusedOAuthClients(this.db, createdBefore, signingIn);
+  }
+
   /**
    * Reclaim expired credentials and unclaimed device placeholders. Real
-   * devices, accounts, actions and security audit history are preserved.
+   * devices and accounts are preserved; history has its own retention periods.
    */
   pruneExpiredTransientRecords(now: string): void {
     // Remove only placeholders that have never enrolled and have no usable

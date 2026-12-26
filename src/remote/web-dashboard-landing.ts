@@ -13,9 +13,9 @@ export interface LandingProviders {
 
 const HERO_TOP_HTML = `<section class="landing-hero">
   <div class="landing-copy">
-    <div class="eyebrow"><span class="mini-spark" aria-hidden="true"></span> ZERO-TRUST SSH CONTROL PLANE · MCP SERVER</div>
+    <div class="eyebrow"><span class="mini-spark" aria-hidden="true"></span> YOUR DEVICES IN CHATGPT, CLAUDE AND GEMINI</div>
     <h1>Your machines. <em>Inside your AI chat.</em></h1>
-    <p>Connect your workstations and servers to ChatGPT, Claude or Gemini with strict SSH Model Context Protocol access. Strict host-key checking, non-root enforcement, and tamper-evident audit logs.</p>
+    <p>Connect your workstations and servers to ChatGPT, Claude or Gemini. You choose what AI may do on each device, review its recent activity, and can revoke access at any time.</p>
     <div class="auth-buttons">
 `;
 const HERO_GOOGLE_HTML = `<a href="/auth/login/google" class="auth-btn auth-btn-google">
@@ -25,11 +25,11 @@ const HERO_GITHUB_HTML = `<a href="/auth/login/github" class="auth-btn auth-btn-
         <span class="github-icon" aria-hidden="true">⌘</span> Continue with GitHub
       </a>`;
 const HERO_MIDDLE_HTML = `    </div>
-    <div class="landing-specs" aria-label="Security specifications">
-      <span class="spec-pill"><span class="spec-dot" aria-hidden="true"></span>Strict host-key check</span>
-      <span class="spec-pill"><span class="spec-dot" aria-hidden="true"></span>Non-root isolation</span>
-      <span class="spec-pill"><span class="spec-dot" aria-hidden="true"></span>Zero sudo default</span>
-      <span class="spec-pill"><span class="spec-dot" aria-hidden="true"></span>SHA-256 audit chaining</span>
+    <div class="landing-specs" aria-label="Security features">
+      <span class="spec-pill"><span class="spec-dot" aria-hidden="true"></span>Permissions per device</span>
+      <span class="spec-pill"><span class="spec-dot" aria-hidden="true"></span>No inbound ports to open</span>
+      <span class="spec-pill"><span class="spec-dot" aria-hidden="true"></span>Shell commands off by default</span>
+      <span class="spec-pill"><span class="spec-dot" aria-hidden="true"></span>Activity log</span>
     </div>
     <p class="landing-small-note">Already connected a device? Sign in with the same account to find it.</p>
     <p id="providerSetup" class="device-scope-note" role="status" hidden>Local sign-in is not configured yet. Configure a supported OAuth provider or use the <a href="https://ssh-mcp-pro.oaslananka.dev/">hosted dashboard</a>.</p>
@@ -50,12 +50,12 @@ const HERO_TAIL_HTML = `" width="64" height="64" alt="" aria-hidden="true">
     </div>
     <div class="stage-connector short" aria-hidden="true"><span></span><i></i><span></span></div>
     <div class="terminal-preview" role="region" aria-label="Interactive terminal preview">
-      <div class="terminal-titlebar"><span class="terminal-host-badge"><i aria-hidden="true"></i> srv-prod-01 (Ubuntu 24.04 LTS)</span><span class="terminal-policy-badge">STRICT ENFORCE</span><span class="terminal-sample">Illustrative preview</span></div>
+      <div class="terminal-titlebar"><span class="terminal-host-badge"><i aria-hidden="true"></i> srv-prod-01 (Ubuntu 24.04 LTS)</span><span class="terminal-policy-badge">YOUR POLICY</span><span class="terminal-sample">Illustrative preview</span></div>
       <div class="terminal-content">
-        <div class="terminal-line"><span class="terminal-caller">claude</span><span class="terminal-dollar" aria-hidden="true">›</span> <span class="term-fn">proc_exec</span>(<span class="term-arg">"systemctl is-active docker"</span>)</div>
-        <div class="terminal-result"><span class="mini-spark" aria-hidden="true"></span> [policy-guard] rule: <span class="term-hl">allow-read-only</span> · exit 0</div>
-        <div class="terminal-output">active (running) · 4 containers up</div>
-        <div class="terminal-caption">Run only what your access policy allows. Chained in audit log.</div>
+        <div class="terminal-line"><span class="terminal-caller">claude</span><span class="terminal-dollar" aria-hidden="true">›</span> <span class="term-fn">run_shell</span>(<span class="term-arg">"systemctl is-active docker"</span>)</div>
+        <div class="terminal-result"><span class="mini-spark" aria-hidden="true"></span> <span class="term-hl">Allowed by this device's policy</span> · exit 0</div>
+        <div class="terminal-output">active</div>
+        <div class="terminal-caption">Run only what your access policy allows. Recorded in your activity log.</div>
       </div>
     </div>
   </div>
@@ -75,11 +75,11 @@ export function landingHeroAsHtml({ google, github }: LandingProviders): string 
 }
 
 const ONBOARDING_HTML = `<section class="onboarding-section" aria-labelledby="start-heading">
-  <div class="onboarding-section-head"><p class="eyebrow">INTEGRATION FLOW</p><h2 id="start-heading">Quick start: three steps to connected.</h2><p>Zero daemon compile required. Start from sign-in to verified AI execution in three minutes.</p></div>
+  <div class="onboarding-section-head"><p class="eyebrow">INTEGRATION FLOW</p><h2 id="start-heading">Quick start: three steps to connected.</h2><p>Sign in, add a device, then connect your AI app.</p></div>
   <div class="onboarding-steps">
-    <article><span class="step-number">01</span><h3>Authenticate workspace</h3><p>Sign in with Google or GitHub to create an isolated cryptographic workspace with automatic keypair generation.</p></article>
-    <article><span class="step-number">02</span><h3>Enroll host daemon</h3><p>Install the lightweight agent on your Windows, Linux, or macOS machine. Choose exact scope policies.</p></article>
-    <article><span class="step-number">03</span><h3>Connect AI assistant</h3><p>Use the secure MCP endpoint from ChatGPT, Claude or Gemini and start working.</p></article>
+    <article><span class="step-number">01</span><h3>Sign in</h3><p>Use your Google or GitHub account. Only your account can see the devices you add.</p></article>
+    <article><span class="step-number">02</span><h3>Add a device</h3><p>Install the agent on your Windows, Linux or macOS machine and choose what AI may do there.</p></article>
+    <article><span class="step-number">03</span><h3>Connect your AI app</h3><p>Add the MCP address to ChatGPT, Claude or Gemini and start working.</p></article>
   </div>
 </section>`;
 

@@ -2283,12 +2283,28 @@ describe("remote control plane remote-agent contracts", () => {
       });
 
       const prune = vi.spyOn(controlPlane.store, "pruneExpiredTransientRecords");
+      const pruneHistory = vi.spyOn(controlPlane.store, "pruneHistory");
+      const pruneClients = vi.spyOn(controlPlane.store, "pruneUnusedOAuthClients");
       const cleanupTime = Date.now();
+      const daysAgo = (days: number) => new Date(cleanupTime - days * 86_400_000).toISOString();
       harness.cleanupEphemeralState(cleanupTime);
+
+      expect(pruneHistory).toHaveBeenCalledTimes(1);
+      expect(pruneHistory).toHaveBeenCalledWith({
+        contentBefore: daysAgo(30),
+        historyBefore: daysAgo(365),
+      });
+      expect(pruneClients).toHaveBeenCalledWith(daysAgo(1), new Set());
 
       expect(prune).toHaveBeenCalledWith(new Date(cleanupTime).toISOString());
       expect(seenNonces.has("expired-nonce")).toBe(false);
       expect(seenNonces.has("fresh-nonce")).toBe(true);
+
+      // History is pruned hourly, not on every minute tick.
+      harness.cleanupEphemeralState(cleanupTime + 60_000);
+      expect(pruneHistory).toHaveBeenCalledTimes(1);
+      harness.cleanupEphemeralState(cleanupTime + 3_600_000);
+      expect(pruneHistory).toHaveBeenCalledTimes(2);
     } finally {
       controlPlane.close();
       rmSync(dir, { recursive: true, force: true });

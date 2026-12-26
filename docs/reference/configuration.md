@@ -128,6 +128,14 @@ variables. No config-schema version field currently exists for the policy file (
 `MAX_OUTPUT_BYTES`. The idle timeout is normalized to at least two heartbeat intervals.
 See [docs/remote-mcp-hardening.md](../remote-mcp-hardening.md) for operational guidance.
 
+### Hosted record retention and client limit
+
+`ACTION_CONTENT_RETENTION_DAYS` (default 30) clears stored request arguments and
+results. `ACTIVITY_RETENTION_DAYS` (default 365) deletes action rows and audit events.
+Both accept 1 to 3650 days; the hosted service must match its published
+[privacy policy](../security/privacy-policy.md). `OAUTH_DCR_MAX_CLIENTS` (default
+10000) caps registered OAuth clients; unused registrations are deleted after 24 hours.
+
 ### Tool exposure and connectors
 
 `SSH_MCP_TOOL_PROFILE` / `SSH_MCP_CONNECTOR_PROFILE`,

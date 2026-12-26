@@ -62,8 +62,8 @@ body {
 .btn-danger:hover{background:#541c2a;border-color:#8a2f44;color:#fff}
 .card{background:#12151c;border-color:#1e2430;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,0.3)}
 .card:hover{border-color:#2a3344}
-.card a,.site-footer a{color:#0084ff}
-.card a:hover,.site-footer a:hover{color:#389cff}
+.card a:where(:not(.btn)),.site-footer a{color:#0084ff}
+.card a:where(:not(.btn)):hover,.site-footer a:hover{color:#389cff}
 .code-box{background:#080a0e;border-color:#1c2230;color:#cbd5e1}
 .copy-btn{background:#1c2230;border-color:#2c364c;color:#f1f5f9}
 .copy-btn:hover{background:#273044}
@@ -486,5 +486,11 @@ ${DEVICE_WIZARD_STYLES}/* Product stage & terminal preview */
 /* The hero override above must not undo the single-column layout on narrow screens. */
 @media(max-width:1080px) {
   .landing-hero{grid-template-columns:minmax(0,1fr)}
+}
+
+/* The activity table scrolls inside its card instead of cutting off columns. */
+.activity-card{overflow-x:auto}
+@media(max-width:640px) {
+  .activity-table th,.activity-table td{padding:12px!important}
 }
 `;

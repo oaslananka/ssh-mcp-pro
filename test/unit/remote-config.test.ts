@@ -105,7 +105,7 @@ describe("loadRemoteConfig", () => {
         agentHelloTimeoutMs: 10_000,
         agentHeartbeatIntervalMs: 30_000,
         agentIdleTimeoutMs: 90_000,
-        maxAgentConnections: 128,
+        maxAgentConnections: 1_000,
         maxAgentConnectionsPerAgent: 2,
       }),
     );
@@ -139,7 +139,7 @@ describe("loadRemoteConfig", () => {
         agentHelloTimeoutMs: 10_000,
         agentHeartbeatIntervalMs: 30_000,
         agentIdleTimeoutMs: 90_000,
-        maxAgentConnections: 128,
+        maxAgentConnections: 1_000,
         maxAgentConnectionsPerAgent: 2,
       }),
     );

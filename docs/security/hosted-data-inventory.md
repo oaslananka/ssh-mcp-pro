@@ -2,8 +2,9 @@
 
 **Engineering evidence only — not a privacy notice or terms of service.**
 This document describes the repository's remote control-plane source
-on 2026-11-10, **not necessarily the version deployed in production**.
-It does not claim legal compliance or promise any retention period.
+on 2026-12-26, **not necessarily the version deployed in production**.
+It does not claim legal compliance. The published retention periods are in the
+[privacy policy](privacy-policy.md).
 
 ## Data handled in the remote control plane
 
@@ -36,8 +37,15 @@ in the action table.
   even if already used.
 - Refresh grants are rotated after use, expire after at most 30 days, and can be explicitly revoked through `/oauth/revoke`. Expired refresh records are pruned by the existing maintenance tick. A replayed used refresh token revokes its token family.
 - The periodic cleanup also clears in-memory OAuth and connection state.
-  It does **not** impose automatic retention/deletion on users, OAuth
-  clients, devices, action history, audit events or infrastructure logs.
+  It does **not** impose automatic retention/deletion on users, enrolled
+  devices or infrastructure logs.
+- An hourly pass in [store retention](../../src/remote/store-retention.ts)
+  clears action arguments and results after `ACTION_CONTENT_RETENTION_DAYS`
+  (default 30) and deletes action rows and audit events after
+  `ACTIVITY_RETENTION_DAYS` (default 365). It also deletes OAuth clients older
+  than 24 hours that have no connection, token or authorization code.
+- `scripts/deploy-hosted.sh` keeps the five newest data archives, which can hold
+  records that the live database has already deleted.
 - Dashboard **Remove device** revokes/disconnects that device, then deletes
   the device row, associated enrollment token records and its action rows.
   **Audit events remain** for security review. **Revoke** by itself
@@ -47,7 +55,7 @@ in the action table.
   The service disconnects that account's agents, then deletes the user
   row and owned devices, actions, sessions and audit events. A hashed
   account reference is written as `user_self_deleted`. There is still no
-  account-level export workflow or global retention job.
+  account-level export workflow.
 
 Source: [dashboard](../../src/remote/web-dashboard.ts),
 [store](../../src/remote/store.ts),

@@ -21,7 +21,7 @@ body{background:#090a0d;color:var(--text-main);font-family:Inter,ui-sans-serif,s
 .btn-sm{min-height:34px;padding:6px 12px;border-radius:6px}
 .card{background:#12151b;border:1px solid #1f2532;border-radius:14px;box-shadow:0 10px 30px #0004;padding:clamp(20px,2.6vw,30px)}
 .card:hover{border-color:#2f3a4e}
-.card a{color:#389bff}
+.card a:where(:not(.btn)){color:#389bff}
 .code-box{border:1px solid #232b3b;border-radius:8px;background:#090b10;color:#cbd5e1}
 .copy-btn{border-radius:6px;background:#1e2636;border-color:#313f57;color:#f1f5f9}
 .eyebrow{display:block;font-size:10px;letter-spacing:.14em;font-weight:800;color:#389bff;text-transform:uppercase;margin-bottom:12px}

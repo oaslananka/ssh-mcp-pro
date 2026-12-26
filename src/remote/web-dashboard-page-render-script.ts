@@ -532,14 +532,14 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function humanizeAuditEvent(typ
         if (!auditLoaded) return '<div class="card device-loading" role="status">Loading activity…</div>';
         if (auditError) return '<div class="card feedback-error" role="alert"><h2>Could not load activity</h2><p>Recent events are unavailable. Check your connection and try again.</p><button type="button" class="btn btn-primary" onclick="loadAudit()">Try again</button></div>';
         if (auditList.length === 0) {
-          return '<div class="card empty-box">No audit events recorded yet.</div>';
+          return '<div class="card empty-box">No activity yet. Actions your AI apps run on your devices will appear here.</div>';
         }
         return \`
-          <div class="card" style="padding:0; overflow:hidden; border:1px solid #1e2430; border-radius:14px;">
-            <table style="width:100%; border-collapse:collapse; font-size:13px; text-align:left;">
+          <div class="card activity-card" role="region" aria-label="Activity" tabindex="0" style="padding:0; border:1px solid #1e2430; border-radius:14px;">
+            <table class="activity-table" style="width:100%; border-collapse:collapse; font-size:13px; text-align:left;">
               <thead style="background:#151922; border-bottom:1px solid #1e2430;">
                 <tr>
-                  <th style="padding:14px 18px; color:#8e9bb0; font-size:11px; text-transform:uppercase; letter-spacing:.05em; font-weight:600;">Timestamp</th>
+                  <th style="padding:14px 18px; color:#8e9bb0; font-size:11px; text-transform:uppercase; letter-spacing:.05em; font-weight:600;">Date and time</th>
                   <th style="padding:14px 18px; color:#8e9bb0; font-size:11px; text-transform:uppercase; letter-spacing:.05em; font-weight:600;">Event</th>
                   <th style="padding:14px 18px; color:#8e9bb0; font-size:11px; text-transform:uppercase; letter-spacing:.05em; font-weight:600;">Severity</th>
                   <th style="padding:14px 18px; color:#8e9bb0; font-size:11px; text-transform:uppercase; letter-spacing:.05em; font-weight:600;">Target</th>
@@ -548,7 +548,7 @@ export const DASHBOARD_PAGE_RENDER_SCRIPT = `    function humanizeAuditEvent(typ
               <tbody>
                 \${groupAuditEvents(auditList).map(row => \`
                   <tr style="border-bottom:1px solid #1a202c; transition:background .15s ease;">
-                    <td style="padding:14px 18px; font-family:var(--font-mono); color:var(--text-muted); font-size:12px;">\${new Date(row.time).toLocaleTimeString([], { hour12: false })}</td>
+                    <td style="padding:14px 18px; font-family:var(--font-mono); color:var(--text-muted); font-size:12px;">\${new Date(row.time).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium', hour12: false })}</td>
                     <td style="padding:14px 18px; font-weight:600; color:#ffffff;">\${escapeHtml(row.label)}\${row.client ? '<div style="font-weight:400; color:var(--text-muted); font-size:12px;">via ' + escapeHtml(row.client) + '</div>' : ''}</td>
                     <td style="padding:14px 18px;"><span class="badge \${row.severity === 'info' ? 'badge-blue' : (row.severity === 'warn' ? 'badge-warn' : (row.severity === 'error' || row.severity === 'critical' ? 'badge-danger' : 'badge-gray'))}">\${escapeHtml(String(row.severity))}</span></td>
                     <td style="padding:14px 18px; font-family:var(--font-mono); color:var(--text-muted); font-size:12px;">\${escapeHtml(row.target)}</td>
