@@ -21,7 +21,9 @@ import { createDashboardClientConfigs } from "./web-dashboard-client-config.js";
 import { buildDashboardEnrollmentCommands } from "./dashboard-enrollment-commands.js";
 import { DashboardAuthHandler } from "./web-dashboard-auth.js";
 import { handleAdminRoute } from "./web-dashboard-admin-routes.js";
+import type { AccountPlans } from "./account-plans.js";
 import { handleSelfAccountRoute } from "./web-dashboard-account-routes.js";
+import { handlePlanRoute } from "./web-dashboard-plan-routes.js";
 import { dashboardSessionUser } from "./web-dashboard-user.js";
 import {
   handleAiClientMutation,
@@ -42,10 +44,11 @@ export interface WebDashboardDependencies {
   agentHandler: AgentWebSocketHandler;
   getJwtKeyPair: () => JwtKeyPair;
   audit: (event: Omit<AuditEvent, "id" | "createdAt">) => void;
+  plans: AccountPlans;
   createEnrollmentToken: (
     principal: RemotePrincipal,
     args: Record<string, unknown>,
-  ) => Record<string, unknown>;
+  ) => Promise<Record<string, unknown>>;
   updateAgentPolicy: (
     principal: RemotePrincipal,
     agent: RemoteAgentRecord,
@@ -198,6 +201,9 @@ export class WebDashboardHandler {
     }
     if (pathname === "/api/dashboard/user-usage" && req.method === "GET") {
       this.handleApiUserUsage(req, res);
+      return true;
+    }
+    if (await handlePlanRoute(this.deps, this.getPrincipalFromSession(req), req, res, pathname)) {
       return true;
     }
     if (pathname === "/api/dashboard/ai-clients" && req.method === "GET") {
@@ -410,7 +416,7 @@ export class WebDashboardHandler {
       return;
     }
     const body = await readJson(req);
-    const tokenResult = this.deps.createEnrollmentToken(principal, body);
+    const tokenResult = await this.deps.createEnrollmentToken(principal, body);
     const serverUrl = this.deps.config.publicBaseUrl;
     const alias = typeof tokenResult.alias === "string" ? tokenResult.alias : "";
     const token = tokenResult.enrollment_token;

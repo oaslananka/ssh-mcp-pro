@@ -8,29 +8,35 @@ control plane, without disabling the device for other AI connections.
 
 The authorization page asks two questions before you sign in:
 
-- **Devices:** **All my current devices** (default) shares the devices in your
-  signed-in account at authorization. New devices remain private.
-  **Choose specific devices after sign-in** signs you in first, then shows your
-  enrolled devices (with each device's permission profile, desktop and browser
-  ceilings) so you can pick individual machines or join an existing shared AI
-  profile before finishing authorization.
-  **Current and future devices** explicitly includes later enrollments.
-  **Choose devices later** shares none until you select them under **Connected AI Apps**.
-  Existing all-devices grants are unchanged.
-- **Access level:** **Read-only inspection** is the default, limited to requested
-  host, device, status, log and file read permissions. **Browser access** appears when
-  both browser scopes and broader permissions were requested. It grants browser
-  read and control plus device discovery only if requested. **Full access** grants
-  every permission the app requested only when explicitly selected. If the app
-  requests only elevated permissions, the user must explicitly approve them
-  or leave without connecting. No unrequested permissions are added.
+- **Access level:** **View only** is the default, limited to requested host,
+  device, status, log and file read permissions. **Full access** grants every
+  permission the app requested, only when explicitly selected. If the app requests
+  only elevated permissions, the user must explicitly approve them or leave without
+  connecting. No unrequested permissions are added.
+- **More options** holds the choices most people do not need. While it stays
+  closed, the app gets the devices in your account now and not ones you add later.
+  - **Browser access** appears when both browser scopes and broader permissions were
+    requested. It grants browser read and control, plus device discovery only if
+    requested.
+  - **Devices:** **All my current devices** (default) shares the devices in your
+    account at authorization. **Choose specific devices after sign-in** signs you in
+    first, then shows your enrolled devices (with each device's permission profile,
+    desktop and browser ceilings) so you can pick individual machines or join an
+    existing shared AI profile. **Current and future devices** explicitly includes
+    later enrollments. **Choose devices later** shares none until you select them
+    under **Connected AI Apps**. Existing all-devices grants are unchanged.
+  - The exact permissions the app asked for are listed at the end.
+
+The page heading names the app by the address sign-in returns to, not by the name
+the app gives itself.
 
 Each device's permission profile still limits what any AI can do on it: full
 access cannot exceed a device set to **Read-only**. Browser control is optional
 and works with [agent tabs](browser-direct.md) or explicit local sharing through a compatible device agent. See [Browser control](browser-control.md) for setup and availability.
 Desktop control stays a per-device opt-in under **Devices**.
 
-Open **AI Setup** for connection instructions. **Connected AI Apps** groups
+Open **AI apps** in the menu and choose **Connect an AI app** for connection
+instructions. The **Connected AI Apps** page groups
 recognized providers by their registered HTTPS callback addresses, not merely
 their display names. Grouping is for management and does not merge OAuth identities.
 

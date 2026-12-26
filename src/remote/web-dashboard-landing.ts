@@ -49,13 +49,13 @@ const HERO_TAIL_HTML = `" width="64" height="64" alt="" aria-hidden="true">
       <span class="stage-shield" aria-label="Policy controlled">✓</span>
     </div>
     <div class="stage-connector short" aria-hidden="true"><span></span><i></i><span></span></div>
-    <div class="terminal-preview" role="region" aria-label="Interactive terminal preview">
-      <div class="terminal-titlebar"><span class="terminal-host-badge"><i aria-hidden="true"></i> srv-prod-01 (Ubuntu 24.04 LTS)</span><span class="terminal-policy-badge">YOUR POLICY</span><span class="terminal-sample">Illustrative preview</span></div>
+    <div class="terminal-preview" role="region" aria-label="Example conversation">
+      <div class="terminal-titlebar"><span class="terminal-host-badge"><i aria-hidden="true"></i> web-01 · Ubuntu 24.04</span><span class="terminal-policy-badge">VIEW ONLY</span><span class="terminal-sample">Example</span></div>
       <div class="terminal-content">
-        <div class="terminal-line"><span class="terminal-caller">claude</span><span class="terminal-dollar" aria-hidden="true">›</span> <span class="term-fn">run_shell</span>(<span class="term-arg">"systemctl is-active docker"</span>)</div>
-        <div class="terminal-result"><span class="mini-spark" aria-hidden="true"></span> <span class="term-hl">Allowed by this device's policy</span> · exit 0</div>
-        <div class="terminal-output">active</div>
-        <div class="terminal-caption">Run only what your access policy allows. Recorded in your activity log.</div>
+        <p class="chat-line chat-you"><span class="sr-only">You: </span>Is web-01 running out of disk space?</p>
+        <p class="chat-line chat-ai"><span class="sr-only">AI: </span>No. 62% of the disk is used and 41 GB is free.</p>
+        <div class="terminal-result"><span class="mini-spark" aria-hidden="true"></span> Used <span class="term-fn">get_system_status</span> on web-01</div>
+        <div class="terminal-caption">The AI can use only what you allow. Each request is recorded in your activity log.</div>
       </div>
     </div>
   </div>
@@ -74,8 +74,20 @@ export function landingHeroAsHtml({ google, github }: LandingProviders): string 
   return google ? HERO_GOOGLE_ONLY_HTML : HERO_GITHUB_ONLY_HTML;
 }
 
+const EXAMPLES_HTML = `<section class="onboarding-section" aria-labelledby="examples-heading">
+  <div class="onboarding-section-head"><p class="eyebrow">WHAT YOU CAN ASK</p><h2 id="examples-heading">Ask in plain words.</h2><p>Each device needs the permission shown. You turn permissions on yourself.</p></div>
+  <ul class="ask-grid">
+    <li><q>Which of my computers are online?</q><small>View only</small></li>
+    <li><q>Show the latest errors from the nginx service on web-01.</q><small>View only</small></li>
+    <li><q>Find last month's invoice on my home PC.</q><small>File access</small></li>
+    <li><q>Restart the backup service on the office server.</q><small>Service control</small></li>
+    <li><q>Open my order page in a new tab and check the delivery date.</q><small>Browser access, for sites you approve</small></li>
+    <li><q>Run the test suite in my project and explain the failures.</q><small>Shell commands, off by default</small></li>
+  </ul>
+</section>`;
+
 const ONBOARDING_HTML = `<section class="onboarding-section" aria-labelledby="start-heading">
-  <div class="onboarding-section-head"><p class="eyebrow">INTEGRATION FLOW</p><h2 id="start-heading">Quick start: three steps to connected.</h2><p>Sign in, add a device, then connect your AI app.</p></div>
+  <div class="onboarding-section-head"><p class="eyebrow">HOW TO START</p><h2 id="start-heading">Quick start: three steps to connected.</h2><p>Sign in, add a device, then connect your AI app.</p></div>
   <div class="onboarding-steps">
     <article><span class="step-number">01</span><h3>Sign in</h3><p>Use your Google or GitHub account. Only your account can see the devices you add.</p></article>
     <article><span class="step-number">02</span><h3>Add a device</h3><p>Install the agent on your Windows, Linux or macOS machine and choose what AI may do there.</p></article>
@@ -86,7 +98,7 @@ const ONBOARDING_HTML = `<section class="onboarding-section" aria-labelledby="st
 const LOCAL_HTML = `<section class="landing-local"><div><span class="landing-local-symbol" aria-hidden="true">⌘</span><div><h2>Prefer to stay local?</h2><p>Start your own local dashboard. Sign-in requires a Google or GitHub OAuth provider.</p></div></div><code>npx -y ssh-mcp-pro web</code></section>`;
 
 export function landingOnboardingAsHtml(): string {
-  return ONBOARDING_HTML;
+  return EXAMPLES_HTML + ONBOARDING_HTML;
 }
 
 export function landingLocalAsHtml(): string {

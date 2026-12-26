@@ -43,7 +43,7 @@ export function publicPages(
           paragraphs: [
             "1. Authenticate your workspace. Use a configured Google or GitHub sign-in provider. Use the same account to find devices you previously enrolled.",
             "2. Enroll your computer. Open the workspace, add a device, follow the platform-specific agent installation guide and choose the permissions it should have. Windows, Linux and macOS are supported.",
-            "3. Connect your AI assistant. Open AI Setup in the workspace and follow the instructions for your compatible client. The MCP URL alone does not authenticate a client; complete its authorization flow and confirm the devices and access you intend to grant.",
+            "3. Connect your AI assistant. In the workspace, open AI apps, choose Connect an AI app and follow the instructions for your compatible client. The MCP URL alone does not authenticate a client; complete its authorization flow and confirm the devices and access you intend to grant.",
           ],
           links: [{ label: "Open workspace", href: "/dashboard" }],
         },
@@ -120,7 +120,7 @@ export function publicPages(
             "In a compatible ChatGPT, Claude, Gemini (where available) or other MCP client, add the SSH MCP Pro MCP server using " +
               endpoint.href +
               " and complete authorization.",
-            "Open AI Setup for platform-specific guidance. Connection options depend on your AI app and account.",
+            "Open AI apps and choose Connect an AI app for platform-specific guidance. Connection options depend on your AI app and account.",
           ],
         },
         {

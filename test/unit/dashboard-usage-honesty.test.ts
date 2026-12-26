@@ -8,9 +8,12 @@ describe("dashboard usage", () => {
     JSON.stringify("https://example.test"),
   );
 
-  test("offers no paid plan while none can be bought", () => {
-    expect(html).not.toContain("Upgrade to Pro");
+  test("shows no fixed price and starts without a plan", () => {
+    // The plan card itself is covered in account-plans.test.ts.
+    expect(html).toContain("let accountPlan = null;");
+    expect(html).not.toContain("$12");
     expect(html).not.toContain("$20");
+    expect(html).not.toContain("/month");
     expect(html).not.toContain("billing portal");
   });
 

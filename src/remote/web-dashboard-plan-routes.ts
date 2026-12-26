@@ -1,0 +1,49 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { countPlanDevices, type AccountPlans } from "./account-plans.js";
+import { addNoStore } from "./http-util.js";
+import type { RemoteStore } from "./store.js";
+import type { RemoteConfig, RemotePrincipal } from "./types.js";
+import { jsonResponse } from "./util.js";
+
+export interface PlanRouteDependencies {
+  config: RemoteConfig;
+  store: RemoteStore;
+  plans: AccountPlans;
+}
+
+/**
+ * Plan summary and links to the payment provider for the signed-in account. The
+ * dashboard router has already validated browser mutation headers.
+ */
+export async function handlePlanRoute(
+  deps: PlanRouteDependencies,
+  principal: RemotePrincipal | undefined,
+  req: IncomingMessage,
+  res: ServerResponse,
+  pathname: string,
+): Promise<boolean> {
+  const route = `${req.method} ${pathname}`;
+  const isSummary = route === "GET /api/dashboard/plan";
+  const isCheckout = route === "POST /api/dashboard/plan/checkout";
+  if (!isSummary && !isCheckout && route !== "POST /api/dashboard/plan/portal") return false;
+  if (!principal) {
+    jsonResponse(res, 401, { error: "Authentication required" }, addNoStore());
+    return true;
+  }
+  const plan = await deps.plans.current(principal.userId);
+  if (isSummary) {
+    const devicesUsed = countPlanDevices(
+      deps.store.listAgents(principal.userId),
+      deps.config.enrollmentTokenTtlSeconds,
+    );
+    jsonResponse(res, 200, { plan: plan ? { ...plan, devicesUsed } : null }, addNoStore());
+    return true;
+  }
+  if (!plan || (isCheckout && plan.upgradeLimit === null)) {
+    jsonResponse(res, 409, { error: "No upgrade is available for this account" }, addNoStore());
+    return true;
+  }
+  const url = await deps.plans.paymentPage(isCheckout ? "checkout" : "portal", principal.userId);
+  jsonResponse(res, 200, { url }, addNoStore());
+  return true;
+}

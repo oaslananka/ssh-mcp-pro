@@ -1,3 +1,4 @@
+import { LANDING_STYLES } from "./web-dashboard-landing-styles.js";
 import { DEVICE_WIZARD_STYLES } from "./web-dashboard-device-wizard-styles.js";
 
 export const EXPERIENCE_STYLES = `
@@ -426,7 +427,9 @@ ${DEVICE_WIZARD_STYLES}/* Product stage & terminal preview */
   .workspace-page-heading h1{font-size:24px}
   .wizard-stepper{gap:6px}
   .stepper-line{width:35px}
-  .barchart-bar{width:32px}
+  .barchart-bars{min-width:0}
+  .barchart-col{flex:1;width:auto;min-width:0}
+  .barchart-bar{width:min(32px,80%)}
   .product-stage{padding:18px 14px 14px}
 }
 /* Consistency pass. The older teal palette in the brand layer still styled the
@@ -493,4 +496,4 @@ ${DEVICE_WIZARD_STYLES}/* Product stage & terminal preview */
 @media(max-width:640px) {
   .activity-table th,.activity-table td{padding:12px!important}
 }
-`;
+${LANDING_STYLES}`;

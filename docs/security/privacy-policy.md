@@ -10,11 +10,16 @@ This notice describes the hosted SSH MCP Pro service at https://ssh-mcp-pro.oasl
 - Devices: Enrolled agent identifiers, aliases, public keys, device profiles, operating-system metadata, connection state and timestamps. SSH private keys remain on the user's device.
 - Operations: Authorized agent requests, tool names, timestamps, status, request arguments, operation results, and security/audit event metadata. These records may contain command output or file metadata despite redaction of selected sensitive fields; avoid transmitting secrets in requests or outputs. These records are kept in the hosted database for troubleshooting, access control and security auditing.
 - Authentication: Hashed dashboard sessions, OAuth client registrations, token hashes and related metadata needed to maintain sessions and revoke access.
+- Paid plans: If hosted plans are active, the service sends your account identifier to the maintainer's separate billing service, which runs on Cloudflare. That service keeps a hashed form of the identifier with your plan, its end date, and customer and order references from the payment provider. It receives no devices, requests or results.
 - Diagnostics: Limited security events, request counts, failures and latencies may be processed to protect and operate the service.
 
 ## Data handling and sharing
 
 SSH private keys, passwords, passphrases and API tokens should not be entered into AI chats. SSH authentication happens on the agent's own device. Tool output, including command and file content you explicitly request, may be returned to the AI platform you connected. Such platforms apply their own data policies. The service uses tenant-based access rules, capability checks and sanitization. The service owner can access limited account and usage information for administration.
+
+## Payments
+
+Payments are handled by Polar Software, Inc., the merchant of record. Polar collects your name, email address, billing address and payment details under its own [privacy policy](https://polar.sh/legal/privacy-policy). Card numbers never reach SSH MCP Pro. The maintainer can see your name, email address, country and purchase history in Polar in order to provide support, refunds and accounting.
 
 ## Browser extension data handling
 
@@ -37,7 +42,8 @@ SSH private keys, passwords, passphrases and API tokens should not be entered in
 - The remaining action record (tool name, device, time and status) and security audit events are deleted after 365 days.
 - AI app registrations that nobody has signed in with are deleted after about 24 hours.
 - Up to five recent deployment backups may hold older copies of these records until newer deployments replace them.
-- Account records and enrolled devices are kept until you remove them. A signed-in user can permanently delete their own hosted account from the Usage tab by typing the account name. That deletion removes the account, devices, AI connections, sessions and stored activity. A hashed account reference remains in the service audit trail for up to 365 days. Contact the maintainer through the project's GitHub Issues or private Security Advisories for other retention requests. Keep personal details, credentials and device logs out of public issues.
+- Billing and purchase records are kept for as long as tax and accounting law requires, also after the account is deleted. Deleting the account does not cancel a subscription.
+- Account records and enrolled devices are kept until you remove them. A signed-in user can permanently delete their own hosted account from the Account page by typing the account name. That deletion removes the account, devices, AI connections, sessions and stored activity. A hashed account reference remains in the service audit trail for up to 365 days. Contact the maintainer through the project's GitHub Issues or private Security Advisories for other retention requests. Keep personal details, credentials and device logs out of public issues.
 
 ## Your choices and contact
 
