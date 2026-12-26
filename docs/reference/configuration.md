@@ -145,6 +145,13 @@ prices are managed in the billing service. A limit applies only when a new devic
 added, existing devices stay connected, and an unreachable service does not block
 accounts. Requests contain only the account ID.
 
+Set `BILLING_OWNERS_ONLY=true` to try plans and payments before they open to
+everyone. Only service owners (`SSH_MCP_DASHBOARD_OWNER_GITHUB_LOGINS`,
+`SSH_MCP_DASHBOARD_OWNER_GOOGLE_EMAILS`) then see them, and all other accounts stay
+without a plan or limit. Leave it unset or `false` to apply plans to every account.
+Service owners always see the same plan screens as other accounts, but the device
+limit never applies to them.
+
 ### Tool exposure and connectors
 
 `SSH_MCP_TOOL_PROFILE` / `SSH_MCP_CONNECTOR_PROFILE`,

@@ -74,13 +74,26 @@ export class AccountPlans {
   private readonly cache = new Map<string, CachedPlan>();
 
   constructor(
-    private readonly config: Pick<RemoteConfig, "billingServiceUrl" | "billingServiceToken">,
+    private readonly config: Pick<
+      RemoteConfig,
+      "billingServiceUrl" | "billingServiceToken" | "billingOwnersOnly"
+    >,
     private readonly request: typeof fetch = fetch,
     private readonly now: () => number = Date.now,
   ) {}
 
   get enabled(): boolean {
     return Boolean(this.config.billingServiceUrl && this.config.billingServiceToken);
+  }
+
+  /** During the trial phase only service owners see plans and the payment page. */
+  get ownersOnly(): boolean {
+    return this.config.billingOwnersOnly === true;
+  }
+
+  /** The plan of an account that does not own the service: none during the trial phase. */
+  async forCustomer(userId: string): Promise<AccountPlan | undefined> {
+    return this.ownersOnly ? undefined : this.current(userId);
   }
 
   async current(userId: string): Promise<AccountPlan | undefined> {

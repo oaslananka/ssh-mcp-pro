@@ -7,6 +7,13 @@ export const DASHBOARD_PLAN_SCRIPT = String.raw`
     let planNotice = '';
     let planBusy = false;
 
+    /** Service owners get the same screens as everyone else plus this one line. */
+    function planOwnerNote() {
+      if (!accountPlan || !accountPlan.unlimited) return '';
+      return '<p class="device-scope-note"><strong>You run this service, so the device limit does not apply to you.</strong> ' +
+        (accountPlan.ownersOnly ? 'Other accounts do not see plans or payments yet.' : 'Other accounts see the same screen without this note.') + '</p>';
+    }
+
     function renderPlanCard() {
       if (!accountPlan) return '';
       const pro = accountPlan.tier === 'pro';
@@ -19,6 +26,7 @@ export const DASHBOARD_PLAN_SCRIPT = String.raw`
         (until && !Number.isNaN(until.getTime()) ? (accountPlan.cancelled ? ' Cancelled: Pro stays active until ' : ' Current period ends ') + escapeHtml(until.toLocaleDateString()) + '.' : '') + '</p>' +
         (accountPlan.devicesUsed > accountPlan.deviceLimit ? '<p class="device-scope-note">Your devices stay connected. Remove some before you add a new one.</p>' : '') +
         (accountPlan.upgradeLimit ? '<p class="device-scope-note">Pro allows up to ' + devices(accountPlan.upgradeLimit) + '. You choose monthly or yearly billing and see the price before you pay.</p>' : '') +
+        planOwnerNote() +
         (planNotice ? '<p class="device-scope-note" role="alert">' + escapeHtml(planNotice) + '</p>' : '') +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">' +
         (accountPlan.upgradeLimit ? button('checkout', 'Upgrade to Pro', 'btn-primary') : '') +
@@ -58,7 +66,7 @@ export const DASHBOARD_PLAN_SCRIPT = String.raw`
       }
       planBusy = false;
       planNotice = accountPlan && accountPlan.tier === 'pro'
-        ? 'Pro is active. You can connect up to ' + accountPlan.deviceLimit + ' devices.'
+        ? 'Pro is active. ' + (accountPlan.unlimited ? 'It allows up to ' : 'You can connect up to ') + accountPlan.deviceLimit + ' devices.'
         : 'Your payment is not confirmed yet. This can take a few minutes. Reload this page to check again before you pay a second time.';
       showPlan();
     }
@@ -72,6 +80,7 @@ export const DASHBOARD_PLAN_SCRIPT = String.raw`
       node.innerHTML = !full ? '' : '<section class="card" style="max-width:620px;margin:0 auto 18px">' +
         '<h2>You have reached your device limit</h2>' +
         '<p>' + accountPlan.devicesUsed + ' of ' + accountPlan.deviceLimit + ' devices used. Remove one you no longer use before you connect another computer. Connecting a browser does not count.</p>' +
+        planOwnerNote() +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">' +
         '<button type="button" class="btn btn-outline" onclick="switchTab(\'devices\')">Your devices</button>' +
         '<button type="button" class="btn btn-outline" onclick="switchTab(\'usage\')">See your plan</button></div></section>';

@@ -32,6 +32,7 @@ import { RemoteStore } from "./store.js";
 import { OAuthHandler, type PendingAuthorize } from "./oauth-handler.js";
 import { WebDashboardHandler } from "./web-dashboard.js";
 import { AccountPlans, assertRoomForDevice } from "./account-plans.js";
+import { isServiceOwner } from "./service-owners.js";
 import { AgentEnrollmentService } from "./agent-enrollment.js";
 import {
   AgentWebSocketHandler,
@@ -131,7 +132,9 @@ export class RemoteControlPlane {
   }
 
   private async addDevice(principal: RemotePrincipal, args: Record<string, unknown>) {
-    const plan = await this.plans.current(principal.userId);
+    // Service owners see the same plan as everyone else, but its limit never stops them.
+    const serviceOwner = isServiceOwner(this.store.getUserById(principal.userId));
+    const plan = serviceOwner ? undefined : await this.plans.forCustomer(principal.userId);
     // Count and create without waiting in between, so parallel requests cannot pass the limit.
     assertRoomForDevice(plan, this.store, principal.userId, this.config.enrollmentTokenTtlSeconds);
     return this.enrollment.createEnrollmentToken(principal, args);

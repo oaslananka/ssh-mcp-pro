@@ -14,6 +14,7 @@ import type { RemoteConfig, RemotePrincipal, SignInIdentity, SignInProvider } fr
 import { PUBLIC_REMOTE_SCOPES } from "./types.js";
 import { jsonResponse } from "./util.js";
 import { fetchGitHubUserDirect, fetchGoogleUserDirect } from "./web-dashboard-oauth-users.js";
+import { isServiceOwner, type ServiceIdentity } from "./service-owners.js";
 
 /** The signed-in session that asked to add a provider; it must also receive the result. */
 interface SignInLinkRequest {
@@ -46,32 +47,8 @@ export class DashboardAuthHandler {
     });
   }
 
-  /** True when an account matches the configured service-owner allowlists. */
-  isOwnerIdentity(identity: {
-    provider?: string | undefined;
-    githubLogin?: string | undefined;
-    email?: string | undefined;
-  }): boolean {
-    const githubLogins = new Set(
-      (process.env.SSH_MCP_DASHBOARD_OWNER_GITHUB_LOGINS ?? "")
-        .split(",")
-        .map((login) => login.trim().toLowerCase())
-        .filter(Boolean),
-    );
-    const googleEmails = new Set(
-      (process.env.SSH_MCP_DASHBOARD_OWNER_GOOGLE_EMAILS ?? "")
-        .split(",")
-        .map((email) => email.trim().toLowerCase())
-        .filter(Boolean),
-    );
-    return (
-      (identity.provider === "github" &&
-        !!identity.githubLogin &&
-        githubLogins.has(identity.githubLogin.toLowerCase())) ||
-      (identity.provider === "google" &&
-        !!identity.email &&
-        googleEmails.has(identity.email.toLowerCase()))
-    );
+  isOwnerIdentity(identity: ServiceIdentity): boolean {
+    return isServiceOwner(identity);
   }
 
   private readonly sessionCookieName = "ssh_mcp_web_session";
