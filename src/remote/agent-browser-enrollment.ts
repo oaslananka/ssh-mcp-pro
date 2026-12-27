@@ -78,15 +78,9 @@ async function readLimitedJson(req: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
 }
 
-/** The JSON object in the request, or undefined when it holds anything else. */
-async function readJsonObject(req: IncomingMessage): Promise<Record<string, unknown> | undefined> {
-  try {
-    const body = await readLimitedJson(req);
-    if (!body || typeof body !== "object" || Array.isArray(body)) return undefined;
-    return body as Record<string, unknown>;
-  } catch {
-    return undefined;
-  }
+function asJsonObject(body: unknown): Record<string, unknown> | undefined {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return undefined;
+  return body as Record<string, unknown>;
 }
 
 /**
@@ -160,7 +154,7 @@ export async function startLocalBrowserEnrollment(
       send(res, 415, "JSON required", origin);
       return;
     }
-    const data = await readJsonObject(req);
+    const data = asJsonObject(await readLimitedJson(req).catch(() => undefined));
     if (!data) {
       send(res, 400, "Invalid enrollment request", origin);
       return;
