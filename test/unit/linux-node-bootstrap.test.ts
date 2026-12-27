@@ -80,11 +80,14 @@ describe.skipIf(process.platform === "win32")("verified user-local Node LTS boot
     expect(code).toContain("bootstrap_node_lts system");
   });
 
-  test.skipIf(process.getuid?.() === 0)("a system runtime is refused without root", () => {
-    const result = spawnSync("bash", [helper, "system"], { encoding: "utf8" });
-    expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain("a system runtime needs root");
-  });
+  test.skipIf(process.platform !== "linux" || process.getuid?.() === 0)(
+    "a system runtime is refused without root",
+    () => {
+      const result = spawnSync("bash", [helper, "system"], { encoding: "utf8" });
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("a system runtime needs root");
+    },
+  );
 
   test("authenticates the Node release keyring itself before allowing gpgv trust", () => {
     const code = readFileSync(helper, "utf8");

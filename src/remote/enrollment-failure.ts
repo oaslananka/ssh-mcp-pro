@@ -55,5 +55,5 @@ export function enrollmentFailureReason(error: unknown): EnrollmentFailureReason
 }
 
 export function isEnrollmentFailureReason(value: unknown): value is EnrollmentFailureReason {
-  return ENROLLMENT_FAILURE_REASONS.some((reason) => reason === value);
+  return (ENROLLMENT_FAILURE_REASONS as readonly unknown[]).includes(value);
 }

@@ -78,6 +78,17 @@ async function readLimitedJson(req: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
 }
 
+/** The JSON object in the request, or undefined when it holds anything else. */
+async function readJsonObject(req: IncomingMessage): Promise<Record<string, unknown> | undefined> {
+  try {
+    const body = await readLimitedJson(req);
+    if (!body || typeof body !== "object" || Array.isArray(body)) return undefined;
+    return body as Record<string, unknown>;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * A same-device HTTPS dashboard may hand its one-time token directly to a
  * loopback listener. Only the bound browser origin, random challenge and
@@ -149,18 +160,11 @@ export async function startLocalBrowserEnrollment(
       send(res, 415, "JSON required", origin);
       return;
     }
-    let body: unknown;
-    try {
-      body = await readLimitedJson(req);
-    } catch {
+    const data = await readJsonObject(req);
+    if (!data) {
       send(res, 400, "Invalid enrollment request", origin);
       return;
     }
-    if (!body || typeof body !== "object" || Array.isArray(body)) {
-      send(res, 400, "Invalid enrollment request", origin);
-      return;
-    }
-    const data = body as Record<string, unknown>;
     if (typeof data.state !== "string" || !safeEqual(state, data.state)) {
       send(res, 403, "Enrollment link does not match", origin);
       return;
