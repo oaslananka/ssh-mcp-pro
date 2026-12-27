@@ -372,6 +372,23 @@ export class OAuthAuthorizationFlow {
     return { code, state, pending };
   }
 
+  /**
+   * Going back in the browser repeats the provider callback. While this browser
+   * still has a step to finish, show that step again instead of ending it.
+   */
+  private resumeWaitingStep(req: IncomingMessage, res: ServerResponse): boolean {
+    const url = new URL(req.url ?? "/oauth/callback", this.config.publicBaseUrl);
+    const state = url.searchParams.get("state") ?? "";
+    const pending = this.authorizeTransactions.get(state);
+    const userId = pending?.authenticatedUserId;
+    if (!pending || !userId || pending.expiresAt < Date.now() || !matchesTransaction(req, state)) {
+      return false;
+    }
+    if (pending.deviceSetup) this.deviceSetup.show(res, state, pending);
+    else this.renderDeviceSelection(res, state, pending, userId);
+    return true;
+  }
+
   private finishAuthenticatedCallback(
     res: ServerResponse,
     state: string,
@@ -384,25 +401,34 @@ export class OAuthAuthorizationFlow {
       return;
     }
     if (pending.deviceSelection === "select" || reconnectCandidates.length > 0) {
-      const confirmToken = randomToken(24);
-      pending.authenticatedUserId = userId;
-      pending.confirmToken = confirmToken;
-      this.authorizeTransactions.set(state, pending);
-      const client = this.store.getClient(pending.clientId);
-      const redirectHost = new URL(pending.redirectUri).hostname;
-      const clientName = client ? client.clientName.trim() : "";
-      renderPostLoginDeviceSelectionPage(res, {
-        transactionId: state,
-        confirmToken,
-        clientLabel: displayOAuthClientName(clientName, redirectHost),
-        redirectHost,
-        devices: this.store.listAgents(userId),
-        profiles: this.store.oauthProfiles.listProfiles(userId),
-        reconnectCandidates,
-      });
+      this.renderDeviceSelection(res, state, pending, userId);
       return;
     }
     this.completeOAuthCallback(res, pending, userId);
+  }
+
+  private renderDeviceSelection(
+    res: ServerResponse,
+    state: string,
+    pending: PendingAuthorize,
+    userId: string,
+  ): void {
+    const confirmToken = randomToken(24);
+    pending.authenticatedUserId = userId;
+    pending.confirmToken = confirmToken;
+    this.authorizeTransactions.set(state, pending);
+    const client = this.store.getClient(pending.clientId);
+    const redirectHost = new URL(pending.redirectUri).hostname;
+    const clientName = client ? client.clientName.trim() : "";
+    renderPostLoginDeviceSelectionPage(res, {
+      transactionId: state,
+      confirmToken,
+      clientLabel: displayOAuthClientName(clientName, redirectHost),
+      redirectHost,
+      devices: this.store.listAgents(userId),
+      profiles: this.store.oauthProfiles.listProfiles(userId),
+      reconnectCandidates: this.store.listReconnectCandidates(userId, pending),
+    });
   }
 
   /** POST /oauth/confirm-devices */
@@ -450,6 +476,7 @@ export class OAuthAuthorizationFlow {
 
   /** GET /oauth/callback/github */
   async handleGitHubCallback(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (this.resumeWaitingStep(req, res)) return;
     const { code, state, pending } = this.consumeOAuthCallback(req, "github");
     const user = this.identity.upsertGitHubUser(await this.identity.fetchGitHubUser(code));
     this.finishAuthenticatedCallback(res, state, pending, user.id);
@@ -457,6 +484,7 @@ export class OAuthAuthorizationFlow {
 
   /** GET /oauth/callback/google */
   async handleGoogleCallback(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    if (this.resumeWaitingStep(req, res)) return;
     const { code, state, pending } = this.consumeOAuthCallback(req, "google");
     const user = this.identity.upsertGoogleUser(await this.identity.fetchGoogleUser(code));
     this.finishAuthenticatedCallback(res, state, pending, user.id);

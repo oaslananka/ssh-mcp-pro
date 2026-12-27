@@ -484,6 +484,13 @@ ${DASHBOARD_PLAN_SCRIPT}${DASHBOARD_SIGN_IN_SCRIPT}${DASHBOARD_ACCOUNT_SCRIPT}
     if (suggestedAlias && !localBrowserLink) activeTab = 'add-device';
     renderHeader();
     renderApp();
+    // Signing in first must not lose the task this address asked for.
+    const taskAfterSignIn = suggestedAlias ? 'device' : setupTask;
+    if (!currentUser && taskAfterSignIn && !localBrowserLink) {
+      document.querySelectorAll?.('a[href^="/auth/login/"]').forEach(link => {
+        link.setAttribute('href', link.getAttribute('href') + '?next=' + encodeURIComponent(taskAfterSignIn));
+      });
+    }
     if (suggestedAlias && !localBrowserLink) {
       const field = document.getElementById('enrollAlias');
       if (field) {

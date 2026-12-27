@@ -28,6 +28,7 @@ import {
 } from "./http-util.js";
 import { parseAgentHostMetadata } from "./schemas.js";
 import { hasCapability, withoutAccountGatedCapabilities } from "./scopes.js";
+import { renderSignInProblem } from "./sign-in-problem-page.js";
 import { RemoteStore } from "./store.js";
 import { OAuthHandler, type PendingAuthorize } from "./oauth-handler.js";
 import { WebDashboardHandler } from "./web-dashboard.js";
@@ -245,6 +246,19 @@ export class RemoteControlPlane {
   }
 
   async handleHttp(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<boolean> {
+    try {
+      return await this.routeHttp(req, res, pathname);
+    } catch (error) {
+      if (renderSignInProblem(req, res, pathname, error)) return true;
+      throw error;
+    }
+  }
+
+  private async routeHttp(
+    req: IncomingMessage,
+    res: ServerResponse,
+    pathname: string,
+  ): Promise<boolean> {
     observeRequest(req, res, pathname);
     // Browsers only honor HSTS on authenticated HTTPS responses. Do not
     // impose HTTPS on intentionally HTTP-only localhost development servers.
