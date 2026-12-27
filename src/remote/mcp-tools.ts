@@ -27,6 +27,11 @@ const agentSelector = {
     "Agent ID or alias visible to the authenticated account; reviewer sandbox uses sample aliases.",
 };
 
+// Matches the shell the agent starts. A second "powershell -Command" around a
+// command makes the outer shell replace $_ before the inner one sees it.
+const SHELL_NOTE =
+  " Commands already run in Windows PowerShell on Windows and in /bin/sh elsewhere. Send the command itself, not wrapped in powershell -Command, or variables such as $_ are lost.";
+
 const limitSchema = {
   type: "integer",
   minimum: 1,
@@ -324,7 +329,8 @@ const descriptors: Record<
   },
   run_shell: {
     title: "Run Shell Command",
-    description: "Run a bounded shell command. Disabled unless shell.exec is explicitly granted.",
+    description:
+      "Run a bounded shell command. Disabled unless shell.exec is explicitly granted." + SHELL_NOTE,
     inputSchema: {
       type: "object",
       required: ["agent_id_or_alias", "command"],
@@ -340,7 +346,8 @@ const descriptors: Record<
   process_start: {
     title: "Start Process",
     description:
-      "Start a bounded interactive shell process on an enrolled agent. Use process_read to view output and process_stop to cancel. Requires shell.exec.",
+      "Start a bounded interactive shell process on an enrolled agent. Use process_read to view output and process_stop to cancel. Requires shell.exec." +
+      SHELL_NOTE,
     inputSchema: {
       type: "object",
       required: ["agent_id_or_alias", "command"],
