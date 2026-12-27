@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Install official Node 26 LTS into a private Linux / WSL user directory.
+# Install official Node 26 LTS into a private Linux / WSL user directory, or
+# into a root-owned directory under /opt for a system service ("system").
 # Archive digest must match a release-key-verified, signed Node.js manifest.
 set -euo pipefail
 fail() {
@@ -30,16 +31,24 @@ bootstrap_node_lts() (
     aarch64 | arm64) arch="arm64" ;;
     *) fail "unsupported CPU architecture: $architecture; install official Node 26 LTS manually"; exit 1 ;;
   esac
-  for tool in curl gpgv sha256sum tar mktemp; do
+  for tool in curl gpgv sha256sum tar xz mktemp; do
     command -v "$tool" >/dev/null 2>&1 ||
       { fail "'$tool' is required to verify official Node binaries"; exit 1; }
   done
 
+  local mode="0700"
   root="${HOME}/.local/share/ssh-mcp-pro/node-runtimes"
+  if [[ "${1:-}" == "system" ]]; then
+    [[ "$(id -u)" -eq 0 ]] || { fail "a system runtime needs root"; exit 1; }
+    # Readable by the service user, writable by root only.
+    umask 022
+    mode="0755"
+    root="/opt/ssh-mcp-pro/node-runtimes"
+  fi
   [[ "$root" == /* && ! -L "$root" ]] || { fail "invalid or symlinked runtime directory"; exit 1; }
-  mkdir -p -m 0700 "$root"
+  mkdir -p -m "$mode" "$root"
   [[ "$(stat -c %u "$root")" == "$(id -u)" ]] || { fail "runtime directory is not user-owned"; exit 1; }
-  chmod 0700 "$root"
+  chmod "$mode" "$root"
   stage="$(mktemp -d "$root/.node-download.XXXXXXXX")"
   trap 'rm -rf -- "$stage"' EXIT
 
@@ -69,7 +78,7 @@ bootstrap_node_lts() (
       -o "$stage/$archive" "$source/$archive"
     printf '%s  %s\n' "$expected" "$stage/$archive" | sha256sum --check --status ||
       { fail "Node.js archive checksum mismatch"; exit 1; }
-    tar --no-same-owner -xJf "$stage/$archive" -C "$stage" ||
+    tar --no-same-owner --no-same-permissions -xJf "$stage/$archive" -C "$stage" ||
       { fail "unable to extract verified Node.js archive"; exit 1; }
     [[ -x "$stage/$release/bin/node" && -f "$stage/$release/bin/npm" ]] ||
       { fail "verified Node.js package is incomplete"; exit 1; }
@@ -86,7 +95,7 @@ bootstrap_node_lts() (
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   case "${1:-}" in
     --help) echo "Install verified Node 26 LTS for Linux / WSL into a private user directory." ;;
-    "") bootstrap_node_lts ;;
+    "" | system) bootstrap_node_lts "$@" ;;
     *) fail "unknown argument" ;;
   esac
 fi

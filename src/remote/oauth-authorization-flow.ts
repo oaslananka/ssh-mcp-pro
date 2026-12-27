@@ -458,6 +458,7 @@ export class OAuthAuthorizationFlow {
     } catch {
       throw safeError("FORBIDDEN", "Selected device or profile is invalid", 400);
     }
+    this.deviceSetup.finish(pending, pending.authenticatedUserId);
   }
 
   private completeOAuthCallback(

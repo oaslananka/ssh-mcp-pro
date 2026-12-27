@@ -19,7 +19,8 @@
 #   --no-auto-update   Keep manual updates
 #                      Without either flag, a new Linux user service updates itself when
 #                      releases can be verified on this computer (recent GitHub CLI).
-#   --system            Install a system-wide service (needs root) instead of a user service
+#   --system            Install a system-wide service (needs root) instead of a user service.
+#                      This is what root gets without the flag too.
 #   -h, --help          Show this help and exit
 #
 # The agent capabilities are fixed by the profile chosen when the enrollment
@@ -43,7 +44,7 @@ die() {
 }
 
 usage() {
-  sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//'
   exit "${1:-0}"
 }
 
@@ -91,6 +92,16 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -n "$SERVER" ]] || die "--server is required"
+
+# A server is often managed as root, where a user service is the wrong fit.
+ROOT_DEFAULT=false
+if [[ "$SCOPE" == "user" && "$(id -u)" -eq 0 && "$(uname -s)" == "Linux" ]]; then
+  [[ "$BROWSER_ENROLL" == "false" ]] ||
+    die "this command is approved in a browser on this computer, and it is running as root. On a server, open $SERVER/dashboard, choose Add Device, then 'That computer has no browser', and run the command you get there. On a desktop, run this command again as your normal user, without sudo."
+  [[ "$AUTO_UPDATE" != "true" ]] || die "--auto-update needs a user service; run without sudo, or leave the option out"
+  SCOPE="$SYSTEM_SCOPE"
+  ROOT_DEFAULT=true
+fi
 if [[ "$BROWSER_ENROLL" == "true" ]]; then
   [[ -z "$TOKEN" ]] || die "--browser and --token cannot be combined"
   [[ "$SCOPE" == "user" ]] || die "--browser only supports user-scoped services; use --token for --system"
@@ -131,12 +142,17 @@ if [[ "$SCOPE" == "$SYSTEM_SCOPE" ]]; then
   [[ -n "$RUN_HOME" && "$RUN_HOME" == /* ]] || die "could not resolve home for service user '$RUN_USER'"
   ROOT_HOME="$(getent passwd root | cut -d: -f6)"
   [[ -n "$ROOT_HOME" && "$ROOT_HOME" == /* ]] || die "could not resolve root home"
+  # The service user must be able to read what root installs here.
+  umask 022
+  if [[ "$ROOT_DEFAULT" == "true" ]]; then
+    echo "install-agent: running as root, so the agent is installed for the whole system and runs as '$RUN_USER'. The access you chose for this device limits what AI apps can do."
+  fi
 
   # Keep root's package manager independent of a caller's user npm config.
   export HOME="$ROOT_HOME"
   unset NODE_OPTIONS NODE_PATH NPM_CONFIG_PREFIX npm_config_prefix NPM_CONFIG_USERCONFIG npm_config_userconfig
 else
-  [[ "$(id -u)" -ne 0 ]] || die "user service must not be installed as root; run without sudo or pass --system"
+  [[ "$(id -u)" -ne 0 ]] || die "user service must not be installed as root; run without sudo"
   # New user-owned package and service files must not inherit a permissive caller umask.
   umask 077
 fi
@@ -150,11 +166,61 @@ if [[ "$BROWSER_ENROLL" == "true" || "$AUTO_UPDATE" == "true" ]]; then
   fi
 fi
 
-# User-mode Linux/WSL onboarding must work without a preinstalled Node.
-# Never invoke Linux bootstrap on macOS or auto-install a user runtime in --system scope.
+# Linux/WSL onboarding must work without a preinstalled Node.
+# Never invoke Linux bootstrap on macOS or use a user-owned runtime in --system scope.
 node_meets_policy() {
   local bin="$1"
   "$bin" -e 'const [maj,min]=process.versions.node.split(".").map(Number);process.exit(maj>24 || (maj===24 && min>=24) ? 0 : 1)' >/dev/null 2>&1
+}
+
+# What verifying, unpacking and running the official Node build needs on a server.
+install_node_requirements() {
+  local need=()
+  command -v gpgv >/dev/null 2>&1 || need+=(gpgv)
+  command -v xz >/dev/null 2>&1 || need+=(xz)
+  [[ "$(ldconfig -p 2>/dev/null || true)" == *libatomic.so.1* ]] || need+=(libatomic)
+  [[ "${#need[@]}" -gt 0 ]] || return 0
+  local packages="${need[*]}"
+  if command -v apt-get >/dev/null 2>&1; then
+    packages="${packages/xz/xz-utils}"
+    packages="${packages/libatomic/libatomic1}"
+    echo "install-agent: installing system packages: $packages"
+    # Package names come from the fixed list above.
+    # shellcheck disable=SC2086
+    { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $packages; } >/dev/null ||
+      die "could not install $packages; install them and run the same command again"
+  elif command -v dnf >/dev/null 2>&1; then
+    packages="${packages/gpgv/gnupg2}"
+    echo "install-agent: installing system packages: $packages"
+    # shellcheck disable=SC2086
+    dnf install -y -q $packages >/dev/null ||
+      die "could not install $packages; install them and run the same command again"
+  else
+    die "these are needed first: $packages. Install them and run the same command again."
+  fi
+}
+
+# When pasted as curl | bash, BASH_SOURCE is empty here, but not inside a
+# function. Never source a helper from the caller's working directory then.
+SCRIPT_FILE="${BASH_SOURCE[0]:-}"
+
+# Load bootstrap_node_lts from next to this script, or from the published source.
+load_node_bootstrap() {
+  local helper="" helper_tmp="" script_dir
+  if [[ -n "$SCRIPT_FILE" ]]; then
+    script_dir="$(cd -- "$(dirname -- "$SCRIPT_FILE")" && pwd)"
+    helper="$script_dir/bootstrap-node-lts.sh"
+  fi
+  if [[ -z "$helper" || ! -f "$helper" ]]; then
+    helper_tmp="$(mktemp)"
+    if ! curl --proto '=https' --tlsv1.2 -fsSL --retry 2 --max-time 35 -o "$helper_tmp" "https://raw.githubusercontent.com/oaslananka/ssh-mcp-pro/main/scripts/bootstrap-node-lts.sh"; then
+      rm -f -- "$helper_tmp"
+      die "could not download the official Node bootstrap helper"
+    fi
+    helper="$helper_tmp"
+  fi
+  source "$helper"
+  if [[ -n "$helper_tmp" ]]; then rm -f -- "$helper_tmp"; fi
 }
 
 if [[ "$SCOPE" == "user" ]] &&
@@ -164,24 +230,7 @@ if [[ "$SCOPE" == "user" ]] &&
     if [[ "$(uname -s)" == "Darwin" ]]; then
       die "macOS requires Node.js 24.24.0+ (24 LTS or 26 LTS) before running this installer. Install official Node.js from https://nodejs.org/en/download or run 'brew install node@24', open a new Terminal, and re-run this exact command."
     fi
-    # When pasted as curl | bash, BASH_SOURCE is empty. Never source a
-    # helper from the caller's working directory in that case.
-    HELPER=""
-    HELPER_TMP=""
-    if [[ -n "${BASH_SOURCE[0]:-}" ]]; then
-      SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-      HELPER="$SCRIPT_DIR/bootstrap-node-lts.sh"
-    fi
-    if [[ -z "$HELPER" || ! -f "$HELPER" ]]; then
-      HELPER_TMP="$(mktemp)"
-      if ! curl --proto '=https' --tlsv1.2 -fsSL --retry 2 --max-time 35         -o "$HELPER_TMP" "https://raw.githubusercontent.com/oaslananka/ssh-mcp-pro/main/scripts/bootstrap-node-lts.sh"; then
-        rm -f -- "$HELPER_TMP"
-        die "could not download the official Node bootstrap helper"
-      fi
-      HELPER="$HELPER_TMP"
-    fi
-    source "$HELPER"
-    if [[ -n "$HELPER_TMP" ]]; then rm -f -- "$HELPER_TMP"; fi
+    load_node_bootstrap
     NODE_BIN="$(bootstrap_node_lts)" || die "could not install verified private Node 26 LTS"
     NPM_BIN="$(dirname "$NODE_BIN")/npm"
     export PATH="$(dirname "$NODE_BIN"):$PATH"
@@ -190,22 +239,6 @@ if [[ "$SCOPE" == "user" ]] &&
     mkdir -p -m 0700 "$NPM_CONFIG_PREFIX"
     chmod 0700 "$NPM_CONFIG_PREFIX"
 fi
-# `command -v` can return 1 when `--system` excludes user-local Node/npm.
-# Do not let `set -e` turn a missing runtime into a silent exit.
-NODE_BIN="${NODE_BIN:-$(command -v node || true)}"
-NPM_BIN="${NPM_BIN:-$(command -v npm || true)}"
-if [[ "$SCOPE" == "$SYSTEM_SCOPE" ]]; then
-  [[ -n "$NODE_BIN" ]] || die "--system needs root-owned system Node.js under /usr or /opt (not a user-local runtime); install system Node.js and retry"
-  [[ -n "$NPM_BIN" ]] || die "--system needs root-owned system npm under /usr or /opt (not a user-local npm); install system npm and retry"
-else
-  [[ -n "$NODE_BIN" ]] || die "node is not installed (need Node 24.24.0+ (24 LTS) or 26 LTS)"
-  [[ -n "$NPM_BIN" ]] || die "npm is not installed"
-fi
-if [[ "$SCOPE" == "user" ]]; then
-  [[ -x "$NODE_BIN" && -x "$NPM_BIN" ]] ||
-    die "node/npm executable is missing; reinstall verified Node LTS or check your PATH"
-fi
-
 # Check both the visible directory and the resolved target (including parents).
 # Root-owned paths with group/world-writable ancestors are not trusted.
 trusted_system_path() {
@@ -223,6 +256,43 @@ trusted_system_path() {
     done
   done
 }
+
+if [[ "$SCOPE" == "$SYSTEM_SCOPE" ]]; then
+  SYSTEM_NODE="${NODE_BIN:-$(command -v node || true)}"
+  SYSTEM_NPM="${NPM_BIN:-$(command -v npm || true)}"
+  # An explicit NODE_BIN or NPM_BIN is only checked, never replaced.
+  if [[ -z "${NODE_BIN:-}${NPM_BIN:-}" ]] &&
+    { [[ -z "$SYSTEM_NODE" || -z "$SYSTEM_NPM" ]] ||
+      ! trusted_system_path "$SYSTEM_NODE" ||
+      ! trusted_system_path "$SYSTEM_NPM" ||
+      ! node_meets_policy "$SYSTEM_NODE"; }; then
+    echo "install-agent: installing a verified Node 26 LTS for the agent in /opt/ssh-mcp-pro"
+    mkdir -p /opt/ssh-mcp-pro
+    trusted_system_path /opt/ssh-mcp-pro || die "/opt/ssh-mcp-pro must belong to root and not be writable by others"
+    install_node_requirements
+    load_node_bootstrap
+    NODE_BIN="$(bootstrap_node_lts system)" || die "could not install verified Node 26 LTS"
+    NPM_BIN="$(dirname "$NODE_BIN")/npm"
+    NPM_CONFIG_PREFIX="/opt/ssh-mcp-pro/npm-global"
+    export NPM_CONFIG_PREFIX
+    mkdir -p "$NPM_CONFIG_PREFIX"
+  fi
+fi
+# `command -v` can return 1 when `--system` excludes user-local Node/npm.
+# Do not let `set -e` turn a missing runtime into a silent exit.
+NODE_BIN="${NODE_BIN:-$(command -v node || true)}"
+NPM_BIN="${NPM_BIN:-$(command -v npm || true)}"
+if [[ "$SCOPE" == "$SYSTEM_SCOPE" ]]; then
+  [[ -n "$NODE_BIN" ]] || die "--system needs root-owned system Node.js under /usr or /opt (not a user-local runtime); install system Node.js and retry"
+  [[ -n "$NPM_BIN" ]] || die "--system needs root-owned system npm under /usr or /opt (not a user-local npm); install system npm and retry"
+else
+  [[ -n "$NODE_BIN" ]] || die "node is not installed (need Node 24.24.0+ (24 LTS) or 26 LTS)"
+  [[ -n "$NPM_BIN" ]] || die "npm is not installed"
+fi
+if [[ "$SCOPE" == "user" ]]; then
+  [[ -x "$NODE_BIN" && -x "$NPM_BIN" ]] ||
+    die "node/npm executable is missing; reinstall verified Node LTS or check your PATH"
+fi
 
 if [[ "$SCOPE" == "$SYSTEM_SCOPE" ]]; then
   trusted_system_path "$NODE_BIN" || die "--system needs root-owned system Node.js under /usr or /opt (not a user-local runtime); install system Node.js and retry"
@@ -248,6 +318,13 @@ if [[ "$SCOPE" == "user" && ( ! -d "$NPM_GLOBAL_PREFIX" || ! -w "$NPM_GLOBAL_PRE
   mkdir -p -m 0700 "$NPM_CONFIG_PREFIX"
   NPM_GLOBAL_PREFIX="$("$NPM_BIN" prefix -g)" || die "could not resolve private npm prefix"
   [[ "$NPM_GLOBAL_PREFIX" == "$NPM_CONFIG_PREFIX" ]] || die "npm did not select the private prefix"
+fi
+if [[ "$SCOPE" == "$SYSTEM_SCOPE" ]] && ! trusted_system_path "$NPM_GLOBAL_PREFIX"; then
+  # Debian's /usr/local is writable by a group, for example.
+  NPM_CONFIG_PREFIX="/opt/ssh-mcp-pro/npm-global"
+  export NPM_CONFIG_PREFIX
+  mkdir -p /opt/ssh-mcp-pro "$NPM_CONFIG_PREFIX"
+  NPM_GLOBAL_PREFIX="$("$NPM_BIN" prefix -g)" || die "could not resolve npm global prefix"
 fi
 if [[ "$SCOPE" == "$SYSTEM_SCOPE" ]]; then
   trusted_system_path "$NPM_GLOBAL_PREFIX" || die "--system needs a root-owned system npm global prefix (not a user-owned prefix); review npm config and retry"
@@ -358,6 +435,8 @@ EOF
   launchctl unload "$PLIST_PATH" >/dev/null 2>&1 || true
   launchctl load -w "$PLIST_PATH"
   echo "install-agent: macOS LaunchAgent registered and started"
+elif [[ "$SCOPE" == "$SYSTEM_SCOPE" && ! -d /run/systemd/system ]]; then
+  echo "install-agent: this computer does not run systemd, so the agent was set up but not started. Keep it running with your own process manager, or start it now as '$RUN_USER' with: ${AGENT_BIN} run"
 elif [[ "$SCOPE" == "$SYSTEM_SCOPE" ]]; then
   UNIT="/etc/systemd/system/ssh-mcp-pro-agent.service"
   {

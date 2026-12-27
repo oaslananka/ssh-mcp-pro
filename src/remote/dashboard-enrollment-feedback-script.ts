@@ -1,8 +1,41 @@
+import { ENROLLMENT_FAILURE_PREFIX } from "./enrollment-failure.js";
+
 /** Maximum wall-clock time for delivery of an approved enrollment to the local CLI. */
 export const LOCAL_ENROLLMENT_HANDOFF_TIMEOUT_MS = 30_000;
 
 /** Client-side enrollment status and first-run feedback embedded in the dashboard HTML. */
 export const DASHBOARD_ENROLLMENT_FEEDBACK_SCRIPT = `
+    // Why a setup stopped and what to do. The agent sends only the code; its
+    // answer is never shown as it is.
+    const SETUP_PROBLEMS = new Map([
+      ['folder_permissions', 'Another account on this computer can change the folder the agent uses (.sshautomator in your user folder, or a folder above it), so its key would not be safe there. In the folder\\'s Properties, under Security, leave only your account, SYSTEM and Administrators. Then press the button again.'],
+      ['folder_create', 'The agent could not create or write its folder (.sshautomator in your user folder). Check that the disk is not full and that a security program is not blocking it. Then press the button again.'],
+      ['folder_timeout', 'Windows took too long to check the agent\\'s folder. This can happen while the computer is busy. Wait a moment, then press the button again.'],
+      ['service_unreachable', 'The agent could not reach the service from this computer. Check its internet connection, VPN, proxy or firewall. Then press the button again.'],
+      ['service_refused', 'The service did not accept this computer. Close the terminal, run the setup command again and approve the new page.'],
+      ['approval_expired', 'This approval was replaced or has expired. Press the button again.'],
+      ['agent_unreachable', 'Cannot reach the local agent. Open this page in a browser on the computer you are adding, keep its terminal open and allow Loopback network access if the browser asks. Then press the button again. For a computer without a browser, open Add Device in a new tab and choose That computer has no browser.'],
+      ['agent_timeout', 'The local agent did not answer in time. Look at its terminal: if it says the agent is enrolled, open Devices. If not, keep it open and press the button again.'],
+      ['browser_blocked', 'Your browser blocks this page from reaching the local agent. Allow Loopback network access for this site in the browser\\'s Site settings, then press the button again.'],
+      ['unknown', 'This computer could not finish the setup. Its terminal shows the reason. Keep it open and press the button again.']
+    ]);
+
+    // Counts the reason only. A failed report must not hide the reason itself.
+    function setupProblem(reason) {
+      const known = SETUP_PROBLEMS.has(reason) ? reason : 'unknown';
+      fetch('/api/dashboard/devices/setup-problem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-SSH-MCP-Dashboard': '1' },
+        body: JSON.stringify({ reason: known })
+      }).catch(() => {});
+      return new Error(SETUP_PROBLEMS.get(known));
+    }
+
+    async function agentFailureReason(response) {
+      const answer = await response.text().catch(() => '');
+      return answer.startsWith('${ENROLLMENT_FAILURE_PREFIX}') ? answer.slice(${ENROLLMENT_FAILURE_PREFIX.length}) : 'unknown';
+    }
+
     let enrollmentPollTimer = null;
     let enrollmentPollAgentId = null;
     let enrollmentPollAttempts = 0;
@@ -209,18 +242,21 @@ export const DASHBOARD_ENROLLMENT_FEEDBACK_SCRIPT = `
         if (localBrowserLink) {
           const localPermission = await queryLocalLoopbackPermission();
           if (localPermission === 'denied') {
-            throw new Error('Local device access is blocked. Allow Loopback network access for this site in browser Site settings, then retry.');
+            throw setupProblem('browser_blocked');
           }
           let reachable = false;
+          let busy = false;
           try {
             const result = await fetchLocalCallback('http://127.0.0.1:' + localBrowserLink.port + '/ready', {
               cache: 'no-store', mode: 'cors', targetAddressSpace: 'loopback'
             }, 60000);
             reachable = result.ok;
+            busy = result.status === 409;
           } catch { /* browser and local WSL listener may not share localhost */ }
-          if (!reachable) {
-            throw new Error('Cannot reach the local agent on this device. Open this link in a browser on the device being enrolled, allow Loopback network access when prompted, then retry.');
+          if (busy) {
+            throw new Error('This computer is still working on your last approval. Wait a few seconds, then press the button again.');
           }
+          if (!reachable) throw setupProblem('agent_unreachable');
         }
         const res = await fetch('/api/dashboard/devices/enroll', {
           method: 'POST',
@@ -255,9 +291,9 @@ export const DASHBOARD_ENROLLMENT_FEEDBACK_SCRIPT = `
               body: JSON.stringify({ state: localBrowserLink.state, token: data.enrollment_token })
             }, ${LOCAL_ENROLLMENT_HANDOFF_TIMEOUT_MS});
           } catch {
-            throw new Error('Cannot reach the local agent. Keep the terminal open and retry with a fresh alias after the pending enrollment expires.');
+            throw setupProblem('agent_timeout');
           }
-          if (!delivered.ok) throw new Error('Local agent rejected this enrollment; check the terminal and retry.');
+          if (!delivered.ok) throw setupProblem(await agentFailureReason(delivered));
           completeLocalBrowserLink();
           const manual = document.getElementById('manualInstallCommands');
           if (manual) manual.style.display = 'none';

@@ -122,6 +122,14 @@ export function migrateRemoteStoreSchema(db: DatabaseSync): void {
         created_at TEXT NOT NULL
       ) STRICT;
 
+      -- Daily totals only: no account, device or address.
+      CREATE TABLE IF NOT EXISTS setup_counts (
+        day TEXT NOT NULL,
+        step TEXT NOT NULL,
+        total INTEGER NOT NULL,
+        PRIMARY KEY(day, step)
+      ) STRICT;
+
       CREATE TABLE IF NOT EXISTS actions (
         id TEXT PRIMARY KEY,
         user_id TEXT NOT NULL,

@@ -1,28 +1,14 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import {
+  ENROLLMENT_FAILURE_PREFIX,
+  enrollmentFailureReason,
+  safeLocalEnrollmentFailure,
+} from "./enrollment-failure.js";
 
 const MAX_BODY_BYTES = 4_096;
 const DEFAULT_TIMEOUT_MS = 600_000;
-
-// Only fixed local diagnostics may reach the terminal. Server response bodies,
-// request details, paths and native stderr may contain sensitive data.
-const SAFE_ENROLLMENT_FAILURES = new Set([
-  "Windows enrollment directory creation timed out",
-  "Could not create a private Windows enrollment directory",
-  "Windows private ACL verification timed out",
-  "Windows supervisor path must have a private owner-controlled ACL",
-  "Enrollment requires an existing, non-redirected parent directory",
-  "Windows system directory unavailable",
-  "Redirected supervisor path",
-  "Supervisor path must be a real file",
-  "Supervisor path must be a real directory",
-]);
-
-export function safeLocalEnrollmentFailure(error: unknown): string {
-  if (error instanceof Error && SAFE_ENROLLMENT_FAILURES.has(error.message)) return error.message;
-  return "Check local storage and server connectivity";
-}
 
 export interface LocalBrowserEnrollment {
   verificationUrl: string;
@@ -92,6 +78,11 @@ async function readLimitedJson(req: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString("utf8")) as unknown;
 }
 
+function asJsonObject(body: unknown): Record<string, unknown> | undefined {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return undefined;
+  return body as Record<string, unknown>;
+}
+
 /**
  * A same-device HTTPS dashboard may hand its one-time token directly to a
  * loopback listener. Only the bound browser origin, random challenge and
@@ -146,7 +137,9 @@ export async function startLocalBrowserEnrollment(
       return;
     }
     if (req.method === "GET" && req.url === "/ready") {
-      send(res, 204, "", origin);
+      // An approval still in progress must not be replaced by a second one.
+      if (enrolled) send(res, 409, "Enrollment in progress", origin);
+      else send(res, 204, "", origin);
       return;
     }
     if (req.method === "OPTIONS") {
@@ -161,18 +154,11 @@ export async function startLocalBrowserEnrollment(
       send(res, 415, "JSON required", origin);
       return;
     }
-    let body: unknown;
-    try {
-      body = await readLimitedJson(req);
-    } catch {
+    const data = asJsonObject(await readLimitedJson(req).catch(() => undefined));
+    if (!data) {
       send(res, 400, "Invalid enrollment request", origin);
       return;
     }
-    if (!body || typeof body !== "object" || Array.isArray(body)) {
-      send(res, 400, "Invalid enrollment request", origin);
-      return;
-    }
-    const data = body as Record<string, unknown>;
     if (typeof data.state !== "string" || !safeEqual(state, data.state)) {
       send(res, 403, "Enrollment link does not match", origin);
       return;
@@ -190,7 +176,7 @@ export async function startLocalBrowserEnrollment(
     } catch (error) {
       enrolled = false;
       process.stderr.write("Local enrollment failed: " + safeLocalEnrollmentFailure(error) + "\n");
-      send(res, 502, "Device enrollment failed; check the agent terminal", origin);
+      send(res, 502, ENROLLMENT_FAILURE_PREFIX + enrollmentFailureReason(error), origin);
     }
   }
   await new Promise<void>((resolve, reject) => {

@@ -294,7 +294,14 @@ export class OAuthDeviceSetupStep {
     pending.deviceSetup = true;
     pending.expiresAt = Date.now() + DEVICE_SETUP_SECONDS * 1000;
     res.setHeader("Set-Cookie", startDashboardSession(this.config, this.store, userId));
+    this.store.setupCounts.add("step_shown");
     this.show(res, transactionId, pending);
+  }
+
+  /** The person left this step, with or without a computer. */
+  finish(pending: DeviceSetupTransaction, userId: string): void {
+    if (!pending.deviceSetup) return;
+    this.store.setupCounts.add(this.isNeeded(userId) ? "step_skipped" : "step_connected");
   }
 
   /** Send the browser to the waiting step, keeping what it already holds. */

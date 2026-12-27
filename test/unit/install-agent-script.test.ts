@@ -737,6 +737,50 @@ describe.skipIf(process.platform !== "linux" || process.getuid?.() === 0)(
       }
     });
 
+    test.each([
+      {
+        name: "installs a system service for root, with its own Node when there is none",
+        args: ["--token", "placeholder"],
+        status: 41,
+        output: ["running as root", "runs as 'root'", "in /opt/ssh-mcp-pro", "mkdir -p /opt/"],
+      },
+      {
+        name: "sends root on a server to the command that needs no browser",
+        args: ["--browser"],
+        status: 1,
+        output: ["running as root", "That computer has no browser", "without sudo"],
+      },
+    ])("$name", ({ args, status, output }) => {
+      const mock = setupInstaller(true);
+      try {
+        // Pretend to be root on a computer without Node; stop at the first change.
+        const probe = path.join(mock.root, "root-probe.sh");
+        stubFile(
+          probe,
+          [
+            'id() { if [[ "${1:-}" == "-u" ]]; then printf "0\\n"; else /usr/bin/id "$@"; fi; }',
+            'command() { if [[ "${1:-}" == "-v" && "${2:-}" == n* ]]; then return 1; else builtin command "$@"; fi; }',
+            'mkdir() { printf "mkdir %s\\n" "$*" >&2; exit 41; }',
+            "export -f id command mkdir",
+            "unset SUDO_USER NODE_BIN NPM_BIN",
+            'exec /usr/bin/bash "$@"',
+          ].join("\n"),
+        );
+        const result = spawnSync(
+          "/usr/bin/bash",
+          [probe, script, "--server", "https://example.invalid", ...args],
+          { encoding: "utf8", timeout: 5_000, env: mock.env },
+        );
+        expect(result.status, result.stderr).toBe(status);
+        for (const text of output) expect(result.stdout + result.stderr).toContain(text);
+        for (const log of [mock.installLog, mock.enrollLog, mock.serviceLog]) {
+          expect(existsSync(log)).toBe(false);
+        }
+      } finally {
+        mock.cleanup();
+      }
+    });
+
     test("enrollment and systemd use the same system service identity", () => {
       const source = readFileSync(script, "utf8");
       expect(source).toContain('RUN_USER="${SUDO_USER:-root}"');

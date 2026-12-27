@@ -137,7 +137,8 @@ export class RemoteControlPlane {
     const serviceOwner = isServiceOwner(this.store.getUserById(principal.userId));
     const plan = serviceOwner ? undefined : await this.plans.forCustomer(principal.userId);
     // Count and create without waiting in between, so parallel requests cannot pass the limit.
-    assertRoomForDevice(plan, this.store, principal.userId, this.config.enrollmentTokenTtlSeconds);
+    const ttl = this.config.enrollmentTokenTtlSeconds;
+    assertRoomForDevice(plan, this.store, principal.userId, ttl, args.alias);
     return this.enrollment.createEnrollmentToken(principal, args);
   }
 
@@ -464,6 +465,7 @@ export class RemoteControlPlane {
       updatedAt: now,
     };
     this.store.updateAgent(updated);
+    this.store.setupCounts.add("connected");
     this.audit({
       userId: agent.userId,
       agentId: agent.id,

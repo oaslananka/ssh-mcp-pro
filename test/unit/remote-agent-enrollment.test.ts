@@ -91,15 +91,43 @@ describe("remote agent enrollment service", () => {
 
   test("prevents duplicate live aliases per user without blocking other users", () => {
     const { service, store, principal } = fixture();
-    service.createEnrollmentToken(principal("alice"), { alias: "shared-name" });
+    const first = service.createEnrollmentToken(principal("alice"), { alias: "shared-name" });
+    const enrolled = store.getAgent(String(first.agent_id))!;
+    store.updateAgent({ ...enrolled, status: "offline", publicKey: "key" });
     expect(
       captureError(() =>
         service.createEnrollmentToken(principal("alice"), { alias: "shared-name" }),
       ),
-    ).toMatchObject({ code: "FORBIDDEN" });
+    ).toMatchObject({
+      code: "FORBIDDEN",
+      message: expect.stringContaining("already have a device with this name"),
+    });
+    expect(store.getAgent(String(first.agent_id))).toBeDefined();
     service.createEnrollmentToken(principal("bob"), { alias: "shared-name" });
     expect(store.listAgents("alice")).toHaveLength(1);
     expect(store.listAgents("bob")).toHaveLength(1);
+  });
+
+  test("approving the same name again replaces a setup that stopped halfway", () => {
+    const { service, store, principal } = fixture();
+    const first = service.createEnrollmentToken(principal("alice"), { alias: "laptop" });
+    const others = [
+      service.createEnrollmentToken(principal("alice"), { alias: "server" }),
+      service.createEnrollmentToken(principal("bob"), { alias: "laptop" }),
+    ];
+
+    const second = service.createEnrollmentToken(principal("alice"), { alias: " laptop " });
+
+    expect(store.getAgent(String(first.agent_id))).toBeUndefined();
+    expect(
+      store.getEnrollmentTokenByHash(hashSecret(String(first.enrollment_token))),
+    ).toBeUndefined();
+    for (const kept of [...others, second]) {
+      expect(store.getAgent(String(kept.agent_id))?.status).toBe("pending");
+      expect(
+        store.getEnrollmentTokenByHash(hashSecret(String(kept.enrollment_token))),
+      ).toBeDefined();
+    }
   });
 
   test("allows retrying the same alias after an unused enrollment token has expired", () => {

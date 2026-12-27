@@ -207,6 +207,43 @@ export const DASHBOARD_ADMIN_SCRIPT = `
         dangerZone + '</section>';
     }
 
+    const ADMIN_SETUP_STEPS = [
+      ['step_shown', 'Asked to add a computer'],
+      ['step_skipped', 'Skipped that step'],
+      ['step_connected', 'Continued with a computer'],
+      ['installer_windows', 'Downloaded the installer: Windows'],
+      ['installer_unix', 'Downloaded the installer: Linux or macOS'],
+      ['approval_opened', 'Opened the approval page'],
+      ['approved', 'Approved a computer or created a command'],
+      ['connected', 'Computer set up']
+    ];
+    const ADMIN_SETUP_PROBLEMS = [
+      ['folder_permissions', 'folder open to other accounts'],
+      ['folder_create', 'folder could not be written'],
+      ['folder_timeout', 'folder check timed out'],
+      ['service_unreachable', 'no connection to the service'],
+      ['service_refused', 'refused by the service'],
+      ['approval_expired', 'approval expired'],
+      ['agent_unreachable', 'browser could not reach the agent'],
+      ['agent_timeout', 'agent did not answer'],
+      ['browser_blocked', 'blocked by the browser'],
+      ['unknown', 'other reason']
+    ];
+
+    function renderAdminSetup(setup, n) {
+      if (!setup) return '';
+      const row = function (key, label) {
+        return '<tr><td class="acct" data-label="Step">' + escapeHtml(label) + '</td><td class="num" data-label="7 days">' + n(setup.last7Days[key]) + '</td><td class="num" data-label="30 days">' + n(setup.last30Days[key]) + '</td></tr>';
+      };
+      const problems = ADMIN_SETUP_PROBLEMS.filter(function (item) { return setup.last30Days['failed_' + item[0]]; });
+      return '<section class="card" style="margin-top:16px"><h3 style="margin:0">Adding a computer</h3>' +
+        '<p class="device-scope-note" style="margin:6px 0 0">Daily totals without accounts. One person can count more than once.</p>' +
+        '<div class="usage-table-wrap"><table class="usage-table admin-table"><thead><tr><th>Step</th><th class="num">7 days</th><th class="num">30 days</th></tr></thead><tbody>' +
+        ADMIN_SETUP_STEPS.map(function (item) { return row(item[0], item[1]); }).join('') +
+        problems.map(function (item) { return row('failed_' + item[0], 'Stopped: ' + item[1]); }).join('') +
+        '</tbody></table></div></section>';
+    }
+
     function renderAdminPanel() {
       if (!currentUser || !currentUser.serviceOwner) return '<div class="card" role="alert">Owner access required.</div>';
       if (adminError) return '<div class="card feedback-error" role="alert"><h2>Could not load accounts</h2><p>' + escapeHtml(adminError) + '</p><button type="button" class="btn btn-primary" onclick="loadAdmin(true)">Retry</button></div>';
@@ -235,6 +272,6 @@ export const DASHBOARD_ADMIN_SCRIPT = `
         '<input id="adminSearch" class="input" type="search" style="flex:0 1 260px;min-width:min(260px,100%)" placeholder="Search by email, name or ID" aria-label="Search accounts" value="' + escapeHtml(adminQuery) + '" oninput="adminSearchInput(this.value)"></div>' +
         '<div class="usage-table-wrap"><table class="usage-table admin-table"><thead><tr><th>Account</th><th>Status</th><th class="num">Devices</th><th class="num">Tool calls</th><th>Last sign-in</th><th>Joined</th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
         '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px"><span class="device-scope-note" style="margin:0">' + first + '–' + last + ' of ' + n(adminTotal) + '</span>' +
-        '<span><button type="button" class="btn btn-outline btn-sm" onclick="adminPage(-1)"' + (adminOffset === 0 ? ' disabled' : '') + '>Previous</button> <button type="button" class="btn btn-outline btn-sm" onclick="adminPage(1)"' + (adminOffset + ADMIN_PAGE_SIZE >= adminTotal ? ' disabled' : '') + '>Next</button></span></div></section>';
+        '<span><button type="button" class="btn btn-outline btn-sm" onclick="adminPage(-1)"' + (adminOffset === 0 ? ' disabled' : '') + '>Previous</button> <button type="button" class="btn btn-outline btn-sm" onclick="adminPage(1)"' + (adminOffset + ADMIN_PAGE_SIZE >= adminTotal ? ' disabled' : '') + '>Next</button></span></div></section>' + renderAdminSetup(su.setup, n);
     }
 `;

@@ -5,6 +5,11 @@ import { hasCapability } from "./scopes.js";
 import type { RemoteStore } from "./store.js";
 import type { AuditEvent, RemoteAgentRecord, RemoteConfig, RemotePrincipal } from "./types.js";
 
+/** An approved setup that no computer has completed yet. */
+function isUnfinishedSetup(agent: RemoteAgentRecord): boolean {
+  return agent.status === "pending" && !agent.publicKey && !agent.lastSeenAt;
+}
+
 /** Owns agent enrollment and user-facing installation commands, not agent connections. */
 export class AgentEnrollmentService {
   constructor(
@@ -36,8 +41,11 @@ export class AgentEnrollmentService {
       throw safeError("FORBIDDEN", "alias must contain 1 to 80 characters");
     }
     const existing = this.store.getAgentByAlias(principal.userId, alias);
-    if (existing && existing.status !== "revoked") {
-      throw safeError("FORBIDDEN", "Agent alias already exists");
+    if (existing && existing.status !== "revoked" && !isUnfinishedSetup(existing)) {
+      throw safeError(
+        "FORBIDDEN",
+        "You already have a device with this name. Choose another name, or remove the old device first.",
+      );
     }
     return alias;
   }
@@ -62,6 +70,8 @@ export class AgentEnrollmentService {
     args: Record<string, unknown>,
   ): Record<string, unknown> {
     const alias = this.availableAlias(principal, args);
+    // Approving again replaces a setup that stopped halfway, so its token ends too.
+    this.store.removeUnfinishedAgent(principal.userId, alias);
     this.releaseRevokedAlias(principal.userId, alias);
     const profile = asString(args.requested_profile) ?? "read-only";
     const policy = createAgentPolicy(
@@ -96,6 +106,7 @@ export class AgentEnrollmentService {
       severity: "info",
       metadata: { alias, profile: policy.profile },
     });
+    this.store.setupCounts.add("approved");
     if (principal.tokenId.startsWith("web_") && args.share_active_connections === true) {
       this.shareWithActiveConnections(principal.userId, agent.id, now);
     }

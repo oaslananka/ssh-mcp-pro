@@ -30,6 +30,9 @@ function browserHarness(
     permission?: "granted" | "prompt" | "denied";
     localReadyStalls?: boolean;
     localHandoffStalls?: boolean;
+    localBusy?: boolean;
+    /** What the agent answers when it cannot finish the setup. */
+    localFailure?: string;
   } = {},
 ) {
   const nodes = new Map<string, TestElement>();
@@ -40,6 +43,7 @@ function browserHarness(
     polls: number;
     creates: number;
     handoffs: unknown[];
+    problems: unknown[];
     localFetchOptions: unknown[];
     localReadyAborted: boolean;
     localHandoffAborted: boolean;
@@ -49,6 +53,7 @@ function browserHarness(
     polls: 0,
     creates: 0,
     handoffs: [],
+    problems: [],
     localFetchOptions: [],
     localReadyAborted: false,
     localHandoffAborted: false,
@@ -134,6 +139,7 @@ function browserHarness(
             });
           });
         }
+        if (options.localBusy) return { ok: false, status: 409 };
         return {
           ok: options.localAvailable !== false,
           status: options.localAvailable !== false ? 204 : 503,
@@ -150,9 +156,15 @@ function browserHarness(
           });
         }
         data.handoffs.push(JSON.parse(String(init?.body)));
+        const failure = options.localFailure;
+        if (failure !== undefined) return { ok: false, status: 502, text: async () => failure };
         return { ok: true, status: 200 };
       }
 
+      if (url === "/api/dashboard/devices/setup-problem") {
+        data.problems.push(JSON.parse(String(init?.body)));
+        return { ok: true, status: 200 };
+      }
       if (url === "/api/dashboard/devices/enroll") {
         data.creates += 1;
         if (data.error)
@@ -246,6 +258,33 @@ describe("Dashboard same-device browser enrollment", () => {
     expect(page.node("cmdWindows").textContent).toBe("");
     expect(page.node("manualInstallCommands").style.display).toBe("none");
     expect(page.node("enrollStatus").textContent).toMatch(/waiting|online|connect/i);
+  });
+
+  test.each([
+    ["enrollment-failed:folder_permissions", "folder_permissions", ".sshautomator"],
+    ["enrollment-failed:service_unreachable", "service_unreachable", "VPN, proxy or firewall"],
+    ["enrollment-failed:approval_expired", "approval_expired", "Press the button again"],
+    ["Device enrollment failed; check the agent terminal", "unknown", "Its terminal shows"],
+    ["enrollment-failed:constructor <img src=x>", "unknown", "Its terminal shows"],
+  ])("explains why the computer stopped: %s", async (localFailure, reason, advice) => {
+    const page = browserHarness({ local: true, localFailure });
+    await page.run("generateEnrollment()");
+    const error = page.node("enrollError");
+    expect(error.hidden).toBe(false);
+    expect(error.textContent).toContain(advice);
+    expect(error.textContent).not.toContain("<img");
+    expect(page.data.problems).toEqual([{ reason }]);
+    // The same page can approve again at once.
+    expect(page.node("generateEnrollmentButton").disabled).toBe(false);
+    expect(page.node("generateEnrollmentButton").textContent).toBe("Approve This Device");
+  });
+
+  test("does not start a second approval while the computer is still working", async () => {
+    const page = browserHarness({ local: true, localBusy: true });
+    await page.run("generateEnrollment()");
+    expect(page.data.creates).toBe(0);
+    expect(page.data.problems).toEqual([]);
+    expect(page.node("enrollError").textContent).toContain("still working on your last approval");
   });
 
   test("explains denied loopback browser permission without generating a pending device", async () => {

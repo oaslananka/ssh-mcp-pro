@@ -121,8 +121,15 @@ describe("hosted record retention", () => {
       });
     }
 
+    store.setupCounts.add("approved", new Date(OLD));
+    store.setupCounts.add("approved", new Date(FRESH));
+
     store.pruneHistory(HISTORY_BEFORE);
     store.pruneHistory(HISTORY_BEFORE);
+
+    expect(rows("SELECT day, step, total FROM setup_counts")).toEqual([
+      { day: "2026-06-20", step: "approved", total: 1 },
+    ]);
 
     expect(rows("SELECT id, args_json, result_json, tool FROM actions ORDER BY issued_at")).toEqual(
       [

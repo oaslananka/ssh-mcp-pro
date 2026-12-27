@@ -70,7 +70,13 @@ function harness(total: number): Harness {
           const offset = Number(new URL(url, "http://x").searchParams.get("offset") ?? 0);
           const body = url.includes("/admin/users")
             ? { users: [{ id: `u${offset}`, label: `user-${offset}` }], total }
-            : { registeredUsers: total };
+            : {
+                registeredUsers: total,
+                setup: {
+                  last7Days: { approved: 4 },
+                  last30Days: { approved: 9, failed_folder_timeout: 2 },
+                },
+              };
           resolve({ ok: true, json: () => Promise.resolve(body) });
         });
       });
@@ -137,6 +143,19 @@ describe("owner account list paging", () => {
     h.run("adminPage(1)");
     expect(h.calls).toHaveLength(3);
     expect(h.run("adminOffset")).toBe(25);
+  });
+
+  test("shows how far people get when they add a computer", async () => {
+    const page = harness(1);
+    page.run("loadAdmin()");
+    page.resolve(0);
+    page.resolve(1);
+    await settle();
+    const html = String(page.run("renderAdminPanel()"));
+    expect(html).toContain("Approved a computer or created a command</td>");
+    expect(html).toContain('data-label="30 days">9</td>');
+    expect(html).toContain("Stopped: folder check timed out");
+    expect(html).not.toContain("Stopped: blocked by the browser");
   });
 
   test("Refresh reloads the totals as well", async () => {

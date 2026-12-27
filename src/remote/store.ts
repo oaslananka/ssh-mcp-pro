@@ -8,6 +8,7 @@ import { prepareRemoteStoreFile } from "./store-file-permissions.js";
 import { RemoteAccountStore } from "./store-accounts.js";
 import { RemoteAdminStore } from "./store-admin.js";
 import { RemoteSignInMethodStore } from "./store-sign-in-methods.js";
+import { SetupCounts, type SetupSummary } from "./setup-counts.js";
 import { agentFromRow } from "./store-agent-row.js";
 import {
   RemoteOAuthStore,
@@ -81,6 +82,7 @@ export class RemoteStore {
   readonly oauthProfiles: RemoteOAuthProfileStore;
   readonly admin: RemoteAdminStore;
   readonly signInMethods: RemoteSignInMethodStore;
+  readonly setupCounts: SetupCounts;
 
   constructor(databaseUrl: string, options: RemoteStoreOptions = {}) {
     const filePath = dbPathFromUrl(databaseUrl);
@@ -97,6 +99,7 @@ export class RemoteStore {
     this.oauthProfiles = new RemoteOAuthProfileStore(this.db);
     this.admin = new RemoteAdminStore(this.db);
     this.signInMethods = new RemoteSignInMethodStore(this.db);
+    this.setupCounts = new SetupCounts(this.db);
   }
 
   /** True when a service owner has blocked this account. */
@@ -124,8 +127,9 @@ export class RemoteStore {
       actions: number;
       lastActionAt: string | null;
     }>;
+    setup: SetupSummary;
   } {
-    return this.accounts.getServiceUsage();
+    return { ...this.accounts.getServiceUsage(), setup: this.setupCounts.summary() };
   }
 
   /** Bounded, per-user usage summary for dashboard usage reporting. */
@@ -475,6 +479,22 @@ export class RemoteStore {
       this.db.exec("ROLLBACK");
       throw error;
     }
+  }
+
+  /** Remove a setup that never enrolled, with its token. A real device is never touched. */
+  removeUnfinishedAgent(userId: string, alias: string): void {
+    this.db
+      .prepare(
+        `DELETE FROM agents WHERE user_id = ? AND alias = ? AND status = 'pending'
+           AND public_key IS NULL AND last_seen_at IS NULL`,
+      )
+      .run(userId, alias);
+    this.db
+      .prepare(
+        `DELETE FROM agent_enrollment_tokens WHERE user_id = ?
+           AND NOT EXISTS (SELECT 1 FROM agents AS a WHERE a.id = agent_enrollment_tokens.agent_id)`,
+      )
+      .run(userId);
   }
 
   getAgentByAlias(userId: string, alias: string): RemoteAgentRecord | undefined {
