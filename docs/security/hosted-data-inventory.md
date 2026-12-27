@@ -18,6 +18,7 @@ It does not claim legal compliance. The published retention periods are in the
 | Enrollment | Hashed one-time tokens with expiration and use status | `agent_enrollment_tokens` in [remote store](../../src/remote/store.ts) |
 | Remote actions | Tool and capability, device, status, times and error code; **never arguments or results** | `actions` in [action store](../../src/remote/store-actions.ts) |
 | Security events | Event type/severity/time, optional user/device/action IDs and metadata | `audit_events` in [remote store](../../src/remote/store.ts) |
+| Setup totals | Per day, how many times each step of adding a computer was reached and why it stopped (a fixed code). No account, device, address or browser is stored with a total | `setup_counts` in [setup counts](../../src/remote/setup-counts.ts) |
 | Hosted plans | Only the account ID is sent to the billing service; the answered plan is kept in memory and never written to the database | [account plans](../../src/remote/account-plans.ts) |
 | Local agent credentials | Agent private key, server URL, device ID and execution policy | Local file described in [agent CLI](../../src/remote/agent-cli.ts) |
 
@@ -42,7 +43,7 @@ relays them between the AI client and the device. The `args_json` and
   It does **not** impose automatic retention/deletion on users, enrolled
   devices or infrastructure logs.
 - An hourly pass in [store retention](../../src/remote/store-retention.ts)
-  deletes action rows and audit events after `ACTIVITY_RETENTION_DAYS`
+  deletes action rows, audit events and setup totals after `ACTIVITY_RETENTION_DAYS`
   (default 365) and clears any arguments or results an earlier version stored. It also deletes OAuth clients older
   than 24 hours that have no connection, token or authorization code.
 - `scripts/deploy-hosted.sh` keeps the five newest data archives, which can hold

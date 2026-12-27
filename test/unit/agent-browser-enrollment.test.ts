@@ -80,6 +80,34 @@ describe("same-device browser enrollment handshake", () => {
     }
   });
 
+  test("says so while an approval is still in progress", async () => {
+    let finish!: () => void;
+    const started = Promise.withResolvers<void>();
+    const session = await startLocalBrowserEnrollment(origin, "fixture", () => {
+      started.resolve();
+      return new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+    });
+    try {
+      const ready = () =>
+        fetch(new URL("/ready", session.callbackUrl), { headers: { Origin: origin } });
+      expect((await ready()).status).toBe(204);
+      const state = new URL(session.verificationUrl).searchParams.get("local_enroll_state");
+      const handoff = fetch(session.callbackUrl, {
+        method: "POST",
+        headers: { Origin: origin, "Content-Type": "application/json" },
+        body: handoffBody(state, fixtureEnrollmentToken),
+      });
+      await started.promise;
+      expect((await ready()).status).toBe(409);
+      finish();
+      expect((await handoff).status).toBe(200);
+    } finally {
+      session.close();
+    }
+  });
+
   test("rejects malformed callback bodies and non-browser requests", async () => {
     const accepted: string[] = [];
     const session = await startLocalBrowserEnrollment(
@@ -123,11 +151,16 @@ describe("same-device browser enrollment handshake", () => {
     [
       "Windows enrollment directory creation timed out",
       "Windows enrollment directory creation timed out",
+      "folder_timeout",
     ],
-    ["private token fixture-secret-value", "Check local storage and server connectivity"],
+    [
+      "private token fixture-secret-value",
+      "Check local storage and server connectivity",
+      "unknown",
+    ],
   ])(
-    "reports a safe terminal failure without leaking callback details",
-    async (failure, diagnostic) => {
+    "reports a safe failure in the terminal and to the page without leaking callback details",
+    async (failure, diagnostic, reason) => {
       const log = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
       const session = await startLocalBrowserEnrollment(origin, "fixture", async () => {
         throw new Error(failure);
@@ -140,7 +173,7 @@ describe("same-device browser enrollment handshake", () => {
           body: handoffBody(state, fixtureEnrollmentToken),
         });
         expect(response.status).toBe(502);
-        expect(await response.text()).not.toContain(failure);
+        expect(await response.text()).toBe("enrollment-failed:" + reason);
         expect(log).toHaveBeenCalledWith("Local enrollment failed: " + diagnostic + "\n");
         expect(JSON.stringify(log.mock.calls)).not.toContain("fixture-secret-value");
         expect(JSON.stringify(log.mock.calls)).not.toContain(fixtureEnrollmentToken);

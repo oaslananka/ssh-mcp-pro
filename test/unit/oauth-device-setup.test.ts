@@ -342,6 +342,10 @@ describe("add-your-computer step after signing in without a device", () => {
     });
     expect(connection.deviceIds).toEqual(["agt_new"]);
     expect(connection.allDevices).toBe(false);
+    expect(h.cp.store.setupCounts.summary().last7Days).toEqual({
+      step_shown: 1,
+      step_connected: 1,
+    });
   });
 
   test("lets the user skip and shares nothing", async () => {
@@ -349,6 +353,7 @@ describe("add-your-computer step after signing in without a device", () => {
     const session = await h.signIn();
     const connection = await h.finish({ session, fields: [["confirm_mode", "later"]] });
     expect(connection.deviceIds).toEqual([]);
+    expect(h.cp.store.setupCounts.summary().last7Days).toEqual({ step_shown: 1, step_skipped: 1 });
   });
 
   test("keeps an all-devices choice made on the consent screen", async () => {

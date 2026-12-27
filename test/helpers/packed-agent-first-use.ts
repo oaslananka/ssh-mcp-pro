@@ -7,7 +7,7 @@ import { hostname, release, totalmem, type as osType } from "node:os";
 import { expect } from "vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { nowIso } from "../../src/remote/crypto.js";
-import { safeLocalEnrollmentFailure } from "../../src/remote/agent-browser-enrollment.js";
+import { safeLocalEnrollmentFailure } from "../../src/remote/enrollment-failure.js";
 import { postFixtureEnrollment } from "./packed-agent-callback.js";
 import { stopFixtureChildren, waitForFixture } from "./packed-agent-lifecycle.js";
 import type { RemoteControlPlane } from "../../src/remote/control-plane.js";

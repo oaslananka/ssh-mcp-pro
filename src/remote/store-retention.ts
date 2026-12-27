@@ -1,12 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
 
 /**
- * Delete action rows and audit events recorded before this time. Also clear any
+ * Delete action rows, audit events and setup totals from before this time. Also clear any
  * request arguments and results that an earlier version stored, whatever their age.
  */
 export function pruneHistory(db: DatabaseSync, historyBefore: string): void {
   db.prepare("DELETE FROM actions WHERE issued_at < ?").run(historyBefore);
   db.prepare("DELETE FROM audit_events WHERE created_at < ?").run(historyBefore);
+  db.prepare("DELETE FROM setup_counts WHERE day < ?").run(historyBefore.slice(0, 10));
   db.exec(
     `UPDATE actions SET args_json = '{}', result_json = NULL
      WHERE args_json <> '{}' OR result_json IS NOT NULL`,

@@ -71,12 +71,19 @@ describe.skipIf(process.platform === "win32")("verified user-local Node LTS boot
     }
   });
 
-  test("installer bootstraps only user runtimes, never system-managed root binaries", () => {
+  test("installer keeps user and system runtimes apart and trusts only root-owned system paths", () => {
     const code = readFileSync(installer, "utf8");
     expect(code).toContain('if [[ "$SCOPE" == "user" ]]');
     expect(code).toContain("bootstrap-node-lts.sh");
     expect(code).toContain("NPM_CONFIG_PREFIX");
     expect(code).toContain('trusted_system_path "$NODE_BIN"');
+    expect(code).toContain("bootstrap_node_lts system");
+  });
+
+  test.skipIf(process.getuid?.() === 0)("a system runtime is refused without root", () => {
+    const result = spawnSync("bash", [helper, "system"], { encoding: "utf8" });
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("a system runtime needs root");
   });
 
   test("authenticates the Node release keyring itself before allowing gpgv trust", () => {

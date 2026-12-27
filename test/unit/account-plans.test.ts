@@ -163,6 +163,12 @@ describe("account plans", () => {
     expect(refusal.status).toBe(403);
     // AI apps can show this text, and app stores forbid selling there.
     expect(refusal.message).not.toMatch(/upgrade|pro\b|price|buy/i);
+
+    // Approving an unfinished setup again replaces it, so the last place stays usable.
+    const waiting = agents.find((item) => item.id === "agt_5")!;
+    waiting.alias = "laptop";
+    expect(() => assertRoomForDevice(plan, store, "a", 600, " laptop ")).not.toThrow();
+    expect(() => assertRoomForDevice(plan, store, "a", 600, "other")).toThrow();
   });
 
   test("accepts only a plain https billing address", () => {

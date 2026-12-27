@@ -3,6 +3,7 @@ import { saveConnectionDevices } from "./dashboard-connection-devices.js";
 import { manageBrowser } from "./browser-profiles.js";
 import { pairBrowser } from "./browser-pairing.js";
 import { parseSetupResumeRequest, SetupResumeStore } from "./setup-resume.js";
+import { SETUP_PROBLEM_PATH, countSetupRequest, handleSetupProblem } from "./setup-counts.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { dashboardPolicyInput } from "./desktop-support.js";
 import type { JwtKeyPair } from "./crypto.js";
@@ -79,6 +80,7 @@ export class WebDashboardHandler {
     res: ServerResponse,
     pathname: string,
   ): Promise<boolean> {
+    countSetupRequest(this.deps.store.setupCounts, req, pathname);
     if (this.handleScriptRoutes(req, res, pathname)) return true;
     if (await this.auth.handleAuthRoutes(req, res, pathname)) return true;
     if (await this.handleDashboardApiRoutes(req, res, pathname)) return true;
@@ -132,6 +134,10 @@ export class WebDashboardHandler {
     // Browser mutations require both exact Origin and a non-simple request header.
     if (["POST", "PUT", "PATCH", "DELETE"].includes(req.method ?? "")) {
       this.auth.assertBrowserMutation(req);
+    }
+    if (pathname === SETUP_PROBLEM_PATH && req.method === "POST") {
+      await handleSetupProblem(this.deps.store, this.getPrincipalFromSession(req), req, res);
+      return true;
     }
     if (pathname === "/api/dashboard/setup-resume" && req.method === "POST") {
       const principal = this.getPrincipalFromSession(req);

@@ -110,8 +110,8 @@ the user-mode installer automatically installs verified **Node 26 LTS** into
 the user's private directory if Node.js/npm is missing or too old. It checks
 the official Node.js release signature and SHA-256 checksum before using the
 binary; no sudo, system-wide Node changes or additional commands are needed.
-System-wide Linux services still require a trusted system-installed Node
-runtime. On Windows, if Node.js is missing, the installer attempts to install
+For a system-wide service it uses a trusted system Node, or installs the same
+verified Node 26 into the root-owned `/opt/ssh-mcp-pro`. On Windows, if Node.js is missing, the installer attempts to install
 the official Active LTS through Windows Package Manager (WinGet). The
 dashboard-generated command is the shortest path; the manual commands below
 are alternatives if you already have a one-time token.
@@ -160,8 +160,23 @@ instead of claiming success: even on ordinary Linux, the running agent may
 disconnect when the user logs out. Ask an administrator to run
 `sudo loginctl enable-linger <linux-username>`, then verify
 `loginctl show-user <linux-username> -p Linger` reports `Linger=yes`.
-This repair does **not** require a new enrollment token. Pass `--system`
-(with `sudo`) to install a system-wide service instead.
+This repair does **not** require a new enrollment token.
+
+**As root**, for example on a server, the same token command installs a
+system-wide service instead. With `sudo` the service runs as the user who
+called it, otherwise as root; the access profile you chose still limits what an
+AI app can do. If they are missing, the installer adds the distribution packages
+needed to verify and run Node (`gpgv`, `xz`, `libatomic`) with apt or dnf.
+Without systemd the agent is set up but not started, and the installer prints
+the command that starts it. The browser setup command does not run as root:
+use the token command on a server, or your normal user on a desktop.
+
+### If the setup stops
+
+The approval page says why and what to do, and you can press the button again
+at once, also with the same name: an approval that no computer completed is
+replaced. The computer sends the page only a fixed code such as
+`folder_permissions`, never a message, path or key.
 
 ### Windows (PowerShell)
 

@@ -211,9 +211,15 @@ export function assertRoomForDevice(
   store: Pick<RemoteStore, "listAgents">,
   userId: string,
   setupTtlSeconds: number,
+  alias?: unknown,
 ): void {
   if (!plan) return;
-  if (countPlanDevices(store.listAgents(userId), setupTtlSeconds) < plan.deviceLimit) return;
+  // Trying the same name again replaces the unfinished setup, so it needs no extra room.
+  const name = typeof alias === "string" ? alias.trim() : "";
+  const kept = store
+    .listAgents(userId)
+    .filter((agent) => !name || agent.status !== "pending" || agent.alias !== name);
+  if (countPlanDevices(kept, setupTtlSeconds) < plan.deviceLimit) return;
   throw safeError(
     "FORBIDDEN",
     `This account can have up to ${plan.deviceLimit} device${plan.deviceLimit === 1 ? "" : "s"}. Remove a device you no longer use, or see Account in your workspace.`,
