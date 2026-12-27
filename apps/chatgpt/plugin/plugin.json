@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "ssh-mcp-pro",
-  "version": "1.49.2",
+  "version": "1.49.3",
   "description": "See your computers and servers, read their logs and files, and make the changes you approve.",
   "author": {
     "name": "Osman Aslan",
