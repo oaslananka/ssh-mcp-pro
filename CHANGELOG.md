@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.49.5](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.49.4...ssh-mcp-pro-v1.49.5) (2026-12-27)
+
+
+### Bug Fixes
+
+* **mcp:** tell AI apps which shell runs their command ([#744](https://github.com/oaslananka/ssh-mcp-pro/issues/744)) ([7e889a8](https://github.com/oaslananka/ssh-mcp-pro/commit/7e889a82cca8fa6db1154a2beebbf08ec4d75660))
+
 ## [1.49.4](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.49.3...ssh-mcp-pro-v1.49.4) (2026-12-27)
 
 
