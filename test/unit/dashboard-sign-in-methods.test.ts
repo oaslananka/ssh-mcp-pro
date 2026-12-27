@@ -100,10 +100,17 @@ describe("connecting a second sign-in", () => {
           .some((e) => e.eventType === "sign_in_method_connected"),
       ).toBe(true);
       expect((await call("POST", LINK, session)).status).toBe(409);
-      // One-use: the same provider answer cannot be replayed.
-      await expect(
-        returnFromGitHub(ctx, link.state, `${session}; ${link.cookie}`),
-      ).rejects.toMatchObject({ status: 403 });
+      // One-use: a replayed provider answer is never exchanged. The signed-in
+      // person only returns to the workspace; without a session it is refused.
+      const provider = vi.fn();
+      vi.stubGlobal("fetch", provider);
+      expect(await returnFromGitHub(ctx, link.state, `${session}; ${link.cookie}`)).toBe(
+        "/dashboard",
+      );
+      await expect(returnFromGitHub(ctx, link.state, link.cookie)).rejects.toMatchObject({
+        status: 403,
+      });
+      expect(provider).not.toHaveBeenCalled();
     });
   });
 

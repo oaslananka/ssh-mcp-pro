@@ -28,6 +28,7 @@ import {
 } from "./http-util.js";
 import { parseAgentHostMetadata } from "./schemas.js";
 import { hasCapability, withoutAccountGatedCapabilities } from "./scopes.js";
+import { renderSignInProblem } from "./sign-in-problem-page.js";
 import { RemoteStore } from "./store.js";
 import { OAuthHandler, type PendingAuthorize } from "./oauth-handler.js";
 import { WebDashboardHandler } from "./web-dashboard.js";
@@ -251,6 +252,19 @@ export class RemoteControlPlane {
     if (new URL(this.config.publicBaseUrl).protocol === "https:") {
       res.setHeader("Strict-Transport-Security", "max-age=31536000");
     }
+    try {
+      return await this.routeHttp(req, res, pathname);
+    } catch (error) {
+      if (renderSignInProblem(req, res, pathname, error)) return true;
+      throw error;
+    }
+  }
+
+  private async routeHttp(
+    req: IncomingMessage,
+    res: ServerResponse,
+    pathname: string,
+  ): Promise<boolean> {
     if (req.method === "GET") {
       const metadata = this.oauthMetadataFor(pathname);
       if (metadata) {

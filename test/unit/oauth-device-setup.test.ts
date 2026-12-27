@@ -174,6 +174,79 @@ function hiddenFields(html: string): Record<string, string> {
   );
 }
 
+/** What a browser sends when a person opens a page. */
+const PAGE = { Accept: "text/html,application/xhtml+xml" };
+
+describe("going back or signing in again during the first connection", () => {
+  test("signs the browser in to the workspace that approves the computer", async () => {
+    const h = await createHarness();
+    const session = await h.signIn();
+    const cookies = session.callback.headers.getSetCookie();
+    const workspace = cookies.find((cookie) => cookie.startsWith("ssh_mcp_web_session="))!;
+    expect(workspace).toMatch(/; Path=\/; HttpOnly; SameSite=Lax; Max-Age=86400/u);
+
+    const me = await fetch(`${h.base}/api/dashboard/me`, {
+      headers: { Cookie: workspace.split(";")[0]! },
+    });
+    expect(await me.json()).toMatchObject({ authenticated: true });
+  });
+
+  test("does not sign in to the workspace when no computer is needed", async () => {
+    const h = await createHarness();
+    h.cp.store.upsertUser({
+      id: "owner",
+      login: "owner",
+      internalId: USER_ID,
+      now: new Date().toISOString(),
+    });
+    h.addDevice("agt_ready", "ready");
+    const session = await h.signIn();
+    expect(session.callback.headers.getSetCookie().join()).not.toContain("ssh_mcp_web_session");
+  });
+
+  test("reopening the provider callback returns to the waiting step", async () => {
+    const h = await createHarness();
+    const session = await h.signIn();
+    const callback = `${h.base}/oauth/callback/github?code=gh&state=${session.transaction}`;
+    const again = await fetch(callback, { headers: session.headers, redirect: "manual" });
+    expect(again.status).toBe(302);
+    expect(again.headers.get("location")).toBe(session.setupUrl);
+    // Only the first, real sign-in opens a workspace session.
+    expect(again.headers.getSetCookie()).toEqual([]);
+    const connection = await h.finish({ session, fields: [["confirm_mode", "later"]] });
+    expect(connection.status).toBe("active");
+  });
+
+  test("another browser cannot resume the step, and sees what to do", async () => {
+    const h = await createHarness();
+    const session = await h.signIn();
+    const callback = `${h.base}/oauth/callback/github?code=gh&state=${session.transaction}`;
+    const stranger = await fetch(callback, { headers: PAGE, redirect: "manual" });
+    expect(stranger.status).toBe(400);
+    const html = await stranger.text();
+    expect(html).toContain("This sign-in has ended");
+    expect(html).toContain("go back to it and connect again");
+    expect(html).not.toContain(session.transaction);
+  });
+
+  test("reopening a finished sign-in explains it instead of showing an error code", async () => {
+    const h = await createHarness();
+    const session = await h.signIn();
+    await h.finish({ session, fields: [["confirm_mode", "later"]] });
+    const callback = `${h.base}/oauth/callback/github?code=gh&state=${session.transaction}`;
+    const page = await fetch(callback, { headers: { ...session.headers, ...PAGE } });
+    expect(page.headers.get("content-type")).toContain("text/html");
+    expect(page.headers.get("cache-control")).toBe("no-store");
+    expect(await page.text()).toContain("This sign-in has ended");
+    // The setup page itself expires the same way; its background poll stays plain.
+    const setup = await fetch(session.setupUrl, { headers: { ...session.headers, ...PAGE } });
+    expect(setup.status).toBe(403);
+    expect(await setup.text()).toContain("This sign-in has ended");
+    const poll = await fetch(session.devicesUrl, { headers: { ...session.headers, ...PAGE } });
+    expect(await poll.text()).toBe("request_failed");
+  });
+});
+
 describe("add-your-computer step after signing in without a device", () => {
   test("shows one command per system before returning to the AI app", async () => {
     const h = await createHarness();

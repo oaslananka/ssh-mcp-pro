@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { escape as escapeText } from "html-escaper";
 import { buildDashboardBrowserSetupCommands } from "./dashboard-enrollment-commands.js";
 import { randomToken } from "./crypto.js";
+import { startDashboardSession } from "./dashboard-session.js";
 import { addNoStore, redirect, safeError, scopeList } from "./http-util.js";
 import { POST_LOGIN_CSS } from "./oauth-post-login-consent.js";
 import { el } from "./web-markup.js";
@@ -278,6 +279,10 @@ export class OAuthDeviceSetupStep {
     return !this.store.listAgents(userId).some(isReadyDevice);
   }
 
+  /**
+   * The computer is approved in the workspace, usually in this same browser.
+   * The person has just signed in, so do not ask them to sign in there again.
+   */
   start(
     res: ServerResponse,
     transactionId: string,
@@ -288,6 +293,12 @@ export class OAuthDeviceSetupStep {
     pending.confirmToken = randomToken(24);
     pending.deviceSetup = true;
     pending.expiresAt = Date.now() + DEVICE_SETUP_SECONDS * 1000;
+    res.setHeader("Set-Cookie", startDashboardSession(this.config, this.store, userId));
+    this.show(res, transactionId, pending);
+  }
+
+  /** Send the browser to the waiting step, keeping what it already holds. */
+  show(res: ServerResponse, transactionId: string, pending: DeviceSetupTransaction): void {
     this.transactions.set(transactionId, pending);
     const page = new URL("/oauth/setup", this.config.publicBaseUrl);
     page.searchParams.set("transaction", transactionId);

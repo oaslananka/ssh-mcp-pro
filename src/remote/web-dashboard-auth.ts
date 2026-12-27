@@ -1,6 +1,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { URL } from "node:url";
 import { hashSecret, id, randomToken } from "./crypto.js";
+import {
+  dashboardSessionCookie,
+  dashboardSessionToken,
+  startDashboardSession,
+} from "./dashboard-session.js";
 import { dashboardSessionUser } from "./web-dashboard-user.js";
 import { capabilitiesFromScopes } from "./scopes.js";
 import { addNoStore, redirect, safeError } from "./http-util.js";
@@ -27,9 +32,12 @@ interface WebAuthTransaction {
   expiresAt: number;
   nonce?: string;
   link?: SignInLinkRequest | undefined;
-  /** Open the Account page after an ordinary sign-in. */
-  toAccount?: boolean;
+  /** Where an ordinary sign-in continues; the workspace start page by default. */
+  next?: string | undefined;
 }
+
+/** Workspace tasks that survive a sign-in. The dashboard opens the matching page. */
+const SETUP_TASKS = new Set(["account", "browser", "check", "device", "paid"]);
 
 const ACCOUNT_PAGE = "/dashboard?setup=account";
 
@@ -51,15 +59,8 @@ export class DashboardAuthHandler {
     return isServiceOwner(identity);
   }
 
-  private readonly sessionCookieName = "ssh_mcp_web_session";
-
-  private sessionCookie(value: string, maxAge = 86_400): string {
-    const secure = this.deps.config.publicBaseUrl.startsWith("https://") ? "; Secure" : "";
-    return `${this.sessionCookieName}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
-  }
-
   clearSessionCookie(): string {
-    return this.sessionCookie("", 0);
+    return dashboardSessionCookie(this.deps.config.publicBaseUrl, "", 0);
   }
 
   private authTransactionCookie(
@@ -71,13 +72,6 @@ export class DashboardAuthHandler {
     return `ssh_mcp_web_tx=${state}; Path=${path}; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
   }
 
-  private extractSessionToken(req: IncomingMessage): string | undefined {
-    const cookies = (req.headers.cookie ?? "").split(";").map((part) => part.trim());
-    const entry = cookies.find((part) => part.startsWith(`${this.sessionCookieName}=`));
-    const token = entry?.slice(this.sessionCookieName.length + 1);
-    return token && /^[A-Za-z0-9_-]{43}$/u.test(token) ? token : undefined;
-  }
-
   private matchingAuthTransaction(req: IncomingMessage, state: string): boolean {
     return (req.headers.cookie ?? "")
       .split(";")
@@ -86,16 +80,12 @@ export class DashboardAuthHandler {
 
   /** Hash of the caller's session token, whether or not the session is still valid. */
   sessionTokenHash(req: IncomingMessage): string | undefined {
-    const token = this.extractSessionToken(req);
+    const token = dashboardSessionToken(req);
     return token ? hashSecret(token) : undefined;
   }
 
   private createWebSession(userId: string): string {
-    const token = randomToken(32);
-    const createdAt = new Date().toISOString();
-    const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
-    this.deps.store.createDashboardSession(hashSecret(token), userId, expiresAt, createdAt);
-    return this.sessionCookie(token);
+    return startDashboardSession(this.deps.config, this.deps.store, userId);
   }
 
   assertBrowserMutation(req: IncomingMessage): void {
@@ -111,7 +101,7 @@ export class DashboardAuthHandler {
   }
 
   getPrincipalFromSession(req: IncomingMessage): RemotePrincipal | undefined {
-    const token = this.extractSessionToken(req);
+    const token = dashboardSessionToken(req);
     if (!token) return undefined;
     const tokenHash = hashSecret(token);
     const session = this.deps.store.getDashboardSession(tokenHash, new Date().toISOString());
@@ -157,11 +147,11 @@ export class DashboardAuthHandler {
       return true;
     }
     if (pathname === "/auth/logout" && req.method === "GET") {
-      const session = this.extractSessionToken(req);
+      const session = dashboardSessionToken(req);
       if (session) this.deps.store.deleteDashboardSession(hashSecret(session));
       res.writeHead(302, {
         Location: "/",
-        "Set-Cookie": this.sessionCookie("", 0),
+        "Set-Cookie": this.clearSessionCookie(),
         "Cache-Control": "no-store",
       });
       res.end();
@@ -192,9 +182,23 @@ export class DashboardAuthHandler {
       : this.beginGoogle(res, { link });
   }
 
-  private wantsAccountPage(req: IncomingMessage): boolean {
+  /** Only known tasks are accepted, so the address can never lead elsewhere. */
+  private requestedPage(req: IncomingMessage): string {
     const url = new URL(req.url ?? "/", this.deps.config.publicBaseUrl);
-    return url.searchParams.get("next") === "account";
+    const task = url.searchParams.get("next") ?? "";
+    return SETUP_TASKS.has(task) ? `/dashboard?setup=${task}` : "/dashboard";
+  }
+
+  /**
+   * Going back in the browser repeats a finished sign-in. Someone who is already
+   * signed in continues to the workspace; nothing is exchanged or changed.
+   */
+  private continueSignedIn(req: IncomingMessage, res: ServerResponse): boolean {
+    const url = new URL(req.url ?? "/", this.deps.config.publicBaseUrl);
+    const state = url.searchParams.get("state") ?? "";
+    if (this.webAuthTransactions.has(state) || !this.getPrincipalFromSession(req)) return false;
+    redirect(res, "/dashboard");
+    return true;
   }
 
   private handleDirectLoginGitHub(req: IncomingMessage, res: ServerResponse): void {
@@ -203,7 +207,7 @@ export class DashboardAuthHandler {
       const user = this.deps.oauth.upsertGitHubUser(testUser);
       const webSessionCookie = this.createWebSession(user.id);
       res.writeHead(302, {
-        Location: "/dashboard",
+        Location: this.requestedPage(req),
         "Set-Cookie": webSessionCookie,
         "Cache-Control": "no-store",
       });
@@ -211,12 +215,12 @@ export class DashboardAuthHandler {
       return;
     }
 
-    redirect(res, this.beginGitHub(res, { toAccount: this.wantsAccountPage(req) }));
+    redirect(res, this.beginGitHub(res, { next: this.requestedPage(req) }));
   }
 
   private beginGitHub(
     res: ServerResponse,
-    purpose: Pick<WebAuthTransaction, "link" | "toAccount">,
+    purpose: Pick<WebAuthTransaction, "link" | "next">,
   ): string {
     if (!this.deps.config.githubClientId || !this.deps.config.githubClientSecret) {
       throw safeError("FORBIDDEN", "GitHub OAuth is not configured", 503);
@@ -248,7 +252,7 @@ export class DashboardAuthHandler {
       const user = this.deps.oauth.upsertGoogleUser(testGoogle);
       const webSessionCookie = this.createWebSession(user.id);
       res.writeHead(302, {
-        Location: "/dashboard",
+        Location: this.requestedPage(req),
         "Set-Cookie": webSessionCookie,
         "Cache-Control": "no-store",
       });
@@ -256,12 +260,12 @@ export class DashboardAuthHandler {
       return;
     }
 
-    redirect(res, this.beginGoogle(res, { toAccount: this.wantsAccountPage(req) }));
+    redirect(res, this.beginGoogle(res, { next: this.requestedPage(req) }));
   }
 
   private beginGoogle(
     res: ServerResponse,
-    purpose: Pick<WebAuthTransaction, "link" | "toAccount">,
+    purpose: Pick<WebAuthTransaction, "link" | "next">,
   ): string {
     if (!this.deps.config.googleClientId || !this.deps.config.googleClientSecret) {
       throw safeError("FORBIDDEN", "Google OAuth is not configured", 503);
@@ -351,10 +355,10 @@ export class DashboardAuthHandler {
     res: ServerResponse,
     userId: string,
     transactionPath: "/auth" | "/oauth",
-    toAccount: boolean | undefined,
+    next: string | undefined,
   ): void {
     res.writeHead(302, {
-      Location: toAccount ? ACCOUNT_PAGE : "/dashboard",
+      Location: next ?? "/dashboard",
       "Set-Cookie": [
         this.createWebSession(userId),
         this.authTransactionCookie("", 0, transactionPath),
@@ -368,7 +372,8 @@ export class DashboardAuthHandler {
     req: IncomingMessage,
     res: ServerResponse,
   ): Promise<void> {
-    const { code, link, toAccount } = this.consumeWebAuthTransaction(req, "github");
+    if (this.continueSignedIn(req, res)) return;
+    const { code, link, next } = this.consumeWebAuthTransaction(req, "github");
     if (link) {
       const fetchIdentity = async (): Promise<SignInIdentity> => {
         const { id: subject, login } = await fetchGitHubUserDirect(this.deps.config, code);
@@ -379,7 +384,7 @@ export class DashboardAuthHandler {
     }
     const githubUser = await fetchGitHubUserDirect(this.deps.config, code);
     const user = this.deps.oauth.upsertGitHubUser(githubUser);
-    this.completeWebAuth(res, user.id, "/auth", toAccount);
+    this.completeWebAuth(res, user.id, "/auth", next);
   }
 
   /** A dashboard Google login shares the registered MCP Google callback URL. */
@@ -395,7 +400,8 @@ export class DashboardAuthHandler {
     req: IncomingMessage,
     res: ServerResponse,
   ): Promise<void> {
-    const { code, nonce, link, toAccount } = this.consumeWebAuthTransaction(req, "google");
+    if (this.continueSignedIn(req, res)) return;
+    const { code, nonce, link, next } = this.consumeWebAuthTransaction(req, "google");
     // Keep the provider-specific nonce requirement explicit at the exchange boundary.
     if (!nonce) {
       throw safeError("INVALID_TOKEN", "Web login transaction missing or expired", 403);
@@ -410,7 +416,7 @@ export class DashboardAuthHandler {
     }
     const googleUser = await fetchGoogleUserDirect(this.deps.config, code, nonce);
     const user = this.deps.oauth.upsertGoogleUser(googleUser);
-    this.completeWebAuth(res, user.id, "/oauth", toAccount);
+    this.completeWebAuth(res, user.id, "/oauth", next);
   }
 
   handleApiMe(req: IncomingMessage, res: ServerResponse): void {
