@@ -12,6 +12,9 @@ const AI_APP_PATHS = new Set([
   "/oauth/setup",
 ]);
 
+/** Wording that marks an account as refused, not a sign-in that ran out. */
+const REFUSALS = ["not allowed", "suspended"];
+
 const LINK_CSS =
   "a.submit-btn{text-align:center;text-decoration:none;}.other-way{font-size:13px;margin:16px 0 0;text-align:center;}.other-way a{color:#60a5fa;}";
 
@@ -37,7 +40,7 @@ function isWorkspaceSignIn(req: IncomingMessage, pathname: string): boolean {
 
 function describe(error: SignInError, workspace: boolean): { title: string; detail: string } {
   // Refusals carry a reason the person needs; everything else is a stale link.
-  if (/not allowed|suspended/u.test(error.message)) {
+  if (REFUSALS.some((refusal) => error.message.includes(refusal))) {
     return { title: "You can't sign in with this account", detail: `${error.message}.` };
   }
   const reason = "It was cancelled, already used, or left open for too long.";
