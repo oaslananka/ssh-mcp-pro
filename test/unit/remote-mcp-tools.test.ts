@@ -1,5 +1,6 @@
 import Ajv from "ajv/dist/2020.js";
 import { describe, expect, test } from "vitest";
+import { platformShell } from "../../src/remote/agent-executor-helpers.js";
 import { listRemoteToolDescriptors, remoteToolAnnotations } from "../../src/remote/mcp-tools.js";
 import { REMOTE_CAPABILITIES, REMOTE_TOOLS, TOOL_CAPABILITY_MAP } from "../../src/remote/types.js";
 
@@ -83,6 +84,19 @@ describe("remote MCP tool descriptors", () => {
       expect(tool.description).toEqual(expect.any(String));
       expect(tool.inputSchema).toEqual(expect.objectContaining({ type: "object" }));
     }
+  });
+
+  test("tells AI apps which shell runs their command", () => {
+    const tools = listRemoteToolDescriptors(["shell.exec"]);
+    for (const name of ["run_shell", "process_start"]) {
+      const description = tools.find((tool) => tool.name === name)?.description;
+      expect(description, name).toContain("Windows PowerShell on Windows and in /bin/sh elsewhere");
+      expect(description, name).toContain("not wrapped in powershell -Command");
+    }
+    // The advice only holds while the agent starts these shells itself.
+    expect(platformShell("command").command).toBe(
+      process.platform === "win32" ? "powershell.exe" : "/bin/sh",
+    );
   });
 
   test("limits reviewers to the explicit sample catalog regardless of extra grants", () => {
