@@ -23,17 +23,19 @@ Create the upload ZIP from the contents of `apps/chatgpt/plugin/` so `plugin.jso
 
 The repository-root mcp.json serves **legacy MCP registry consumers** and is deliberately not replaced. The portable bundle has no embedded secrets, hooks, or invented registered plugin IDs.
 
-For a direct connection in ChatGPT Plugins, select **Add custom MCP server** and enter https://ssh-mcp-pro.oaslananka.dev/mcp. Authenticate through remote OAuth. The packaged listing uses the narrower `/mcp/devices` resource and asks for its seven scopes: devices, status, logs, files and service restarts. The consent page preselects view-only access. Independently configured CLI/client profiles can request additional scopes under their existing policies. The candidate display name is **SSH MCP Pro**, the existing product brand. The current public listing retains its previous name until OpenAI approves and publishes the update. Preserve the existing listing ID, technical name and endpoint when preparing an update. Compare the saved package and tool inventory before changing a connection.
+For a direct connection in ChatGPT Plugins, select **Add custom MCP server** and enter https://ssh-mcp-pro.oaslananka.dev/mcp. Authenticate through remote OAuth. The packaged listing uses the same resource and asks for every public scope. The consent page preselects view-only access. The candidate display name is **SSH MCP Pro**, the existing product brand. The current public listing retains its previous name until OpenAI approves and publishes the update. Preserve the existing listing ID, technical name and endpoint when preparing an update. Compare the saved package and tool inventory before changing a connection.
 
 The OpenAI host may request broader scopes discovered from the remote OAuth server even when the plugin manifest defaults to read-only. During authorization, the SSH MCP Pro gateway offers an explicit **Read-only inspection (recommended)** option that restricts the token to the intersection of requested scopes and `hosts:read`, `agents:read`, `status:read`. Only selecting **All requested permissions** grants wider access. Existing grants are not automatically downgraded. To change an already-authorized client's scopes, revoke that account's grant from Cloud **AI clients** and reconnect. Existing full-capability clients continue to work when their requested scope is explicitly granted.
 
 The hosted MCP server offers optional MCP Apps UI resources (`ui://ssh-mcp-pro/device-overview.html` and a desktop viewer). A host may not enable them, and a portable package does not prove that an **already published OpenAI listing** has been rescanned or upgraded. Verify authenticated connection, real host rendering, and the live tool inventory separately.
 
-## Directory resource
+## Hosted resource
 
-The package connects to `https://ssh-mcp-pro.oaslananka.dev/mcp/devices`. It offers 17 device tools that each do one operation: device list and setup link, health, logs, files and service restarts. It never offers shell, desktop or browser control, whatever scopes a token carries, and it has its own protected-resource metadata at `/.well-known/oauth-protected-resource/mcp/devices`. A token issued for it is rejected by `/mcp`.
+The package connects to `https://ssh-mcp-pro.oaslananka.dev/mcp`, the same URL as the published listing, and asks for every public scope. The consent page preselects view-only access, so a user chooses the wider access. Review accounts see synthetic samples of each tool.
 
-The published listing still connects to `/mcp`. Moving it to the new path keeps the origin but changes the URL and the OAuth resource, so use **Stage Update** in the portal, test the staged version, then publish. Current users sign in once more. `/mcp` and `/mcp/inspect` stay available for custom connections.
+`browser_api` and `browser_cdp` take a method name and run it, so they are left out of the review catalog. Named tools cover the common operations: tabs, windows, page inspection and evaluation. Custom connections keep both.
+
+`/mcp/devices` stays for the Claude connector submission. It offers 17 single-operation device tools without shell, desktop or browser control, and a token issued for it is rejected by `/mcp`.
 
 ## Security Defaults
 
@@ -60,7 +62,7 @@ pnpm run build
 pnpm run start:chatgpt
 ```
 
-The [OpenAI review cases](review-test-cases.json) contain five positive and three negative cases for the device tools at `/mcp/devices`. Their prompts name the sample device, service and file of the review sandbox. These are **prepared scenarios, not verified platform review runs**; run them in the portal and record the demo before submission.
+The [OpenAI review cases](review-test-cases.json) contain five positive and three negative cases for `/mcp`. Their prompts name the sample device and file of the review sandbox. These are **prepared scenarios, not verified platform review runs**; run them in the portal and record the demo before submission.
 
 ## Compare the existing listing
 

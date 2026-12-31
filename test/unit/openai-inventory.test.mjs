@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { compareOpenAIInventory } from "../../scripts/lib/openai-inventory.mjs";
+import { compareOpenAIInventory, isPlannedAddition } from "../../scripts/lib/openai-inventory.mjs";
 import { listRemoteToolDescriptors } from "../../src/remote/mcp-tools.js";
 import { capabilitiesFromScopes } from "../../src/remote/scopes.js";
 
@@ -30,31 +30,17 @@ describe("OpenAI listing inventory preflight", () => {
     });
   });
 
-  test("matches the complete listing using only three reviewer read grants", () => {
+  test("adds only planned tools when the reviewer lists with three read grants", () => {
     const limited = {
       tools: listRemoteToolDescriptors(["hosts.read", "agents.read", "system.read"], "demo"),
     };
-    const browser = listRemoteToolDescriptors(["browser.read", "browser.control"]).filter((tool) =>
-      [
-        "browser_list_tabs",
-        "browser_read_page",
-        "browser_activate_tab",
-        "browser_navigate",
-        "browser_click",
-        "browser_type",
-        "browser_press_keys",
-        "browser_scroll",
-        "browser_close_tab",
-      ].includes(tool.name),
-    );
-    expect(limited.tools.filter((t) => t.name.startsWith("browser_"))).toEqual(browser);
-    expect(compareOpenAIInventory(reference, limited)).toEqual({
-      missing: [],
-      added: browser.map((t) => t.name).sort(),
-      changed: [],
-    });
     expect(demo).toEqual(limited);
-    expect(compareOpenAIInventory(limited, reference).missing).toHaveLength(9);
+    const comparison = compareOpenAIInventory(reference, limited);
+    expect(comparison).toMatchObject({ missing: [], changed: [] });
+    expect(comparison.added).toHaveLength(38);
+    expect(isPlannedAddition(comparison.added)).toBe(true);
+    expect(isPlannedAddition(comparison.added.slice(1))).toBe(false);
+    expect(compareOpenAIInventory(limited, reference).missing).toHaveLength(38);
     expect(
       compareOpenAIInventory(reference, { tools: limited.tools.slice(0, 3) }).missing,
     ).toHaveLength(20);

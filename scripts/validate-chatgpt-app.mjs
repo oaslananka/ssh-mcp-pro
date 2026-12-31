@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { readFileSync, existsSync, statSync } from "node:fs";
-import { compareOpenAIInventory, plannedBrowserTools } from "./lib/openai-inventory.mjs";
+import { compareOpenAIInventory, isPlannedAddition } from "./lib/openai-inventory.mjs";
 import { validateAppReadiness } from "./lib/validate-app-readiness.mjs";
 
 function readPngDimensions(filePath) {
@@ -27,7 +27,7 @@ const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 const bundle = JSON.parse(readFileSync("apps/chatgpt/plugin/plugin.json", "utf8"));
 const remote = JSON.parse(readFileSync("apps/chatgpt/plugin/mcp.json", "utf8"));
 const origin = "https://ssh-mcp-pro.oaslananka.dev";
-const endpoint = origin + "/mcp/devices";
+const endpoint = origin + "/mcp";
 const server = remote.mcpServers?.["ssh-mcp-pro"];
 // Layer 1: Base Agent Plugins 1.0.0 mcp.schema.json fields (type, url, optional headers).
 // Note: raw Agent Plugins 1.0.0 base mcp.schema.json does not define `extensions`;
@@ -79,11 +79,18 @@ if (
 const reviewDraft = JSON.parse(readFileSync("apps/chatgpt/review-test-cases.json", "utf8"));
 const reviewCases = bundle.extensions?.["com.openai"]?.review?.test_cases;
 // The names come from the server source, so a renamed tool fails here.
-const directoryTools = new Set(["list_devices"]);
-for (const line of readFileSync("src/remote/mcp-tools-directory-catalog.ts", "utf8").split("\n")) {
-  const name = /^ {4}([a-z_]+): \{$/u.exec(line.trimEnd())?.[1];
-  if (name) directoryTools.add(name);
-}
+const toolSource = readFileSync("src/remote/types.ts", "utf8");
+const toolList = ["DESKTOP_TOOLS", "BROWSER_TOOLS", "REMOTE_TOOLS"]
+  .map((list) => toolSource.split(`export const ${list} = [`)[1].split("]")[0])
+  .join("");
+const hostedTools = new Set([...toolList.matchAll(/"([a-z_]+)"/gu)].map(([, name]) => name));
+const scopeList = readFileSync("src/remote/types.ts", "utf8")
+  .split("export const REMOTE_SCOPES = [")[1]
+  .split("]")[0];
+// Every advertised scope, so a directory connection can be granted every tool.
+const publicScopes = [...scopeList.matchAll(/"([a-z]+:[a-z]+)"/gu)]
+  .map(([, scope]) => scope)
+  .filter((scope) => scope !== "docker:manage");
 const expectedPositive = reviewDraft.positive.map(
   ({ description, prompt, tools_triggered, expected_behavior }) => ({
     description,
@@ -100,14 +107,12 @@ if (
   !reviewDraft.positive.every(
     (entry) =>
       entry.tools_triggered.length > 0 &&
-      entry.tools_triggered.every((name) => directoryTools.has(name)),
+      entry.tools_triggered.every((name) => hostedTools.has(name)),
   ) ||
   JSON.stringify(reviewCases?.positive) !== JSON.stringify(expectedPositive) ||
   JSON.stringify(reviewCases?.negative) !== JSON.stringify(expectedNegative)
 ) {
-  throw new Error(
-    "OpenAI review scenarios must match the hosted device tools and the ZIP manifest.",
-  );
+  throw new Error("OpenAI review scenarios must match the hosted tools and the ZIP manifest.");
 }
 
 const ui = bundle.extensions?.["com.openai"]?.interface;
@@ -134,16 +139,7 @@ if (
   ui?.privacyPolicyURL !== "https://ssh-mcp-pro.oaslananka.dev/privacy" ||
   server?.url !== endpoint ||
   server?.type !== "streamable-http" ||
-  JSON.stringify(auth.defaultScopes) !==
-    JSON.stringify([
-      "hosts:read",
-      "agents:read",
-      "status:read",
-      "logs:read",
-      "files:read",
-      "files:write",
-      "service:manage",
-    ]) ||
+  JSON.stringify(auth.defaultScopes) !== JSON.stringify(publicScopes) ||
   !existsSync(iconPath)
 ) {
   throw new Error("Portable ChatGPT plugin identity, OAuth, or assets are not aligned.");
@@ -174,11 +170,7 @@ if (flag !== undefined) {
     parseSnapshot(readFileSync("artifacts/openai-candidate.json", "utf8")),
   );
   console.log(JSON.stringify(diff, null, 2));
-  if (
-    diff.missing.length ||
-    (diff.added.length && JSON.stringify(diff.added) !== JSON.stringify(plannedBrowserTools)) ||
-    diff.changed.length
-  ) {
+  if (diff.missing.length || !isPlannedAddition(diff.added) || diff.changed.length) {
     throw new Error("Review the inventory differences before reconnecting the published listing.");
   }
 }

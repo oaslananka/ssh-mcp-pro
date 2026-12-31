@@ -1,26 +1,16 @@
 import { describe, expect, test } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { DIRECTORY_SCOPES } from "../../src/remote/mcp-resource.js";
-import {
-  DIRECTORY_TOOL_NAMES,
-  listDirectoryToolDescriptors,
-} from "../../src/remote/mcp-tools-directory.js";
 import { listRemoteToolDescriptors } from "../../src/remote/mcp-tools.js";
 import { capabilitiesFromScopes } from "../../src/remote/scopes.js";
-import type { RemotePrincipal, RemoteScope } from "../../src/remote/types.js";
+import {
+  PUBLIC_REMOTE_SCOPES,
+  REMOTE_CAPABILITIES,
+  REMOTE_TOOLS,
+  type RemoteScope,
+} from "../../src/remote/types.js";
 
-const DEVICES_URL = "https://ssh-mcp-pro.oaslananka.dev/mcp/devices";
-
-function directoryTools(scopes: readonly RemoteScope[]) {
-  return listDirectoryToolDescriptors({
-    userId: "usr_1",
-    githubId: "1",
-    githubLogin: "owner",
-    scopes: [...scopes],
-    capabilities: capabilitiesFromScopes([...scopes]),
-  } as RemotePrincipal);
-}
+const HOSTED_URL = "https://ssh-mcp-pro.oaslananka.dev/mcp";
 
 describe("Cross-platform MCP app identity", () => {
   test("prepares exactly five safe positive and three negative MCP review cases", () => {
@@ -34,7 +24,7 @@ describe("Cross-platform MCP app identity", () => {
       expect(c.prompt).toBeTruthy();
       expect(c.expected_behavior).toBeTruthy();
       expect(c.tools_triggered.length).toBeGreaterThan(0);
-      for (const tool of c.tools_triggered) expect(DIRECTORY_TOOL_NAMES).toContain(tool);
+      for (const tool of c.tools_triggered) expect(REMOTE_TOOLS).toContain(tool);
     }
     for (const c of cases.negative) {
       expect(c.prompt).toBeTruthy();
@@ -50,10 +40,10 @@ describe("Cross-platform MCP app identity", () => {
     const interfaceMetadata = plugin.extensions["com.openai"].interface;
     expect(interfaceMetadata.displayName).toBe("SSH MCP Pro");
     expect(interfaceMetadata.longDescription).toContain("SSH MCP Pro");
-    // The listing must not promise what its tools cannot do.
-    expect(interfaceMetadata.longDescription).toContain(
-      "does not run shell commands and does not control your screen or browser",
-    );
+    // The listing must say what its tools can do.
+    for (const phrase of ["run commands", "control a desktop", "your own browser", "view-only"]) {
+      expect(interfaceMetadata.longDescription).toContain(phrase);
+    }
     expect(interfaceMetadata.displayName.toLowerCase().replaceAll(" ", "-")).toBe(plugin.name);
     expect(interfaceMetadata.displayName.length).toBeLessThanOrEqual(30);
     expect(interfaceMetadata.shortDescription.length).toBeLessThanOrEqual(30);
@@ -90,7 +80,7 @@ describe("Cross-platform MCP app identity", () => {
     );
     expect(mcp.mcpServers["ssh-mcp-pro"]).toMatchObject({
       type: "streamable-http",
-      url: DEVICES_URL,
+      url: HOSTED_URL,
       extensions: {
         "com.openai": {
           auth: {
@@ -100,20 +90,21 @@ describe("Cross-platform MCP app identity", () => {
             registrationUrl: "https://ssh-mcp-pro.oaslananka.dev/oauth/register",
             client: { mode: "dcr" },
             authorizationServerBase: "https://ssh-mcp-pro.oaslananka.dev",
-            resource: DEVICES_URL,
+            resource: HOSTED_URL,
             baseScopes: [],
             oidcEnabled: false,
-            defaultScopes: [...DIRECTORY_SCOPES],
+            defaultScopes: [...PUBLIC_REMOTE_SCOPES],
           },
         },
       },
     });
   });
 
-  test("ChatGPT default scopes list every directory tool", () => {
+  test("ChatGPT default scopes cover every hosted tool", () => {
     const openai = JSON.parse(readFileSync("apps/chatgpt/plugin/mcp.json", "utf8"));
     const scopes = openai.mcpServers["ssh-mcp-pro"].extensions["com.openai"].auth.defaultScopes;
-    expect(directoryTools(scopes).map((tool) => tool.name)).toEqual(DIRECTORY_TOOL_NAMES);
+    const listed = listRemoteToolDescriptors(capabilitiesFromScopes(scopes)).map((t) => t.name);
+    expect(listed).toEqual(listRemoteToolDescriptors(REMOTE_CAPABILITIES).map((tool) => tool.name));
   });
 
   test("Claude plugin keeps the server URL of its published version", () => {

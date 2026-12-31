@@ -235,8 +235,8 @@ describe("hosted MCP tool catalog matrix", () => {
     const fullWithShell = listRemoteToolDescriptors(allPublicCaps, "github").map((t) => t.name);
 
     expect(inspectTools).toEqual(["list_hosts", "list_agents", "get_system_status"]);
-    expect(reviewerTools).toHaveLength(32);
-    expect(fullNoShell).toHaveLength(46);
-    expect(fullWithShell).toHaveLength(52);
+    expect(reviewerTools).toHaveLength(61);
+    expect(fullNoShell).toHaveLength(57);
+    expect(fullWithShell).toHaveLength(63);
   });
 });

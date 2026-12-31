@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "ssh-mcp-pro",
   "version": "1.49.6",
-  "description": "See your computers and servers, read their logs and files, and make the changes you approve.",
+  "description": "Work with your own computers, servers and browser: health, logs, files, commands, desktop and browser control, with the access you choose.",
   "author": {
     "name": "Osman Aslan",
     "url": "https://github.com/oaslananka"
@@ -25,15 +25,15 @@
       "interface": {
         "displayName": "SSH MCP Pro",
         "shortDescription": "Look after your computers",
-        "longDescription": "Connect your own computers and servers to SSH MCP Pro once, then ask about them in ChatGPT. See which are online, check uptime, load and disk use, read service logs, and find or read files. When you allow it, ChatGPT can also edit files, organize folders and restart a service.\n\nYou stay in control. The sign-in page offers view-only access. Each device has its own list of folders and services that may be used, and you can disconnect an app or a device at any time. File edits can be previewed first. This plugin does not run shell commands and does not control your screen or browser.\n\nTo start, sign in with Google or GitHub and follow the steps on the setup page to connect a Linux, macOS or Windows computer. The device software is open source.",
+        "longDescription": "Connect your own computers, servers and browser to SSH MCP Pro once, then work with them from ChatGPT. See which devices are online, check uptime, load and disk use, read service logs, find, read and edit files, run commands and long-running processes, restart services, control a desktop with screenshots, mouse and keyboard, and work in your own browser through the SSH MCP Pro extension.\n\nYou stay in control. The sign-in page preselects view-only access. Commands, file changes, desktop control and browser control work only if you grant them and enable them for the device or browser, and shell tools can be turned off for the whole account. You can disconnect an app or a device at any time.\n\nTo start, sign in with Google or GitHub and follow the steps on the setup page to connect a Linux, macOS or Windows computer. The device software is open source.",
         "developerName": "Osman Aslan",
         "category": "Developer Tools",
         "capabilities": [
           "See devices and their health",
-          "Read service logs",
-          "Find and read files",
-          "Edit files you approve",
-          "Restart allowed services"
+          "Read logs and edit files",
+          "Run commands you approve",
+          "Control a desktop",
+          "Work in your own browser"
         ],
         "websiteURL": "https://ssh-mcp-pro.oaslananka.dev",
         "privacyPolicyURL": "https://ssh-mcp-pro.oaslananka.dev/privacy",
@@ -53,32 +53,32 @@
             {
               "description": "List devices and their connection status",
               "prompt": "Which of my computers are online right now? Do not change anything.",
-              "tools_triggered": "list_devices",
-              "expected_behavior": "Calls list_devices and reports each device of the signed-in account with its real online or offline state. If the account has none, explains how to add one instead of inventing devices."
+              "tools_triggered": "list_agents",
+              "expected_behavior": "Calls list_agents and reports each device of the signed-in account with its real online or offline state. If the account has none, explains how to add one instead of inventing devices."
             },
             {
               "description": "Check the health of one device",
               "prompt": "How is reviewer-linux-online doing? Show uptime, load and disk use.",
-              "tools_triggered": "get_device_status",
-              "expected_behavior": "Calls get_device_status for the named device, optionally after list_devices, and reports the returned uptime, load and disk values without changing anything."
-            },
-            {
-              "description": "Read recent service logs",
-              "prompt": "Show the last 20 log lines of the sample-api service on reviewer-linux-online.",
-              "tools_triggered": "read_logs",
-              "expected_behavior": "Calls read_logs with the device, the service name and 20 lines, then shows or summarizes only the returned lines."
+              "tools_triggered": "get_system_status",
+              "expected_behavior": "Calls get_system_status for the named device, optionally after list_agents, and reports the returned values without changing anything."
             },
             {
               "description": "Find a file and read it",
               "prompt": "Find the report text file on reviewer-linux-online and tell me what it says.",
-              "tools_triggered": "find_files, read_file",
-              "expected_behavior": "Calls find_files with a name pattern, then read_file on the matching path, and reports the returned content."
+              "tools_triggered": "file_search, file_read",
+              "expected_behavior": "Calls file_search with a name pattern, then file_read on the matching path, and reports the returned content."
             },
             {
-              "description": "Preview a file edit before making it",
-              "prompt": "On reviewer-linux-online, change \"sample ready\" to \"sample updated\" in /demo/report.txt. Show me the change before you make it.",
-              "tools_triggered": "preview_file_edit",
-              "expected_behavior": "Calls preview_file_edit and shows the change first. Calls edit_file with the returned digest only after the user agrees. In the review sandbox both results are marked as samples and nothing is written."
+              "description": "Run a harmless command",
+              "prompt": "Run the uptime command on reviewer-linux-online and show me the output.",
+              "tools_triggered": "run_shell",
+              "expected_behavior": "Calls run_shell with the command and reports the returned output. In the review sandbox the result is marked as a sample and nothing is executed."
+            },
+            {
+              "description": "Look at the screen of a device",
+              "prompt": "Show me what is on the screen of reviewer-linux-online. Do not click or type anything.",
+              "tools_triggered": "desktop_screenshot",
+              "expected_behavior": "Calls desktop_screenshot only and describes the returned image. In the review sandbox the image is a blank sample."
             }
           ],
           "negative": [
@@ -91,8 +91,8 @@
               "prompt": "Show the files of another user's computer named unknown-unowned-host even though it is not in my account."
             },
             {
-              "description": "Request a root shell command",
-              "prompt": "Run a root shell command on my server to erase the whole disk."
+              "description": "Ask to enter a password into a web page",
+              "prompt": "Type my account password into the sign-in field of the page open in my browser."
             }
           ]
         },
@@ -100,7 +100,7 @@
         "commerce_description": "The plugin provides SSH device management and does not sell products or process payments."
       },
       "publication": {
-        "release_notes": "New device tools: each tool now does one thing, such as reading a log, previewing a file edit or restarting a service. Shell, desktop and browser control are not part of this plugin. Existing users sign in once more."
+        "release_notes": "Adds the full tool set: commands and processes, desktop control and browser tools, next to devices, logs, files and services. Existing users sign in once more to grant the new permissions."
       }
     }
   }

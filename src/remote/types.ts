@@ -1,3 +1,4 @@
+import { NAMED_BROWSER_CAPABILITIES, NAMED_BROWSER_TOOLS } from "./browser-tool-names.js";
 export const REMOTE_CAPABILITIES = [
   "hosts.read",
   "agents.read",
@@ -268,65 +269,6 @@ export interface AuditEvent {
   createdAt: string;
 }
 
-export const REMOTE_TOOLS = [
-  "list_hosts",
-  "list_agents",
-  "create_enrollment_token",
-  "get_agent_install_command",
-  "get_system_status",
-  "tail_logs",
-  "restart_service",
-  "docker_ps",
-  "docker_logs",
-  "docker_restart",
-  "file_search",
-  "file_content_search",
-  "file_read",
-  "file_write",
-  "file_replace",
-  "file_inspect",
-  "file_manage",
-  "run_shell",
-  "process_start",
-  "process_read",
-  "process_input",
-  "process_stop",
-  "run_shell_as_root",
-  "update_agent_policy",
-  "revoke_agent",
-  "get_audit_events",
-  "desktop_screenshot",
-  "desktop_list_windows",
-  "desktop_focus_window",
-  "desktop_click",
-  "desktop_move_mouse",
-  "desktop_drag",
-  "desktop_scroll",
-  "desktop_type_text",
-  "desktop_press_keys",
-  "desktop_mouse_button",
-  "desktop_window_control",
-  "desktop_clipboard",
-  "desktop_launch_app",
-  "browser_list_tabs",
-  "browser_screenshot",
-  "browser_read_page",
-  "browser_activate_tab",
-  "browser_navigate",
-  "browser_click",
-  "browser_type",
-  "browser_press_keys",
-  "browser_scroll",
-  "browser_close_tab",
-  "browser_api",
-  "browser_cdp",
-  "browser_capture",
-  "browser_dialog",
-  "browser_pdf",
-  "browser_emulate",
-  "browser_evaluate",
-] as const;
-
 export const DESKTOP_TOOLS = [
   "desktop_screenshot",
   "desktop_list_windows",
@@ -363,9 +305,41 @@ export const BROWSER_TOOLS = [
   "browser_pdf",
   "browser_emulate",
   "browser_evaluate",
+  ...NAMED_BROWSER_TOOLS,
 ] as const;
 
 export type BrowserToolName = (typeof BROWSER_TOOLS)[number];
+
+export const REMOTE_TOOLS = [
+  "list_hosts",
+  "list_agents",
+  "create_enrollment_token",
+  "get_agent_install_command",
+  "get_system_status",
+  "tail_logs",
+  "restart_service",
+  "docker_ps",
+  "docker_logs",
+  "docker_restart",
+  "file_search",
+  "file_content_search",
+  "file_read",
+  "file_write",
+  "file_replace",
+  "file_inspect",
+  "file_manage",
+  "run_shell",
+  "process_start",
+  "process_read",
+  "process_input",
+  "process_stop",
+  "run_shell_as_root",
+  "update_agent_policy",
+  "revoke_agent",
+  "get_audit_events",
+  ...DESKTOP_TOOLS,
+  ...BROWSER_TOOLS,
+] as const;
 
 export type RemoteToolName = (typeof REMOTE_TOOLS)[number];
 
@@ -426,6 +400,7 @@ export const TOOL_CAPABILITY_MAP: Record<RemoteToolName, RemoteCapability> = {
   browser_pdf: "browser.control",
   browser_emulate: "browser.control",
   browser_evaluate: "browser.control",
+  ...NAMED_BROWSER_CAPABILITIES,
 };
 
 export function isDesktopTool(tool: string): tool is DesktopToolName {

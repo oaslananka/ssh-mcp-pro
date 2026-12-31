@@ -40,6 +40,63 @@ export const plannedBrowserTools = [
   "browser_type",
 ];
 
+// Added after the 32-tool listing, so every desktop and named browser tool is reviewed.
+export const plannedFullTools = [
+  "browser_capture",
+  "browser_dialog",
+  "browser_duplicate_tab",
+  "browser_emulate",
+  "browser_evaluate",
+  "browser_focus_window",
+  "browser_go_back",
+  "browser_go_forward",
+  "browser_list_windows",
+  "browser_move_tab",
+  "browser_mute_tab",
+  "browser_pdf",
+  "browser_pin_tab",
+  "browser_reload_tab",
+  "browser_set_window_state",
+  "browser_set_zoom",
+  "desktop_click",
+  "desktop_clipboard",
+  "desktop_drag",
+  "desktop_focus_window",
+  "desktop_launch_app",
+  "desktop_list_windows",
+  "desktop_mouse_button",
+  "desktop_move_mouse",
+  "desktop_press_keys",
+  "desktop_screenshot",
+  "desktop_scroll",
+  "desktop_type_text",
+  "desktop_window_control",
+];
+
+const installedBaselines = [
+  installed,
+  [...installed, ...plannedBrowserTools],
+  [...installed, ...plannedBrowserTools, ...plannedFullTools],
+];
+
+/** Whether a comparison added only a whole reviewed group of tools, or nothing. */
+export function isPlannedAddition(added) {
+  const expected = [
+    plannedBrowserTools,
+    plannedFullTools,
+    [...plannedBrowserTools, ...plannedFullTools],
+  ];
+  return (
+    added.length === 0 ||
+    expected.some((group) =>
+      isDeepStrictEqual(
+        added,
+        [...group].sort((left, right) => left.localeCompare(right, "en")),
+      ),
+    )
+  );
+}
+
 function indexInventory(snapshot) {
   const page = snapshot?.result ?? snapshot;
   if (snapshot?.error || page?.nextCursor != null || !Array.isArray(page?.tools)) {
@@ -64,7 +121,7 @@ export function compareOpenAIInventory(baseline, candidate) {
   const before = indexInventory(baseline);
   const after = indexInventory(candidate);
   if (
-    ![installed, [...installed, ...plannedBrowserTools]].some(
+    !installedBaselines.some(
       (names) => before.size === names.length && names.every((name) => before.has(name)),
     )
   ) {

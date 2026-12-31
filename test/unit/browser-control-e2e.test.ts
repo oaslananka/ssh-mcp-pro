@@ -14,7 +14,10 @@ import { dashboardPolicyInput } from "../../src/remote/desktop-support.js";
 import { createAgentPolicy } from "../../src/remote/policy.js";
 import { RemoteStore } from "../../src/remote/store.js";
 import { callAuthorizedBrowserTool } from "../../src/remote/control-plane-browser.js";
-import { makeBrowserTestAgent as makeAgentRecord } from "../helpers/browser-control-fixtures.js";
+import {
+  makeBrowserTestAgent as makeAgentRecord,
+  seedBrowserGrant,
+} from "../helpers/browser-control-fixtures.js";
 import type { RemotePrincipal } from "../../src/remote/types.js";
 import { ExtensionSessionController } from "../../apps/browser-extension/prod/session-core.js";
 import { buildProductionBrowserExtensions } from "../../scripts/build-browser-extension-prod.mjs";
@@ -261,14 +264,6 @@ describe("control-plane browser authority fail-closed dispatch", () => {
     const store = new RemoteStore(join(dir, "store.sqlite"));
     try {
       const now = new Date().toISOString();
-      store.upsertUser({
-        internalId: "usr_owner",
-        id: "gh-1",
-        login: "owner",
-        name: "Owner",
-        email: "owner@example.com",
-        now,
-      });
       const policy = createAgentPolicy("operations");
       policy.capabilities["browser.read"] = true;
       policy.allowBrowserOrigins = ["https://docs.example.com"];
@@ -280,24 +275,10 @@ describe("control-plane browser authority fail-closed dispatch", () => {
         policy,
         policyVersion: 1,
       });
-      store.insertAgent(agent);
-      store.insertClient({
-        id: "ocl_1",
-        clientId: "cli_1",
-        clientName: "Claude",
-        redirectUris: ["https://claude.ai/callback"],
-        grantTypes: ["authorization_code"],
-        responseTypes: ["code"],
-        tokenEndpointAuthMethod: "none",
-        createdAt: now,
-      });
-      const connectionId = store.createOAuthConnection("usr_owner", "cli_1", now, false);
-      store.setOAuthConnectionDevices("usr_owner", connectionId, [agent.id], now);
+      const grant = seedBrowserGrant(store, agent, now);
+      const { connectionId } = grant;
       const principal: RemotePrincipal = {
-        userId: "usr_owner",
-        provider: "github",
-        clientId: "cli_1",
-        connectionId,
+        ...grant.principal,
         scopes: ["browser:read"],
         capabilities: ["browser.read"],
       };

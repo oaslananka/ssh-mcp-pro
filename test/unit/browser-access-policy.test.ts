@@ -69,7 +69,7 @@ describe("browser control draft security boundary", () => {
       listRemoteToolDescriptors(REMOTE_CAPABILITIES, "demo").filter((tool) =>
         tool.name.startsWith("browser_"),
       ),
-    ).toHaveLength(9);
+    ).toHaveLength(25);
     expect(listRemoteToolDescriptors(["browser.control"])).toEqual([]);
     expect(listRemoteToolDescriptors(["browser.read"]).map((tool) => tool.name)).toEqual([
       "browser_list_tabs",

@@ -28,6 +28,7 @@ const READ_ONLY_REMOTE_TOOLS = new Set<RemoteToolName>([
   "browser_list_tabs",
   "browser_screenshot",
   "browser_read_page",
+  "browser_list_windows",
 ]);
 
 // These hints communicate potential impact to AI clients, not the permission
@@ -64,6 +65,10 @@ const DESTRUCTIVE_REMOTE_TOOLS = new Set<RemoteToolName>([
   "browser_cdp",
   "browser_dialog",
   "browser_evaluate",
+  // Reloading or leaving a page discards unsaved input.
+  "browser_reload_tab",
+  "browser_go_back",
+  "browser_go_forward",
 ]);
 
 // Queries confined to an account's enrolled devices have a bounded destination.
