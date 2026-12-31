@@ -6,6 +6,7 @@ import {
   DIRECTORY_TOOL_NAMES,
   listDirectoryToolDescriptors,
 } from "../../src/remote/mcp-tools-directory.js";
+import { listRemoteToolDescriptors } from "../../src/remote/mcp-tools.js";
 import { capabilitiesFromScopes } from "../../src/remote/scopes.js";
 import type { RemotePrincipal, RemoteScope } from "../../src/remote/types.js";
 
@@ -109,22 +110,32 @@ describe("Cross-platform MCP app identity", () => {
     });
   });
 
-  test("Claude and ChatGPT connect to the same hosted device service", () => {
-    const claude = JSON.parse(readFileSync("apps/claude/plugin/.mcp.json", "utf8"));
+  test("ChatGPT default scopes list every directory tool", () => {
     const openai = JSON.parse(readFileSync("apps/chatgpt/plugin/mcp.json", "utf8"));
-    const hosted = openai.mcpServers["ssh-mcp-pro"];
+    const scopes = openai.mcpServers["ssh-mcp-pro"].extensions["com.openai"].auth.defaultScopes;
+    expect(directoryTools(scopes).map((tool) => tool.name)).toEqual(DIRECTORY_TOOL_NAMES);
+  });
+
+  test("Claude plugin keeps the server URL of its published version", () => {
+    const claude = JSON.parse(readFileSync("apps/claude/plugin/.mcp.json", "utf8"));
+    // The directory refuses an update that changes the URL of a published plugin.
     expect(claude).toEqual({
-      mcpServers: { "ssh-mcp-pro": { type: "http", url: hosted.url } },
+      mcpServers: {
+        "ssh-mcp-pro": { type: "http", url: "https://ssh-mcp-pro.oaslananka.dev/mcp" },
+      },
     });
     const skill = readFileSync("apps/claude/plugin/skills/device-status/SKILL.md", "utf8");
-    const scopes = hosted.extensions["com.openai"].auth.defaultScopes;
-    const tools = directoryTools(scopes);
-    expect(tools.map((tool) => tool.name)).toEqual(DIRECTORY_TOOL_NAMES);
-    // The status skill only names tools that exist and only read.
-    const named = [...skill.matchAll(/`([a-z]+(?:_[a-z]+)+)`/gu)].map(([, name]) => name);
-    expect(named).toEqual(expect.arrayContaining(["list_devices", "get_device_status"]));
+    const viewOnly: RemoteScope[] = ["hosts:read", "agents:read", "status:read"];
+    const tools = listRemoteToolDescriptors(capabilitiesFromScopes(viewOnly));
+    // The status skill only names tools that a view-only connection has, and that only read.
+    const named = [...skill.matchAll(/`([a-z]+(?:_[a-z]+)+)`/gu)]
+      .map(([, name]) => name)
+      .filter((name) => name !== "agent_id_or_alias");
+    expect(named).toEqual(
+      expect.arrayContaining(["list_hosts", "list_agents", "get_system_status"]),
+    );
     for (const name of named) {
-      expect(tools.find((tool) => tool.name === name)?.annotations.readOnlyHint, name).toBe(true);
+      expect(tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint, name).toBe(true);
     }
   });
 

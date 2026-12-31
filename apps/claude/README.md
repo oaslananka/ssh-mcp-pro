@@ -10,9 +10,9 @@ Check that a view-only grant discovers nine tools, none of which changes anythin
 
 ## Directory submission endpoint
 
-Submit the directory connector with `https://ssh-mcp-pro.oaslananka.dev/mcp/devices`. The plugin package uses the same URL, as Claude asks for paired listings. This resource has its own OAuth protected-resource metadata and offers 17 device tools that each do one operation, never shell, desktop or browser control, even when a token carries wider scopes. A token issued for it is rejected by `/mcp`. Every tool carries a title and matching read-only or destructive hints, as the [review criteria](https://claude.com/docs/connectors/building/review-criteria) require.
+Submit the directory connector with `https://ssh-mcp-pro.oaslananka.dev/mcp/devices`. This resource has its own OAuth protected-resource metadata and offers 17 device tools that each do one operation, never shell, desktop or browser control, even when a token carries wider scopes. A token issued for it is rejected by `/mcp`. Every tool carries a title and matching read-only or destructive hints, as the [review criteria](https://claude.com/docs/connectors/building/review-criteria) require.
 
-The listed plugin follows this repository. Publish the server first, then merge a change of the plugin URL, because installed plugins pick up the new URL and ask for sign-in again.
+The plugin package keeps `https://ssh-mcp-pro.oaslananka.dev/mcp`, the URL of its published version. The directory follows this repository and refuses a version whose server URL differs from the live one; while that refusal stands, it also refuses the organization's other submissions. Do not change the URL in `plugin/.mcp.json`.
 
 Claude serves MCP Apps from a sandbox host derived from the server URL. The server declares it in `_meta.ui.domain` for Claude clients only, as the first 32 hex characters of the SHA-256 of the URL followed by `.claudemcpcontent.com`.
 
