@@ -50,6 +50,7 @@ RUN npm install --global --ignore-scripts pnpm@11.29.1 && \
     pnpm store prune && \
     rm -rf /root/.cache /root/.local/share/pnpm && \
     rm -rf /usr/local/lib/node_modules/npm && \
+    rm -rf /usr/local/lib/node_modules/pnpm && \
     rm -rf /usr/local/lib/node_modules/corepack && \
     rm -rf /opt/yarn-v* && \
     rm -f /usr/local/bin/corepack /usr/local/bin/npm /usr/local/bin/npx && \
