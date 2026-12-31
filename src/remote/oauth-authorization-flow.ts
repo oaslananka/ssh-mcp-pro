@@ -143,11 +143,7 @@ export class OAuthAuthorizationFlow {
     if (reviewerSession) {
       const reviewerScope = reviewerConsentScope(scope);
       if (!reviewerScope) {
-        throw safeError(
-          "INVALID_SCOPE",
-          "Reviewer sandbox only supports read-only inspection scopes",
-          403,
-        );
+        throw safeError("INVALID_SCOPE", "Reviewer sandbox cannot grant these scopes", 403);
       }
       pending.scope = reviewerScope;
     }
@@ -334,11 +330,7 @@ export class OAuthAuthorizationFlow {
     }
     const reviewerScope = reviewerConsentScope(pending.scope);
     if (!reviewerScope) {
-      throw safeError(
-        "INVALID_SCOPE",
-        "Reviewer sandbox only supports read-only inspection scopes",
-        403,
-      );
+      throw safeError("INVALID_SCOPE", "Reviewer sandbox cannot grant these scopes", 403);
     }
     pending.scope = reviewerScope;
     pending.approved = true;

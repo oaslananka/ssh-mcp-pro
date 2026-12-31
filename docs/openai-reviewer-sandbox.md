@@ -60,13 +60,9 @@ The reserved identity is `demo:openai-reviewer` with provider `demo`. It has no 
 
 ## Available MCP access
 
-The reviewer grant is restricted to the intersection of the requested scopes and this exact read-only allowlist:
+The review account is granted the public scopes the client requests (every `REMOTE_SCOPES` entry except `docker:manage`). The ChatGPT portal refuses to connect unless all requested scopes are granted, and nothing the account calls is real: MCP tools answer with synthetic samples, and the account API (`/api/agents`, enrollment tokens, policy, revoke, audit) rejects it.
 
-- `hosts:read`
-- `agents:read`
-- `status:read`
-
-With all three read scopes, the sandbox exposes the 23 installed tools plus nine browser tools for listing, reading, activating, navigating, clicking, typing, keyboard navigation, scrolling and closing tabs. Use reviewer-linux-online with browser default and tab_id 1 for static examples. No actual browser is opened. It preserves production risk annotations and OAuth requirements. A partial grant exposes only the corresponding basic inspection tools. Neither additional scopes nor a sample request can authorize production dispatch.
+With the three basic read scopes (`hosts:read agents:read status:read`), the sandbox exposes the 23 installed tools plus nine browser tools for listing, reading, activating, navigating, clicking, typing, keyboard navigation, scrolling and closing tabs. Use reviewer-linux-online with browser default and tab_id 1 for static examples. No actual browser is opened. It preserves production risk annotations and OAuth requirements. A partial grant exposes only the corresponding basic inspection tools. No scope and no sample request can authorize production dispatch.
 
 The sample tenant contains two synthetic devices, `reviewer-linux-online` and `reviewer-linux-offline`. Every successful response includes `sample_data: true` and `source: "synthetic"`. All previews are stateless. Use the online alias, sample path `/demo/report.txt`, service `sample-api` and process ID `sample-process-1`. Commands, file contents and process input are never executed or echoed. The enrollment example cannot issue a token or open a real confirmation link.
 
@@ -76,7 +72,7 @@ Remove either reviewer environment variable and restart/redeploy the control pla
 
 ## Test the isolated inspection flow
 
-1. Use the sample sign-in and confirm only the three read scopes above.
+1. Use the sample sign-in and confirm the scopes the consent page lists.
 2. Compare the scanned descriptors against the installed catalog before submitting. Expect additions only, no removals. Verify the review identity before consenting.
 3. Inspect both sample devices and call each tool with valid example input. Confirm every result is labeled synthetic and that no production actions, enrollment, audit or agent records are touched.
 4. Confirm offline status returns `AGENT_OFFLINE` and unknown devices return `AGENT_NOT_FOUND`. Verify that `/mcp` exposes the 61 reviewer catalog tools, all with synthetic results: no command runs, no input is sent and no page or screen is read. The open-ended `browser_api` and `browser_cdp` tools, the disabled `browser_screenshot` and the legacy Docker tools are not listed. `/mcp/devices` exposes exactly the 17 device tools submitted to the directories, and `/mcp/inspect` exposes at most the three read-only inspection tools (`list_hosts`, `list_agents`, `get_system_status`).

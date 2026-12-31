@@ -3,10 +3,16 @@ import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createAgentPolicy } from "../../src/remote/policy.js";
-import { hashSecret, randomToken } from "../../src/remote/crypto.js";
+import {
+  hashSecret,
+  issueAccessToken,
+  loadJwtKeyPair,
+  randomToken,
+} from "../../src/remote/crypto.js";
 import {
   REMOTE_CAPABILITIES,
   REMOTE_SCOPES,
+  REVIEWER_DEMO_SCOPES,
   REVIEWER_DEMO_USER_ID,
   type RemoteAgentRecord,
   type RemotePrincipal,
@@ -522,7 +528,7 @@ describe("OpenAI reviewer sandbox browser authentication", () => {
     }
   });
 
-  test("shows only reviewer read-only consent and clamps requested scopes before issuing a code", async () => {
+  test("grants the review account the requested public scopes and nothing real", async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "reviewer-oauth-consent-"));
     const controlPlane = createControlPlane(dir);
     try {
@@ -543,7 +549,7 @@ describe("OpenAI reviewer sandbox browser authentication", () => {
       const authPath = authorizationUrl(
         clientId,
         "http://localhost/reviewer-callback",
-        "hosts:read agents:read status:read logs:read files:write shell:exec",
+        "hosts:read agents:read status:read logs:read files:write shell:exec docker:manage",
       );
       const authorize = await dispatch(
         controlPlane,
@@ -553,10 +559,9 @@ describe("OpenAI reviewer sandbox browser authentication", () => {
       expect(authorize.response.statusCode).toBe(200);
       expect(authorize.response.body).toContain("Continue with reviewer sandbox");
       expect(authorize.response.body).toContain("Review sandbox — synthetic data only");
-      expect(authorize.response.body).toContain("hosts:read agents:read status:read");
-      expect(authorize.response.body).not.toContain("logs:read");
-      expect(authorize.response.body).not.toContain("files:write");
-      expect(authorize.response.body).not.toContain("shell:exec");
+      expect(authorize.response.body).toContain("files:write");
+      expect(authorize.response.body).toContain("shell:exec");
+      expect(authorize.response.body).not.toContain("docker:manage");
       expect(authorize.response.body).not.toContain("All requested permissions");
       expect(authorize.response.body).not.toContain("Continue with Google");
       expect(authorize.response.body).not.toContain("Continue with GitHub");
@@ -579,11 +584,7 @@ describe("OpenAI reviewer sandbox browser authentication", () => {
         controlPlane,
         request(
           "GET",
-          authorizationUrl(
-            clientId,
-            "http://localhost/reviewer-callback",
-            "files:write shell:exec",
-          ),
+          authorizationUrl(clientId, "http://localhost/reviewer-callback", "docker:manage"),
           { cookie: sessionCookie },
         ),
         "/oauth/authorize",
@@ -609,8 +610,43 @@ describe("OpenAI reviewer sandbox browser authentication", () => {
       expect(callback.searchParams.get("state")).toBe("reviewer-state");
       expect(controlPlane.store.getAuthorizationCodeByHash(hashSecret(code!))).toMatchObject({
         userId: REVIEWER_DEMO_USER_ID,
-        scope: "hosts:read agents:read status:read",
       });
+      const granted = controlPlane.store.getAuthorizationCodeByHash(hashSecret(code!))!.scope;
+      expect(granted.split(" ").sort()).toEqual(
+        "hosts:read agents:read status:read logs:read files:write shell:exec".split(" ").sort(),
+      );
+    } finally {
+      controlPlane.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("keeps the account API closed to the review account, whatever its scopes", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "reviewer-account-api-"));
+    const controlPlane = createControlPlane(dir);
+    try {
+      await controlPlane.initialize();
+      const keyPair = await loadJwtKeyPair(controlPlane.config.jwtSigningKeyPath);
+      const { token } = await issueAccessToken(
+        controlPlane.config,
+        keyPair,
+        { id: REVIEWER_DEMO_USER_ID, provider: "demo" },
+        [...REVIEWER_DEMO_SCOPES],
+      );
+      const authorization = { authorization: `Bearer ${token}` };
+      for (const [method, url] of [
+        ["POST", "/api/agents/enrollment-tokens"],
+        ["GET", "/api/agents"],
+        ["GET", "/api/audit"],
+      ] as const) {
+        const result = await dispatch(
+          controlPlane,
+          jsonBodyRequest(method, url, { alias: "not-a-real-device" }, authorization),
+          url,
+        );
+        expect(result.response.statusCode).toBe(403);
+      }
+      expect(controlPlane.store.listAgents(REVIEWER_DEMO_USER_ID)).toEqual([]);
     } finally {
       controlPlane.close();
       rmSync(dir, { recursive: true, force: true });

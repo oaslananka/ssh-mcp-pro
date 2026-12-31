@@ -309,7 +309,7 @@ export function renderChecklist(kit, { bundles = [], problems = [], live } = {})
     "## Reviewer access (same for every platform)",
     "",
     `- Sign-in: ${kit.urls.reviewerLogin} (synthetic data only, no MFA, no sign-up)`,
-    "- The consent page shows three read scopes. The review account still lists every device tool, and each result is marked as sample data.",
+    "- The consent page lists the requested scopes. Nothing is real for this account: each tool result is marked as sample data.",
     "- Devices: reviewer-linux-online, reviewer-linux-offline",
     "- Enter the username and password only in each portal's reviewer-credentials field. They live in SSH_MCP_REVIEWER_USERNAME and SSH_MCP_REVIEWER_PASSWORD_HASH; this file never contains them.",
     "",

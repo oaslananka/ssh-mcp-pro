@@ -97,7 +97,10 @@ describe("default connection access is read-only", () => {
     expect(resolveConsentScope("files:read", undefined)).toBe("files:read");
     expect(resolveConsentScope("hosts:read", "read_only")).toBe("hosts:read");
     expect(readOnlyConsentScope("hosts:read")).toBe("hosts:read");
-    expect(reviewerConsentScope("hosts:read files:read logs:read")).toBe("hosts:read");
+    expect(reviewerConsentScope("hosts:read shell:exec docker:manage")).toBe(
+      "hosts:read shell:exec",
+    );
+    expect(readOnlyConsentScope("hosts:read files:write shell:exec")).toBe("hosts:read");
   });
 
   test.each([

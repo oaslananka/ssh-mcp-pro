@@ -236,7 +236,7 @@ describe("remote crypto helpers", () => {
 
     await expect(
       issueAccessToken(config, keyPair, { id: REVIEWER_DEMO_USER_ID, provider: "demo" }, [
-        "files:write",
+        "docker:manage",
       ]),
     ).rejects.toThrow("Invalid reviewer identity or scopes");
     await expect(
@@ -259,7 +259,7 @@ describe("remote crypto helpers", () => {
     const config = testConfig(dir);
     const keyPair = await loadJwtKeyPair(config.jwtSigningKeyPath);
     const invalidClaims = [
-      { scope: "hosts:read shell:exec", subject: REVIEWER_DEMO_USER_ID },
+      { scope: "hosts:read docker:manage", subject: REVIEWER_DEMO_USER_ID },
       { scope: "hosts:read", subject: "demo:another-user" },
       { scope: "hosts:read", subject: REVIEWER_DEMO_USER_ID, github_id: "123" },
       { scope: "", subject: REVIEWER_DEMO_USER_ID },
