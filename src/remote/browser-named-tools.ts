@@ -5,6 +5,7 @@
  */
 import { NAMED_BROWSER_TOOLS, type NamedBrowserToolName } from "./browser-tool-names.js";
 import { isRecord, safeError } from "./http-util.js";
+import type { RemoteToolName } from "./types.js";
 
 const WINDOW_STATES = ["normal", "minimized", "maximized", "fullscreen"] as const;
 const MAX_ID = 2147483647;
@@ -236,4 +237,16 @@ export function namedBrowserCall(
     extension = windowCall(tool, args);
   else extension = tabCall(tool, args);
   return { args: { ...route, ...extension.args }, result: extension.result };
+}
+
+/** What the device is asked to run, and how its parsed reply becomes the tool result. */
+export function deviceBrowserCall(tool: RemoteToolName, args: Record<string, unknown>) {
+  if (!isNamedBrowserTool(tool))
+    return { tool, args, result: (reply: Record<string, unknown>) => reply };
+  const named = namedBrowserCall(tool, args);
+  return {
+    tool: "browser_api" as const,
+    args: named.args,
+    result: (reply: Record<string, unknown>) => named.result(reply.result),
+  };
 }

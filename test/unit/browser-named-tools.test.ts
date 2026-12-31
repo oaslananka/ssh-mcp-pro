@@ -16,7 +16,7 @@ import {
   REMOTE_CAPABILITIES,
   type RemotePrincipal,
 } from "../../src/remote/types.js";
-import { makeBrowserTestAgent } from "../helpers/browser-control-fixtures.js";
+import { makeBrowserTestAgent, seedBrowserGrant } from "../helpers/browser-control-fixtures.js";
 
 const route = { agent_id_or_alias: "laptop", browser: "default" };
 
@@ -79,14 +79,6 @@ describe("named browser tools", () => {
     const store = new RemoteStore(join(dir, "store.sqlite"));
     try {
       const now = new Date().toISOString();
-      store.upsertUser({
-        internalId: "usr_owner",
-        id: "gh-1",
-        login: "owner",
-        name: "Owner",
-        email: "owner@example.com",
-        now,
-      });
       const policy = createAgentPolicy("operations");
       policy.capabilities["browser.read"] = true;
       policy.capabilities["browser.control"] = true;
@@ -99,24 +91,8 @@ describe("named browser tools", () => {
         policy,
         policyVersion: 1,
       });
-      store.insertAgent(agent);
-      store.insertClient({
-        id: "ocl_1",
-        clientId: "cli_1",
-        clientName: "Client",
-        redirectUris: ["https://client.example/callback"],
-        grantTypes: ["authorization_code"],
-        responseTypes: ["code"],
-        tokenEndpointAuthMethod: "none",
-        createdAt: now,
-      });
-      const connectionId = store.createOAuthConnection("usr_owner", "cli_1", now, false);
-      store.setOAuthConnectionDevices("usr_owner", connectionId, [agent.id], now);
       const principal: RemotePrincipal = {
-        userId: "usr_owner",
-        provider: "github",
-        clientId: "cli_1",
-        connectionId,
+        ...seedBrowserGrant(store, agent, now).principal,
         scopes: ["browser:read", "browser:control"],
         capabilities: ["browser.read", "browser.control"],
       };

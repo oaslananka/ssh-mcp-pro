@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { Socket } from "node:net";
 import { createAgentPolicy } from "../../src/remote/policy.js";
+import type { RemoteStore } from "../../src/remote/store.js";
 import type { ActionRequestEnvelope, RemoteAgentRecord } from "../../src/remote/types.js";
 
 export function makeBrowserTestAgent(
@@ -56,4 +57,35 @@ export function makeFakeBrowserSocket(failWrite = false): { socket: Socket; writ
     },
   }) as unknown as Socket;
   return { socket, written };
+}
+
+/** Stores a user, the agent and an OAuth connection that may use it. */
+export function seedBrowserGrant(store: RemoteStore, agent: RemoteAgentRecord, now: string) {
+  const { userId } = agent;
+  const clientId = `cli_${userId}`;
+  store.upsertUser({
+    internalId: userId,
+    id: `gh-${userId}`,
+    login: userId,
+    name: userId,
+    email: `${userId}@example.com`,
+    now,
+  });
+  store.insertAgent(agent);
+  store.insertClient({
+    id: `ocl_${userId}`,
+    clientId,
+    clientName: "Claude",
+    redirectUris: ["https://claude.ai/callback"],
+    grantTypes: ["authorization_code"],
+    responseTypes: ["code"],
+    tokenEndpointAuthMethod: "none",
+    createdAt: now,
+  });
+  const connectionId = store.createOAuthConnection(userId, clientId, now, false);
+  store.setOAuthConnectionDevices(userId, connectionId, [agent.id], now);
+  return {
+    connectionId,
+    principal: { userId, provider: "github" as const, clientId, connectionId },
+  };
 }

@@ -79,9 +79,10 @@ if (
 const reviewDraft = JSON.parse(readFileSync("apps/chatgpt/review-test-cases.json", "utf8"));
 const reviewCases = bundle.extensions?.["com.openai"]?.review?.test_cases;
 // The names come from the server source, so a renamed tool fails here.
-const toolList = readFileSync("src/remote/types.ts", "utf8")
-  .split("export const REMOTE_TOOLS = [")[1]
-  .split("]")[0];
+const toolSource = readFileSync("src/remote/types.ts", "utf8");
+const toolList = ["DESKTOP_TOOLS", "BROWSER_TOOLS", "REMOTE_TOOLS"]
+  .map((list) => toolSource.split(`export const ${list} = [`)[1].split("]")[0])
+  .join("");
 const hostedTools = new Set([...toolList.matchAll(/"([a-z_]+)"/gu)].map(([, name]) => name));
 const scopeList = readFileSync("src/remote/types.ts", "utf8")
   .split("export const REMOTE_SCOPES = [")[1]
