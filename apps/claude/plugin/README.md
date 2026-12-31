@@ -1,30 +1,28 @@
 # SSH MCP Pro
 
-Ask Claude about your own computers and servers. See which are online, check their health, read logs and files, and make the changes you approve.
+Check the health of computers in your **SSH MCP Pro** account. Sign in with OAuth, choose **View only** and try:
 
 - “Which of my computers are online?”
-- “Show uptime, load and disk use for build-box.”
-- “Find the nginx config on build-box and explain it.”
-- “Change the port to 8080 in that file. Show me the change first.”
+- “List my host aliases.”
+- “Show uptime, load and disk usage for build-box.” (use your computer's name)
 
-## Start
+[1.38.0 walkthrough (1:42, MP4)](https://github.com/user-attachments/assets/9eb7ff09-8ca0-44e3-b0dc-dfbc1f4a90e2) with a local MCP client and synthetic data.
 
-1. Connect **ssh-mcp-pro** and sign in with Google or GitHub.
-2. Choose **View only**, or allow changes.
-3. No computer yet? Ask Claude for the setup link and follow the page.
-
-## What it cannot do
-
-It has no shell, screen or browser control. It reaches only the folders and services each device allows.
+Browser tabs need the SSH MCP Pro extension. Computer operations need its local agent, and remote desktop needs a separate dashboard opt-in.
 
 ## Data this plugin sends
 
-The plugin runs no local code. It connects only to `https://ssh-mcp-pro.oaslananka.dev/mcp/devices` over HTTPS. Requests carry the device name and what you ask for, such as a path, a search phrase or new file text. Claude receives device names, health values, log lines and file content. The service keeps operation records; see [Privacy](https://ssh-mcp-pro.oaslananka.dev/privacy). Keep passwords and SSH keys out of chat. Disconnect an app or device in the dashboard at any time.
+The plugin runs no local code and downloads nothing. It connects only to `https://ssh-mcp-pro.oaslananka.dev/mcp` over HTTPS.
+
+A view-only connection sends the device alias you ask about and returns your device list, host aliases and OS, uptime, load and disk values. It never requests SSH keys, passwords or command output.
+
+Wider grants, including existing ones, add tools. Requests can then carry file content, commands, and browser or desktop input. Claude can receive file content, logs, command output, screenshots and page text, plus cookies and history with browser **Full access**. The service records which tool ran, on which device and when, not what it returned; see [Privacy](https://ssh-mcp-pro.oaslananka.dev/privacy). Keep enrollment codes and SSH keys out of chat. Revoke access in the dashboard.
 
 ## Troubleshooting
 
 - **Sign-in fails:** reconnect **ssh-mcp-pro** (`/mcp` in Claude Code).
-- **Computer offline:** check that it is on and has internet.
-- **Not allowed:** change what AI apps may do on that device in the dashboard, or reconnect and allow changes.
+- **Computer offline:** check its agent and network.
+- **Computer not found:** check the account and the connection's permissions.
+- **Permission missing:** reconnect and allow what you need, or change the device's settings in the dashboard.
 
-Licence: AGPL-3.0-only. [Terms](https://ssh-mcp-pro.oaslananka.dev/terms) · [Support](https://ssh-mcp-pro.oaslananka.dev/support)
+[Terms](https://ssh-mcp-pro.oaslananka.dev/terms) · [Support](https://ssh-mcp-pro.oaslananka.dev/support)

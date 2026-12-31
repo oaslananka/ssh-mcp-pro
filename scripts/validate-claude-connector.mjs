@@ -123,15 +123,21 @@ if (
 }
 const remote = JSON.parse(readFileSync("apps/claude/plugin/.mcp.json", "utf8"));
 const readiness = JSON.parse(readFileSync("apps/claude/connector-readiness.json", "utf8"));
-const endpoint = "https://ssh-mcp-pro.oaslananka.dev/mcp/devices";
+const connectorEndpoint = "https://ssh-mcp-pro.oaslananka.dev/mcp/devices";
+// The directory refuses a published plugin update that changes its server URL.
+const pluginEndpoint = "https://ssh-mcp-pro.oaslananka.dev/mcp";
 if (hosted.name !== pkg.name || hosted.version !== pkg.version || hosted.license !== pkg.license) {
   throw new Error("Hosted Claude plugin identity, version and license must match package.json.");
 }
+if (readiness.submission?.directoryMcpEndpoint !== connectorEndpoint) {
+  throw new Error("The Claude connector listing must use the device tools endpoint.");
+}
 if (
-  readiness.submission?.directoryMcpEndpoint !== endpoint ||
-  !isDeepStrictEqual(remote, { mcpServers: { "ssh-mcp-pro": { type: "http", url: endpoint } } })
+  !isDeepStrictEqual(remote, {
+    mcpServers: { "ssh-mcp-pro": { type: "http", url: pluginEndpoint } },
+  })
 ) {
-  throw new Error("Claude requires one hosted MCP endpoint without embedded credentials.");
+  throw new Error("The Claude plugin must keep its published server URL, without credentials.");
 }
 const readme = readFileSync("apps/claude/plugin/README.md", "utf8");
 if (
