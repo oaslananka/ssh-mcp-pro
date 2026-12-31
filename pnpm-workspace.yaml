@@ -18,18 +18,18 @@ allowBuilds:
 
 overrides:
   "@grpc/grpc-js": ^1.14.7
-  "@hono/node-server": ^2.1.11
-  "@ungap/structured-clone": ^1.4.0
+  "@hono/node-server": ^2.2.0
+  "@ungap/structured-clone": ^1.4.1
   "@vitest/mocker": ^5.1.2
   babel-plugin-istanbul: ^8.0.0
   body-parser: ^2.4.0
-  brace-expansion: ^5.1.4
+  brace-expansion: ^5.1.6
   express-rate-limit: ^8.7.6
   fast-uri: ^4.2.4
-  hono: ^5.0.2
-  ip-address: ^10.7.7
-  linkify-it: ^5.0.4
-  markdown-it: ^14.3.4
+  hono: ^5.0.7
+  ip-address: ^10.7.8
+  linkify-it: ^5.0.5
+  markdown-it: ^14.5.0
   minimatch: ^11.0.31
   nanoid: ^6.0.2
   postcss: ^8.5.35
@@ -43,7 +43,7 @@ overrides:
   vitest: ^5.1.2
   form-data@>=4.0.0: ^4.0.7
   esbuild@>=0.24.0: ^0.28.2
-  browserslist: ^4.29.6
+  browserslist: ^4.30.0
   smol-toml: ^1.9.1
   "semver@>=7.0.0 <7.8.6": ^7.8.6
 
