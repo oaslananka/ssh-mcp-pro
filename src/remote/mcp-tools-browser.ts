@@ -1,3 +1,4 @@
+import { NAMED_BROWSER_DESCRIPTORS, NAMED_BROWSER_OUTPUT_SCHEMAS } from "./browser-named-tools.js";
 import type { BrowserToolName } from "./types.js";
 
 type BrowserDescriptor = {
@@ -293,6 +294,7 @@ export const BROWSER_TOOL_DESCRIPTORS: Record<BrowserToolName, BrowserDescriptor
       [...tabRequired, "expression"],
     ),
   },
+  ...NAMED_BROWSER_DESCRIPTORS,
 };
 
 /** Successful production browser results are not generic agent action wrappers. */
@@ -300,9 +302,18 @@ const string = { type: "string" };
 const integer = { type: "integer" };
 const boolean = { type: "boolean" };
 const success = { const: true };
-function browserResult(properties: Record<string, unknown>): Record<string, unknown> {
+function browserResult(
+  properties: Record<string, unknown>,
+  optional: Record<string, unknown> = {},
+): Record<string, unknown> {
   return schema(
-    { device: string, sample_data: { const: true }, source: { const: "synthetic" }, ...properties },
+    {
+      device: string,
+      sample_data: { const: true },
+      source: { const: "synthetic" },
+      ...properties,
+      ...optional,
+    },
     ["device", ...Object.keys(properties)],
   );
 }
@@ -367,7 +378,20 @@ export const BROWSER_OUTPUT_SCHEMAS: Partial<Record<BrowserToolName, Record<stri
   browser_close_tab: browserResult({ tab_id: tab, closed: success }),
   browser_api: browserResult({ namespace: string, method: string, result: {} }),
   browser_cdp: browserResult({ method: string, result: {} }),
-  browser_capture: browserResult({ tab_id: tab }),
+  // start, read and stop each return their own fields.
+  browser_capture: browserResult(
+    { tab_id: tab },
+    {
+      capturing: { type: "array", items: string },
+      stopped: success,
+      entries: { type: "array", items: { type: "object" } },
+      next: integer,
+      more: boolean,
+      dropped: integer,
+      pending_requests: integer,
+      open_dialog: { anyOf: [{ type: "object" }, { type: "null" }] },
+    },
+  ),
   browser_dialog: browserResult({ tab_id: tab, handled: string }),
   browser_pdf: browserResult({ tab_id: tab, mime_type: string, bytes: integer, data: string }),
   browser_emulate: browserResult({
@@ -375,6 +399,10 @@ export const BROWSER_OUTPUT_SCHEMAS: Partial<Record<BrowserToolName, Record<stri
     applied: { type: "array", items: string },
     active: boolean,
   }),
-  browser_evaluate: browserResult({ tab_id: tab, ok: boolean }),
+  browser_evaluate: browserResult(
+    { tab_id: tab, ok: boolean },
+    { type: string, value: {}, error: string },
+  ),
+  ...NAMED_BROWSER_OUTPUT_SCHEMAS,
   // Screenshots remain disabled and never return a successful result.
 };

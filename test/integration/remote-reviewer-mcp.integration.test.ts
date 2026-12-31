@@ -192,7 +192,7 @@ describe("OpenAI reviewer sandbox browser authentication", () => {
 
         const toolList = await mcpCall("tools/list");
         const tools = (toolList.result as { tools: Array<{ name: string }> }).tools;
-        expect(new Set(tools.map((t) => t.name)).size).toBe(32);
+        expect(new Set(tools.map((t) => t.name)).size).toBe(61);
 
         // The inspection resource never offers the reviewer catalog, only the
         // three read-only inspection tools, and refuses every other tool.
@@ -252,17 +252,43 @@ describe("OpenAI reviewer sandbox browser authentication", () => {
             input: "never-echo-input",
             policy: {},
             operation: "stat",
+            x: 1,
+            y: 1,
+            from_x: 1,
+            from_y: 1,
+            to_x: 2,
+            to_y: 2,
+            direction: "down",
+            keys: "tab",
+            target: "never-echo-input",
+            expression: "never-echo-input",
+            index: 0,
+            pinned: true,
+            muted: true,
+            factor: 1,
+            state: "normal",
+            window_id: 1,
           }),
         );
+        const overrides = new Map<string, Record<string, unknown>>([
+          ["file_manage", { operation: "mkdir" }],
+          ["desktop_mouse_button", { action: "down" }],
+          ["desktop_window_control", { action: "minimize", window_id: "sample-window" }],
+          ["desktop_clipboard", { action: "read" }],
+          ["browser_capture", { action: "start" }],
+          ["browser_dialog", { action: "dismiss" }],
+        ]);
         for (const t of tools as Array<{
           name: string;
           inputSchema: { required?: string[] };
           outputSchema: object;
         }>) {
-          const args = Object.fromEntries(
-            (t.inputSchema.required ?? []).map((key) => [key, fields.get(key)]),
-          );
-          if (t.name === "file_manage") args.operation = "mkdir";
+          const args = {
+            ...Object.fromEntries(
+              (t.inputSchema.required ?? []).map((key) => [key, fields.get(key)]),
+            ),
+            ...overrides.get(t.name),
+          };
           expect(ajv.validate(t.inputSchema, args), t.name).toBe(true);
           const reply = await mcpCall("tools/call", { name: t.name, arguments: args });
           const data = (reply.result as { structuredContent: Record<string, unknown> })
@@ -344,7 +370,16 @@ describe("OpenAI reviewer sandbox browser authentication", () => {
           }),
         ).rejects.toMatchObject({ code: "AGENT_NOT_FOUND" });
 
-        for (const name of ["browser_screenshot", "desktop_screenshot", "docker_ps"]) {
+        // Screen tools answer with a marked sample and never reach a device.
+        const screen = await mcpCall("tools/call", {
+          name: "desktop_screenshot",
+          arguments: { agent_id_or_alias: "reviewer-linux-online" },
+        });
+        expect(screen.result).toMatchObject({
+          structuredContent: { sample_data: true, source: "synthetic" },
+        });
+
+        for (const name of ["browser_screenshot", "browser_api", "browser_cdp", "docker_ps"]) {
           const blocked = await mcpCall("tools/call", {
             name,
             arguments: { agent_id_or_alias: "reviewer-linux-online" },

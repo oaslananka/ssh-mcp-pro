@@ -1,4 +1,5 @@
 import { reviewerBrowserSamples } from "./reviewer-browser.js";
+import { reviewerDesktopSamples } from "./reviewer-desktop.js";
 import { sanitizeAgent, safeError } from "./http-util.js";
 import { createAgentPolicy } from "./policy.js";
 import { REVIEWER_DEMO_USER_ID, type RemoteAgentRecord, type RemoteToolName } from "./types.js";
@@ -171,8 +172,8 @@ export function reviewerDemoToolResult(
     };
   if (device.status !== "online") throw safeError("AGENT_OFFLINE", "Sample device is offline", 409);
 
-  const browser = reviewerBrowserSamples.get(tool);
-  if (browser) return { ...sample, device: device.alias, ...structuredClone(browser) };
+  const screen = reviewerBrowserSamples.get(tool) ?? reviewerDesktopSamples.get(tool);
+  if (screen) return { ...sample, device: device.alias, ...structuredClone(screen) };
 
   // No caller-provided command, path or content is interpreted or echoed.
   const processId = "sample-process-1";

@@ -20,7 +20,7 @@ A failing `ERROR` line means a portal would reject or fail to connect. `WARN` ma
 
 ## Use one reviewer path everywhere
 
-Give every platform the same reviewer sign-in (`/oauth/reviewer/login`, synthetic data, read-only scopes, no MFA) and the same review test cases. Submit every directory listing with `/mcp/devices`, except the Claude plugin: it was published with `/mcp`, and the directory refuses an update that changes that URL. The `/mcp/devices` list is the same 17 single-operation device tools for everyone, whatever a token carries, and it never offers shell, desktop or browser control. See [openai-reviewer-sandbox.md](openai-reviewer-sandbox.md) for the account.
+Give every platform the same reviewer sign-in (`/oauth/reviewer/login`, synthetic data, read-only scopes, no MFA) and the same review test cases. The ChatGPT and Claude plugins connect to `/mcp`, so their users can grant every tool. The Claude plugin was published with that URL, and the directory refuses an update that changes it. The Claude connector submission uses `/mcp/devices`. That list is the same 17 single-operation device tools for everyone, whatever a token carries, and it never offers shell, desktop or browser control. See [openai-reviewer-sandbox.md](openai-reviewer-sandbox.md) for the account.
 
 ## Hosted MCP catalog matrix
 
@@ -28,13 +28,13 @@ Tool counts below are verified directly against `listRemoteToolDescriptors` in `
 
 | Endpoint | Principal / Grant | Tool count | Notes |
 | --- | --- | --- | --- |
-| `/mcp/devices` | Reviewer sandbox, or a grant with file, log and service scopes | 17 | The directory listing: one operation per tool, defined in `src/remote/mcp-tools-directory-catalog.ts` |
+| `/mcp/devices` | Reviewer sandbox, or a grant with file, log and service scopes | 17 | The Claude connector submission: one operation per tool, defined in `src/remote/mcp-tools-directory-catalog.ts` |
 | `/mcp/devices` | View-only grant | 9 | The same list without the tools that prepare or make a change |
 | `/mcp/inspect` | Any token (strictly narrowed) | 3 | `list_hosts`, `list_agents`, `get_system_status` only |
 | `/mcp` | Normal account, default read-only scopes (`hosts:read agents:read status:read`) | 3 | Read-only device, host, and status inspection |
-| `/mcp` | Reviewer sandbox (`demo:openai-reviewer`, all 3 read scopes) | 32 | 23 installed tools + 9 static synthetic browser sample tools (no live browser/desktop/Docker execution) |
-| `/mcp` | Normal account, all public scopes, shell tools OFF | 46 | Files, services, processes, desktop, and browser tools gated by per-device policy |
-| `/mcp` | Normal account, all public scopes, shell tools ON | 52 | Adds account-gated shell/root tools when explicitly enabled |
+| `/mcp` | Reviewer sandbox (`demo:openai-reviewer`, all 3 read scopes) | 61 | Static synthetic samples of every tool except `browser_api`, `browser_cdp`, `browser_screenshot` and the legacy Docker tools (no live execution) |
+| `/mcp` | Normal account, all public scopes, shell tools OFF | 57 | Files, services, processes, desktop, and browser tools gated by per-device policy |
+| `/mcp` | Normal account, all public scopes, shell tools ON | 63 | Adds account-gated shell/root tools when explicitly enabled |
 
 ## What stays manual
 

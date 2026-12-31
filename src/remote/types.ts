@@ -1,3 +1,4 @@
+import { NAMED_BROWSER_CAPABILITIES, NAMED_BROWSER_TOOLS } from "./browser-tool-names.js";
 export const REMOTE_CAPABILITIES = [
   "hosts.read",
   "agents.read",
@@ -325,6 +326,7 @@ export const REMOTE_TOOLS = [
   "browser_pdf",
   "browser_emulate",
   "browser_evaluate",
+  ...NAMED_BROWSER_TOOLS,
 ] as const;
 
 export const DESKTOP_TOOLS = [
@@ -363,6 +365,7 @@ export const BROWSER_TOOLS = [
   "browser_pdf",
   "browser_emulate",
   "browser_evaluate",
+  ...NAMED_BROWSER_TOOLS,
 ] as const;
 
 export type BrowserToolName = (typeof BROWSER_TOOLS)[number];
@@ -426,6 +429,7 @@ export const TOOL_CAPABILITY_MAP: Record<RemoteToolName, RemoteCapability> = {
   browser_pdf: "browser.control",
   browser_emulate: "browser.control",
   browser_evaluate: "browser.control",
+  ...NAMED_BROWSER_CAPABILITIES,
 };
 
 export function isDesktopTool(tool: string): tool is DesktopToolName {

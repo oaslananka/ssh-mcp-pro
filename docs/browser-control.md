@@ -145,7 +145,8 @@ never page content or arguments).
 All need the `browser.control` scope and the Full access switch. The paired
 browser shows its own "is debugging this browser" banner while the debugger is
 attached. Chromium only, except `browser_api`, which works wherever the
-requested WebExtension API exists.
+requested WebExtension API exists. The tab and window tools run one fixed
+`browser_api` call each, so installed extensions need no update.
 
 | Tool | What it does |
 | --- | --- |
@@ -156,6 +157,9 @@ requested WebExtension API exists.
 | `browser_capture` | Starts, reads and stops a recording of console messages, page errors, finished or failed network requests (method, URL, status, type and size; never headers, cookies or bodies) and JavaScript dialogs. Reads page through a cursor, keeps the newest 300 entries and reports how many were dropped. |
 | `browser_dialog` | Accepts or dismisses the alert, confirm, prompt or beforeunload dialog that blocks a tab. Start `browser_capture` with `dialogs` first: Chrome only reports dialogs that open while the debugger is watching. |
 | `browser_pdf` | Prints a tab to a PDF and returns it as base64, up to about 500 KB (use `page_ranges` or `scale` for long pages). |
+| `browser_reload_tab`, `browser_go_back`, `browser_go_forward` | Reload a tab or move through its history. |
+| `browser_duplicate_tab`, `browser_move_tab`, `browser_pin_tab`, `browser_mute_tab`, `browser_set_zoom` | Copy, reorder, pin, mute or zoom one tab. |
+| `browser_list_windows`, `browser_focus_window`, `browser_set_window_state` | List non-private windows, bring one to the front, or restore, minimize, maximize or full-screen it. |
 | `browser_emulate` | Emulates a viewport, device scale, mobile mode, user agent, location, color scheme, offline mode or network speed until `reset` is sent. Chrome does not let extensions change the timezone or locale. |
 
 `browser_capture` and `browser_emulate` keep the debugger attached between

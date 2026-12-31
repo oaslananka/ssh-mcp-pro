@@ -3,7 +3,7 @@
   "mcpServers": {
     "ssh-mcp-pro": {
       "type": "streamable-http",
-      "url": "https://ssh-mcp-pro.oaslananka.dev/mcp/devices",
+      "url": "https://ssh-mcp-pro.oaslananka.dev/mcp",
       "extensions": {
         "com.openai": {
           "auth": {
@@ -15,17 +15,24 @@
               "mode": "dcr"
             },
             "authorizationServerBase": "https://ssh-mcp-pro.oaslananka.dev",
-            "resource": "https://ssh-mcp-pro.oaslananka.dev/mcp/devices",
+            "resource": "https://ssh-mcp-pro.oaslananka.dev/mcp",
             "baseScopes": [],
             "oidcEnabled": false,
             "defaultScopes": [
               "hosts:read",
               "agents:read",
+              "agents:admin",
               "status:read",
               "logs:read",
+              "service:manage",
               "files:read",
               "files:write",
-              "service:manage"
+              "shell:exec",
+              "sudo:exec",
+              "desktop:view",
+              "desktop:control",
+              "browser:read",
+              "browser:control"
             ]
           }
         }

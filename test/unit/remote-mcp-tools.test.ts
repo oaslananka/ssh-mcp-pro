@@ -102,7 +102,7 @@ describe("remote MCP tool descriptors", () => {
   test("limits reviewers to the explicit sample catalog regardless of extra grants", () => {
     const tools = listRemoteToolDescriptors(REMOTE_CAPABILITIES, "demo");
 
-    expect(tools).toHaveLength(32);
+    expect(tools).toHaveLength(61);
     expect(listRemoteToolDescriptors(["shell.exec"], "demo")).toEqual([]);
     expect(listRemoteToolDescriptors(["agents.read"], "demo").map((t) => t.name)).toEqual([
       "list_agents",
@@ -258,6 +258,17 @@ describe("remote MCP tool descriptors", () => {
       "Export Browser Tab as PDF",
       "Emulate Device in Browser Tab",
       "Evaluate JavaScript in Browser Tab",
+      "Reload Browser Tab",
+      "Go Back in Browser Tab",
+      "Go Forward in Browser Tab",
+      "Duplicate Browser Tab",
+      "Move Browser Tab",
+      "Pin or Unpin Browser Tab",
+      "Mute or Unmute Browser Tab",
+      "Set Browser Tab Zoom",
+      "List Browser Windows",
+      "Focus Browser Window",
+      "Set Browser Window State",
     ]);
   });
 

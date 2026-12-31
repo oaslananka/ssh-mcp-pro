@@ -1,4 +1,5 @@
 import { isRecord, safeError } from "./http-util.js";
+import { isNamedBrowserTool, namedBrowserCall } from "./browser-named-tools.js";
 import { browserAuthorityCurrent, resolveBrowserAuthority } from "./browser-read-authority.js";
 import type { RemoteStore } from "./store.js";
 import type {
@@ -75,7 +76,16 @@ export async function callAuthorizedBrowserTool(
       browserAuthorityCurrent(deps.store, principal, authority, tool) &&
       deps.stillSelected?.() === true;
   }
-  const result = await deps.dispatchAction(principal, agent, tool, capability, args, binding);
+  // Authority above is checked against the named tool; the device receives its one fixed call.
+  const named = isNamedBrowserTool(tool) ? namedBrowserCall(tool, args) : undefined;
+  const result = await deps.dispatchAction(
+    principal,
+    agent,
+    named ? "browser_api" : tool,
+    capability,
+    named ? named.args : args,
+    binding,
+  );
   // Fail closed if grant revision, connection, device or policy changed in flight.
   if (!browserAuthorityCurrent(deps.store, principal, authority, tool)) {
     deps.audit({
@@ -112,5 +122,5 @@ export async function callAuthorizedBrowserTool(
   if (!isRecord(parsed)) {
     throw safeError("INTERNAL_ERROR", "Device returned an unreadable browser result", 502);
   }
-  return { device: agent.alias, ...parsed };
+  return { device: agent.alias, ...(named ? named.result(parsed.result) : parsed) };
 }
