@@ -76,14 +76,16 @@ export const DEFAULT_INSPECTION_SCOPES = [
   "status:read",
 ] as const satisfies readonly RemoteScope[];
 
-export const REVIEWER_DEMO_SCOPES = DEFAULT_INSPECTION_SCOPES;
-
 // Legacy docker grants remain accepted, but are not advertised.
 // Browser scopes are opt-in and never included in default read-only consent.
 export const ISSUABLE_REMOTE_SCOPES: readonly RemoteScope[] = [...REMOTE_SCOPES];
 export const PUBLIC_REMOTE_SCOPES: readonly RemoteScope[] = ISSUABLE_REMOTE_SCOPES.filter(
   (scope) => scope !== "docker:manage",
 );
+
+// The review account may hold every public scope because nothing it calls is real:
+// MCP tools answer with synthetic samples and the account API refuses it.
+export const REVIEWER_DEMO_SCOPES: readonly RemoteScope[] = PUBLIC_REMOTE_SCOPES;
 
 export const SCOPE_CAPABILITY_MAP: Record<RemoteScope, RemoteCapability[]> = {
   "hosts:read": ["hosts.read"],

@@ -356,6 +356,10 @@ export class RemoteControlPlane {
     }
 
     const principal = await this.authenticate(req);
+    // The review account is for MCP samples only. It must never create or change real records.
+    if (principal.provider === "demo") {
+      throw safeError("FORBIDDEN", "The review account cannot use the account API", 403);
+    }
     if (pathname === "/api/agents/enrollment-tokens" && req.method === "POST") {
       const body = await readJson(req);
       const result = await this.addDevice(principal, body);

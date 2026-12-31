@@ -20,7 +20,7 @@ A failing `ERROR` line means a portal would reject or fail to connect. `WARN` ma
 
 ## Use one reviewer path everywhere
 
-Give every platform the same reviewer sign-in (`/oauth/reviewer/login`, synthetic data, read-only scopes, no MFA) and the same review test cases. The ChatGPT and Claude plugins connect to `/mcp`, so their users can grant every tool. The Claude plugin was published with that URL, and the directory refuses an update that changes it. The Claude connector submission uses `/mcp/devices`. That list is the same 17 single-operation device tools for everyone, whatever a token carries, and it never offers shell, desktop or browser control. See [openai-reviewer-sandbox.md](openai-reviewer-sandbox.md) for the account.
+Give every platform the same reviewer sign-in (`/oauth/reviewer/login`, synthetic data, no MFA) and the same review test cases. The ChatGPT and Claude plugins connect to `/mcp`, so their users can grant every tool. The Claude plugin was published with that URL, and the directory refuses an update that changes it. The Claude connector submission uses `/mcp/devices`. That list is the same 17 single-operation device tools for everyone, whatever a token carries, and it never offers shell, desktop or browser control. See [openai-reviewer-sandbox.md](openai-reviewer-sandbox.md) for the account.
 
 ## Hosted MCP catalog matrix
 

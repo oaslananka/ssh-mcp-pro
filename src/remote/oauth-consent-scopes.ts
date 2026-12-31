@@ -1,8 +1,8 @@
 import { safeError, scopeList } from "./http-util.js";
-import { REVIEWER_DEMO_SCOPES } from "./types.js";
+import { DEFAULT_INSPECTION_SCOPES, REVIEWER_DEMO_SCOPES } from "./types.js";
 
 /** Ordinary read-only device permissions; desktop viewing remains a separate opt-in. */
-const READ_ONLY_CONSENT_SCOPES = [...REVIEWER_DEMO_SCOPES, "logs:read", "files:read"] as const;
+const READ_ONLY_CONSENT_SCOPES = [...DEFAULT_INSPECTION_SCOPES, "logs:read", "files:read"] as const;
 
 /** A consent choice must never add scopes not requested by the client. */
 export function readOnlyConsentScope(requested: string): string | undefined {
