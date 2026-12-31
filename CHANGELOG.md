@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.49.6](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.49.5...ssh-mcp-pro-v1.49.6) (2026-12-31)
+
+
+### Bug Fixes
+
+* **claude:** keep the plugin on its published server URL ([#749](https://github.com/oaslananka/ssh-mcp-pro/issues/749)) ([f50b614](https://github.com/oaslananka/ssh-mcp-pro/commit/f50b614fa1081d6357569e59edae1aa72b64fddb))
+* **deps:** update ws and remove pnpm from the runtime image ([#750](https://github.com/oaslananka/ssh-mcp-pro/issues/750)) ([c8e9085](https://github.com/oaslananka/ssh-mcp-pro/commit/c8e9085602ef18058b2c5d4f5c3d1a6ce95d9910))
+
 ## [1.49.5](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.49.4...ssh-mcp-pro-v1.49.5) (2026-12-27)
 
 
