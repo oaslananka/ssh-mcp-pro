@@ -109,35 +109,44 @@ describe("dependency freshness helpers", () => {
   });
 
   test("only treats the approved frozen SSE bridge deprecation as advisory", () => {
+    const bridge = freshness.FROZEN_SSE_BRIDGE_VERSION;
     const notice =
       "This package is a frozen copy of v1's SSE transport and OAuth Authorization Server helpers for migration purposes only. Use StreamableHTTP from @modelcontextprotocol/server and a dedicated OAuth server in production. Will not receive new features.";
     expect(
       freshness.statusForDirectPackage(
         "@modelcontextprotocol/server-legacy",
-        "2.5.0",
-        "2.5.0",
+        bridge,
+        bridge,
         notice,
       ),
     ).toMatchObject({ status: "advisory" });
     expect(
       freshness.statusForDirectPackage(
         "@modelcontextprotocol/server-legacy",
-        "2.5.1",
-        "2.5.1",
+        "0.0.0",
+        "0.0.0",
         notice,
       ),
     ).toMatchObject({ status: "fail" });
     expect(
       freshness.statusForDirectPackage(
         "@modelcontextprotocol/server-legacy",
-        "2.5.0",
-        "2.5.0",
+        bridge,
+        bridge,
         "deprecated for an unrelated security concern",
       ),
     ).toMatchObject({ status: "fail" });
     expect(
-      freshness.statusForDirectPackage("@modelcontextprotocol/server", "2.5.0", "2.5.0", notice),
+      freshness.statusForDirectPackage("@modelcontextprotocol/server", bridge, bridge, notice),
     ).toMatchObject({ status: "fail" });
+  });
+
+  test("keeps the frozen SSE bridge exemption on the installed version", async () => {
+    // A dependency update must move the exemption too, or the release gate fails after the merge.
+    const installed = JSON.parse(
+      await readFile("node_modules/@modelcontextprotocol/server-legacy/package.json", "utf8"),
+    );
+    expect(installed.version).toBe(freshness.FROZEN_SSE_BRIDGE_VERSION);
   });
 
   test("classifies Node lifecycle phases against release schedule dates", () => {

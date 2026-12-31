@@ -57,10 +57,12 @@ export function statusForPackage(current, latest, deprecated) {
 // The v2 SDK publishes this frozen v1 SSE bridge explicitly for clients that
 // have not migrated to Streamable HTTP. Our /sse route is opt-in and disabled
 // by default. Keep this exemption exact so all other deprecations still fail.
+export const FROZEN_SSE_BRIDGE_VERSION = "2.6.0";
+
 export function statusForDirectPackage(name, current, latest, deprecated) {
   if (
     name === "@modelcontextprotocol/server-legacy" &&
-    current === "2.5.0" &&
+    current === FROZEN_SSE_BRIDGE_VERSION &&
     typeof deprecated === "string" &&
     deprecated.includes("frozen copy of v1's SSE transport") &&
     deprecated.includes("migration purposes only")
