@@ -169,7 +169,7 @@ describe("OpenAI reviewer sandbox browser authentication", () => {
       const authorizeUrl = authorizationUrl(
         clientId,
         "http://localhost/reviewer-return-callback",
-        "hosts:read agents:read status:read shell:exec",
+        "hosts:read agents:read status:read shell:exec docker:manage",
       );
       const authorize = await dispatch(
         controlPlane,
@@ -242,7 +242,8 @@ describe("OpenAI reviewer sandbox browser authentication", () => {
       expect(resumedAuthorize.response.statusCode).toBe(200);
       expect(resumedAuthorize.response.body).toContain("Review sandbox — synthetic data only");
       expect(resumedAuthorize.response.body).toContain("Continue with reviewer sandbox");
-      expect(resumedAuthorize.response.body).not.toContain("shell:exec");
+      expect(resumedAuthorize.response.body).toContain("shell:exec");
+      expect(resumedAuthorize.response.body).not.toContain("docker:manage");
     } finally {
       controlPlane.close();
       rmSync(dir, { recursive: true, force: true });
