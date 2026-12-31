@@ -46,7 +46,8 @@
     "scripts/verify-actions-runtime.mjs",
   ],
   "project": ["src/**/*.ts", "scripts/**/*.mjs", "scripts/lib/*.mjs", "test/**/*.ts"],
-  "ignoreDependencies": ["reuse"],
+  // playwright is supplied by the developer who runs the local browser acceptance script.
+  "ignoreDependencies": ["reuse", "playwright"],
   "ignore": ["vitest.mutation.config.ts"],
   "ignoreBinaries": ["view", "reuse"],
 }
