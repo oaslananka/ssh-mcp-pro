@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.51.0](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.50.1...ssh-mcp-pro-v1.51.0) (2027-01-01)
+
+
+### Features
+
+* **deploy:** add an on-host recovery mode for unattended deploys ([#761](https://github.com/oaslananka/ssh-mcp-pro/issues/761)) ([d15b2d2](https://github.com/oaslananka/ssh-mcp-pro/commit/d15b2d2509c58e8299ef66594be8768a9e47ef37))
+
 ## [1.50.1](https://github.com/oaslananka/ssh-mcp-pro/compare/ssh-mcp-pro-v1.50.0...ssh-mcp-pro-v1.50.1) (2026-12-31)
 
 
