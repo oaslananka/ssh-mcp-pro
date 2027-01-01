@@ -18,3 +18,8 @@ engines:
       # Scans /proc/<pid>/cmdline and /proc/<pid>/cgroup for the numeric pids
       # listed in /proc; the pid comes from a digits-only directory name.
       - "src/remote/agent-systemd-process-scan.ts"
+  opengrep:
+    exclude_paths:
+      # The lockfile is generated, and package names such as js-tokens trip the
+      # hard-coded token rule. GitHub secret scanning still covers the file.
+      - "pnpm-lock.yaml"
