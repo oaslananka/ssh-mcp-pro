@@ -10,6 +10,10 @@
 #   deploy-hosted.sh 1.31.1            deploy a released version
 #   deploy-hosted.sh --rollback        return to the image recorded before the last deploy
 #   deploy-hosted.sh 1.31.1 --dry-run  resolve and validate only; change nothing
+#   deploy-hosted.sh --apply           restart the deployed image after a configuration change
+#
+# The image this script last started is recorded in <backup dir>/current-image and wins
+# over SSH_MCP_IMAGE in Doppler, because the host's Doppler token can be read-only.
 #
 # Safety: the previous image is recorded, the data volume is archived while the
 # service is stopped (consistent SQLite snapshot), the new container must report
@@ -30,6 +34,7 @@ EXPECTED_DIGEST=""
 for arg in "$@"; do
   case "$arg" in
     --rollback) MODE="rollback" ;;
+    --apply) MODE="apply" ;;
     --dry-run) DRY_RUN="true" ;;
     --expected-digest=*) EXPECTED_DIGEST="${arg#*=}" ;;
     -*) echo "Unknown option: $arg" >&2; exit 2 ;;
@@ -37,7 +42,7 @@ for arg in "$@"; do
   esac
 done
 if [[ "$MODE" = "deploy" ]] && ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo "Usage: deploy-hosted.sh <x.y.z> [--dry-run] | --rollback" >&2
+  echo "Usage: deploy-hosted.sh <x.y.z> [--dry-run] | --rollback | --apply" >&2
   exit 2
 fi
 
@@ -61,6 +66,14 @@ PUBLIC_URL="$(cfg SSH_MCP_DEPLOY_PUBLIC_URL)"
 CURRENT_IMAGE="$(cfg SSH_MCP_IMAGE)"
 DATA_VOLUME="$(cfg SSH_MCP_DATA_VOLUME)"
 COMPOSE="$DEPLOY_DIR/compose.production.yml"
+RECORD="$BACKUP_DIR/current-image"
+if [[ -f "$RECORD" ]]; then
+  CURRENT_IMAGE="$(cat "$RECORD")"
+  if ! [[ "$CURRENT_IMAGE" =~ ^[a-z0-9./:-]+@sha256:[0-9a-f]{64}$ ]]; then
+    echo "Recorded image in $RECORD is not a digest reference" >&2
+    exit 1
+  fi
+fi
 
 umask 077
 mkdir -p "$DEPLOY_DIR" "$BACKUP_DIR"
@@ -99,6 +112,20 @@ switch_image() {
   fi
 }
 
+record_image() {
+  printf '%s' "$1" > "$RECORD.new"
+  mv "$RECORD.new" "$RECORD"
+}
+
+if [[ "$MODE" = "apply" ]]; then
+  say "applying configuration to $CURRENT_IMAGE"
+  [[ "$DRY_RUN" = "true" ]] && { say "dry run: stopping here"; exit 0; }
+  BEFORE="$(agents_online)"
+  switch_image "$CURRENT_IMAGE"
+  wait_ready "$BEFORE" || { echo "Service did not become ready" >&2; exit 1; }
+  exit 0
+fi
+
 if [[ "$MODE" = "rollback" ]]; then
   PREVIOUS="$(cat "$BACKUP_DIR/previous-image" 2>/dev/null || true)"
   if ! [[ "$PREVIOUS" =~ ^[a-z0-9./-]+@sha256:[0-9a-f]{64}$ ]]; then
@@ -110,6 +137,7 @@ if [[ "$MODE" = "rollback" ]]; then
   BEFORE="$(agents_online)"
   switch_image "$PREVIOUS"
   wait_ready "$BEFORE" || { echo "Rollback did not become ready" >&2; exit 1; }
+  record_image "$PREVIOUS"
   exit 0
 fi
 
@@ -188,8 +216,9 @@ find "$BACKUP_DIR" -maxdepth 1 -name 'data-*.tar.gz' -printf '%T@ %p\n' | sort -
 say "starting $DIGEST_REF"
 if switch_image "$DIGEST_REF" && wait_ready "$BEFORE"; then
   DONE=1
+  record_image "$DIGEST_REF"
   say "deployed v$VERSION"
-  say "record it for the next restart (needs a Doppler token with write access):"
+  say "recorded in $RECORD. To keep Doppler in step, from a machine with write access:"
   say "  doppler secrets set --project $PROJECT --config $CONFIG SSH_MCP_IMAGE=$DIGEST_REF"
   exit 0
 fi

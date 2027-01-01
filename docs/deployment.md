@@ -92,6 +92,7 @@ anyone's memory. These non-secret values describe where it runs:
 deploy-hosted.sh 1.31.1 --dry-run   resolve the release digest and validate its compose file
 deploy-hosted.sh 1.31.1             back up the data volume, switch images, verify, restore on failure
 deploy-hosted.sh --rollback         return to the image recorded before the last deploy
+deploy-hosted.sh --apply            restart the deployed image after a configuration change
 ```
 
 It pulls the released image, requires its version label to match, validates the
@@ -99,9 +100,13 @@ compose file from the same release tag, proves the data volume can be archived
 before anything is stopped, stops the service for a consistent SQLite snapshot,
 starts the new digest, and confirms both the running container image and the public
 `/readyz` (control plane ready and most agents reconnected). If any step after the
-stop fails, the previous image is started again. The host's Doppler token can stay
-read-only: the script passes the image through the environment, and the new digest
-is recorded afterwards from a machine with write access:
+stop fails, the previous image is started again.
+
+The host's Doppler token can stay read-only: the script passes the image through the
+environment and records the digest it started in `current-image` in the backup
+directory. That record wins over `SSH_MCP_IMAGE`, so after a configuration change use
+`deploy-hosted.sh --apply` rather than a plain `docker compose up`, which would start
+whatever Doppler names. To keep Doppler in step, from a machine with write access:
 
 ```text
 doppler secrets set --project ssh-mcp-pro --config prd SSH_MCP_IMAGE=<digest printed by the script>
@@ -218,3 +223,22 @@ To enable:
    setting repository variable `SSH_MCP_AUTO_DEPLOY_ENABLED=true`.
    The four possible visible states are queued, in progress, success and
    failure. A host that never claims a request causes a failed Actions run.
+
+### On-host recovery mode
+
+An operator who accepts the risks below can install
+`scripts/on-host-recovery-preflight.sh` as `recovery-preflight` and
+`scripts/record-hosted-image.sh` as `record-hosted-image`. The preflight refuses a
+downgrade and takes a fresh backup through the systemd unit named by
+`SSH_MCP_BACKUP_UNIT`, which must verify its own archive and write it to
+`SSH_MCP_BACKUP_ARCHIVE_DIR`. Set both, the service user and the Doppler directory in
+a drop-in for `ssh-mcp-production-deploy.service`, and store the credential with
+`sudo bash set-deployment-credential.sh`.
+
+This mode is weaker than the recovery gate above:
+
+- The preflight does not copy anything off the host. Losing the host disk loses the
+  data and these backups together.
+- The automatic restore of the previous image is not a certified rollback. If the
+  failed release already changed the database, the older release runs on that data
+  unattended and may not honour newer authorization decisions.
