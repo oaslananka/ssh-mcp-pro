@@ -17,7 +17,14 @@ describe("production deployment guardrails", () => {
   });
 
   test.runIf(process.platform === "linux")("validates production shell scripts", () => {
-    for (const file of ["scripts/deploy-hosted.sh", "scripts/pull-hosted-deployment.sh"]) {
+    for (const file of [
+      "scripts/deploy-hosted.sh",
+      "scripts/pull-hosted-deployment.sh",
+      "scripts/verified-production-deploy.sh",
+      "scripts/on-host-recovery-preflight.sh",
+      "scripts/record-hosted-image.sh",
+      "scripts/set-deployment-credential.sh",
+    ]) {
       expect(() => execFileSync("bash", ["-n", file])).not.toThrow();
     }
   });
